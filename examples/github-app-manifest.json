@@ -1,0 +1,17 @@
+{
+  "name": "software-factory",
+  "url": "https://github.com/your-org/software-factory",
+  "description": "Posts the required software-factory/gate check and merges pull requests that pass it.",
+  "public": false,
+  "hook_attributes": { "url": "https://factory.example.com/webhooks/github", "active": true },
+  "default_permissions": {
+    "checks": "write",
+    "statuses": "write",
+    "contents": "write",
+    "pull_requests": "write",
+    "administration": "read",
+    "members": "read",
+    "metadata": "read"
+  },
+  "default_events": ["pull_request", "pull_request_review", "check_run", "check_suite", "status", "push", "merge_group"]
+}

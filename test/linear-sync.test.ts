@@ -1,0 +1,242 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { DEFAULT_LINEAR_STATES } from '../src/config.ts';
+import { SqliteDb } from '../src/db.ts';
+import { Ledger } from '../src/ledger.ts';
+import { LinearSync, TASK_MARKER } from '../src/linear/sync.ts';
+import { parsePolicy } from '../src/policy.ts';
+import { TaskStore } from '../src/tasks/store.ts';
+import { FakeLinear } from './fakes.ts';
+import { project } from './helpers.ts';
+
+const policy = parsePolicy(`version: 1
+people:
+  sara: { linear: sara@example.com }
+approvals:
+  - paths: ["src/auth/**"]
+    approvers: [sara]
+`);
+
+async function setup(loadPolicy: () => Promise<typeof policy> = async () => policy) {
+  const ledger = await Ledger.open(new SqliteDb(':memory:'));
+  const store = new TaskStore(ledger);
+  const api = new FakeLinear();
+  const p = project('web', { linear: { apiKeyEnv: 'LINEAR_API_KEY', team: 'ENG', label: 'factory', states: { ...DEFAULT_LINEAR_STATES } } });
+  const sync = new LinearSync(p, store, api, loadPolicy, () => {});
+  return { ledger, store, api, sync };
+}
+
+/** Puts a task into plan_review with a plan touching `files`, as the pipeline would. */
+async function inReview(store: TaskStore, sync: LinearSync, id: number, files: string[]) {
+  const p = await store.transition(id, ['new'], 'planning', {}, { type: 'task.planning' });
+  const t = await store.transition(id, ['planning'], 'plan_review', { plan: 'The plan', planHash: 'h', planFiles: files, planBodyHash: p!.bodyHash }, {
+    type: 'task.planned',
+  });
+  await sync.push(t!, { plan: true });
+  return t!;
+}
+
+describe('Linear sync', () => {
+  it('creates one task per labelled issue', async () => {
+    const { store, api, sync } = await setup();
+    const issue = api.addIssue({ title: 'Add export', description: 'CSV please' });
+    api.addIssue({ labels: ['other'] });
+    assert.equal((await sync.pull()).created, 1);
+    assert.equal((await sync.pull()).created, 0);
+    const [t] = await store.list('web');
+    assert.deepEqual([t.title, t.body, t.source, t.linearKey, t.linearUrl], ['Add export', 'CSV please', 'linear', issue.identifier, issue.url]);
+  });
+
+  it('skips issues already closed when first seen', async () => {
+    const { store, api, sync } = await setup();
+    api.addIssue({ state: 'Done' });
+    api.addIssue({ state: 'Canceled' });
+    await sync.pull();
+    assert.equal((await store.list('web')).length, 0);
+  });
+
+  it('approves on /approve from an approver', async () => {
+    const { store, api, sync } = await setup();
+    const issue = api.addIssue();
+    await sync.pull();
+    const [t] = await store.list('web');
+    await inReview(store, sync, t.id, ['src/auth/login.ts']);
+    assert.equal(api.issues.get(issue.id)!.state, 'Plan review');
+    api.personComment(issue.id, '/approve', 'sara@example.com');
+    const r = await sync.pull();
+    assert.ok(r.touched.includes(t.id));
+    const after = await store.get(t.id);
+    assert.deepEqual([after!.state, after!.approvedBy, after!.approvedVia], ['approved', 'sara', 'linear']);
+  });
+
+  it('refuses /approve from someone else and says who can', async () => {
+    const { store, api, sync } = await setup();
+    const issue = api.addIssue();
+    await sync.pull();
+    const [t] = await store.list('web');
+    await inReview(store, sync, t.id, ['src/auth/login.ts']);
+    api.personComment(issue.id, '/approve', 'omar@example.com');
+    await sync.pull();
+    assert.equal((await store.get(t.id))!.state, 'plan_review');
+    assert.ok(api.factoryComments(issue.id).some((c) => /sara/.test(c.body) && c.body.includes(TASK_MARKER)));
+  });
+
+  it("never treats the factory's own comments as commands", async () => {
+    const { store, api, sync } = await setup();
+    const issue = api.addIssue();
+    await sync.pull();
+    const [t] = await store.list('web');
+    await inReview(store, sync, t.id, ['README.md']);
+    api.personComment(issue.id, `${TASK_MARKER}\nReply /approve to start`, 'someone@example.com');
+    await sync.pull();
+    assert.equal((await store.get(t.id))!.state, 'plan_review');
+  });
+
+  it('sends the plan back on /revise with notes', async () => {
+    const { store, api, sync } = await setup();
+    const issue = api.addIssue();
+    await sync.pull();
+    const [t] = await store.list('web');
+    await inReview(store, sync, t.id, ['README.md']);
+    api.personComment(issue.id, '/revise keep the old API too', 'dev@example.com');
+    await sync.pull();
+    const after = await store.get(t.id);
+    assert.deepEqual([after!.state, after!.reviseNotes], ['planning', 'keep the old API too']);
+  });
+
+  it('replans when the description changes after the plan', async () => {
+    const { ledger, store, api, sync } = await setup();
+    const issue = api.addIssue();
+    await sync.pull();
+    const [t] = await store.list('web');
+    await inReview(store, sync, t.id, ['README.md']);
+    api.edit(issue.id, { description: 'Actually, do something else' });
+    await sync.pull();
+    const after = await store.get(t.id);
+    assert.deepEqual([after!.state, after!.body], ['planning', 'Actually, do something else']);
+    assert.ok((await ledger.events({ project: 'web' })).some((e) => e.type === 'task.plan_stale'));
+  });
+
+  it('follows a move to Canceled', async () => {
+    const { store, api, sync } = await setup();
+    const issue = api.addIssue();
+    await sync.pull();
+    const [t] = await store.list('web');
+    api.move(issue.id, 'Canceled', 'dev@example.com');
+    await sync.pull();
+    assert.equal((await store.get(t.id))!.state, 'cancelled');
+  });
+
+  it('approves on a move to Approved by an approver, and undoes it for anyone else', async () => {
+    const { store, api, sync } = await setup();
+    const a = api.addIssue();
+    const b = api.addIssue();
+    await sync.pull();
+    const [tb, ta] = await store.list('web');
+    await inReview(store, sync, ta.id, ['src/auth/x.ts']);
+    await inReview(store, sync, tb.id, ['src/auth/x.ts']);
+    api.move(a.id, 'Approved', 'sara@example.com');
+    api.move(b.id, 'Approved', 'omar@example.com');
+    await sync.pull();
+    assert.equal((await store.get(ta.id))!.state, 'approved');
+    assert.equal((await store.get(tb.id))!.state, 'plan_review');
+    assert.equal(api.issues.get(b.id)!.state, 'Plan review');
+    assert.ok(api.factoryComments(b.id).some((c) => /sara/.test(c.body)));
+  });
+
+  it('moves back any other status change that contradicts the factory, with a reason', async () => {
+    const { store, api, sync } = await setup();
+    const issue = api.addIssue();
+    await sync.pull();
+    const [t] = await store.list('web');
+    await inReview(store, sync, t.id, ['README.md']);
+    api.move(issue.id, 'In Progress', 'dev@example.com');
+    await sync.pull();
+    assert.equal(api.issues.get(issue.id)!.state, 'Plan review');
+    assert.equal((await store.get(t.id))!.state, 'plan_review');
+    assert.ok(api.factoryComments(issue.id).some((c) => /moved it back/i.test(c.body)));
+  });
+
+  it('creates the Linear issue for a dashboard task and attaches the PR once', async () => {
+    const { store, api, sync } = await setup();
+    const t = await store.create({ project: 'web', source: 'dashboard', title: 'From the dashboard', body: 'b' });
+    await sync.createFor(t);
+    const linked = await store.get(t.id);
+    assert.ok(linked!.linearId);
+    assert.equal(api.issues.get(linked!.linearId!)!.title, 'From the dashboard');
+    assert.equal((await sync.pull()).created, 0);
+    const withPr = await store.update(t.id, { prUrl: 'https://github.com/acme/web/pull/7', prNumber: 7 });
+    await sync.push(withPr!);
+    await sync.push(withPr!);
+    assert.equal(api.attachments.length, 1);
+  });
+});
+
+describe('Linear sync: trouble', () => {
+  it('does not comment on every poll when the expected status does not exist in the team', async () => {
+    const { store, api, sync } = await setup();
+    api.states = ['Todo', 'In Progress', 'In Review', 'Done', 'Canceled']; // a stock team: no Plan review, no Approved
+    const issue = api.addIssue();
+    await sync.pull();
+    const [t] = await store.list('web');
+    await inReview(store, sync, t.id, ['src/a.ts']);
+    api.move(issue.id, 'In Progress', 'bob@example.com');
+    for (let i = 0; i < 4; i++) await sync.pull();
+    const moved = api.factoryComments(issue.id).filter((c) => /moved/.test(c.body));
+    assert.ok(moved.length <= 1, `${moved.length} "moved" comments`);
+  });
+
+  it('keeps a /approve for the next poll when the policy cannot be read', async () => {
+    let fail = true;
+    const { store, api, sync } = await setup(async () => {
+      if (fail) throw new Error('GitHub 502');
+      return policy;
+    });
+    const issue = api.addIssue();
+    await sync.pull();
+    const [t] = await store.list('web');
+    const p = await store.transition(t.id, ['new'], 'planning', {}, { type: 't' });
+    const r = await store.transition(t.id, ['planning'], 'plan_review', { plan: 'The plan', planHash: 'h', planFiles: ['src/auth/a.ts'], planBodyHash: p!.bodyHash }, { type: 't' });
+    fail = false;
+    await sync.push(r!, { plan: true });
+    fail = true;
+    api.personComment(issue.id, '/approve', 'sara@example.com');
+    await assert.rejects(sync.pull(), /GitHub 502/);
+    fail = false;
+    await sync.pull();
+    assert.equal((await store.get(t.id))!.state, 'approved');
+  });
+
+  it('posts the plan on a later poll when the first try fails, and only then accepts /approve', async () => {
+    const { store, api, sync } = await setup();
+    const issue = api.addIssue();
+    await sync.pull();
+    const [t] = await store.list('web');
+    api.failComments = 1;
+    await assert.rejects(inReview(store, sync, t.id, ['src/a.ts']), /503/);
+    assert.equal(api.factoryComments(issue.id).filter((c) => /Plan for approval/.test(c.body)).length, 0);
+    await sync.pull();
+    assert.equal(api.factoryComments(issue.id).filter((c) => /Plan for approval/.test(c.body)).length, 1);
+    api.personComment(issue.id, '/approve', 'dev@example.com');
+    await sync.pull();
+    assert.equal((await store.get(t.id))!.state, 'approved');
+  });
+
+  it('forgets the old plan watermark when a new plan is being written', async () => {
+    const { store, api, sync } = await setup();
+    const issue = api.addIssue();
+    await sync.pull();
+    const [t] = await store.list('web');
+    await inReview(store, sync, t.id, ['src/a.ts']);
+    api.personComment(issue.id, '/revise smaller please', 'dev@example.com');
+    await sync.pull();
+    const planning = (await store.get(t.id))!;
+    assert.equal(planning.state, 'planning');
+    api.personComment(issue.id, '/approve', 'dev@example.com'); // written before the new plan exists
+    api.failComments = 1;
+    const next = await store.transition(t.id, ['planning'], 'plan_review', { plan: 'Plan v2', planHash: 'h2', planFiles: ['src/a.ts'], planBodyHash: planning.bodyHash }, { type: 't' });
+    await assert.rejects(sync.push(next!, { plan: true }));
+    await sync.pull(); // posts plan v2 now; the earlier /approve must not count
+    assert.equal((await store.get(t.id))!.state, 'plan_review');
+  });
+});

@@ -1,0 +1,359 @@
+// Factory-level configuration: deployment mode and the registry of projects.
+// Each project is an isolated workspace: its own repo, policy, mode, tokens,
+// data directory and ledger rows. Projects never share state.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import YAML from 'yaml';
+import { TASK_STATES, type TaskState } from './tasks/types.ts';
+
+/**
+ * observe:  judge and record only; nothing is written to the git host.
+ * advisory: also post the verdict on the PR (comment or check run); never blocks or merges.
+ * enforce:  (Phase 3) post the required check and merge graduated, switched-on tiers.
+ */
+export type GateMode = 'observe' | 'advisory' | 'enforce';
+
+/**
+ * individual: one person's machine. Local SQLite, dashboard on 127.0.0.1 only, polling.
+ * team:       shared service. Postgres required, dashboard login and webhook secret required.
+ */
+export type Deployment = 'individual' | 'team';
+
+export type AdvisoryChannel = 'comment' | 'check_run';
+
+export type AgentKind = 'claude-code' | 'codex';
+
+/** Phase 2: which coding agents a project's pipeline uses. Credentials are env var names only. */
+export interface AgentSettings {
+  runner: AgentKind;
+  reviewer: AgentKind;
+  credentialEnv: string;
+  reviewerCredentialEnv: string;
+  image: string;
+  timeoutMinutes: number;
+}
+
+export interface LinearSettings {
+  apiKeyEnv: string;
+  /** Linear team key, e.g. ENG. */
+  team: string;
+  label: string;
+  /** Linear status name for each factory state. */
+  states: Record<TaskState, string>;
+}
+
+export const DEFAULT_LINEAR_STATES: Record<TaskState, string> = {
+  new: 'Todo',
+  planning: 'Todo',
+  plan_review: 'Plan review',
+  approved: 'Approved',
+  building: 'In Progress',
+  reviewing: 'In Progress',
+  fixing: 'In Progress',
+  pr_open: 'In Review',
+  done: 'Done',
+  cancelled: 'Canceled',
+  stuck: 'In Progress',
+};
+
+/** The one check the factory posts in enforce mode. */
+export const GATE_CHECK = 'software-factory/gate';
+
+/** gate: the factory's check is the only required check. reviews: GitHub's required reviews stay on. */
+export type EnforceStyle = 'gate' | 'reviews';
+export type EnforceIdentity = 'app' | 'token';
+export type MergeMethod = 'merge' | 'squash' | 'rebase';
+
+/** Phase 3: how a project enforces. Secrets are env var names only. */
+export interface EnforceSettings {
+  style: EnforceStyle;
+  identity: EnforceIdentity;
+  appIdEnv: string;
+  appKeyEnv: string;
+  tokenEnv?: string;
+  mergeMethod: MergeMethod;
+  /** CI that must be green, by the name GitHub shows. */
+  ciChecks: string[];
+}
+
+export function enforceSettings(p: Pick<ProjectConfig, 'enforce'>): EnforceSettings {
+  const e = p.enforce ?? {};
+  return {
+    style: e.style ?? 'gate',
+    identity: e.identity ?? 'app',
+    appIdEnv: e.appIdEnv ?? 'FACTORY_APP_ID',
+    appKeyEnv: e.appKeyEnv ?? 'FACTORY_APP_PRIVATE_KEY',
+    ...(e.tokenEnv ? { tokenEnv: e.tokenEnv } : {}),
+    mergeMethod: e.mergeMethod ?? 'squash',
+    ciChecks: e.ciChecks ?? [],
+  };
+}
+
+/** Env vars the chosen enforce identity needs that are not set. */
+export function enforceEnvMissing(p: Pick<ProjectConfig, 'enforce'>, env: Record<string, string | undefined>): string[] {
+  const e = enforceSettings(p);
+  const need = e.identity === 'app' ? [e.appIdEnv, e.appKeyEnv] : [e.tokenEnv ?? 'token_env'];
+  return need.filter((n) => !env[n]);
+}
+
+const DEFAULT_AGENT_IMAGE = 'software-factory-agent:1';
+
+/** The project's agent settings with defaults filled in. */
+export function agentSettings(p: Pick<ProjectConfig, 'agent'>): AgentSettings {
+  const a = p.agent ?? {};
+  const runner = a.runner ?? 'claude-code';
+  const credentialEnv = a.credentialEnv ?? (runner === 'codex' ? 'OPENAI_API_KEY' : 'CLAUDE_CODE_OAUTH_TOKEN');
+  const reviewer = a.reviewer ?? 'claude-code';
+  return {
+    runner,
+    reviewer,
+    credentialEnv,
+    reviewerCredentialEnv: a.reviewerCredentialEnv ?? (reviewer === runner ? credentialEnv : reviewer === 'codex' ? 'OPENAI_API_KEY' : 'CLAUDE_CODE_OAUTH_TOKEN'),
+    image: a.image ?? DEFAULT_AGENT_IMAGE,
+    timeoutMinutes: a.timeoutMinutes ?? 20,
+  };
+}
+
+export interface ProjectConfig {
+  id: string;
+  host: 'github';
+  repo: string; // owner/name
+  /** GitHub API base URL; change for GitHub Enterprise Server. */
+  apiUrl: string;
+  /** Env var holding a READ-ONLY token for this project (team GitHub App / CI secret). */
+  tokenEnv: string;
+  /** Env var holding the token used to post advisory results (needs pull_requests:write or checks:write). Kept separate from reads. */
+  writeTokenEnv?: string;
+  /** Where advisory verdicts go: a single updated PR comment, or a check run (GitHub App tokens only). */
+  advisoryChannel: AdvisoryChannel;
+  /** Path of the policy file inside the project's repo, read from the default branch. */
+  policyPath: string;
+  /** Optional local policy file; overrides the repo one (for trying policies before committing them). */
+  localPolicy?: string;
+  mode: GateMode;
+  /** Phase 2: let the factory plan, build and open PRs for tasks. Off by default. */
+  pipeline?: boolean;
+  /** Env var holding a token allowed to push factory/* branches and open PRs. Required with pipeline. */
+  pushTokenEnv?: string;
+  agent?: Partial<AgentSettings>;
+  linear?: LinearSettings;
+  /** Phase 3: used when mode is enforce (and to keep posting the check while branch rules require it). */
+  enforce?: Partial<EnforceSettings>;
+}
+
+export interface FactoryConfig {
+  home: string; // directory holding factory.yml, ledger.db and workspaces/
+  deployment: Deployment;
+  projects: ProjectConfig[];
+}
+
+const CONFIG_FILE = 'factory.yml';
+const ID_RE = /^[a-z0-9][a-z0-9-_]{0,62}$/;
+const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const ENV_RE = /^[A-Z_][A-Z0-9_]*$/;
+
+export function factoryHome(): string {
+  return path.resolve(process.env.FACTORY_HOME ?? '.factory');
+}
+
+export function loadConfig(home = factoryHome()): FactoryConfig {
+  const file = path.join(home, CONFIG_FILE);
+  const raw = fs.existsSync(file) ? (YAML.parse(fs.readFileSync(file, 'utf8')) ?? {}) : {};
+  const deployment = (process.env.FACTORY_DEPLOYMENT ?? raw.deployment ?? 'individual') as Deployment;
+  if (deployment !== 'individual' && deployment !== 'team') throw new Error(`deployment must be individual or team, got "${deployment}"`);
+  const projects: ProjectConfig[] = (raw.projects ?? []).map((p: any) => normalizeProject(p));
+  return { home, deployment, projects };
+}
+
+export function saveConfig(cfg: FactoryConfig): void {
+  fs.mkdirSync(cfg.home, { recursive: true });
+  const body = {
+    deployment: cfg.deployment,
+    projects: cfg.projects.map((p) => ({
+      id: p.id,
+      host: p.host,
+      repo: p.repo,
+      api_url: p.apiUrl,
+      token_env: p.tokenEnv,
+      ...(p.writeTokenEnv ? { write_token_env: p.writeTokenEnv } : {}),
+      advisory_channel: p.advisoryChannel,
+      policy_path: p.policyPath,
+      ...(p.localPolicy ? { local_policy: p.localPolicy } : {}),
+      mode: p.mode,
+      ...(p.pipeline ? { pipeline: 'on' } : {}),
+      ...(p.pushTokenEnv ? { push_token_env: p.pushTokenEnv } : {}),
+      ...(p.agent && Object.keys(p.agent).length
+        ? {
+            agent: {
+              ...(p.agent.runner ? { runner: p.agent.runner } : {}),
+              ...(p.agent.reviewer ? { reviewer: p.agent.reviewer } : {}),
+              ...(p.agent.credentialEnv ? { credential_env: p.agent.credentialEnv } : {}),
+              ...(p.agent.reviewerCredentialEnv ? { reviewer_credential_env: p.agent.reviewerCredentialEnv } : {}),
+              ...(p.agent.image ? { image: p.agent.image } : {}),
+              ...(p.agent.timeoutMinutes ? { timeout_minutes: p.agent.timeoutMinutes } : {}),
+            },
+          }
+        : {}),
+      ...(p.linear
+        ? {
+            linear: {
+              api_key_env: p.linear.apiKeyEnv,
+              team: p.linear.team,
+              label: p.linear.label,
+              states: Object.fromEntries(Object.entries(p.linear.states).filter(([k, v]) => DEFAULT_LINEAR_STATES[k as TaskState] !== v)),
+            },
+          }
+        : {}),
+      ...(p.enforce && Object.keys(p.enforce).length
+        ? {
+            enforce: {
+              ...(p.enforce.style ? { style: p.enforce.style } : {}),
+              ...(p.enforce.identity ? { identity: p.enforce.identity } : {}),
+              ...(p.enforce.appIdEnv ? { app_id_env: p.enforce.appIdEnv } : {}),
+              ...(p.enforce.appKeyEnv ? { app_key_env: p.enforce.appKeyEnv } : {}),
+              ...(p.enforce.tokenEnv ? { token_env: p.enforce.tokenEnv } : {}),
+              ...(p.enforce.mergeMethod ? { merge_method: p.enforce.mergeMethod } : {}),
+              ...(p.enforce.ciChecks?.length ? { ci_checks: p.enforce.ciChecks } : {}),
+            },
+          }
+        : {}),
+    })),
+  };
+  fs.writeFileSync(
+    path.join(cfg.home, CONFIG_FILE),
+    '# Software factory configuration. No secrets here: tokens are referenced by env var name.\n' +
+      '# deployment: individual (one machine, SQLite) | team (shared Postgres service)\n' +
+      YAML.stringify(body),
+  );
+}
+
+function normalizeProject(p: any): ProjectConfig {
+  const proj: ProjectConfig = {
+    id: String(p.id ?? ''),
+    host: p.host ?? 'github',
+    repo: String(p.repo ?? ''),
+    apiUrl: p.api_url ?? 'https://api.github.com',
+    tokenEnv: p.token_env ?? 'GITHUB_TOKEN',
+    writeTokenEnv: p.write_token_env,
+    advisoryChannel: p.advisory_channel ?? 'comment',
+    policyPath: p.policy_path ?? '.factory/policy.yml',
+    localPolicy: p.local_policy,
+    mode: p.mode ?? 'observe',
+    pipeline: p.pipeline === true || p.pipeline === 'on',
+    pushTokenEnv: p.push_token_env,
+    agent: p.agent
+      ? {
+          runner: p.agent.runner,
+          reviewer: p.agent.reviewer,
+          credentialEnv: p.agent.credential_env,
+          reviewerCredentialEnv: p.agent.reviewer_credential_env,
+          image: p.agent.image,
+          timeoutMinutes: p.agent.timeout_minutes === undefined ? undefined : Number(p.agent.timeout_minutes),
+        }
+      : undefined,
+    linear: p.linear
+      ? {
+          apiKeyEnv: String(p.linear.api_key_env ?? 'LINEAR_API_KEY'),
+          team: String(p.linear.team ?? ''),
+          label: String(p.linear.label ?? 'factory'),
+          states: { ...DEFAULT_LINEAR_STATES, ...(p.linear.states ?? {}) },
+        }
+      : undefined,
+    enforce: p.enforce
+      ? {
+          style: p.enforce.style,
+          identity: p.enforce.identity,
+          appIdEnv: p.enforce.app_id_env,
+          appKeyEnv: p.enforce.app_key_env,
+          tokenEnv: p.enforce.token_env,
+          mergeMethod: p.enforce.merge_method,
+          ciChecks: p.enforce.ci_checks === undefined ? undefined : [].concat(p.enforce.ci_checks).map(String),
+        }
+      : undefined,
+  };
+  if (proj.enforce) for (const k of Object.keys(proj.enforce) as (keyof EnforceSettings)[]) if (proj.enforce[k] === undefined) delete proj.enforce[k];
+  if (proj.agent) for (const k of Object.keys(proj.agent) as (keyof AgentSettings)[]) if (proj.agent[k] === undefined) delete proj.agent[k];
+  validateProject(proj);
+  return proj;
+}
+
+export function validateProject(p: ProjectConfig): void {
+  if (!ID_RE.test(p.id)) throw new Error(`invalid project id "${p.id}" (lowercase letters, digits, - and _)`);
+  if (p.host !== 'github') throw new Error(`project ${p.id}: unsupported host "${p.host}" (only github for now)`);
+  if (!REPO_RE.test(p.repo)) throw new Error(`project ${p.id}: repo must look like owner/name, got "${p.repo}"`);
+  if (!ENV_RE.test(p.tokenEnv)) throw new Error(`project ${p.id}: token_env must be an env var name, got "${p.tokenEnv}"`);
+  if (p.writeTokenEnv && !ENV_RE.test(p.writeTokenEnv)) throw new Error(`project ${p.id}: write_token_env must be an env var name`);
+  if (!/^https?:\/\//.test(p.apiUrl)) throw new Error(`project ${p.id}: api_url must be an http(s) URL`);
+  if (!['comment', 'check_run'].includes(p.advisoryChannel)) throw new Error(`project ${p.id}: advisory_channel must be comment|check_run`);
+  if (!['observe', 'advisory', 'enforce'].includes(p.mode)) throw new Error(`project ${p.id}: invalid mode "${p.mode}"`);
+  if (p.enforce) {
+    const e = p.enforce;
+    if (e.style && !['gate', 'reviews'].includes(e.style)) throw new Error(`project ${p.id}: enforce.style must be gate|reviews`);
+    if (e.identity && !['app', 'token'].includes(e.identity)) throw new Error(`project ${p.id}: enforce.identity must be app|token`);
+    if (e.mergeMethod && !['merge', 'squash', 'rebase'].includes(e.mergeMethod)) throw new Error(`project ${p.id}: enforce.merge_method must be merge|squash|rebase`);
+    for (const v of [e.appIdEnv, e.appKeyEnv, e.tokenEnv]) if (v && !ENV_RE.test(v)) throw new Error(`project ${p.id}: enforce credentials must be env var names, got "${v.slice(0, 12)}…"`);
+    if (e.identity === 'token' && !e.tokenEnv) throw new Error(`project ${p.id}: enforce.identity token needs enforce.token_env`);
+    if (e.ciChecks && !e.ciChecks.every((c) => typeof c === 'string' && c.trim())) throw new Error(`project ${p.id}: enforce.ci_checks must be check names`);
+  }
+  if (p.pipeline && !p.pushTokenEnv) {
+    throw new Error(`project ${p.id}: pipeline: on needs push_token_env (a token allowed to push factory/* branches and open PRs)`);
+  }
+  if (p.pushTokenEnv && !ENV_RE.test(p.pushTokenEnv)) throw new Error(`project ${p.id}: push_token_env must be an env var name`);
+  if (p.agent) {
+    for (const k of ['runner', 'reviewer'] as const) {
+      const v = p.agent[k];
+      if (v && v !== 'claude-code' && v !== 'codex') throw new Error(`project ${p.id}: agent.${k} must be claude-code|codex`);
+    }
+    for (const k of ['credentialEnv', 'reviewerCredentialEnv'] as const) {
+      const v = p.agent[k];
+      if (v && !ENV_RE.test(v)) throw new Error(`project ${p.id}: agent credential must be an env var name`);
+    }
+    if (p.agent.timeoutMinutes !== undefined && !(p.agent.timeoutMinutes > 0)) throw new Error(`project ${p.id}: agent.timeout_minutes must be positive`);
+  }
+  if (p.linear) {
+    if (!p.linear.team) throw new Error(`project ${p.id}: linear.team is required (the Linear team key)`);
+    if (!ENV_RE.test(p.linear.apiKeyEnv)) throw new Error(`project ${p.id}: linear.api_key_env must be an env var name`);
+    for (const k of Object.keys(p.linear.states)) if (!TASK_STATES.includes(k as TaskState)) throw new Error(`project ${p.id}: linear.states has unknown state "${k}"`);
+  }
+  if (p.mode === 'advisory' && !p.writeTokenEnv) {
+    throw new Error(`project ${p.id}: advisory mode needs write_token_env (a separate token allowed to comment / create check runs)`);
+  }
+}
+
+export function getProject(cfg: FactoryConfig, id: string): ProjectConfig {
+  const p = cfg.projects.find((x) => x.id === id);
+  if (!p) throw new Error(`unknown project "${id}". Registered: ${cfg.projects.map((x) => x.id).join(', ') || '(none)'}`);
+  return p;
+}
+
+/** Per-project scratch directory (future: checkouts, agent sandboxes, artifacts). */
+export function projectWorkspace(cfg: FactoryConfig, id: string): string {
+  const dir = path.join(cfg.home, 'workspaces', id);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+export interface ServeSettings {
+  host: string;
+  port: number;
+  pollSeconds: number; // 0 disables polling
+  dashboardPassword?: string;
+  webhookSecret?: string;
+}
+
+/** Checks a deployment is safe to start; returns problems (empty = ok). */
+export function checkDeployment(cfg: FactoryConfig, s: ServeSettings, dbKind: 'sqlite' | 'postgres'): string[] {
+  const problems: string[] = [];
+  const loopback = ['127.0.0.1', 'localhost', '::1'].includes(s.host);
+  if (cfg.deployment === 'team') {
+    if (dbKind !== 'postgres') problems.push('team deployment needs a shared Postgres database: set FACTORY_DATABASE_URL');
+    if (!s.dashboardPassword) problems.push('team deployment needs FACTORY_DASHBOARD_PASSWORD (dashboard login)');
+    if (!s.webhookSecret) problems.push('team deployment needs FACTORY_WEBHOOK_SECRET (GitHub webhook signature)');
+    const piped = cfg.projects.filter((p) => p.pipeline).map((p) => p.id);
+    if (piped.length) problems.push(`the task pipeline runs in individual deployments only for now; turn pipeline off for: ${piped.join(', ')}`);
+  } else if (!loopback && !s.dashboardPassword) {
+    problems.push(`individual deployment listening on ${s.host} (not loopback) needs FACTORY_DASHBOARD_PASSWORD`);
+  }
+  return problems;
+}

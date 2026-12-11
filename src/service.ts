@@ -1,0 +1,346 @@
+// The factory service: a durable job queue worked by a small pool, fed by
+// GitHub webhooks and/or a poller. Same code for individual and team
+// deployments; only the database and the front door differ.
+
+import { classifierFromEnv, type Classifier } from './classifiers/llm.ts';
+import { GATE_CHECK, type FactoryConfig, type ProjectConfig } from './config.ts';
+import { Enforcer } from './enforce/enforcer.ts';
+import { EnforceState } from './enforce/state.ts';
+import { enforceClientFor, type EnforceClient } from './hosts/github-enforce.ts';
+import { loadPolicy, runGate, type GateDecision } from './gate.ts';
+import { GitHubHost } from './hosts/github.ts';
+import type { GitHost, PullRequestSummary } from './hosts/host.ts';
+import type { Job, Ledger, Outcome } from './ledger.ts';
+import type { Policy } from './policy.ts';
+import { syncOne } from './outcomes.ts';
+import { GitHubReporter, reportDecision } from './reporter.ts';
+import { AUTOMATIC_STATES } from './tasks/types.ts';
+import { createTaskSystem, type TaskSystem } from './tasks/wiring.ts';
+
+export interface ServiceDeps {
+  /** Builds the read-only host for a project (overridable in tests). */
+  hostFor?: (p: ProjectConfig) => GitHost;
+  /** Builds the write-capable reporter for a project, or null if no write token. */
+  reporterFor?: (p: ProjectConfig) => Pick<GitHubReporter, 'upsertComment' | 'createCheckRun'> | null;
+  classifier?: (model?: string) => Classifier | null;
+  log?: (msg: string) => void;
+  dashboardUrl?: string;
+  /** Phase 2 task system; built automatically when any project has pipeline on. */
+  tasks?: TaskSystem | null;
+  /** Phase 3: the write client for enforce mode (overridable in tests). */
+  enforceClientFor?: (p: ProjectConfig) => EnforceClient;
+}
+
+/** Re-post a pending check before GitHub would mark it stale (14 days); the enforcer re-posts after 7. */
+const CHECK_REFRESH_POLL_MS = 6 * 24 * 3600_000;
+
+export interface PollStatus {
+  at: string;
+  ok: boolean;
+  error?: string;
+  openPrs?: number;
+}
+
+export interface ActivityEntry {
+  ts: string;
+  project: string;
+  pr: number;
+  message: string;
+}
+
+/** When CI is still running, check again after this long (webhooks usually arrive first). */
+export const PENDING_RECHECK_MS = 2 * 60_000;
+
+export class FactoryService {
+  readonly cfg: FactoryConfig;
+  readonly ledger: Ledger;
+  private deps: Required<Omit<ServiceDeps, 'dashboardUrl' | 'tasks' | 'enforceClientFor'>> & { dashboardUrl?: string };
+  /** Phase 3: null when no project uses enforce mode or enforce settings. */
+  readonly enforce: { state: EnforceState; enforcer: Enforcer } | null;
+  /** Phase 2: null when no project has the pipeline turned on. */
+  readonly tasks: TaskSystem | null;
+  private timers: NodeJS.Timeout[] = [];
+  private running = 0;
+  private stopped = false;
+  readonly activity: ActivityEntry[] = [];
+  lastPoll: string | null = null;
+  /** Result of the latest poll per project, so the dashboard can show a failure instead of a stale "ok". */
+  readonly pollStatus = new Map<string, PollStatus>();
+
+  constructor(cfg: FactoryConfig, ledger: Ledger, deps: ServiceDeps = {}) {
+    this.cfg = cfg;
+    this.ledger = ledger;
+    this.deps = {
+      hostFor: deps.hostFor ?? defaultHost,
+      reporterFor: deps.reporterFor ?? defaultReporter,
+      classifier: deps.classifier ?? classifierFromEnv,
+      log: deps.log ?? ((m) => console.log(m)),
+      dashboardUrl: deps.dashboardUrl,
+    };
+    this.tasks =
+      deps.tasks !== undefined
+        ? deps.tasks
+        : cfg.projects.some((p) => p.pipeline)
+          ? createTaskSystem(cfg, ledger, { hostFor: this.deps.hostFor, log: this.deps.log })
+          : null;
+    const enforceUsed = Boolean(deps.enforceClientFor) || cfg.projects.some((p) => p.mode === 'enforce' || p.enforce);
+    if (enforceUsed) {
+      const state = new EnforceState(ledger);
+      const clientFor = deps.enforceClientFor ?? ((p: ProjectConfig) => enforceClientFor(p));
+      this.enforce = { state, enforcer: new Enforcer({ ledger, state, clientFor, log: this.deps.log, dashboardUrl: deps.dashboardUrl }) };
+    } else this.enforce = null;
+    this.enforceClient = deps.enforceClientFor ?? ((p: ProjectConfig) => enforceClientFor(p));
+    this.enforceEverywhere = Boolean(deps.enforceClientFor);
+  }
+
+  private enforceClient: (p: ProjectConfig) => EnforceClient;
+
+  /** The read client for a project (the dashboard uses it for enforce views). */
+  hostOf(p: ProjectConfig): GitHost {
+    return this.deps.hostFor(p);
+  }
+  /** A client given in deps (tests) applies to every project, including ones without enforce settings. */
+  private enforceEverywhere = false;
+
+  project(id: string): ProjectConfig | undefined {
+    return this.cfg.projects.find((p) => p.id === id);
+  }
+
+  private note(project: string, pr: number, message: string): void {
+    this.activity.unshift({ ts: new Date().toISOString(), project, pr, message });
+    this.activity.length = Math.min(this.activity.length, 200);
+    this.deps.log(`[${project} #${pr}] ${message}`);
+  }
+
+  /** Judges one PR now, records it, and posts advisory output if enabled. */
+  async judge(project: ProjectConfig, pr: number): Promise<GateDecision> {
+    const host = this.deps.hostFor(project);
+    const loaded = await loadPolicy(project, host);
+    const classifier = loaded.policy.llm.enabled ? this.deps.classifier(loaded.policy.llm.model) : null;
+    const d = await runGate({ project, host, prNumber: pr, loaded, classifier });
+    const recorded = await this.ledger.recordDecision(d);
+    this.note(project.id, pr, `${recorded ? 'judged' : 'unchanged'}: ${d.verdict} (${d.finalTier}) @ ${d.headSha.slice(0, 8)}`);
+
+    if (project.mode === 'advisory') {
+      const reporter = this.deps.reporterFor(project);
+      if (!reporter) this.note(project.id, pr, `advisory skipped: ${project.writeTokenEnv} not set`);
+      else {
+        const r = await reportDecision({ project, decision: d, ledger: this.ledger, reporter, dashboardUrl: this.deps.dashboardUrl });
+        if (r === 'posted') this.note(project.id, pr, `advisory ${project.advisoryChannel} posted`);
+      }
+    }
+    if (this.enforce && (project.mode === 'enforce' || project.enforce || this.enforceEverywhere)) await this.enforceDecision(project, host, loaded.policy, d);
+    if (d.verdict === 'pending') await this.ledger.enqueue(project.id, pr, 'gate', 'recheck: CI pending', PENDING_RECHECK_MS);
+    return d;
+  }
+
+  /**
+   * Phase 3: posts the required check and acts on it. A project that left enforce keeps getting an
+   * approval-only check while its branch rules still require it, so PRs are not stuck.
+   */
+  private async enforceDecision(project: ProjectConfig, host: GitHost, policy: Policy, d: GateDecision): Promise<void> {
+    const { enforcer } = this.enforce!;
+    try {
+      const defaultBranch = await host.getDefaultBranch();
+      if (project.mode !== 'enforce') {
+        const { rules } = await enforcer.rules(project, defaultBranch);
+        if (!rules.requiredChecks.some((c) => c.context === GATE_CHECK)) return;
+      }
+      const r = await enforcer.act(project, d, { policy, defaultBranch });
+      this.note(project.id, d.prNumber, `check ${r.state}: ${r.title}`);
+      if (r.state === 'pending' && r.title.startsWith('waiting for CI')) await this.ledger.enqueue(project.id, d.prNumber, 'gate', 'recheck: listed CI pending', PENDING_RECHECK_MS);
+    } catch (e) {
+      if (project.mode === 'enforce') throw e;
+      this.note(project.id, d.prNumber, `approval-only check skipped: ${(e as Error).message}`);
+    }
+  }
+
+  /** Phase 3: sends a tier back to needing a person when a PR the factory merged alone is reverted or objected to. */
+  private async watchAutoMerged(project: ProjectConfig, host: GitHost, o: Outcome): Promise<void> {
+    const st = this.enforce?.state;
+    if (!st || o.state !== 'merged' || !(await st.autoMerged(project.id)).has(o.prNumber)) return;
+    let why: string | null = o.reverted ? `PR #${o.prNumber} was reverted${o.revertPr ? ` by #${o.revertPr}` : ''}` : null;
+    if (!why && o.mergedAt) {
+      const late = (await host.getReviews(o.prNumber)).find((r) => r.state === 'CHANGES_REQUESTED' && r.submittedAt > o.mergedAt!);
+      if (late) why = `${late.user} requested changes on PR #${o.prNumber} after it was merged`;
+    }
+    if (!why) return;
+    const tier = (await this.ledger.decisionHistory(project.id, o.prNumber)).at(-1)?.finalTier;
+    if (!tier || !(await st.dropBack(project.id, tier, why, o.prNumber))) return;
+    this.note(project.id, o.prNumber, `drop-back: ${tier} tier needs a person again (${why})`);
+    try {
+      await this.enforceClient(project).comment(
+        o.prNumber,
+        `The software factory merged this PR without a person (${tier} risk, tier switched on). ${why}, so the ${tier} tier of ${project.id} needs a person again. ` +
+          `A person can switch it back on once it graduates again: \`factory enforce ${project.id} --auto ${tier}\`.`,
+      );
+    } catch (e) {
+      this.note(project.id, o.prNumber, `drop-back comment failed: ${(e as Error).message}`);
+    }
+  }
+
+  async runJob(job: Job): Promise<void> {
+    const project = this.project(job.project);
+    if (!project) throw new Error(`project ${job.project} is no longer configured`);
+    if (job.kind === 'gate') await this.judge(project, job.prNumber);
+    else if (job.kind === 'task') {
+      if (!this.tasks) throw new Error('the task pipeline is not enabled');
+      await this.tasks.pipeline.advance(job.prNumber);
+    } else if (job.kind === 'linear') {
+      const sync = this.tasks?.linearFor(project);
+      if (!sync) throw new Error(`Linear is not configured for ${project.id} (or its API key env var is not set)`);
+      const r = await sync.pull();
+      for (const id of r.touched) await this.ledger.enqueue(project.id, id, 'task', 'linear: changed');
+      if (r.created || r.commands) this.note(project.id, 0, `Linear: ${r.created} new task(s), ${r.commands} command(s)`);
+    } else if (job.kind === 'enforce') {
+      if (!this.enforce) throw new Error('enforce mode is not set up');
+      const host = this.deps.hostFor(project);
+      if (job.reason.startsWith('group:')) {
+        const sha = job.reason.slice('group:'.length);
+        const defaultBranch = await host.getDefaultBranch();
+        const entries = await this.enforceClient(project).queueEntries(defaultBranch);
+        const i = entries.findIndex((e) => e.groupSha === sha);
+        // Never judge a group by one PR: if GitHub's queue listing lags the webhook, fail and retry.
+        if (i < 0) throw new Error(`merge group ${sha.slice(0, 8)} is not in the merge queue (yet); will retry`);
+        const r = await this.enforce.enforcer.group(project, sha, entries.slice(0, i + 1), defaultBranch);
+        if (r.state === 'pending') await this.ledger.enqueue(project.id, job.prNumber, 'enforce', job.reason, PENDING_RECHECK_MS);
+        else await this.enforce.state.setCursor(`enforce:group:${project.id}:${sha}`, r.state);
+        this.note(project.id, job.prNumber, `merge group ${sha.slice(0, 8)}: ${r.state}`);
+      } else {
+        const touched = await this.enforce.enforcer.sweep(project);
+        if (touched.length) this.note(project.id, 0, `kill switch: disarmed ${touched.map((n) => `#${n}`).join(', ')}`);
+        for (const pr of await host.listPullRequests('open', 100)) await this.ledger.enqueue(project.id, pr.number, 'gate', 'enforce: re-post after a change');
+      }
+    } else {
+      const host = this.deps.hostFor(project);
+      const facts = await host.getPullRequest(job.prNumber);
+      const merged = await host.listPullRequests('merged', 100);
+      const o = await syncOne(project.id, host, this.ledger, { number: job.prNumber, title: facts.title }, merged);
+      await this.watchAutoMerged(project, host, o);
+      this.note(project.id, job.prNumber, `outcome: ${o.state}${o.changesRequested ? `, ${o.changesRequested} change request(s)` : ''}${o.reverted ? ', reverted' : ''}`);
+    }
+  }
+
+  /** Claims and runs queued jobs until the queue is empty or `concurrency` are in flight. */
+  async drain(concurrency = 2): Promise<void> {
+    while (!this.stopped && this.running < concurrency) {
+      const job = await this.ledger.claimNext();
+      if (!job) return;
+      this.running++;
+      void this.runJob(job)
+        .then(() => this.ledger.completeJob(job.id))
+        .catch(async (e) => {
+          this.note(job.project, job.prNumber, `job ${job.kind} failed (attempt ${job.attempts}): ${(e as Error).message}`);
+          await this.ledger.failJob(job, (e as Error).message);
+        })
+        .finally(() => {
+          this.running--;
+          if (!this.stopped) void this.drain(concurrency);
+        });
+    }
+  }
+
+  /**
+   * Cheap change detection: queues an open PR only when its head commit changed,
+   * it is still waiting on CI, or the project's policy changed. Also queues
+   * outcome sync for judged PRs that merged since we last looked.
+   */
+  async poll(ids?: string[]): Promise<void> {
+    for (const project of this.cfg.projects.filter((p) => !ids || ids.includes(p.id))) {
+      try {
+        const host = this.deps.hostFor(project);
+        const latest = await this.ledger.latestDecisions(project.id);
+        const byPr = new Map(latest.map((d) => [d.prNumber, d]));
+        const policyHash = (await loadPolicy(project, host)).hash;
+        const openPrs = await host.listPullRequests('open', 100);
+        for (const pr of openPrs) {
+          const last = byPr.get(pr.number);
+          const why = !last
+            ? 'poll: new PR'
+            : pr.headSha && last.headSha !== pr.headSha
+              ? 'poll: new commit'
+              : last.policyHash !== policyHash
+                ? 'poll: policy changed'
+                : last.verdict === 'pending'
+                  ? 'poll: CI was pending'
+                  : project.mode === 'advisory' && (await this.ledger.getReport(project.id, pr.number, project.advisoryChannel))?.headSha !== last.headSha
+                    ? 'poll: advisory not posted'
+                    : null;
+          if (why) await this.ledger.enqueue(project.id, pr.number, 'gate', why);
+        }
+        const judged = new Set(latest.map((d) => d.prNumber));
+        const outcomes = await this.ledger.outcomes(project.id);
+        const auto = this.enforce ? await this.enforce.state.autoMerged(project.id) : new Set<number>();
+        for (const pr of await host.listPullRequests('merged', 30)) {
+          const known = outcomes.get(`${project.id}#${pr.number}`);
+          if (judged.has(pr.number) && known?.state !== 'merged') await this.ledger.enqueue(project.id, pr.number, 'outcome', 'poll: merged');
+          // PRs the factory merged alone are watched for reverts and late objections.
+          else if (auto.has(pr.number)) await this.ledger.enqueue(project.id, pr.number, 'outcome', 'poll: watch auto-merged');
+        }
+        if (this.enforce && project.mode === 'enforce') await this.pollEnforce(project, host, openPrs);
+        if (project.pipeline && this.tasks) {
+          if (project.linear) await this.ledger.enqueue(project.id, 0, 'linear', 'poll: Linear');
+          await this.tasks.pipeline.reconcile(project.id, await this.ledger.outcomes(project.id));
+          // Resume tasks that were mid-step when the service stopped (the queue drops duplicates).
+          for (const t of await this.tasks.store.list(project.id)) {
+            if (AUTOMATIC_STATES.includes(t.state)) await this.ledger.enqueue(project.id, t.id, 'task', 'poll: resume');
+          }
+        }
+        this.pollStatus.set(project.id, { at: new Date().toISOString(), ok: true, openPrs: openPrs.length });
+      } catch (e) {
+        const error = (e as Error).message;
+        this.pollStatus.set(project.id, { at: new Date().toISOString(), ok: false, error });
+        this.deps.log(`[${project.id}] poll failed: ${error}`);
+      }
+    }
+    this.lastPoll = new Date().toISOString();
+  }
+
+  /** Phase 3 polling: kill-switch/tier changes, stale checks, and merge-queue groups. */
+  private async pollEnforce(project: ProjectConfig, host: GitHost, openPrs: PullRequestSummary[]): Promise<void> {
+    const { state, enforcer } = this.enforce!;
+    const snapshot = JSON.stringify({ kill: (await state.killed(project.id)).on, tiers: [...(await state.tiersOn(project.id))].sort() });
+    const key = `enforce:swept:${project.id}`;
+    if ((await state.cursor(key)) !== snapshot) {
+      await state.setCursor(key, snapshot);
+      await this.ledger.enqueue(project.id, 0, 'enforce', 'poll: enforcement changed');
+      for (const pr of openPrs) await this.ledger.enqueue(project.id, pr.number, 'gate', 'poll: enforcement changed');
+    }
+    for (const pr of openPrs) {
+      const r = await this.ledger.getReport(project.id, pr.number, 'enforce');
+      if (r && Date.now() - Date.parse(r.postedAt) > CHECK_REFRESH_POLL_MS) await this.ledger.enqueue(project.id, pr.number, 'gate', 'poll: refresh the check');
+      else if (!r || (pr.headSha && r.headSha !== pr.headSha)) await this.ledger.enqueue(project.id, pr.number, 'gate', 'poll: check not posted');
+    }
+    const defaultBranch = await host.getDefaultBranch();
+    if ((await enforcer.rules(project, defaultBranch)).rules.mergeQueue) {
+      for (const e of await this.enforceClient(project).queueEntries(defaultBranch)) {
+        if (e.groupSha && !(await state.cursor(`enforce:group:${project.id}:${e.groupSha}`))) await this.ledger.enqueue(project.id, e.pr, 'enforce', `group:${e.groupSha}`);
+      }
+    }
+  }
+
+  start(opts: { pollSeconds: number; concurrency?: number }): void {
+    void this.ledger.requeueStale();
+    const tick = () => void this.drain(opts.concurrency ?? 2);
+    this.timers.push(setInterval(tick, 2_000));
+    if (opts.pollSeconds > 0) {
+      const doPoll = () => void this.poll().then(tick);
+      doPoll();
+      this.timers.push(setInterval(doPoll, opts.pollSeconds * 1000));
+    }
+  }
+
+  stop(): void {
+    this.stopped = true;
+    for (const t of this.timers) clearInterval(t);
+  }
+}
+
+function defaultHost(p: ProjectConfig): GitHost {
+  return new GitHubHost({ apiUrl: p.apiUrl, repo: p.repo, token: process.env[p.tokenEnv] });
+}
+
+function defaultReporter(p: ProjectConfig): GitHubReporter | null {
+  const token = p.writeTokenEnv ? process.env[p.writeTokenEnv] : undefined;
+  return token ? new GitHubReporter({ apiUrl: p.apiUrl, repo: p.repo, token }) : null;
+}

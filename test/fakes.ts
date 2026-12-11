@@ -1,0 +1,160 @@
+import type { LinearApi, LinearComment, LinearIssue } from '../src/linear/client.ts';
+
+/** In-memory Linear team for tests. */
+export class FakeLinear implements LinearApi {
+  issues = new Map<string, LinearIssue>();
+  commentsBy = new Map<string, LinearComment[]>();
+  history = new Map<string, { toState: string; actorEmail: string | null; at: string }>();
+  attachments: { issueId: string; url: string }[] = [];
+  states = ['Todo', 'Plan review', 'Approved', 'In Progress', 'In Review', 'Done', 'Canceled'];
+  /** The next N comment() calls fail, as a Linear outage would. */
+  failComments = 0;
+  private seq = 0;
+  private clock = Date.parse('2026-12-11T00:00:00Z');
+
+  tick(): string {
+    this.clock += 1000;
+    return new Date(this.clock).toISOString();
+  }
+
+  addIssue(over: Partial<LinearIssue> = {}): LinearIssue {
+    const n = ++this.seq;
+    const issue: LinearIssue = {
+      id: `iss${n}`, identifier: `ENG-${n}`, title: `Issue ${n}`, description: 'Do the thing', url: `https://linear.app/t/issue/ENG-${n}`,
+      state: 'Todo', labels: ['factory'], updatedAt: this.tick(), ...over,
+    };
+    this.issues.set(issue.id, issue);
+    return issue;
+  }
+
+  edit(id: string, patch: Partial<LinearIssue>): void {
+    Object.assign(this.issues.get(id)!, patch, { updatedAt: this.tick() });
+  }
+
+  /** A person moves the issue's status in Linear. */
+  move(id: string, state: string, actorEmail: string | null): void {
+    this.edit(id, { state });
+    this.history.set(id, { toState: state, actorEmail, at: this.tick() });
+  }
+
+  personComment(id: string, body: string, email: string | null): void {
+    const list = this.commentsBy.get(id) ?? [];
+    list.push({ id: `c${++this.seq}`, body, createdAt: this.tick(), userEmail: email, userName: email });
+    this.commentsBy.set(id, list);
+    const issue = this.issues.get(id);
+    if (issue) issue.updatedAt = this.tick();
+  }
+
+  factoryComments(id: string): LinearComment[] {
+    return (this.commentsBy.get(id) ?? []).filter((c) => c.userEmail === 'factory');
+  }
+
+  async listIssues(_team: string, label: string, since: string | null): Promise<LinearIssue[]> {
+    return [...this.issues.values()].filter((i) => i.labels.includes(label) && (!since || i.updatedAt > since)).map((i) => ({ ...i }));
+  }
+  async comments(issueId: string): Promise<LinearComment[]> {
+    return [...(this.commentsBy.get(issueId) ?? [])];
+  }
+  async teamStates(): Promise<{ id: string; name: string }[]> {
+    return this.states.map((name) => ({ id: `st:${name}`, name }));
+  }
+  async createIssue(_team: string, label: string, title: string, description: string): Promise<LinearIssue> {
+    return this.addIssue({ title, description, labels: [label] });
+  }
+  async setState(issueId: string, stateId: string): Promise<void> {
+    this.edit(issueId, { state: stateId.replace(/^st:/, '') });
+    this.history.set(issueId, { toState: stateId.replace(/^st:/, ''), actorEmail: 'factory', at: this.tick() });
+  }
+  async comment(issueId: string, body: string): Promise<string> {
+    if (this.failComments > 0) {
+      this.failComments--;
+      throw new Error('Linear 503');
+    }
+    const list = this.commentsBy.get(issueId) ?? [];
+    const id = `c${++this.seq}`;
+    list.push({ id, body, createdAt: this.tick(), userEmail: 'factory', userName: 'factory' });
+    this.commentsBy.set(issueId, list);
+    const issue = this.issues.get(issueId);
+    if (issue) issue.updatedAt = this.tick(); // Linear bumps updatedAt on any comment
+    return id;
+  }
+  async editComment(commentId: string, body: string): Promise<void> {
+    for (const list of this.commentsBy.values()) for (const c of list) if (c.id === commentId) c.body = body;
+  }
+  async attachUrl(issueId: string, url: string): Promise<void> {
+    this.attachments.push({ issueId, url });
+  }
+  async lastStateChange(issueId: string) {
+    return this.history.get(issueId) ?? null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3: a fake GitHub write client for enforce mode.
+
+import type { CheckResult, CheckRunInfo, ReviewInfo, StatusInfo } from '../src/enforce/check.ts';
+import type { BranchRules } from '../src/enforce/protection.ts';
+import type { EnforceClient, PrMergeState } from '../src/hosts/github-enforce.ts';
+
+export class FakeEnforceClient implements EnforceClient {
+  identity: 'app' | 'token' = 'app';
+  rules: BranchRules = { requiredChecks: [{ context: 'software-factory/gate', appId: 42 }], requiredReviews: 0, strict: true, mergeQueue: false, allowAutoMerge: true, readable: { classic: true } };
+  runs = new Map<string, CheckRunInfo[]>();
+  stats = new Map<string, StatusInfo[]>();
+  reviewList = new Map<number, ReviewInfo[]>();
+  writersSet = new Set(['ann', 'bob', 'sara']);
+  teams = new Map<string, string[]>();
+  files = new Map<string, string>();
+  prs = new Map<number, PrMergeState>();
+  queue: { pr: number; headSha: string; groupSha: string | null }[] = [];
+  posted: { sha: string; result: CheckResult }[] = [];
+  merges: { pr: number; sha: string; method: string }[] = [];
+  updates: number[] = [];
+  enqueued: string[] = [];
+  dequeued: string[] = [];
+  armed: { nodeId: string; method: string; oid: string }[] = [];
+  disarmed: string[] = [];
+  comments: { pr: number; body: string }[] = [];
+
+  /** A PR with green CI ("test"), open and mergeable. */
+  pr(n: number, head: string, o: Partial<PrMergeState> = {}): void {
+    this.prs.set(n, { mergeable: true, behind: false, nodeId: `PR_${n}`, fromFork: false, headSha: head, ...o });
+    this.runs.set(head, [{ name: 'test', status: 'completed', conclusion: 'success', id: 1 }]);
+  }
+
+  async login() { return 'software-factory[bot]'; }
+  async appId() { return 42; }
+  async postCheck(sha: string, result: CheckResult) { this.posted.push({ sha, result }); return String(this.posted.length); }
+  async checkRuns(sha: string) { return this.runs.get(sha) ?? []; }
+  async statuses(sha: string) { return this.stats.get(sha) ?? []; }
+  async reviews(pr: number) { return this.reviewList.get(pr) ?? []; }
+  async canWrite(login: string) { return this.writersSet.has(login.toLowerCase()); }
+  async teamMembers(org: string, team: string) {
+    const m = this.teams.get(`${org}/${team}`);
+    if (!m) throw new Error(`cannot read members of team ${org}/${team}`);
+    return m;
+  }
+  async readFile(ref: string, path: string) { return this.files.get(`${ref}:${path}`) ?? null; }
+  async branchRules() { return structuredClone(this.rules); }
+  async mergeable(pr: number) {
+    const p = this.prs.get(pr);
+    if (!p) throw new Error(`no PR ${pr}`);
+    return { ...p };
+  }
+  async merge(pr: number, sha: string, method: string) {
+    const p = this.prs.get(pr)!;
+    if (p.headSha !== sha) return { merged: false, message: 'Head branch was modified. Review and try the merge again.' };
+    this.merges.push({ pr, sha, method });
+    return { merged: true, message: 'merged' };
+  }
+  async updateBranch(pr: number) { this.updates.push(pr); return true; }
+  async enqueue(nodeId: string) { this.enqueued.push(nodeId); }
+  async dequeue(nodeId: string) { this.dequeued.push(nodeId); }
+  async enableAutoMerge(nodeId: string, method: string, oid: string) { this.armed.push({ nodeId, method, oid }); }
+  async disableAutoMerge(nodeId: string) { this.disarmed.push(nodeId); }
+  async queueEntries() { return this.queue; }
+  async comment(pr: number, body: string) { this.comments.push({ pr, body }); }
+  /** "from>head" pairs whose head is a clean merge of the default branch into from. */
+  baseOnly = new Set<string>();
+  async baseOnlyUpdate(from: string, head: string) { return this.baseOnly.has(`${from}>${head}`); }
+}

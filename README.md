@@ -1,0 +1,277 @@
+# Software Factory: merge gate, decision ledger, service and dashboard
+
+A team tool for safely removing the human-review bottleneck on AI (and human) pull requests.
+Phase 0 runs in **observe mode**: it judges every PR against a written policy and records what it
+*would* do, while people keep merging as usual. When the record proves a tier is safe, the team
+decides to enforce it.
+
+> Agents propose, deterministic code decides. The policy lives in each repo, is read from the
+> default branch only, and can only be loosened by a human-reviewed change.
+
+## What it does
+
+```
+PR ──► facts (GitHub API, no LLM) ──► policy from default branch ──► rules + size limits + tripwires
+                                                                             │
+                              optional LLM classifier (can only RAISE risk) ◄┘
+                                                                             │
+                     verdict, bound to head SHA + policy hash ──► ledger (hash-chained events)
+                                                                             │
+                     sync: what humans actually did (merged? changes requested? reverted?)
+                                                                             │
+                     report: per-tier calibration + graduation check (≥30 settled, 0 reverts, ≤1.5% objections)
+```
+
+Verdicts: `would_auto_merge` · `needs_human` · `blocked` (CI failing) · `pending` (CI running) · `not_ready` (draft/closed).
+
+## Multiple projects, isolated
+
+One factory serves many repos. Each project has its own repo, token, policy, mode, ledger rows and
+workspace folder (`workspaces/<id>/`). Projects never share state.
+
+```bash
+factory project add web --repo acme/web --token-env WEB_GITHUB_TOKEN
+factory project add api --repo acme/api --token-env API_GITHUB_TOKEN
+factory project list
+```
+
+`factory.yml` is plain YAML with no secrets or machine paths in it — commit it to a team "factory" repo.
+
+## Setup for a team
+
+1. **Install** (Node ≥ 24; runs TypeScript directly, no build step):
+   ```bash
+   npm install && npm link        # provides the `factory` command
+   ```
+2. **Credentials — never personal logins.**
+   - GitHub: create a team **GitHub App** (or fine-grained token owned by a service account) with
+     **read-only** permissions: Contents, Pull requests, Checks, Commit statuses, Metadata. Put its
+     token in the env var named by each project's `token_env` (CI secret, vault, etc.).
+     GitHub Enterprise Server: `--api-url https://ghe.example.com/api/v3`.
+   - LLM classifier (optional): a team/service key in `FACTORY_ANTHROPIC_API_KEY`
+     (or `ANTHROPIC_API_KEY`; `ANTHROPIC_BASE_URL` for a gateway).
+3. **Policy per repo:** copy [`examples/policy.yml`](examples/policy.yml) to `.factory/policy.yml` in each repo,
+   adapt paths to that codebase, and merge it via normal review. Validate with
+   `factory policy check .factory/policy.yml`. To try a policy before committing it, register the
+   project with `--local-policy ./draft-policy.yml`.
+4. **Run it** on a schedule (cron, CI job, or a small shared server):
+   ```bash
+   factory scan web --state open        # judge open PRs (re-judges only new SHAs / policy versions)
+   factory sync web                     # record outcomes for judged PRs
+   factory report                       # calibration across all projects
+   factory ledger verify                # tamper check
+   ```
+   Check local branches before opening a PR (developers and agents):
+   `factory check ../my-repo feature/x --base main` — uses the base branch's policy, assumes CI green, records nothing.
+
+   Backtest a policy on history first: `factory scan web --state merged --limit 200 && factory sync web && factory report web`.
+
+`FACTORY_HOME` (default `./.factory`) holds `factory.yml`, `ledger.db` and `workspaces/`.
+`FACTORY_DB` can point the ledger elsewhere. All commands accept `--json`.
+
+## Two ways to run it: individual and team
+
+The same code runs both ways. Pick one per factory home with `factory init --deployment individual|team`
+(or `FACTORY_DEPLOYMENT`).
+
+| | Individual (each developer's machine) | Team (one shared service) |
+|---|---|---|
+| Database | SQLite file in `$FACTORY_HOME` (zero setup) | Postgres via `FACTORY_DATABASE_URL` (required) |
+| Triggers | Polling (default every 60s); webhooks optional | GitHub webhooks + polling fallback (default 300s) |
+| Dashboard | `http://127.0.0.1:4600`, no login, localhost only | Login with `FACTORY_DASHBOARD_PASSWORD` (required) |
+| Webhook secret | optional | `FACTORY_WEBHOOK_SECRET` (required) |
+| Typical mode | `observe` (private; nothing posted) | `advisory` (verdict posted on PRs for everyone) |
+| Replicas | one | several can share the database: the job queue and hash chain use Postgres advisory locks |
+
+`factory serve` refuses to start a team deployment that is missing any requirement, and refuses an
+individual one that listens beyond localhost without a password.
+
+```bash
+# Individual
+factory init --deployment individual
+factory project add web --repo acme/web --token-env WEB_GITHUB_TOKEN
+WEB_GITHUB_TOKEN=... factory serve            # http://127.0.0.1:4600
+
+# Team (e.g. a small VM or container behind HTTPS)
+factory init --deployment team
+factory project add web --repo acme/web --token-env WEB_GITHUB_TOKEN \
+  --mode advisory --write-token-env WEB_FACTORY_WRITE_TOKEN --advisory-channel comment
+FACTORY_DATABASE_URL=postgres://... FACTORY_DASHBOARD_PASSWORD=... FACTORY_WEBHOOK_SECRET=... \
+FACTORY_PUBLIC_URL=https://factory.acme.dev WEB_GITHUB_TOKEN=... WEB_FACTORY_WRITE_TOKEN=... factory serve
+```
+
+GitHub webhook (repo or org settings, or your GitHub App): payload URL `https://<host>/webhook/github`,
+content type `application/json`, the same secret, events: *Pull requests, Pull request reviews,
+Check suites, Statuses, Pushes*.
+
+### Modes per project
+
+- `observe`: judge and record only. Writes nothing to GitHub.
+- `advisory`: also posts the verdict on the PR, either as one comment edited in place
+  (`comment`) or as a **neutral** check run (`check_run`, needs a GitHub App token). It never blocks
+  or merges. It uses a **separate** write token (`write_token_env`) so reads and writes stay apart.
+  It posts only when the commit or the verdict changes.
+- `enforce`: posts a required check, `software-factory/gate`, and merges what passes it, for the
+  risk tiers a person has switched on after they graduate. See [Phase 3](#phase-3-enforce).
+
+### How the service works
+
+```
+GitHub webhook ─┐                        ┌─> gate (rules → content tripwires → optional AI) ─> ledger
+poller ─────────┼─> durable job queue ───┤
+dashboard ──────┘   (dedup, retry with   └─> outcome sync (merged / reviews / reverts) ─────> ledger
+"Re-check"           backoff, survives                         │
+                     restarts)                                  └─> advisory comment / check run
+```
+
+- **The webhook only queues.** It never runs the gate inline, so slow GitHub or AI calls can't time out deliveries.
+- **The poller is cheap.** It queues a PR only when it is new, has a new commit, the policy changed, or CI was pending.
+- **CI pending is rechecked.** When CI is pending the PR is rechecked after 2 minutes, though a check-suite webhook usually arrives first.
+- **A policy change re-judges.** A push that changes the policy file on the default branch re-judges every open PR.
+
+### Dashboard
+
+- **Projects:** per project, the open PRs by verdict, plus a progress bar towards graduation for each tier.
+- **Project:** the PR table with a filter by verdict, the reason for each verdict, the outcome (approvals, change requests, reverts), the calibration numbers, and a re-check button for each PR.
+- **PR:** the verdict, tier, reasons, tripwires, the AI classifier's view, the changed files, the outcome, what was posted to GitHub, and the decision history across commits and policy versions.
+- **Activity:** whether the ledger is intact (hash chain re-verified), the ledger events, and the job queue with its errors.
+- **JSON API:** `/api/projects`, `/api/projects/<id>/decisions`, `/api/projects/<id>/report`, `/healthz`.
+
+### Dashboard security
+
+- **No password means localhost only.** Without a password the dashboard answers only to localhost Host headers, which blocks DNS rebinding.
+- **Sessions are signed cookies** (HttpOnly, SameSite=Strict, and Secure behind https `FACTORY_PUBLIC_URL`).
+- **Every action is a POST** with a CSRF token and a same-origin check.
+- **Pages are locked down.** Every value is HTML-escaped, and a strict CSP allows no scripts.
+- **PR comments are sanitized.** Comment text has HTML stripped and @mentions defused, so PR content can't ping people or inject markup.
+
+## Policy in one screen
+
+```yaml
+version: 1
+default_tier: high                 # uncovered files are strict
+rules:                             # strictest wins per file and per PR
+  - { name: docs,  paths: ["docs/**", "**/*.md"], tier: low }
+  - { name: app,   paths: ["src/**"], exclude: ["**/*.test.*"], tier: medium }
+tripwires:                         # any hit → needs a human
+  - { name: database, paths: ["**/migrations/**"], reason: schema changes }
+size_limits:                       # only escalate
+  low: { max_lines: 200, max_files: 10 }
+auto_merge: { low: auto, medium: human }   # high is always human
+require_checks: true
+always_human_authors: []
+llm: { enabled: false }
+```
+
+Content tripwires read the diff's added lines (custom ones via `content_tripwires: [{ name, added: '<regex>', paths }]`).
+Built-in content tripwires always apply: **test-weakening** (`it.skip`, `.only`, `xit`, `@ts-ignore`,
+`eslint-disable`, or removing more assertions than you add in test files) and **prompt-injection**
+(text addressed to AI reviewers, "ignore previous instructions", …).
+
+Built-in path tripwires always apply: `.factory/**`, `CODEOWNERS`, `.github/workflows/**`,
+`.github/actions/**`, `AGENTS.md`, `CLAUDE.md`, `.claude/**`, `.cursor/**`, `.codex/**`.
+Renamed files are checked against both old and new paths.
+
+## Phase 2: the factory pipeline
+
+A task is a written request the factory carries to an open pull request. A person approves a plan
+before any code is written; the existing gate then judges the PR like any other.
+
+```
+new → planning → plan_review ⇢ a person approves → building → reviewing ⇄ fixing (≤ 2 rounds) → pr_open → done
+```
+
+- **Where tasks come from:** the dashboard (Tasks → New task), the CLI (`factory task new`), or a
+  Linear issue with the `factory` label. Both sides stay in sync: a dashboard task gets a Linear issue,
+  the plan is posted as a comment, and the issue's status follows the task.
+- **Who approves:** the policy file names people and the paths they guard. No matching rule means
+  anyone may approve. Approve on the dashboard, with `factory task approve <id>`, or in Linear (move
+  the issue to Approved, or comment `/approve`; `/revise <notes>` asks for a new plan).
+- **Agents:** Claude Code (default) or Codex, each run in its own Docker container that sees only that
+  task's working copy and the one credential the project names. The GitHub and Linear tokens never
+  enter a container. The factory runs the repo's `test_command` itself; failing tests count as a
+  blocking finding.
+- **Limits:** one task building per project, a 20-minute timeout per run, two tries per step, two fix
+  rounds. After that the task opens a draft PR and stops as **Stuck**; Retry grants two more rounds.
+- **Branches:** the factory only pushes `factory/*` branches and never merges. `factory doctor`
+  refuses to call a project ready until its default branch is protected.
+- **Individual deployments only for now.** A team deployment refuses `pipeline: on` until the team
+  dashboard can tell who is signed in.
+
+### Turn it on for a project
+
+```bash
+factory project set web --pipeline on --push-token-env WEB_PUSH_TOKEN \
+  --linear-team ENG --linear-key-env LINEAR_API_KEY      # Linear is optional
+factory agent build-image
+factory doctor                                           # says exactly what is missing
+```
+
+Environment (names only in `factory.yml`, values in your shell or secret store):
+
+| Variable | What it is |
+|---|---|
+| push token (`--push-token-env`) | Fine-grained token for that repo: Contents write + Pull requests write |
+| `CLAUDE_CODE_OAUTH_TOKEN` | From `claude setup-token` (subscription), or set `--agent-credential-env ANTHROPIC_API_KEY` |
+| `OPENAI_API_KEY` | Only when a project uses `--agent codex` or `--reviewer codex` |
+| Linear key (`--linear-key-env`) | Linear → Settings → Security & access → Personal API keys |
+| `FACTORY_USER` | Your email, for approvals from the dashboard and CLI (default: `git config user.email`) |
+
+In the repo's policy file:
+
+```yaml
+people:
+  sara: { linear: sara@example.com }
+approvals:
+  - paths: ["src/billing/**"]
+    approvers: [sara]
+pipeline:
+  install_command: npm ci
+  test_command: npm test
+```
+
+## Phase 3: enforce
+
+Enforce mode lets the factory merge low-risk work without a person, one tier at a time, once the
+evidence says it is safe.
+
+- **The check:** on every PR the factory posts `software-factory/gate`. It fails when CI fails, waits
+  while CI runs, and passes when either the tier is switched on and the verdict is "would auto-merge",
+  or the right people approved (the policy's `approvals` rules, `CODEOWNERS`, else anyone with write
+  access). Approvals from the author, bots, or on an older commit do not count. Paths with owners
+  (policy `approvals` rules or `CODEOWNERS`) always need those owners, even in an auto tier. A project
+  must list the CI that must pass (`--ci-check`); a listed check that has not reported yet is pending.
+- **Two styles per project:** `gate` (default: branch rules require the check, and the factory merges,
+  through the merge queue when there is one) or `reviews` (GitHub's required reviews stay, and the
+  factory turns on GitHub auto-merge for PRs that pass without a person).
+- **Tiers switch on one at a time** after they graduate: `factory enforce web --auto low`, or the
+  dashboard. High risk always needs a person. `--force` switches on early and is recorded.
+- **Drop-back:** the first revert of a PR the factory merged alone, or a change request after it,
+  sends that tier back to needing a person, comments on the PR, and restarts its graduation count.
+- **Stop:** `factory kill on [project]`, the dashboard button, or `FACTORY_KILL_SWITCH=1`. Queued
+  auto-merges are taken back.
+- **Identity:** a GitHub App (recommended; the check is pinned to it) or a token. Setup:
+  [docs/github-app.md](docs/github-app.md). `factory doctor` checks the identity, branch rules and CI.
+- **Never merges a commit it did not judge:** every merge names the head SHA that was checked.
+
+## Safety properties (tested)
+
+- `observe` writes nothing to GitHub; `advisory` only comments or posts a neutral check; only
+  `enforce` merges, and only with its own identity and matching branch rules.
+- Policy is read from the default branch, never the PR head.
+- LLM output can raise the tier, never lower it; API failure fails closed to `high`.
+  The diff is passed as clearly-marked untrusted data, and the model has no tools.
+- Each decision is keyed by (project, PR, head SHA, policy hash); a new push or policy re-judges.
+- Event log is SHA-256 hash-chained; `factory ledger verify` detects edits.
+
+`npm test` runs 309 tests (plus a Docker test that runs when Docker is up); `npm run typecheck` type-checks.
+
+## Roadmap
+
+| Phase | Adds |
+|---|---|
+| 0 ✅ | Gate + ledger in observe mode, multi-project, backtesting, graduation report, local `check`, content tripwires |
+| 1 ✅ | Individual + team deployments; SQLite or shared Postgres; webhook + poller + durable job queue; `advisory` mode (PR comment or neutral check run); dashboard |
+| 2 (built, live trial pending) | Factory pipeline: tasks from the dashboard or Linear → approved plan → Claude Code / Codex in Docker → review → capped fix loop → PR |
+| 3 ✅ (live trial pending) | `enforce` for graduated tiers: required check, gate or reviews style, GitHub App or token, merge-queue group checks, kill switch, drop-back |
+| 4 | Proof-of-work artifacts, post-merge watch + auto-revert, cost tracking, more git hosts |

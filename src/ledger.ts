@@ -1,0 +1,398 @@
+// Decision ledger: every gate decision, every observed outcome, the job queue,
+// advisory reports posted to PRs, and a hash-chained event log so tampering
+// with history is detectable. Backed by SQLite (default) or Postgres (team).
+
+import crypto from 'node:crypto';
+import type { Db } from './db.ts';
+import type { GateDecision } from './gate.ts';
+import type { LlmClassification, PullRequestFacts, Tier, Verdict } from './types.ts';
+
+export interface StoredDecision {
+  id: number;
+  project: string;
+  prNumber: number;
+  headSha: string;
+  baseSha: string;
+  policyHash: string;
+  policySource: string;
+  mode: string;
+  deterministicTier: Tier;
+  llmTier: Tier | null;
+  finalTier: Tier;
+  verdict: Verdict;
+  reasons: string[];
+  tripwires: string[];
+  llm: LlmClassification | null;
+  createdAt: string;
+  title: string;
+  url: string;
+  author: string;
+}
+
+export interface Outcome {
+  project: string;
+  prNumber: number;
+  state: 'open' | 'merged' | 'closed';
+  mergedAt?: string;
+  approvals: number;
+  changesRequested: number;
+  reverted: boolean;
+  revertPr?: number;
+}
+
+export interface LedgerEvent {
+  seq: number;
+  ts: string;
+  project: string;
+  type: string;
+  payload: any;
+  hash: string;
+}
+
+export interface Job {
+  id: number;
+  project: string;
+  prNumber: number;
+  /** gate/outcome: prNumber is a PR. task: prNumber is a task id. linear: prNumber is 0.
+   *  enforce: prNumber 0 = sweep after a kill-switch/tier change; otherwise a merge-queue group (reason "group:<sha>"). */
+  kind: 'gate' | 'outcome' | 'task' | 'linear' | 'enforce';
+  reason: string;
+  status: 'queued' | 'running' | 'done' | 'failed';
+  attempts: number;
+  runAfter: string;
+  lastError: string | null;
+}
+
+export interface Report {
+  project: string;
+  prNumber: number;
+  channel: string;
+  headSha: string;
+  externalId: string;
+  verdict: string;
+  postedAt: string;
+}
+
+const GENESIS = '0'.repeat(64);
+export const CHAIN_LOCK = 4_242_001; // advisory lock key for the event hash chain
+const QUEUE_LOCK = 4_242_002; // advisory lock key for claiming jobs
+
+function schema(kind: Db['kind']): string {
+  const id = kind === 'postgres' ? 'BIGSERIAL PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
+  return `
+    CREATE TABLE IF NOT EXISTS decisions (
+      id ${id},
+      project TEXT NOT NULL, pr INTEGER NOT NULL, head_sha TEXT NOT NULL, base_sha TEXT NOT NULL,
+      policy_hash TEXT NOT NULL, policy_source TEXT NOT NULL, mode TEXT NOT NULL,
+      det_tier TEXT NOT NULL, llm_tier TEXT, final_tier TEXT NOT NULL, verdict TEXT NOT NULL,
+      reasons TEXT NOT NULL, tripwires TEXT NOT NULL, llm TEXT, facts TEXT NOT NULL, created_at TEXT NOT NULL,
+      UNIQUE (project, pr, head_sha, policy_hash)
+    );
+    CREATE INDEX IF NOT EXISTS decisions_project_pr ON decisions (project, pr);
+    CREATE TABLE IF NOT EXISTS outcomes (
+      project TEXT NOT NULL, pr INTEGER NOT NULL, state TEXT NOT NULL, merged_at TEXT,
+      approvals INTEGER NOT NULL, changes_requested INTEGER NOT NULL, reverted INTEGER NOT NULL,
+      revert_pr INTEGER, synced_at TEXT NOT NULL,
+      PRIMARY KEY (project, pr)
+    );
+    CREATE TABLE IF NOT EXISTS events (
+      seq ${id},
+      ts TEXT NOT NULL, project TEXT NOT NULL, type TEXT NOT NULL, payload TEXT NOT NULL,
+      prev_hash TEXT NOT NULL, hash TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS jobs (
+      id ${id},
+      project TEXT NOT NULL, pr INTEGER NOT NULL, kind TEXT NOT NULL, reason TEXT NOT NULL,
+      status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, run_after TEXT NOT NULL,
+      last_error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS jobs_status ON jobs (status, run_after);
+    CREATE TABLE IF NOT EXISTS reports (
+      project TEXT NOT NULL, pr INTEGER NOT NULL, channel TEXT NOT NULL, head_sha TEXT NOT NULL,
+      external_id TEXT NOT NULL, verdict TEXT NOT NULL, posted_at TEXT NOT NULL,
+      PRIMARY KEY (project, pr, channel)
+    );
+    CREATE TABLE IF NOT EXISTS tasks (
+      id ${id},
+      project TEXT NOT NULL, source TEXT NOT NULL, linear_id TEXT, linear_key TEXT, linear_url TEXT,
+      title TEXT NOT NULL, body TEXT NOT NULL, body_hash TEXT NOT NULL, state TEXT NOT NULL, resume_state TEXT,
+      stuck_reason TEXT, plan TEXT, plan_hash TEXT, plan_files TEXT NOT NULL, plan_body_hash TEXT,
+      approved_by TEXT, approved_via TEXT, revise_notes TEXT, fix_rounds INTEGER NOT NULL, fix_grant INTEGER NOT NULL,
+      findings TEXT NOT NULL, branch TEXT, pr_number INTEGER, pr_url TEXT, attempts INTEGER NOT NULL,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS tasks_linear ON tasks (linear_id);
+    CREATE INDEX IF NOT EXISTS tasks_project_state ON tasks (project, state);
+    CREATE TABLE IF NOT EXISTS agent_runs (
+      id ${id},
+      task_id INTEGER NOT NULL, role TEXT NOT NULL, runner TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT,
+      exit_code INTEGER, ok INTEGER NOT NULL DEFAULT 0, summary TEXT NOT NULL DEFAULT '', usage TEXT, transcript_path TEXT
+    );
+    CREATE INDEX IF NOT EXISTS agent_runs_task ON agent_runs (task_id);
+    CREATE TABLE IF NOT EXISTS cursors (key TEXT PRIMARY KEY, value TEXT NOT NULL);`;
+}
+
+const now = () => new Date().toISOString();
+
+export class Ledger {
+  readonly db: Db;
+
+  private constructor(db: Db) {
+    this.db = db;
+  }
+
+  static async open(db: Db): Promise<Ledger> {
+    for (const stmt of schema(db.kind).split(';').map((s) => s.trim()).filter(Boolean)) await db.query(stmt);
+    return new Ledger(db);
+  }
+
+  async close(): Promise<void> {
+    await this.db.close();
+  }
+
+  /** Appends one hash-chained event. Call inside a transaction holding CHAIN_LOCK. */
+  async appendEvent(tx: Db, project: string, type: string, payload: unknown): Promise<void> {
+    const last = (await tx.query<{ hash: string }>('SELECT hash FROM events ORDER BY seq DESC LIMIT 1'))[0];
+    const prev = last?.hash ?? GENESIS;
+    const ts = now();
+    const body = JSON.stringify(payload);
+    const hash = chainHash(prev, ts, project, type, body);
+    await tx.query('INSERT INTO events (ts, project, type, payload, prev_hash, hash) VALUES ($1, $2, $3, $4, $5, $6)', [
+      ts, project, type, body, prev, hash,
+    ]);
+  }
+
+  /** Records a standalone event in the hash chain. */
+  async recordEvent(project: string, type: string, payload: unknown): Promise<void> {
+    await this.db.transaction((tx) => this.appendEvent(tx, project, type, payload), CHAIN_LOCK);
+  }
+
+  /** Records a decision. Returns false if this exact (PR, SHA, policy) was already decided. */
+  async recordDecision(d: GateDecision): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      const rows = await tx.query(
+        `INSERT INTO decisions (project, pr, head_sha, base_sha, policy_hash, policy_source, mode, det_tier, llm_tier,
+           final_tier, verdict, reasons, tripwires, llm, facts, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+         ON CONFLICT (project, pr, head_sha, policy_hash) DO NOTHING RETURNING id`,
+        [
+          d.project, d.prNumber, d.headSha, d.baseSha, d.policyHash, d.policySource, d.mode, d.deterministicTier,
+          d.llm?.tier ?? null, d.finalTier, d.verdict, JSON.stringify(d.reasons), JSON.stringify(d.tripwires),
+          d.llm ? JSON.stringify(d.llm) : null, JSON.stringify(d.facts), now(),
+        ],
+      );
+      if (!rows.length) return false;
+      await this.appendEvent(tx, d.project, 'gate.decision', {
+        pr: d.prNumber, head_sha: d.headSha, policy_hash: d.policyHash, final_tier: d.finalTier, verdict: d.verdict,
+      });
+      return true;
+    }, CHAIN_LOCK);
+  }
+
+  async recordOutcome(o: Outcome): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const prev = (await tx.query('SELECT * FROM outcomes WHERE project = $1 AND pr = $2', [o.project, o.prNumber]))[0];
+      await tx.query(
+        `INSERT INTO outcomes (project, pr, state, merged_at, approvals, changes_requested, reverted, revert_pr, synced_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         ON CONFLICT (project, pr) DO UPDATE SET state = excluded.state, merged_at = excluded.merged_at,
+           approvals = excluded.approvals, changes_requested = excluded.changes_requested,
+           reverted = excluded.reverted, revert_pr = excluded.revert_pr, synced_at = excluded.synced_at`,
+        [o.project, o.prNumber, o.state, o.mergedAt ?? null, o.approvals, o.changesRequested, o.reverted ? 1 : 0, o.revertPr ?? null, now()],
+      );
+      const changed =
+        !prev || prev.state !== o.state || Number(prev.changes_requested) !== o.changesRequested || Boolean(Number(prev.reverted)) !== o.reverted;
+      if (changed) await this.appendEvent(tx, o.project, 'pr.outcome', o);
+    }, CHAIN_LOCK);
+  }
+
+  private toDecision(r: Row): StoredDecision {
+    const facts: PullRequestFacts = JSON.parse(r.facts);
+    return {
+      id: Number(r.id),
+      project: r.project,
+      prNumber: Number(r.pr),
+      headSha: r.head_sha,
+      baseSha: r.base_sha,
+      policyHash: r.policy_hash,
+      policySource: r.policy_source,
+      mode: r.mode,
+      deterministicTier: r.det_tier,
+      llmTier: r.llm_tier ?? null,
+      finalTier: r.final_tier,
+      verdict: r.verdict,
+      reasons: JSON.parse(r.reasons),
+      tripwires: JSON.parse(r.tripwires),
+      llm: r.llm ? JSON.parse(r.llm) : null,
+      createdAt: r.created_at,
+      title: facts.title,
+      url: facts.url,
+      author: facts.author,
+    };
+  }
+
+  /** Latest decision per PR for a project (or all projects), newest first. */
+  async latestDecisions(project?: string): Promise<StoredDecision[]> {
+    const rows = await this.db.query(
+      `SELECT d.* FROM decisions d
+       JOIN (SELECT project, pr, MAX(id) AS id FROM decisions GROUP BY project, pr) m ON m.id = d.id
+       ${project ? 'WHERE d.project = $1' : ''} ORDER BY d.id DESC`,
+      project ? [project] : [],
+    );
+    return rows.map((r) => this.toDecision(r));
+  }
+
+  /** Every decision ever made for one PR, newest first. */
+  async decisionHistory(project: string, pr: number): Promise<StoredDecision[]> {
+    const rows = await this.db.query('SELECT * FROM decisions WHERE project = $1 AND pr = $2 ORDER BY id DESC', [project, pr]);
+    return rows.map((r) => this.toDecision(r));
+  }
+
+  /** Full facts (files, sizes) for a stored decision. */
+  async decisionFacts(id: number): Promise<PullRequestFacts | null> {
+    const r = (await this.db.query<{ facts: string }>('SELECT facts FROM decisions WHERE id = $1', [id]))[0];
+    return r ? JSON.parse(r.facts) : null;
+  }
+
+  async outcomes(project?: string): Promise<Map<string, Outcome>> {
+    const rows = await this.db.query(`SELECT * FROM outcomes ${project ? 'WHERE project = $1' : ''}`, project ? [project] : []);
+    const map = new Map<string, Outcome>();
+    for (const r of rows) {
+      map.set(`${r.project}#${r.pr}`, {
+        project: r.project,
+        prNumber: Number(r.pr),
+        state: r.state,
+        mergedAt: r.merged_at ?? undefined,
+        approvals: Number(r.approvals),
+        changesRequested: Number(r.changes_requested),
+        reverted: Boolean(Number(r.reverted)),
+        revertPr: r.revert_pr == null ? undefined : Number(r.revert_pr),
+      });
+    }
+    return map;
+  }
+
+  async events(opts: { limit?: number; project?: string } = {}): Promise<LedgerEvent[]> {
+    const params: unknown[] = [];
+    let where = '';
+    if (opts.project) {
+      params.push(opts.project);
+      where = 'WHERE project = $1';
+    }
+    params.push(opts.limit ?? 100);
+    const rows = await this.db.query(`SELECT * FROM events ${where} ORDER BY seq DESC LIMIT $${params.length}`, params);
+    return rows.map((r) => ({ seq: Number(r.seq), ts: r.ts, project: r.project, type: r.type, payload: JSON.parse(r.payload), hash: r.hash }));
+  }
+
+  /** Re-computes the hash chain. Returns the first broken seq, or ok. */
+  async verify(): Promise<{ ok: boolean; events: number; brokenAt?: number }> {
+    const rows = await this.db.query('SELECT * FROM events ORDER BY seq');
+    let prev = GENESIS;
+    for (const r of rows) {
+      if (r.prev_hash !== prev || r.hash !== chainHash(prev, r.ts, r.project, r.type, r.payload)) {
+        return { ok: false, events: rows.length, brokenAt: Number(r.seq) };
+      }
+      prev = r.hash;
+    }
+    return { ok: true, events: rows.length };
+  }
+
+  // -------------------------------------------------------------------------
+  // Job queue (durable; survives restarts; safe with several workers on Postgres)
+
+  /** Queues a job unless the same (project, PR, kind) is already queued. Returns the job id or null. */
+  async enqueue(project: string, pr: number, kind: Job['kind'], reason: string, delayMs = 0): Promise<number | null> {
+    return this.db.transaction(async (tx) => {
+      const dup = await tx.query(
+        "SELECT id FROM jobs WHERE project = $1 AND pr = $2 AND kind = $3 AND status = 'queued'",
+        [project, pr, kind],
+      );
+      if (dup.length) return null;
+      const t = now();
+      const rows = await tx.query<{ id: number }>(
+        `INSERT INTO jobs (project, pr, kind, reason, status, attempts, run_after, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, 'queued', 0, $5, $6, $6) RETURNING id`,
+        [project, pr, kind, reason, new Date(Date.now() + delayMs).toISOString(), t],
+      );
+      return Number(rows[0].id);
+    }, QUEUE_LOCK);
+  }
+
+  async claimNext(): Promise<Job | null> {
+    return this.db.transaction(async (tx) => {
+      const r = (
+        await tx.query("SELECT * FROM jobs WHERE status = 'queued' AND run_after <= $1 ORDER BY run_after, id LIMIT 1", [now()])
+      )[0];
+      if (!r) return null;
+      await tx.query("UPDATE jobs SET status = 'running', attempts = attempts + 1, updated_at = $1 WHERE id = $2", [now(), r.id]);
+      return this.toJob({ ...r, status: 'running', attempts: Number(r.attempts) + 1 });
+    }, QUEUE_LOCK);
+  }
+
+  async completeJob(id: number): Promise<void> {
+    await this.db.query("UPDATE jobs SET status = 'done', last_error = NULL, updated_at = $1 WHERE id = $2", [now(), id]);
+  }
+
+  /** Retries with backoff until maxAttempts, then marks failed. */
+  async failJob(job: Job, error: string, maxAttempts = 5): Promise<void> {
+    if (job.attempts >= maxAttempts) {
+      await this.db.query("UPDATE jobs SET status = 'failed', last_error = $1, updated_at = $2 WHERE id = $3", [error, now(), job.id]);
+      return;
+    }
+    const delay = Math.min(60_000 * 2 ** (job.attempts - 1), 30 * 60_000);
+    await this.db.query("UPDATE jobs SET status = 'queued', last_error = $1, run_after = $2, updated_at = $3 WHERE id = $4", [
+      error, new Date(Date.now() + delay).toISOString(), now(), job.id,
+    ]);
+  }
+
+  /** Jobs left 'running' by a crashed worker go back to the queue. */
+  async requeueStale(olderThanMs = 10 * 60_000): Promise<void> {
+    await this.db.query("UPDATE jobs SET status = 'queued', updated_at = $1 WHERE status = 'running' AND updated_at < $2", [
+      now(), new Date(Date.now() - olderThanMs).toISOString(),
+    ]);
+  }
+
+  async recentJobs(limit = 50): Promise<Job[]> {
+    return (await this.db.query('SELECT * FROM jobs ORDER BY id DESC LIMIT $1', [limit])).map((r) => this.toJob(r));
+  }
+
+  async jobCounts(): Promise<Record<string, number>> {
+    const rows = await this.db.query<{ status: string; n: number }>('SELECT status, COUNT(*) AS n FROM jobs GROUP BY status');
+    return Object.fromEntries(rows.map((r) => [r.status, Number(r.n)]));
+  }
+
+  private toJob(r: Row): Job {
+    return {
+      id: Number(r.id), project: r.project, prNumber: Number(r.pr), kind: r.kind, reason: r.reason,
+      status: r.status, attempts: Number(r.attempts), runAfter: r.run_after, lastError: r.last_error ?? null,
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // Advisory reports posted back to the git host
+
+  async getReport(project: string, pr: number, channel: string): Promise<Report | null> {
+    const r = (await this.db.query('SELECT * FROM reports WHERE project = $1 AND pr = $2 AND channel = $3', [project, pr, channel]))[0];
+    return r
+      ? { project: r.project, prNumber: Number(r.pr), channel: r.channel, headSha: r.head_sha, externalId: r.external_id, verdict: r.verdict, postedAt: r.posted_at }
+      : null;
+  }
+
+  async saveReport(r: Omit<Report, 'postedAt'>): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx.query(
+        `INSERT INTO reports (project, pr, channel, head_sha, external_id, verdict, posted_at) VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (project, pr, channel) DO UPDATE SET head_sha = excluded.head_sha, external_id = excluded.external_id,
+           verdict = excluded.verdict, posted_at = excluded.posted_at`,
+        [r.project, r.prNumber, r.channel, r.headSha, r.externalId, r.verdict, now()],
+      );
+      await this.appendEvent(tx, r.project, 'report.posted', { pr: r.prNumber, channel: r.channel, head_sha: r.headSha, verdict: r.verdict });
+    }, CHAIN_LOCK);
+  }
+}
+
+type Row = Record<string, any>;
+
+function chainHash(prev: string, ts: string, project: string, type: string, payload: string): string {
+  return crypto.createHash('sha256').update([prev, ts, project, type, payload].join('\u0000')).digest('hex');
+}

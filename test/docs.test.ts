@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { describe, it } from 'node:test';
+import { parse } from 'yaml';
+
+const read = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+
+describe('setup docs', () => {
+  it('the App manifest asks for exactly the permissions and events doctor checks', () => {
+    const m = JSON.parse(read('examples/github-app-manifest.json'));
+    assert.deepEqual(m.default_permissions, {
+      checks: 'write',
+      statuses: 'write',
+      contents: 'write',
+      pull_requests: 'write',
+      administration: 'read',
+      members: 'read',
+      metadata: 'read',
+    });
+    for (const e of ['pull_request', 'pull_request_review', 'check_run', 'check_suite', 'status', 'push', 'merge_group']) assert.ok(m.default_events.includes(e), e);
+    assert.equal(m.public, false);
+  });
+
+  it('the setup doc covers the emergency bypass and never shows a key', () => {
+    const doc = read('docs/github-app.md');
+    assert.match(doc, /bypass/i);
+    assert.match(doc, /FACTORY_APP_PRIVATE_KEY/);
+    assert.match(doc, /factory kill on/);
+    assert.doesNotMatch(doc, /-----BEGIN/);
+  });
+
+  it('the example factory.yml enforce block is valid and holds no secrets', () => {
+    const text = read('examples/factory.yml');
+    const enforce = parse(text).projects[0].enforce;
+    assert.deepEqual(Object.keys(enforce).sort(), ['app_id_env', 'app_key_env', 'ci_checks', 'identity', 'merge_method', 'style']);
+    assert.doesNotMatch(text, /gh[ps]_[A-Za-z0-9]{20,}|-----BEGIN/);
+  });
+
+  it('the README no longer says enforce is unavailable', () => {
+    assert.doesNotMatch(read('README.md'), /enforce`: Phase 3, not available/);
+  });
+});

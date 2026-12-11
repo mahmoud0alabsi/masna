@@ -1,0 +1,74 @@
+// Phase 2: a task is one piece of work the factory carries from a written
+// request to an open pull request, with a person approving the plan first.
+
+export const TASK_STATES = [
+  'new', 'planning', 'plan_review', 'approved', 'building', 'reviewing', 'fixing', 'pr_open', 'done', 'cancelled', 'stuck',
+] as const;
+export type TaskState = (typeof TASK_STATES)[number];
+
+/** States the pipeline moves through on its own (a queued job advances them). */
+export const AUTOMATIC_STATES: TaskState[] = ['new', 'planning', 'approved', 'building', 'reviewing', 'fixing'];
+/** States that hold the project's single build slot. */
+export const BUILD_SLOT_STATES: TaskState[] = ['building', 'reviewing', 'fixing'];
+
+export type AgentRole = 'plan' | 'build' | 'review' | 'fix' | 'test' | 'install';
+
+export interface Task {
+  id: number;
+  project: string;
+  source: 'linear' | 'dashboard';
+  linearId: string | null;
+  linearKey: string | null;
+  linearUrl: string | null;
+  title: string;
+  body: string;
+  bodyHash: string;
+  state: TaskState;
+  /** The automatic state to resume from when a person presses Retry. */
+  resumeState: TaskState | null;
+  stuckReason: string | null;
+  plan: string | null;
+  planHash: string | null;
+  planFiles: string[];
+  /** Body hash the current plan was written for; a different body makes the plan stale. */
+  planBodyHash: string | null;
+  approvedBy: string | null;
+  approvedVia: 'linear' | 'dashboard' | null;
+  reviseNotes: string | null;
+  fixRounds: number;
+  /** Fix rounds allowed; starts at 2 and grows by 2 with each human Retry after the cap. */
+  fixGrant: number;
+  findings: Finding[];
+  branch: string | null;
+  prNumber: number | null;
+  prUrl: string | null;
+  attempts: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Finding {
+  severity: 'blocking' | 'minor';
+  file?: string;
+  message: string;
+}
+
+export interface Usage {
+  costUsd?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+}
+
+export interface AgentRun {
+  id: number;
+  taskId: number;
+  role: AgentRole;
+  runner: string;
+  startedAt: string;
+  endedAt: string | null;
+  exitCode: number | null;
+  ok: boolean;
+  summary: string;
+  usage: Usage | null;
+  transcriptPath: string | null;
+}

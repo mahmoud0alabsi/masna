@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { ClaudeCodeRunner, CodexRunner, Sandbox, type Exec, type ExecOpts } from '../src/agents/runner.ts';
+import { gitUrl, Workspace } from '../src/git/workspace.ts';
+
+type Call = { cmd: string; args: string[]; opts: ExecOpts };
+
+function fakeExec(calls: Call[], reply: (c: Call) => { code?: number; stdout?: string; stderr?: string; timedOut?: boolean } = () => ({})): Exec {
+  return async (cmd, args, opts = {}) => {
+    const c = { cmd, args, opts };
+    calls.push(c);
+    const r = reply(c);
+    return { code: r.code ?? 0, stdout: r.stdout ?? '', stderr: r.stderr ?? '', timedOut: r.timedOut ?? false };
+  };
+}
+
+describe('sandbox', () => {
+  it('passes credentials by name only and can cut the network', async () => {
+    const calls: Call[] = [];
+    const sb = new Sandbox(fakeExec(calls), 'img:1');
+    await sb.run({ workdir: '/w/repo', command: ['sh', '-c', 'npm test'], env: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-secret' }, timeoutMs: 1000, network: false });
+    const { cmd, args, opts } = calls[0];
+    assert.equal(cmd, 'docker');
+    assert.ok(!args.join(' ').includes('sk-secret'), 'token value must not be on the command line');
+    assert.ok(args.includes('CLAUDE_CODE_OAUTH_TOKEN'));
+    assert.equal(opts.env?.CLAUDE_CODE_OAUTH_TOKEN, 'sk-secret');
+    assert.deepEqual(args.slice(args.indexOf('--network'), args.indexOf('--network') + 2), ['--network', 'none']);
+    assert.ok(args.includes('/w/repo:/work'));
+    assert.deepEqual(args.slice(-3), ['sh', '-c', 'npm test']);
+  });
+
+  it('reports Docker as unavailable when docker info fails', async () => {
+    const sb = new Sandbox(fakeExec([], () => ({ code: 1, stderr: 'Cannot connect to the Docker daemon' })), 'img:1');
+    assert.equal(await sb.available(), false);
+  });
+
+  it('kills the container on timeout', async () => {
+    const calls: Call[] = [];
+    const sb = new Sandbox(fakeExec(calls, (c) => (c.args[0] === 'run' ? { code: 137, timedOut: true } : {})), 'img:1');
+    const r = await sb.run({ workdir: '/w', command: ['true'], env: {}, timeoutMs: 5, network: true });
+    assert.equal(r.timedOut, true);
+    assert.ok(calls.some((c) => c.args[0] === 'kill'));
+  });
+});
+
+describe('agent runners', () => {
+  it('runs Claude Code read-only for plans and reads cost from its JSON', async () => {
+    const calls: Call[] = [];
+    const sb = new Sandbox(
+      fakeExec(calls, () => ({ stdout: JSON.stringify({ result: 'the plan', is_error: false, total_cost_usd: 0.42, usage: { input_tokens: 10, output_tokens: 20 } }) })),
+      'img:1',
+    );
+    const r = await new ClaudeCodeRunner(sb, 'CLAUDE_CODE_OAUTH_TOKEN', { CLAUDE_CODE_OAUTH_TOKEN: 't' }).run({
+      role: 'plan', prompt: 'Write a plan', workdir: '/w', timeoutMs: 1000, readOnly: true,
+    });
+    const args = calls[0].args;
+    assert.ok(args.includes('--allowedTools'));
+    assert.equal(args[args.indexOf('--allowedTools') + 1], 'Read,Grep,Glob');
+    assert.equal(calls[0].opts.input, 'Write a plan');
+    assert.deepEqual([r.ok, r.output, r.usage], [true, 'the plan', { costUsd: 0.42, inputTokens: 10, outputTokens: 20 }]);
+  });
+
+  it('lets Claude Code edit and run commands when building', async () => {
+    const calls: Call[] = [];
+    const sb = new Sandbox(fakeExec(calls, () => ({ stdout: '{"result":"done","is_error":false}' })), 'img:1');
+    await new ClaudeCodeRunner(sb, 'K', { K: 'v' }).run({ role: 'build', prompt: 'p', workdir: '/w', timeoutMs: 1000, readOnly: false });
+    const args = calls[0].args;
+    assert.equal(args[args.indexOf('--permission-mode') + 1], 'bypassPermissions');
+    assert.ok(!args.includes('--allowedTools'));
+  });
+
+  it('marks a Claude Code error result as failed', async () => {
+    const sb = new Sandbox(fakeExec([], () => ({ stdout: '{"result":"Invalid API key","is_error":true}' })), 'img:1');
+    const r = await new ClaudeCodeRunner(sb, 'K', { K: 'v' }).run({ role: 'plan', prompt: 'p', workdir: '/w', timeoutMs: 1, readOnly: true });
+    assert.equal(r.ok, false);
+  });
+
+  it('reads the last agent message and usage from Codex JSON lines', async () => {
+    const lines = [
+      { type: 'item.completed', item: { type: 'agent_message', text: 'first' } },
+      { type: 'item.completed', item: { type: 'agent_message', text: 'final answer' } },
+      { type: 'turn.completed', usage: { input_tokens: 5, output_tokens: 7 } },
+    ].map((l) => JSON.stringify(l)).join('\n');
+    const calls: Call[] = [];
+    const sb = new Sandbox(fakeExec(calls, () => ({ stdout: lines })), 'img:1');
+    const r = await new CodexRunner(sb, 'OPENAI_API_KEY', { OPENAI_API_KEY: 'k' }).run({ role: 'review', prompt: 'p', workdir: '/w', timeoutMs: 1, readOnly: true });
+    assert.deepEqual([r.ok, r.output, r.usage], [true, 'final answer', { inputTokens: 5, outputTokens: 7 }]);
+    assert.ok(calls[0].args.includes('exec'));
+  });
+});
+
+describe('git workspace', () => {
+  it('clones with the token in the environment only and leaves no credential behind', async () => {
+    const calls: Call[] = [];
+    const ws = new Workspace(fakeExec(calls));
+    await ws.clone({ apiUrl: 'https://api.github.com', repo: 'acme/web', branch: 'main', token: 'ghp_SECRET', dir: '/w/repo' });
+    for (const c of calls) assert.ok(!c.args.join(' ').includes('ghp_SECRET'), `token on argv: ${c.args.join(' ')}`);
+    const clone = calls.find((c) => c.args.includes('clone'))!;
+    assert.ok(Object.values(clone.opts.env ?? {}).some((v) => String(v).includes('Authorization')));
+    assert.ok(clone.args.includes('https://github.com/acme/web.git'));
+  });
+
+  it('only ever pushes factory/* branches', async () => {
+    const ws = new Workspace(fakeExec([]));
+    await assert.rejects(ws.push({ apiUrl: 'https://api.github.com', repo: 'acme/web', dir: '/w', branch: 'main', token: 't' }), /factory\//);
+    await assert.doesNotReject(ws.push({ apiUrl: 'https://api.github.com', repo: 'acme/web', dir: '/w', branch: 'factory/ENG-1-x', token: 't' }));
+  });
+
+  it('maps GitHub Enterprise API URLs to git URLs', () => {
+    assert.equal(gitUrl('https://api.github.com', 'a/b'), 'https://github.com/a/b.git');
+    assert.equal(gitUrl('https://ghe.example.com/api/v3', 'a/b'), 'https://ghe.example.com/a/b.git');
+  });
+});

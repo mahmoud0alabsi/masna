@@ -1,0 +1,138 @@
+// CLI helpers for phase 3 (enforce): project flags, `factory enforce`, `factory kill`, doctor checks.
+
+import { enforceEnvMissing, enforceSettings, GATE_CHECK, type EnforceSettings, type GateMode, type ProjectConfig } from './config.ts';
+import { protectionProblems, type BranchRules } from './enforce/protection.ts';
+import type { AutoTier, DropBack, EnforceState, KillState } from './enforce/state.ts';
+import type { ProjectReport } from './outcomes.ts';
+import type { Policy } from './policy.ts';
+
+export interface EnforceFlags {
+  mode?: string;
+  'enforce-style'?: string;
+  identity?: string;
+  'app-id-env'?: string;
+  'app-key-env'?: string;
+  'enforce-token-env'?: string;
+  'merge-method'?: string;
+  'ci-check'?: string[];
+}
+
+/** Applies `project set` enforce flags. Refuses mode enforce while the identity's env vars are unset. */
+export function applyEnforceFlags(p: ProjectConfig, f: EnforceFlags, env: Record<string, string | undefined>): ProjectConfig {
+  const out: ProjectConfig = { ...p };
+  const e: Partial<EnforceSettings> = { ...(p.enforce ?? {}) };
+  if (f['enforce-style']) e.style = f['enforce-style'] as EnforceSettings['style'];
+  if (f.identity) e.identity = f.identity as EnforceSettings['identity'];
+  if (f['app-id-env']) e.appIdEnv = f['app-id-env'];
+  if (f['app-key-env']) e.appKeyEnv = f['app-key-env'];
+  if (f['enforce-token-env']) e.tokenEnv = f['enforce-token-env'];
+  if (f['merge-method']) e.mergeMethod = f['merge-method'] as EnforceSettings['mergeMethod'];
+  if (f['ci-check']?.length) e.ciChecks = [...f['ci-check']];
+  if (Object.keys(e).length) out.enforce = e;
+  if (f.mode) out.mode = f.mode as GateMode;
+  if (out.mode === 'enforce' && (f.mode === 'enforce' || p.mode === 'enforce')) {
+    const missing = enforceEnvMissing(out, env);
+    if (missing.length) throw new Error(`enforce mode needs these env vars set first: ${missing.join(', ')} (see docs/github-app.md)`);
+    if (!enforceSettings(out).ciChecks.length) throw new Error(`enforce mode needs the CI that must pass: add --ci-check NAME (one per check)`);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// factory enforce <project> [--auto TIER | --human TIER] [--force]
+
+export const ENFORCE_USAGE = 'usage: factory enforce <project> [--auto low|medium | --human low|medium] [--force]';
+export const KILL_USAGE = 'usage: factory kill on|off [<project>]   (no project = every project)';
+
+export type EnforceCommand = { show: string } | { project: string; tier: AutoTier; on: boolean; force: boolean };
+
+export function parseEnforceCommand(positionals: string[], f: { auto?: string; human?: string; force?: boolean }): EnforceCommand {
+  const project = positionals[0];
+  if (!project) throw new Error(ENFORCE_USAGE);
+  if (f.auto && f.human) throw new Error(`use either --auto or --human\n${ENFORCE_USAGE}`);
+  const tier = f.auto ?? f.human;
+  if (!tier) return { show: project };
+  if (tier !== 'low' && tier !== 'medium') throw new Error(`the tier must be low or medium (high never auto-merges)\n${ENFORCE_USAGE}`);
+  return { project, tier, on: Boolean(f.auto), force: Boolean(f.force) };
+}
+
+export function parseKillCommand(sub: string | undefined, rest: string[]): { on: boolean; project: string | '*' } {
+  if (sub !== 'on' && sub !== 'off') throw new Error(KILL_USAGE);
+  return { on: sub === 'on', project: rest[0] ?? '*' };
+}
+
+/** Switches a tier; refusals throw with the reason. Returns what changed, for printing. */
+export async function runEnforce(
+  cmd: { project: string; tier: AutoTier; on: boolean; force: boolean },
+  d: { state: EnforceState; report: ProjectReport; policy: Policy; actor: string },
+): Promise<string> {
+  const stats = d.report.tiers.find((t) => t.tier === cmd.tier);
+  const r = await d.state.setTier(cmd.project, cmd.tier, cmd.on, d.actor, { force: cmd.force, policy: d.policy, graduates: stats?.graduates ?? false });
+  if (!r.ok) throw new Error(`${r.reason}${stats && !stats.graduates ? ` (${stats.why})` : ''}`);
+  return cmd.on
+    ? `the ${cmd.tier} tier of ${cmd.project} now auto-merges${cmd.force && !stats?.graduates ? ' (forced before graduating; recorded)' : ''}.`
+    : `the ${cmd.tier} tier of ${cmd.project} needs a person again.`;
+}
+
+/** Text for `factory enforce <project>`. */
+export function enforceSummary(p: ProjectConfig, report: ProjectReport, on: Set<string>, kill: KillState, drops: DropBack[]): string[] {
+  const s = enforceSettings(p);
+  const lines = [`${p.id}: mode ${p.mode}, style ${s.style}, identity ${s.identity}, CI ${s.ciChecks.join(', ') || '(none listed)'}`];
+  if (kill.on) lines.push(`  KILL SWITCH ON (${kill.scope}${kill.by ? `, by ${kill.by}` : ''}): every PR needs a person`);
+  for (const t of report.tiers) {
+    lines.push(`  ${t.tier.padEnd(6)} ${on.has(t.tier) ? 'AUTO  ' : 'person'}  ${t.graduates ? 'graduated' : `not graduated: ${t.why}`}`);
+  }
+  lines.push('  high   person  (always)');
+  for (const d of drops) lines.push(`  dropped back: ${d.tier} on ${d.at.slice(0, 10)}, ${d.why}`);
+  return lines;
+}
+
+// ---------------------------------------------------------------------------
+// factory doctor, for projects that enforce (or did)
+
+export interface EnforceProbe {
+  rules: BranchRules | Error;
+  login: string | Error;
+  appId: number | null;
+  /** Check names seen on recent PR head commits. */
+  seenChecks: string[];
+  /** Check names seen on merge-group commits, or null when there is no merge queue or no group yet. */
+  groupChecks: string[] | null;
+}
+
+export function enforceDoctor(p: ProjectConfig, env: Record<string, string | undefined>, probe: EnforceProbe): { ok: string[]; fix: string[]; warn: string[] } {
+  const s = enforceSettings(p);
+  const ok: string[] = [];
+  const fix: string[] = [];
+  const warn: string[] = [];
+  const missing = enforceEnvMissing(p, env);
+  if (missing.length) {
+    fix.push(`set ${missing.join(', ')} (${s.identity === 'app' ? 'the GitHub App id and private key; see docs/github-app.md' : 'the enforce token'})`);
+    return { ok, fix, warn };
+  }
+  if (probe.login instanceof Error) fix.push(`cannot sign in to GitHub: ${probe.login.message}`);
+  else ok.push(`signed in as ${probe.login}`);
+  if (s.identity === 'token') warn.push('with a token, the required check cannot be pinned to the factory: anyone with write access could post a passing software-factory/gate. A GitHub App is safer.');
+  if (probe.rules instanceof Error) {
+    fix.push(`cannot read the branch rules: ${probe.rules.message}`);
+    return { ok, fix, warn };
+  }
+  const rules = probe.rules;
+  if (p.mode !== 'enforce') {
+    if (rules.requiredChecks.some((c) => c.context === GATE_CHECK)) warn.push(`the branch rules still require ${GATE_CHECK}; the factory keeps posting it (approval-only). Remove the requirement if you are done with enforce.`);
+    return { ok, fix, warn };
+  }
+  const problems = protectionProblems(s.style, s.identity, probe.appId, rules);
+  if (problems.length) fix.push(...problems);
+  else ok.push(`branch rules match the ${s.style} style${rules.mergeQueue ? ' (merge queue on)' : ''}`);
+  if (!rules.readable.classic) warn.push('cannot read classic branch protection: grant the App "Administration: read", or the factory may miss rules set there');
+  if (!s.ciChecks.length) {
+    const today = rules.requiredChecks.map((c) => c.context).filter((c) => c !== GATE_CHECK);
+    fix.push(`list the CI that must pass: factory project set ${p.id} ${today.length ? today.map((c) => `--ci-check ${c}`).join(' ') : '--ci-check NAME'}`);
+  }
+  for (const c of s.ciChecks) {
+    if (!probe.seenChecks.includes(c)) warn.push(`CI check "${c}" was not seen on recent PRs; check the name (PRs wait for it until it reports)`);
+    if (rules.mergeQueue && probe.groupChecks && !probe.groupChecks.includes(c)) warn.push(`CI check "${c}" never ran on a merge-group commit: add \`merge_group\` to its workflow triggers, or queued PRs wait forever`);
+  }
+  return { ok, fix, warn };
+}

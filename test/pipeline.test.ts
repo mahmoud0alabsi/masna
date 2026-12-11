@@ -1,0 +1,372 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import type { AgentResult, AgentRunner } from '../src/agents/runner.ts';
+import { DEFAULT_LINEAR_STATES, type FactoryConfig } from '../src/config.ts';
+import { SqliteDb } from '../src/db.ts';
+import { Ledger, type Outcome } from '../src/ledger.ts';
+import { LinearSync } from '../src/linear/sync.ts';
+import { parsePolicy } from '../src/policy.ts';
+import { Pipeline } from '../src/tasks/pipeline.ts';
+import { TaskStore } from '../src/tasks/store.ts';
+import type { AgentRole } from '../src/tasks/types.ts';
+import { FakeLinear } from './fakes.ts';
+import { project } from './helpers.ts';
+
+const fence = (o: unknown) => '```json\n' + JSON.stringify(o) + '\n```';
+const PLAN = `### What will change\nAdd CSV export.\n\n${fence({ files: ['src/export.ts'] })}`;
+const CLEAN = fence({ summary: 'Looks right.', findings: [] });
+const BLOCKING = fence({ summary: 'One problem.', findings: [{ severity: 'blocking', file: 'src/export.ts', message: 'escape commas' }] });
+
+class FakeRunner implements AgentRunner {
+  readonly name = 'fake';
+  calls: { role: AgentRole; prompt: string; readOnly: boolean }[] = [];
+  scripts: Partial<Record<AgentRole, (string | AgentResult)[]>> = {};
+  /** Runs while an agent is "working", e.g. to cancel the task mid-run. */
+  during?: (role: AgentRole) => Promise<void>;
+  async run(o: { role: AgentRole; prompt: string; readOnly: boolean }): Promise<AgentResult> {
+    this.calls.push(o);
+    await this.during?.(o.role);
+    await new Promise((r) => setTimeout(r, 5));
+    const next = this.scripts[o.role]?.shift() ?? (o.role === 'plan' ? PLAN : o.role === 'review' ? CLEAN : 'done');
+    return typeof next === 'string' ? { ok: true, exitCode: 0, output: next, usage: { costUsd: 0.01 }, timedOut: false, raw: next } : next;
+  }
+}
+
+async function setup(
+  opts: {
+    dockerUp?: boolean; testsPass?: boolean[]; noChanges?: boolean; linear?: boolean; policyError?: string;
+    diffFiles?: string[]; unprotected?: boolean; prState?: 'open' | 'merged' | 'closed'; remote?: { sha: string; ancestor: boolean };
+  } = {},
+) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-pipe-'));
+  const ledger = await Ledger.open(new SqliteDb(':memory:'));
+  const store = new TaskStore(ledger);
+  const p = project('web', {
+    pipeline: true,
+    pushTokenEnv: 'WEB_PUSH',
+    ...(opts.linear ? { linear: { apiKeyEnv: 'L', team: 'ENG', label: 'factory', states: { ...DEFAULT_LINEAR_STATES } } } : {}),
+  });
+  const cfg: FactoryConfig = { home, deployment: 'individual', projects: [p] };
+  const runner = new FakeRunner();
+  const testsPass = opts.testsPass ?? [];
+  const sandboxCalls: string[][] = [];
+  const pushes: string[] = [];
+  const pushExpect: (string | null | undefined)[] = [];
+  const resets: string[] = [];
+  let remote = opts.remote ? { ...opts.remote } : null;
+  const prs: { draft: boolean; body: string; head: string }[] = [];
+  const queued: { id: number; delay: number }[] = [];
+  const api = new FakeLinear();
+  const policy = parsePolicy('version: 1\npeople:\n  sara: { linear: sara@example.com }\napprovals:\n  - paths: ["src/billing/**"]\n    approvers: [sara]\npipeline:\n  install_command: npm ci\n  test_command: npm test\n');
+  const sync = opts.linear ? new LinearSync(p, store, api, async () => policy, () => {}) : null;
+  const pipe = new Pipeline({
+    store,
+    cfg,
+    env: { WEB_PUSH: 'push-token', GITHUB_TOKEN: 'read-token' },
+    runnerFor: () => runner,
+    sandbox: {
+      available: async () => opts.dockerUp ?? true,
+      run: async (o) => {
+        sandboxCalls.push(o.command);
+        const isTest = o.command.join(' ').includes('npm test');
+        const ok = isTest ? (testsPass.length ? testsPass.shift()! : true) : true;
+        return { code: ok ? 0 : 1, stdout: ok ? 'all green' : 'FAIL export.test.ts', stderr: '', timedOut: false };
+      },
+    },
+    workspace: {
+      clone: async (o) => void fs.mkdirSync(o.dir, { recursive: true }),
+      reset: async () => {},
+      diff: async () => (opts.noChanges ? { files: [], patch: '' } : { files: opts.diffFiles ?? ['src/export.ts'], patch: 'diff --git a/src/export.ts' }),
+      commitAll: async () => 'abc123',
+      push: async (o) => {
+        pushes.push(o.branch);
+        pushExpect.push(o.expect);
+        remote = { sha: 'abc123', ancestor: true };
+      },
+      fetchBranch: async () => remote?.sha ?? null,
+      isAncestor: async () => remote?.ancestor ?? true,
+      resetTo: async (_dir, sha) => {
+        resets.push(sha);
+        if (remote) remote.ancestor = true;
+      },
+    },
+    writerFor: () => ({
+      createPullRequest: async (o) => {
+        prs.push(o);
+        return { number: 40 + prs.length, url: `https://github.com/acme/web/pull/${40 + prs.length}` };
+      },
+      updatePullRequest: async () => {},
+      branchProtected: async () => !opts.unprotected,
+    }),
+    prState: async () => opts.prState ?? 'open',
+    linearFor: () => sync,
+    loadPolicy: async () => {
+      if (opts.policyError) throw new Error(opts.policyError);
+      return { policy, defaultBranch: 'main' };
+    },
+    enqueue: async (id, delay = 0) => void queued.push({ id, delay }),
+    log: () => {},
+  });
+  /** Advances until the task stops moving on its own (or a step re-queues with a delay). */
+  const runUntilIdle = async (id: number) => {
+    for (let i = 0; i < 30; i++) {
+      const before = queued.length;
+      await pipe.advance(id);
+      const last = queued.at(-1);
+      if (queued.length === before || (last && last.delay > 0)) return;
+    }
+  };
+  const setRemote = (r: { sha: string; ancestor: boolean } | null) => void (remote = r);
+  return { store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle };
+}
+
+describe('task pipeline', () => {
+  it('plans, waits for approval, builds, reviews and opens a PR', async () => {
+    const s = await setup();
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: 'Users want CSV' });
+    await s.runUntilIdle(t.id);
+    let cur = await s.store.get(t.id);
+    assert.equal(cur!.state, 'plan_review');
+    assert.deepEqual(cur!.planFiles, ['src/export.ts']);
+    assert.equal(s.runner.calls[0].readOnly, true);
+
+    await s.pipe.advance(t.id); // waiting for a person: nothing happens
+    assert.equal((await s.store.get(t.id))!.state, 'plan_review');
+    assert.equal(s.runner.calls.length, 1);
+
+    const r = await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    assert.equal(r.ok, true);
+    await s.runUntilIdle(t.id);
+    cur = await s.store.get(t.id);
+    assert.equal(cur!.state, 'pr_open');
+    assert.equal(cur!.prNumber, 41);
+    assert.deepEqual(s.runner.calls.map((c) => c.role), ['plan', 'build', 'review']);
+    assert.ok(s.sandboxCalls.some((c) => c.join(' ').includes('npm ci')));
+    assert.match(s.pushes[0], /^factory\/\d+-add-csv-export$/);
+    assert.equal(s.prs[0].draft, false);
+    assert.match(s.prs[0].body, /Add CSV export/);
+    assert.match(s.prs[0].body, /dev@example\.com/);
+    const runs = await s.store.runs(t.id);
+    assert.ok(runs.every((x) => x.endedAt));
+  });
+
+  it('fixes blocking findings, at most twice, then opens a draft PR and asks for a person', async () => {
+    const s = await setup();
+    s.runner.scripts.review = [BLOCKING, BLOCKING, BLOCKING];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    const cur = await s.store.get(t.id);
+    assert.equal(cur!.state, 'stuck');
+    assert.equal(cur!.fixRounds, 2);
+    assert.match(cur!.stuckReason!, /blocking/);
+    assert.equal(s.runner.calls.filter((c) => c.role === 'fix').length, 2);
+    assert.equal(s.prs[0].draft, true);
+    assert.match(s.prs[0].body, /escape commas/);
+
+    s.runner.scripts.review = [CLEAN];
+    await s.pipe.retry(t.id);
+    const again = await s.store.get(t.id);
+    assert.deepEqual([again!.state, again!.fixGrant], ['fixing', 4]);
+    await s.runUntilIdle(t.id);
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+    assert.equal(s.prs.length, 1, 'the same PR is reused');
+  });
+
+  it('treats failing tests as a blocking finding', async () => {
+    const s = await setup({ testsPass: [false, true] });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'd@x' });
+    await s.runUntilIdle(t.id);
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+    const fix = s.runner.calls.find((c) => c.role === 'fix');
+    assert.match(fix!.prompt, /Tests failed/);
+  });
+
+  it('retries an unparsable plan once, then gets stuck', async () => {
+    const s = await setup();
+    s.runner.scripts.plan = ['I could not do it.', 'Still nothing.'];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
+    await s.pipe.advance(t.id); // new -> planning
+    await s.pipe.advance(t.id); // plan attempt 1 fails
+    assert.equal((await s.store.get(t.id))!.state, 'planning');
+    assert.equal(s.queued.at(-1)!.delay > 0, true);
+    await s.pipe.advance(t.id); // attempt 2 fails
+    const cur = await s.store.get(t.id);
+    assert.equal(cur!.state, 'stuck');
+    assert.match(cur!.stuckReason!, /plan JSON/);
+  });
+
+  it('never runs an agent without Docker', async () => {
+    const s = await setup({ dockerUp: false });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
+    await s.runUntilIdle(t.id);
+    const cur = await s.store.get(t.id);
+    assert.equal(cur!.state, 'stuck');
+    assert.match(cur!.stuckReason!, /Docker is not available/);
+    assert.equal(s.runner.calls.length, 0);
+  });
+
+  it('gets stuck when the build changes nothing', async () => {
+    const s = await setup({ noChanges: true });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'd@x' });
+    await s.runUntilIdle(t.id);
+    const cur = await s.store.get(t.id);
+    assert.equal(cur!.state, 'stuck');
+    assert.match(cur!.stuckReason!, /no changes/);
+    assert.equal(s.pushes.length, 0);
+  });
+
+  it('builds one task per project at a time', async () => {
+    const s = await setup();
+    const a = await s.store.create({ project: 'web', source: 'dashboard', title: 'a', body: '' });
+    const b = await s.store.create({ project: 'web', source: 'dashboard', title: 'b', body: '' });
+    for (const t of [a, b]) {
+      await s.runUntilIdle(t.id);
+      await s.pipe.approve(t.id, { email: 'd@x' });
+    }
+    await s.pipe.advance(a.id); // approved -> building
+    await s.pipe.advance(b.id); // waits: a holds the slot
+    assert.equal((await s.store.get(b.id))!.state, 'approved');
+    assert.ok(s.queued.at(-1)!.delay > 0);
+  });
+
+  it('runs a step once even when two workers advance the same task', async () => {
+    const s = await setup();
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
+    await s.pipe.advance(t.id);
+    await Promise.all([s.pipe.advance(t.id), s.pipe.advance(t.id)]);
+    assert.equal(s.runner.calls.filter((c) => c.role === 'plan').length, 1);
+  });
+
+  it('closes the task when its PR merges, and cancels it when the PR is closed', async () => {
+    const s = await setup();
+    const a = await s.store.create({ project: 'web', source: 'dashboard', title: 'a', body: '' });
+    await s.store.transition(a.id, ['new'], 'pr_open', { prNumber: 41 }, { type: 't' });
+    const b = await s.store.create({ project: 'web', source: 'dashboard', title: 'b', body: '' });
+    await s.store.transition(b.id, ['new'], 'pr_open', { prNumber: 42 }, { type: 't' });
+    const o = (pr: number, state: Outcome['state']): Outcome => ({
+      project: 'web', prNumber: pr, state, approvals: 0, changesRequested: 0, reverted: false, syncedAt: '',
+    } as Outcome);
+    await s.pipe.reconcile('web', new Map([['web#41', o(41, 'merged')], ['web#42', o(42, 'closed')]]));
+    assert.equal((await s.store.get(a.id))!.state, 'done');
+    assert.equal((await s.store.get(b.id))!.state, 'cancelled');
+  });
+
+  it('creates the Linear issue for a dashboard task and posts the plan there', async () => {
+    const s = await setup({ linear: true });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Linked', body: 'b' });
+    await s.runUntilIdle(t.id);
+    const cur = await s.store.get(t.id);
+    assert.ok(cur!.linearId);
+    const issue = s.api.issues.get(cur!.linearId!)!;
+    assert.equal(issue.state, 'Plan review');
+    assert.ok(s.api.factoryComments(issue.id).some((c) => /Plan for approval/.test(c.body)));
+  });
+});
+
+describe('approving at the wrong time', () => {
+  it('says the task is not waiting for approval, without reading the policy', async () => {
+    const s = await setup();
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
+    const r = await s.pipe.approve(t.id, { email: 'd@x' });
+    assert.deepEqual(r.ok ? 'ok' : r.reason, 'the task is new, not waiting for approval');
+  });
+});
+
+describe('when the policy cannot be read', () => {
+  it('never reports that anyone may approve, and refuses the approval with the reason', async () => {
+    const s = await setup({ policyError: 'GitHub 404 for /repos/acme/web' });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
+    await s.store.transition(t.id, ['new'], 'plan_review', { plan: 'p', planFiles: ['src/billing/a.ts'] }, { type: 't' });
+    const who = await s.pipe.approversFor((await s.store.get(t.id))!);
+    assert.deepEqual(who, { error: 'GitHub 404 for /repos/acme/web' });
+    const r = await s.pipe.approve(t.id, { email: 'd@x' });
+    assert.equal(r.ok, false);
+    assert.match(r.ok ? '' : r.reason, /could not read the policy: GitHub 404/);
+    assert.equal((await s.store.get(t.id))!.state, 'plan_review');
+  });
+});
+
+describe('review fixes', () => {
+  const toPlanReview = async (s: Awaited<ReturnType<typeof setup>>) => {
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: '' });
+    await s.runUntilIdle(t.id);
+    return t;
+  };
+
+  it('opens no PR when the task is cancelled while the reviewer runs', async () => {
+    const s = await setup();
+    const t = await toPlanReview(s);
+    await s.pipe.approve(t.id, { email: 'd@x' });
+    s.runner.during = async (role) => {
+      if (role === 'review') await s.pipe.cancel(t.id, 'me');
+    };
+    await s.runUntilIdle(t.id);
+    assert.equal((await s.store.get(t.id))!.state, 'cancelled');
+    assert.equal(s.prs.length, 0);
+    assert.equal(s.pushes.length, 0);
+  });
+
+  it('builds on commits a person pushed to the draft PR instead of overwriting them', async () => {
+    const s = await setup();
+    s.runner.scripts.review = [BLOCKING, BLOCKING, BLOCKING, CLEAN];
+    const t = await toPlanReview(s);
+    await s.pipe.approve(t.id, { email: 'd@x' });
+    await s.runUntilIdle(t.id);
+    assert.equal((await s.store.get(t.id))!.state, 'stuck');
+    assert.deepEqual(s.pushExpect, [null], 'first push requires the branch not to exist');
+    s.setRemote({ sha: 'human1', ancestor: false }); // a person fixes it by hand
+    await s.pipe.retry(t.id);
+    await s.runUntilIdle(t.id);
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+    assert.deepEqual(s.resets, ['human1']);
+    assert.equal(s.pushExpect.at(-1), 'human1', 'the push is leased on the commit it built on');
+  });
+
+  it('cancels the task when its PR is closed without merging, even with no outcome recorded', async () => {
+    const s = await setup({ prState: 'closed' });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'a', body: '' });
+    await s.store.transition(t.id, ['new'], 'pr_open', { prNumber: 41 }, { type: 't' });
+    await s.pipe.reconcile('web', new Map());
+    assert.equal((await s.store.get(t.id))!.state, 'cancelled');
+  });
+
+  it('binds an approval to the plan the approver saw', async () => {
+    const s = await setup();
+    const t = await toPlanReview(s);
+    const cur = (await s.store.get(t.id))!;
+    const stale = await s.pipe.approve(t.id, { email: 'd@x' }, 'an-older-plan-hash');
+    assert.equal(stale.ok, false);
+    assert.match(stale.ok ? '' : stale.reason, /plan changed/);
+    assert.equal((await s.pipe.approve(t.id, { email: 'd@x' }, cur.planHash!)).ok, true);
+  });
+
+  it('flags guarded files the approved plan did not list, in the PR and in Linear', async () => {
+    const s = await setup({ diffFiles: ['src/export.ts', 'src/billing/charge.ts'], linear: true });
+    const t = await toPlanReview(s);
+    await s.pipe.approve(t.id, { email: 'd@x' });
+    await s.runUntilIdle(t.id);
+    assert.match(s.prs[0].body, /src\/billing\/charge\.ts[\s\S]*sara/);
+    const issue = (await s.store.get(t.id))!.linearId!;
+    assert.ok(s.api.factoryComments(issue).some((c) => /did not list/.test(c.body) && /src\/billing\/charge\.ts/.test(c.body)));
+  });
+
+  it('refuses to push while the default branch is unprotected', async () => {
+    const s = await setup({ unprotected: true });
+    const t = await toPlanReview(s);
+    await s.pipe.approve(t.id, { email: 'd@x' });
+    await s.runUntilIdle(t.id);
+    const cur = (await s.store.get(t.id))!;
+    assert.equal(cur.state, 'stuck');
+    assert.match(cur.stuckReason!, /not protected/);
+    assert.equal(s.pushes.length, 0);
+  });
+});

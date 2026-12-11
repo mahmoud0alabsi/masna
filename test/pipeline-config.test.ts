@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { agentSettings, checkDeployment, loadConfig, saveConfig, validateProject, DEFAULT_LINEAR_STATES, type FactoryConfig } from '../src/config.ts';
+import { parsePolicy, PolicyError } from '../src/policy.ts';
+import { project } from './helpers.ts';
+
+describe('pipeline config', () => {
+  it('refuses pipeline: on without push_token_env', () => {
+    assert.throws(() => validateProject(project('web', { pipeline: true })), /push_token_env/);
+    assert.doesNotThrow(() => validateProject(project('web', { pipeline: true, pushTokenEnv: 'WEB_PUSH_TOKEN' })));
+  });
+
+  it('refuses the pipeline in a team deployment', () => {
+    const cfg: FactoryConfig = { home: '/tmp', deployment: 'team', projects: [project('web', { pipeline: true, pushTokenEnv: 'P' })] };
+    const problems = checkDeployment(cfg, { host: '0.0.0.0', port: 1, pollSeconds: 60, dashboardPassword: 'x', webhookSecret: 'y' }, 'postgres');
+    assert.ok(problems.some((p) => /pipeline.*individual/.test(p)), problems.join('\n'));
+  });
+
+  it('round-trips pipeline, push token, agent and linear settings', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-'));
+    const p = project('web', {
+      pipeline: true,
+      pushTokenEnv: 'WEB_PUSH_TOKEN',
+      agent: { ...agentSettings(project('x')), runner: 'codex', credentialEnv: 'OPENAI_API_KEY', timeoutMinutes: 15 },
+      linear: { apiKeyEnv: 'LINEAR_API_KEY', team: 'ENG', label: 'factory', states: { ...DEFAULT_LINEAR_STATES, plan_review: 'Plan check' } },
+    });
+    saveConfig({ home, deployment: 'individual', projects: [p] });
+    const back = loadConfig(home).projects[0];
+    assert.equal(back.pipeline, true);
+    assert.equal(back.pushTokenEnv, 'WEB_PUSH_TOKEN');
+    assert.equal(agentSettings(back).runner, 'codex');
+    assert.equal(agentSettings(back).reviewer, 'claude-code');
+    assert.equal(agentSettings(back).timeoutMinutes, 15);
+    assert.equal(back.linear?.team, 'ENG');
+    assert.equal(back.linear?.states.plan_review, 'Plan check');
+    assert.equal(back.linear?.states.done, 'Done');
+  });
+
+  it('defaults agent settings to Claude Code with a subscription token', () => {
+    const a = agentSettings(project('web'));
+    assert.deepEqual([a.runner, a.reviewer, a.credentialEnv, a.reviewerCredentialEnv, a.timeoutMinutes], [
+      'claude-code', 'claude-code', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 20,
+    ]);
+  });
+});
+
+describe('policy: people, approvals, pipeline commands', () => {
+  const base = 'version: 1\n';
+  it('parses people, approvals and pipeline commands', () => {
+    const p = parsePolicy(
+      base +
+        'people:\n  sara: { github: sara-x, linear: sara@example.com }\n' +
+        'approvals:\n  - paths: ["src/auth/**"]\n    approvers: [sara]\n' +
+        'pipeline:\n  install_command: npm ci\n  test_command: npm test\n',
+    );
+    assert.deepEqual(p.people.sara, { github: 'sara-x', linear: 'sara@example.com' });
+    assert.deepEqual(p.approvals, [{ paths: ['src/auth/**'], approvers: ['sara'] }]);
+    assert.equal(p.pipeline.installCommand, 'npm ci');
+    assert.equal(p.pipeline.testCommand, 'npm test');
+  });
+
+  it('rejects an approver who is not in people', () => {
+    assert.throws(
+      () => parsePolicy(base + 'approvals:\n  - paths: ["x/**"]\n    approvers: [omar]\n'),
+      (e: unknown) => e instanceof PolicyError && /unknown person "omar"/.test(e.message),
+    );
+  });
+
+  it('defaults to no people, no approvals, no commands', () => {
+    const p = parsePolicy(base);
+    assert.deepEqual([p.people, p.approvals, p.pipeline], [{}, [], {}]);
+  });
+});

@@ -1,0 +1,25 @@
+// Git host abstraction. GitHub is the first implementation; GitLab/Bitbucket
+// can be added behind the same interface. Phase 0 is strictly READ-ONLY:
+// nothing here writes to the host.
+
+import type { PullRequestFacts, Review } from '../types.ts';
+
+export interface PullRequestSummary {
+  number: number;
+  title: string;
+  state: 'open' | 'merged' | 'closed';
+  mergedAt?: string;
+  body?: string;
+  headSha?: string;
+}
+
+export interface GitHost {
+  getDefaultBranch(): Promise<string>;
+  getPullRequest(number: number): Promise<PullRequestFacts>;
+  /** Unified diff of the PR, truncated to maxBytes. */
+  getDiff(number: number, maxBytes: number): Promise<{ diff: string; truncated: boolean }>;
+  /** File content at a ref, or null if the file does not exist. */
+  readFile(ref: string, path: string): Promise<string | null>;
+  listPullRequests(state: 'open' | 'merged', limit: number): Promise<PullRequestSummary[]>;
+  getReviews(number: number): Promise<Review[]>;
+}

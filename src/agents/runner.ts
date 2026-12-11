@@ -1,0 +1,193 @@
+// Coding agents run only inside a Docker container that sees one task's working
+// copy and the one credential the project names. Nothing here uses a shell
+// string: every process gets an argument list, and secrets travel in the child
+// environment, never on a command line.
+
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import os from 'node:os';
+import type { AgentRole, Usage } from '../tasks/types.ts';
+
+export interface ExecOpts {
+  cwd?: string;
+  env?: Record<string, string>;
+  timeoutMs?: number;
+  input?: string;
+}
+export interface ExecResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+  timedOut: boolean;
+}
+export type Exec = (cmd: string, args: string[], opts?: ExecOpts) => Promise<ExecResult>;
+
+const MAX_OUTPUT = 8 * 1024 * 1024;
+
+/** Runs a process; env is added to a minimal base environment (PATH, HOME), not the whole parent env. */
+export const realExec: Exec = (cmd, args, opts = {}) =>
+  new Promise((resolve) => {
+    const base: Record<string, string> = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? os.tmpdir() };
+    for (const k of ['DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_CONFIG', 'LANG']) if (process.env[k]) base[k] = process.env[k]!;
+    const child = spawn(cmd, args, { cwd: opts.cwd, env: { ...base, ...(opts.env ?? {}) }, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    let timedOut = false;
+    const timer = opts.timeoutMs
+      ? setTimeout(() => {
+          timedOut = true;
+          child.kill('SIGKILL');
+        }, opts.timeoutMs)
+      : null;
+    child.stdout.on('data', (d) => stdout.length < MAX_OUTPUT && (stdout += d));
+    child.stderr.on('data', (d) => stderr.length < MAX_OUTPUT && (stderr += d));
+    child.on('error', (e) => {
+      if (timer) clearTimeout(timer);
+      resolve({ code: 127, stdout, stderr: stderr + String(e.message), timedOut });
+    });
+    child.on('close', (code) => {
+      if (timer) clearTimeout(timer);
+      resolve({ code: code ?? 137, stdout, stderr, timedOut });
+    });
+    child.stdin.end(opts.input ?? '');
+  });
+
+export interface SandboxRun {
+  workdir: string;
+  command: string[];
+  /** Variables to pass into the container: names go on the command line, values only in the child env. */
+  env: Record<string, string>;
+  timeoutMs: number;
+  network: boolean;
+  input?: string;
+}
+
+export class Sandbox {
+  private exec: Exec;
+  readonly image: string;
+
+  constructor(exec: Exec, image: string) {
+    this.exec = exec;
+    this.image = image;
+  }
+
+  async available(): Promise<boolean> {
+    const r = await this.exec('docker', ['info', '--format', '{{.ServerVersion}}'], { timeoutMs: 15_000 });
+    return r.code === 0;
+  }
+
+  async imagePresent(): Promise<boolean> {
+    return (await this.exec('docker', ['image', 'inspect', this.image], { timeoutMs: 15_000 })).code === 0;
+  }
+
+  async run(o: SandboxRun): Promise<ExecResult> {
+    const name = `sf-${crypto.randomBytes(6).toString('hex')}`;
+    const uid = typeof process.getuid === 'function' ? `${process.getuid()}:${process.getgid!()}` : '1000:1000';
+    const args = [
+      'run', '--rm', '-i', '--name', name,
+      '--network', o.network ? 'bridge' : 'none',
+      '--memory', '4g', '--cpus', '2', '--pids-limit', '1024',
+      '--user', uid, '-e', 'HOME=/tmp/home',
+      '-v', `${o.workdir}:/work`, '-w', '/work',
+    ];
+    for (const k of Object.keys(o.env)) args.push('-e', k);
+    args.push(this.image, ...o.command);
+    const r = await this.exec('docker', args, { env: o.env, timeoutMs: o.timeoutMs, input: o.input });
+    if (r.timedOut) await this.exec('docker', ['kill', name], { timeoutMs: 15_000 });
+    return r;
+  }
+}
+
+export interface AgentResult {
+  ok: boolean;
+  exitCode: number;
+  output: string;
+  usage: Usage | null;
+  timedOut: boolean;
+  /** Raw stdout/stderr, for the transcript file. */
+  raw: string;
+}
+
+export interface AgentRunner {
+  readonly name: string;
+  run(o: { role: AgentRole; prompt: string; workdir: string; timeoutMs: number; readOnly: boolean }): Promise<AgentResult>;
+}
+
+function credential(name: string, source: NodeJS.ProcessEnv | Record<string, string | undefined>): Record<string, string> {
+  const v = source[name];
+  return v ? { [name]: v } : {};
+}
+
+/** Claude Code headless (`claude -p`), prompt on stdin, JSON result on stdout. */
+export class ClaudeCodeRunner implements AgentRunner {
+  readonly name = 'claude-code';
+  private sb: Sandbox;
+  private credentialEnv: string;
+  private source: NodeJS.ProcessEnv | Record<string, string | undefined>;
+
+  constructor(sb: Sandbox, credentialEnv: string, source: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env) {
+    this.sb = sb;
+    this.credentialEnv = credentialEnv;
+    this.source = source;
+  }
+
+  async run(o: { role: AgentRole; prompt: string; workdir: string; timeoutMs: number; readOnly: boolean }): Promise<AgentResult> {
+    const command = ['claude', '-p', '--output-format', 'json'];
+    if (o.readOnly) command.push('--permission-mode', 'dontAsk', '--allowedTools', 'Read,Grep,Glob');
+    else command.push('--permission-mode', 'bypassPermissions');
+    const r = await this.sb.run({ workdir: o.workdir, command, env: credential(this.credentialEnv, this.source), timeoutMs: o.timeoutMs, network: true, input: o.prompt });
+    const raw = `${r.stdout}\n--- stderr ---\n${r.stderr}`;
+    let parsed: any = null;
+    try {
+      parsed = JSON.parse(r.stdout.trim().split('\n').pop() ?? '');
+    } catch {
+      /* not JSON: treated as failure below */
+    }
+    const usage: Usage | null = parsed
+      ? {
+          ...(typeof parsed.total_cost_usd === 'number' ? { costUsd: parsed.total_cost_usd } : {}),
+          ...(parsed.usage?.input_tokens !== undefined ? { inputTokens: parsed.usage.input_tokens } : {}),
+          ...(parsed.usage?.output_tokens !== undefined ? { outputTokens: parsed.usage.output_tokens } : {}),
+        }
+      : null;
+    const ok = r.code === 0 && !r.timedOut && parsed !== null && !parsed.is_error;
+    const output = parsed?.result ?? (r.stderr.trim() || r.stdout.trim()).slice(0, 2000);
+    return { ok, exitCode: r.code, output: String(output), usage, timedOut: r.timedOut, raw };
+  }
+}
+
+/** Codex headless (`codex exec --json`), prompt on stdin, JSON lines on stdout. */
+export class CodexRunner implements AgentRunner {
+  readonly name = 'codex';
+  private sb: Sandbox;
+  private credentialEnv: string;
+  private source: NodeJS.ProcessEnv | Record<string, string | undefined>;
+
+  constructor(sb: Sandbox, credentialEnv: string, source: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env) {
+    this.sb = sb;
+    this.credentialEnv = credentialEnv;
+    this.source = source;
+  }
+
+  async run(o: { role: AgentRole; prompt: string; workdir: string; timeoutMs: number; readOnly: boolean }): Promise<AgentResult> {
+    // The container is the sandbox; Codex's own sandbox does not work inside Docker.
+    const command = ['codex', 'exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', '-'];
+    const r = await this.sb.run({ workdir: o.workdir, command, env: credential(this.credentialEnv, this.source), timeoutMs: o.timeoutMs, network: true, input: o.prompt });
+    let output = '';
+    let usage: Usage | null = null;
+    let error = '';
+    for (const line of r.stdout.split('\n')) {
+      let ev: any;
+      try {
+        ev = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (ev.type === 'item.completed' && ev.item?.type === 'agent_message') output = String(ev.item.text ?? '');
+      if (ev.type === 'turn.completed' && ev.usage) usage = { inputTokens: ev.usage.input_tokens, outputTokens: ev.usage.output_tokens };
+      if (ev.type === 'error' || ev.type === 'turn.failed') error = String(ev.message ?? ev.error?.message ?? 'Codex failed');
+    }
+    const ok = r.code === 0 && !r.timedOut && !error && output !== '';
+    return { ok, exitCode: r.code, output: output || error || r.stderr.slice(0, 2000), usage, timedOut: r.timedOut, raw: `${r.stdout}\n--- stderr ---\n${r.stderr}` };
+  }
+}

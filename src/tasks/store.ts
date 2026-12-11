@@ -1,0 +1,173 @@
+// Durable task records on top of the ledger's database. Every state change is
+// a conditional UPDATE (only from the expected state) plus a hash-chained event
+// in the same transaction, so two workers can never advance a task twice.
+
+import crypto from 'node:crypto';
+import type { Db } from '../db.ts';
+import { CHAIN_LOCK, type Ledger } from '../ledger.ts';
+import type { AgentRun, Task, TaskState } from './types.ts';
+
+export const hashText = (s: string): string => crypto.createHash('sha256').update(s).digest('hex');
+const now = () => new Date().toISOString();
+
+/** Task field → column, with JSON fields marked. */
+const COLS: Record<string, [string, 'json' | 'num' | 'str']> = {
+  project: ['project', 'str'], source: ['source', 'str'], linearId: ['linear_id', 'str'], linearKey: ['linear_key', 'str'],
+  linearUrl: ['linear_url', 'str'], title: ['title', 'str'], body: ['body', 'str'], bodyHash: ['body_hash', 'str'],
+  state: ['state', 'str'], resumeState: ['resume_state', 'str'], stuckReason: ['stuck_reason', 'str'], plan: ['plan', 'str'],
+  planHash: ['plan_hash', 'str'], planFiles: ['plan_files', 'json'], planBodyHash: ['plan_body_hash', 'str'],
+  approvedBy: ['approved_by', 'str'], approvedVia: ['approved_via', 'str'], reviseNotes: ['revise_notes', 'str'],
+  fixRounds: ['fix_rounds', 'num'], fixGrant: ['fix_grant', 'num'], findings: ['findings', 'json'], branch: ['branch', 'str'],
+  prNumber: ['pr_number', 'num'], prUrl: ['pr_url', 'str'], attempts: ['attempts', 'num'],
+};
+
+function toRow(patch: Partial<Task>): [string[], unknown[]] {
+  const cols: string[] = [];
+  const vals: unknown[] = [];
+  for (const [k, v] of Object.entries(patch)) {
+    const c = COLS[k];
+    if (!c || v === undefined) continue;
+    cols.push(c[0]);
+    vals.push(c[1] === 'json' ? JSON.stringify(v) : v);
+  }
+  return [cols, vals];
+}
+
+function toTask(r: any): Task {
+  const out: any = { id: Number(r.id), createdAt: r.created_at, updatedAt: r.updated_at };
+  for (const [k, [col, kind]] of Object.entries(COLS)) {
+    const v = r[col];
+    out[k] = v === null || v === undefined ? null : kind === 'json' ? JSON.parse(v) : kind === 'num' ? Number(v) : v;
+  }
+  return out as Task;
+}
+
+export interface NewTask {
+  project: string;
+  source: Task['source'];
+  title: string;
+  body: string;
+  linearId?: string;
+  linearKey?: string;
+  linearUrl?: string;
+}
+
+export class TaskStore {
+  readonly ledger: Ledger;
+  private db: Db;
+
+  constructor(ledger: Ledger) {
+    this.ledger = ledger;
+    this.db = ledger.db;
+  }
+
+  async create(t: NewTask): Promise<Task> {
+    return this.db.transaction(async (tx) => {
+      const ts = now();
+      const [cols, vals] = toRow({
+        project: t.project, source: t.source, linearId: t.linearId ?? null, linearKey: t.linearKey ?? null,
+        linearUrl: t.linearUrl ?? null, title: t.title, body: t.body, bodyHash: hashText(t.body), state: 'new',
+        planFiles: [], fixRounds: 0, fixGrant: 2, findings: [], attempts: 0,
+      });
+      const ph = [...vals, ts, ts].map((_, i) => `$${i + 1}`).join(', ');
+      const rows = await tx.query(`INSERT INTO tasks (${[...cols, 'created_at', 'updated_at'].join(', ')}) VALUES (${ph}) RETURNING *`, [...vals, ts, ts]);
+      const task = toTask(rows[0]);
+      await this.ledger.appendEvent(tx, t.project, 'task.created', { task: task.id, source: t.source, title: t.title, linear: t.linearKey ?? null });
+      return task;
+    }, CHAIN_LOCK);
+  }
+
+  async get(id: number): Promise<Task | null> {
+    const r = (await this.db.query('SELECT * FROM tasks WHERE id = $1', [id]))[0];
+    return r ? toTask(r) : null;
+  }
+
+  async byLinearId(linearId: string): Promise<Task | null> {
+    const r = (await this.db.query('SELECT * FROM tasks WHERE linear_id = $1', [linearId]))[0];
+    return r ? toTask(r) : null;
+  }
+
+  async list(project?: string): Promise<Task[]> {
+    const rows = project
+      ? await this.db.query('SELECT * FROM tasks WHERE project = $1 ORDER BY id DESC', [project])
+      : await this.db.query('SELECT * FROM tasks ORDER BY id DESC');
+    return rows.map(toTask);
+  }
+
+  /**
+   * Moves a task to `to` only if it is currently in one of `from`. Returns the updated
+   * task, or null when another worker (or a person) already moved it.
+   */
+  async transition(
+    id: number,
+    from: TaskState[],
+    to: TaskState,
+    patch: Partial<Task>,
+    event: { type: string; payload?: Record<string, unknown> },
+  ): Promise<Task | null> {
+    return this.db.transaction(async (tx) => {
+      const [cols, vals] = toRow({ ...patch, state: to });
+      const sets = cols.map((c, i) => `${c} = $${i + 1}`);
+      const n = vals.length;
+      const inList = from.map((_, i) => `$${n + 3 + i}`).join(', ');
+      const rows = await tx.query(
+        `UPDATE tasks SET ${sets.join(', ')}, updated_at = $${n + 1} WHERE id = $${n + 2} AND state IN (${inList}) RETURNING *`,
+        [...vals, now(), id, ...from],
+      );
+      if (!rows.length) return null;
+      const task = toTask(rows[0]);
+      await this.ledger.appendEvent(tx, task.project, event.type, { task: id, state: to, ...(event.payload ?? {}) });
+      return task;
+    }, CHAIN_LOCK);
+  }
+
+  /** Updates fields that are not the state (e.g. title/body synced from Linear). */
+  async update(id: number, patch: Partial<Task>, event?: { type: string; payload?: Record<string, unknown> }): Promise<Task | null> {
+    const { state: _ignored, ...rest } = patch;
+    return this.db.transaction(async (tx) => {
+      const [cols, vals] = toRow(rest);
+      if (!cols.length) return this.get(id);
+      const sets = cols.map((c, i) => `${c} = $${i + 1}`);
+      const rows = await tx.query(`UPDATE tasks SET ${sets.join(', ')}, updated_at = $${vals.length + 1} WHERE id = $${vals.length + 2} RETURNING *`, [
+        ...vals, now(), id,
+      ]);
+      if (!rows.length) return null;
+      const task = toTask(rows[0]);
+      if (event) await this.ledger.appendEvent(tx, task.project, event.type, { task: id, ...(event.payload ?? {}) });
+      return task;
+    }, CHAIN_LOCK);
+  }
+
+  async startRun(r: Pick<AgentRun, 'taskId' | 'role' | 'runner' | 'startedAt'>): Promise<number> {
+    const rows = await this.db.query<{ id: number }>(
+      'INSERT INTO agent_runs (task_id, role, runner, started_at) VALUES ($1, $2, $3, $4) RETURNING id',
+      [r.taskId, r.role, r.runner, r.startedAt],
+    );
+    return Number(rows[0].id);
+  }
+
+  async finishRun(id: number, r: Pick<AgentRun, 'exitCode' | 'ok' | 'summary' | 'usage' | 'transcriptPath'>): Promise<void> {
+    await this.db.query(
+      'UPDATE agent_runs SET ended_at = $1, exit_code = $2, ok = $3, summary = $4, usage = $5, transcript_path = $6 WHERE id = $7',
+      [now(), r.exitCode, r.ok ? 1 : 0, r.summary.slice(0, 4000), r.usage ? JSON.stringify(r.usage) : null, r.transcriptPath, id],
+    );
+  }
+
+  async runs(taskId: number): Promise<AgentRun[]> {
+    const rows = await this.db.query('SELECT * FROM agent_runs WHERE task_id = $1 ORDER BY id', [taskId]);
+    return rows.map((r: any) => ({
+      id: Number(r.id), taskId: Number(r.task_id), role: r.role, runner: r.runner, startedAt: r.started_at, endedAt: r.ended_at,
+      exitCode: r.exit_code === null ? null : Number(r.exit_code), ok: Boolean(Number(r.ok)), summary: r.summary,
+      usage: r.usage ? JSON.parse(r.usage) : null, transcriptPath: r.transcript_path,
+    }));
+  }
+
+  async getCursor(key: string): Promise<string | null> {
+    const r = (await this.db.query<{ value: string }>('SELECT value FROM cursors WHERE key = $1', [key]))[0];
+    return r?.value ?? null;
+  }
+
+  async setCursor(key: string, value: string): Promise<void> {
+    await this.db.query('INSERT INTO cursors (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = excluded.value', [key, value]);
+  }
+}

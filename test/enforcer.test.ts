@@ -1,0 +1,255 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { ProjectConfig } from '../src/config.ts';
+import { Enforcer } from '../src/enforce/enforcer.ts';
+import { EnforceState } from '../src/enforce/state.ts';
+import type { GateDecision } from '../src/gate.ts';
+import { Ledger } from '../src/ledger.ts';
+import { parsePolicy } from '../src/policy.ts';
+import { SqliteDb } from '../src/db.ts';
+import type { Verdict } from '../src/types.ts';
+import { FakeEnforceClient } from './fakes.ts';
+import { file, pr, project } from './helpers.ts';
+
+const POLICY = parsePolicy('version: 1\nauto_merge:\n  low: auto\n  medium: human\npeople:\n  sara: { github: sara }\napprovals:\n  - paths: ["src/billing/**"]\n    approvers: [sara]\n');
+
+function decision(n: number, head: string, verdict: Verdict = 'would_auto_merge', files = [file('src/a.ts')]): GateDecision {
+  return { project: 'web', prNumber: n, headSha: head, baseSha: 'base', policyHash: 'ph', policySource: 's', mode: 'enforce', deterministicTier: 'low', finalTier: verdict === 'needs_human' ? 'high' : 'low', verdict, reasons: ['r'], tripwires: [], facts: pr(files, { number: n, headSha: head, baseRef: 'main', author: 'dev' }) };
+}
+
+async function setup(over: Partial<ProjectConfig> = {}, opts: { tierOn?: boolean } = { tierOn: true }) {
+  const ledger = await Ledger.open(new SqliteDb(':memory:'));
+  const state = new EnforceState(ledger, {});
+  const client = new FakeEnforceClient();
+  let clock = Date.now();
+  const enforcer = new Enforcer({ ledger, state, clientFor: () => client, log: () => {}, now: () => clock });
+  const p = project('web', { mode: 'enforce', enforce: { ciChecks: ['test'] }, ...over });
+  if (opts.tierOn) await state.setTier('web', 'low', true, 'me', { graduates: true });
+  const ctx = { policy: POLICY, defaultBranch: 'main' };
+  const types = async () => (await ledger.events({ project: 'web' })).map((e) => e.type);
+  return { ledger, state, client, enforcer, p, ctx, types, tick: (ms: number) => void (clock += ms) };
+}
+
+describe('enforcer: gate style', () => {
+  it('merges an auto-eligible PR with the judged sha', async () => {
+    const s = await setup();
+    s.client.pr(7, 'abc');
+    const r = await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    assert.equal(r.state, 'success');
+    assert.deepEqual(s.client.merges, [{ pr: 7, sha: 'abc', method: 'squash' }]);
+    assert.equal(s.client.posted[0].result.state, 'success');
+    assert.ok((await s.types()).includes('enforce.merged'));
+    assert.ok((await s.state.autoMerged('web')).has(7));
+  });
+
+  it('a push after judging makes the merge fail, not land', async () => {
+    const s = await setup();
+    s.client.pr(7, 'abc');
+    s.client.prs.get(7)!.headSha = 'pushed-later';
+    await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    assert.deepEqual(s.client.merges, []);
+    // Even if GitHub still reports the old head, the merge is bound to the judged sha.
+    s.client.pr(8, 'def');
+    const d = decision(8, 'old-judged');
+    s.client.runs.set('old-judged', s.client.runs.get('def')!);
+    await s.enforcer.act(s.p, d, s.ctx);
+    assert.deepEqual(s.client.merges, []);
+    assert.ok(!(await s.types()).includes('enforce.merged'));
+  });
+
+  it('waits for a person when the tier is off', async () => {
+    const s = await setup({}, { tierOn: false });
+    s.client.pr(7, 'abc');
+    const r = await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    assert.equal(r.state, 'pending');
+    assert.deepEqual(s.client.merges, []);
+  });
+
+  it('merges a needs-human PR once the right person approves', async () => {
+    const s = await setup();
+    s.client.pr(7, 'abc');
+    const d = decision(7, 'abc', 'needs_human', [file('src/billing/charge.ts')]);
+    s.client.reviewList.set(7, [{ user: 'bob', state: 'APPROVED', commitId: 'abc', submittedAt: '1' }]);
+    assert.match((await s.enforcer.act(s.p, d, s.ctx)).title, /needs approval from sara/);
+    assert.deepEqual(s.client.merges, []);
+    s.client.reviewList.set(7, [{ user: 'sara', state: 'APPROVED', commitId: 'abc', submittedAt: '2' }]);
+    assert.equal((await s.enforcer.act(s.p, d, s.ctx)).state, 'success');
+    assert.equal(s.client.merges.length, 1);
+    assert.ok(!(await s.state.autoMerged('web')).has(7), 'a person approved it: not auto-merged');
+  });
+
+  it('requires a CODEOWNERS team, expanded to its members', async () => {
+    const s = await setup();
+    s.client.pr(7, 'abc');
+    s.client.files.set('main:.github/CODEOWNERS', '/docs/ @acme/writers\n');
+    s.client.teams.set('acme/writers', ['ann']);
+    const d = decision(7, 'abc', 'needs_human', [file('docs/a.md')]);
+    s.client.reviewList.set(7, [{ user: 'bob', state: 'APPROVED', commitId: 'abc', submittedAt: '1' }]);
+    assert.equal((await s.enforcer.act(s.p, d, s.ctx)).state, 'pending');
+    s.client.reviewList.set(7, [{ user: 'ann', state: 'APPROVED', commitId: 'abc', submittedAt: '2' }]);
+    assert.equal((await s.enforcer.act(s.p, d, s.ctx)).state, 'success');
+  });
+
+  it('never merges while CI is red, even approved', async () => {
+    const s = await setup();
+    s.client.pr(7, 'abc');
+    s.client.runs.set('abc', [{ name: 'test', status: 'completed', conclusion: 'failure', id: 1 }]);
+    s.client.reviewList.set(7, [{ user: 'ann', state: 'APPROVED', commitId: 'abc', submittedAt: '1' }]);
+    assert.equal((await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx)).state, 'failure');
+    assert.deepEqual(s.client.merges, []);
+  });
+
+  it('does nothing but post pending when the rules do not match the style', async () => {
+    const s = await setup();
+    s.client.pr(7, 'abc', { behind: true });
+    s.client.rules.requiredReviews = 1;
+    const r = await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    assert.equal(r.state, 'pending');
+    assert.match(r.summary, /Branch protection does not match/);
+    assert.deepEqual([s.client.merges, s.client.updates, s.client.enqueued], [[], [], []]);
+  });
+
+  it('enqueues instead of merging when the repo has a merge queue', async () => {
+    const s = await setup();
+    s.client.pr(7, 'abc');
+    s.client.rules.mergeQueue = true;
+    await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    assert.deepEqual(s.client.enqueued, ['PR_7'], 'once per head');
+    assert.deepEqual(s.client.merges, []);
+  });
+
+  it('updates an out-of-date same-repo PR and leaves forks alone', async () => {
+    const s = await setup();
+    s.client.pr(7, 'abc', { behind: true });
+    s.client.pr(8, 'def', { behind: true, fromFork: true });
+    await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    await s.enforcer.act(s.p, decision(8, 'def'), s.ctx);
+    assert.deepEqual(s.client.updates, [7]);
+    assert.deepEqual(s.client.merges, []);
+  });
+
+  it('an approval survives the factory\'s own update-branch commit, not a person\'s push', async () => {
+    const s = await setup({}, { tierOn: false });
+    s.client.pr(7, 'abc', { behind: true });
+    s.client.reviewList.set(7, [{ user: 'ann', state: 'APPROVED', commitId: 'abc', submittedAt: '1' }]);
+    await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    assert.deepEqual(s.client.updates, [7]);
+    s.client.pr(7, 'merged-main');
+    s.client.baseOnly.add('abc>merged-main');
+    assert.equal((await s.enforcer.act(s.p, decision(7, 'merged-main'), s.ctx)).state, 'success');
+    assert.equal(s.client.merges.length, 1);
+    s.client.pr(9, 'human');
+    s.client.reviewList.set(9, [{ user: 'ann', state: 'APPROVED', commitId: 'x', submittedAt: '1' }]);
+    assert.equal((await s.enforcer.act(s.p, decision(9, 'human'), s.ctx)).state, 'pending');
+  });
+
+  it('a push on top of the factory\'s update (not a clean base merge) loses the approval', async () => {
+    const s = await setup({}, { tierOn: false });
+    s.client.pr(7, 'abc', { behind: true });
+    s.client.reviewList.set(7, [{ user: 'ann', state: 'APPROVED', commitId: 'abc', submittedAt: '1' }]);
+    await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    s.client.pr(7, 'evil-merge'); // two parents, first is abc, but it also edits code
+    assert.equal((await s.enforcer.act(s.p, decision(7, 'evil-merge'), s.ctx)).state, 'pending');
+    assert.deepEqual(s.client.merges, []);
+  });
+
+  it('outside enforce mode the check is approval-only and nothing merges', async () => {
+    const s = await setup({ mode: 'advisory', writeTokenEnv: 'W' });
+    s.client.pr(7, 'abc');
+    const r = await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    assert.equal(r.state, 'pending');
+    assert.deepEqual(s.client.merges, []);
+  });
+
+  it('does not re-post an unchanged check, but re-posts one older than 7 days', async () => {
+    const s = await setup({}, { tierOn: false });
+    s.client.pr(7, 'abc');
+    await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    assert.equal(s.client.posted.length, 1);
+    s.tick(8 * 24 * 3600_000);
+    await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    assert.equal(s.client.posted.length, 2);
+  });
+});
+
+describe('enforcer: reviews style', () => {
+  it('arms auto-merge with the head sha and never merges itself', async () => {
+    const s = await setup({ enforce: { style: 'reviews', ciChecks: ['test'] } });
+    s.client.rules.requiredReviews = 1;
+    s.client.pr(7, 'abc');
+    await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    assert.deepEqual(s.client.armed, [{ nodeId: 'PR_7', method: 'squash', oid: 'abc' }]);
+    assert.deepEqual(s.client.merges, []);
+    assert.ok((await s.types()).includes('enforce.auto_merge_enabled'));
+  });
+});
+
+describe('enforcer: kill switch and merge queue groups', () => {
+  it('kill switch disarms auto-merge, dequeues, and makes the check wait', async () => {
+    const s = await setup({ enforce: { style: 'reviews', ciChecks: ['test'] } });
+    s.client.rules.requiredReviews = 1;
+    s.client.pr(7, 'abc');
+    await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    await s.state.setKill('web', true, 'me');
+    assert.deepEqual(await s.enforcer.sweep(s.p), [7]);
+    assert.deepEqual(s.client.disarmed, ['PR_7']);
+    assert.equal((await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx)).state, 'pending');
+    assert.equal(s.client.armed.length, 1, 'not re-armed while killed');
+
+    const q = await setup();
+    q.client.rules.mergeQueue = true;
+    q.client.pr(8, 'def');
+    await q.enforcer.act(q.p, decision(8, 'def'), q.ctx);
+    await q.state.setKill('*', true, 'ops');
+    await q.enforcer.sweep(q.p);
+    assert.deepEqual(q.client.dequeued, ['PR_8']);
+  });
+
+  it('a tier switched off disarms what it armed', async () => {
+    const s = await setup({ enforce: { style: 'reviews', ciChecks: ['test'] } });
+    s.client.rules.requiredReviews = 1;
+    s.client.pr(7, 'abc');
+    await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    await s.state.setTier('web', 'low', false, 'me');
+    await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    assert.deepEqual(s.client.disarmed, ['PR_7']);
+  });
+
+  it('group check passes only when every PR in the group still passes at its head and group CI is green', async () => {
+    const s = await setup();
+    s.client.rules.mergeQueue = true;
+    s.client.pr(7, 'a7');
+    s.client.pr(8, 'a8');
+    await s.enforcer.act(s.p, decision(7, 'a7'), s.ctx);
+    await s.enforcer.act(s.p, decision(8, 'a8'), s.ctx);
+    s.client.runs.set('grp', [{ name: 'test', status: 'completed', conclusion: 'success', id: 3 }]);
+    assert.equal((await s.enforcer.group(s.p, 'grp', [{ pr: 7, headSha: 'a7' }, { pr: 8, headSha: 'a8' }], 'main')).state, 'success');
+    assert.equal((await s.enforcer.group(s.p, 'grp', [{ pr: 7, headSha: 'a7' }, { pr: 8, headSha: 'pushed' }], 'main')).state, 'failure');
+    s.client.runs.set('grp2', []);
+    assert.equal((await s.enforcer.group(s.p, 'grp2', [{ pr: 7, headSha: 'a7' }], 'main')).state, 'pending');
+    await s.state.setKill('web', true, 'me');
+    assert.equal((await s.enforcer.group(s.p, 'grp', [{ pr: 7, headSha: 'a7' }], 'main')).state, 'failure', 'an auto-passed PR may not land while killed');
+    assert.equal(s.client.posted.at(-1)!.sha, 'grp');
+  });
+
+  it('group check fails a PR that passed without a person once its tier is off, or when the rules stop matching', async () => {
+    const s = await setup();
+    s.client.rules.mergeQueue = true;
+    s.client.pr(7, 'a7');
+    await s.enforcer.act(s.p, decision(7, 'a7'), s.ctx);
+    s.client.runs.set('grp', [{ name: 'test', status: 'completed', conclusion: 'success', id: 3 }]);
+    assert.equal((await s.enforcer.group(s.p, 'grp', [{ pr: 7, headSha: 'a7' }], 'main')).state, 'success');
+    await s.state.setTier('web', 'low', false, 'me');
+    const off = await s.enforcer.group(s.p, 'grp', [{ pr: 7, headSha: 'a7' }], 'main');
+    assert.equal(off.state, 'failure');
+    assert.match(off.summary, /low tier is no longer switched on/);
+    await s.state.setTier('web', 'low', true, 'me', { graduates: true });
+    s.client.rules.requiredReviews = 1;
+    s.enforcer.forget('web');
+    const rules = await s.enforcer.group(s.p, 'grp', [{ pr: 7, headSha: 'a7' }], 'main');
+    assert.equal(rules.state, 'failure');
+    assert.match(rules.title, /branch rules/);
+  });
+});

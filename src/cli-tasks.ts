@@ -1,0 +1,169 @@
+// CLI pieces for phase 2: `factory task …`, the pipeline flags of
+// `factory project set`, and `factory doctor`, which checks that a pipeline
+// project has everything it needs. Secrets are reported by env var name only.
+
+import { execFileSync } from 'node:child_process';
+import { agentSettings, DEFAULT_LINEAR_STATES, type AgentKind, type FactoryConfig, type ProjectConfig } from './config.ts';
+
+export type TaskCommand =
+  | { kind: 'new'; project: string; title: string; body: string }
+  | { kind: 'list'; project: string | undefined }
+  | { kind: 'show' | 'approve' | 'retry' | 'cancel'; id: number }
+  | { kind: 'revise'; id: number; notes: string };
+
+export const TASK_USAGE = `usage: factory task new <project> <title> [--body TEXT]
+       factory task list [project]
+       factory task show|approve|retry|cancel <id>
+       factory task revise <id> <notes>`;
+
+export function parseTaskCommand(sub: string | undefined, rest: string[], body = ''): TaskCommand {
+  const id = () => {
+    const n = Number(rest[0]);
+    if (!Number.isInteger(n) || n <= 0) throw new Error(`expected a task id, got "${rest[0] ?? ''}"\n${TASK_USAGE}`);
+    return n;
+  };
+  switch (sub) {
+    case 'new': {
+      const [project, ...words] = rest;
+      if (!project || !words.length) throw new Error(`usage: factory task new <project> <title> [--body TEXT]`);
+      return { kind: 'new', project, title: words.join(' '), body };
+    }
+    case 'list':
+      return { kind: 'list', project: rest[0] };
+    case 'show':
+    case 'approve':
+    case 'retry':
+    case 'cancel':
+      return { kind: sub, id: id() };
+    case 'revise': {
+      const n = id();
+      const notes = rest.slice(1).join(' ').trim();
+      if (!notes) throw new Error('task revise needs notes: what the plan should do differently');
+      return { kind: 'revise', id: n, notes };
+    }
+    default:
+      throw new Error(TASK_USAGE);
+  }
+}
+
+export interface PipelineFlags {
+  pipeline?: string;
+  'push-token-env'?: string;
+  'linear-team'?: string;
+  'linear-key-env'?: string;
+  'linear-label'?: string;
+  agent?: string;
+  reviewer?: string;
+  'agent-credential-env'?: string;
+  'reviewer-credential-env'?: string;
+  'agent-timeout'?: string;
+}
+
+/** Applies the pipeline flags of `factory project set` to a project (config validation happens after). */
+export function applyPipelineFlags(p: ProjectConfig, f: PipelineFlags): ProjectConfig {
+  const out: ProjectConfig = { ...p };
+  if (f.pipeline !== undefined) {
+    if (f.pipeline !== 'on' && f.pipeline !== 'off') throw new Error('--pipeline must be on or off');
+    out.pipeline = f.pipeline === 'on';
+  }
+  if (f['push-token-env']) out.pushTokenEnv = f['push-token-env'];
+  if (f['linear-team'] || f['linear-key-env'] || f['linear-label']) {
+    const prev = p.linear;
+    const apiKeyEnv = f['linear-key-env'] ?? prev?.apiKeyEnv;
+    const team = f['linear-team'] ?? prev?.team;
+    if (!apiKeyEnv) throw new Error('Linear needs --linear-key-env (the env var holding a Linear API key)');
+    if (!team) throw new Error('Linear needs --linear-team (the team key, like ENG)');
+    out.linear = { apiKeyEnv, team, label: f['linear-label'] ?? prev?.label ?? 'factory', states: prev?.states ?? { ...DEFAULT_LINEAR_STATES } };
+  }
+  const agent = { ...(p.agent ?? {}) };
+  if (f.agent) agent.runner = f.agent as AgentKind;
+  if (f.reviewer) agent.reviewer = f.reviewer as AgentKind;
+  if (f['agent-credential-env']) agent.credentialEnv = f['agent-credential-env'];
+  if (f['reviewer-credential-env']) agent.reviewerCredentialEnv = f['reviewer-credential-env'];
+  if (f['agent-timeout']) agent.timeoutMinutes = Number(f['agent-timeout']);
+  if (Object.keys(agent).length) out.agent = agent;
+  return out;
+}
+
+/** Who the dashboard and CLI approve as: FACTORY_USER, else git's user.email. */
+export function localActor(
+  env: Record<string, string | undefined> = process.env,
+  git: () => string = () => execFileSync('git', ['config', '--get', 'user.email'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }),
+): string | undefined {
+  if (env.FACTORY_USER?.trim()) return env.FACTORY_USER.trim();
+  try {
+    return git().trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export interface DoctorProbe {
+  dockerUp(): Promise<boolean>;
+  imagePresent(image: string): Promise<boolean>;
+  branchProtected(p: ProjectConfig, token: string): Promise<boolean>;
+  linearStates(p: ProjectConfig, apiKey: string): Promise<string[]>;
+}
+
+export interface DoctorCheck {
+  project: string;
+  ok: boolean;
+  line: string;
+}
+
+/** Everything a pipeline project needs, one line each. Env values are never printed. */
+export async function pipelineDoctor(
+  cfg: FactoryConfig,
+  env: Record<string, string | undefined>,
+  probe: DoctorProbe,
+  actor: string | undefined = localActor(env, () => ''),
+): Promise<DoctorCheck[]> {
+  const out: DoctorCheck[] = [];
+  const piped = cfg.projects.filter((p) => p.pipeline);
+  if (!piped.length) return [{ project: '-', ok: true, line: 'No project has the pipeline on (factory project set <id> --pipeline on --push-token-env NAME).' }];
+  const add = (project: string, ok: boolean, line: string) => out.push({ project, ok, line });
+  const safe = async <T>(f: () => Promise<T>): Promise<T | Error> => {
+    try {
+      return await f();
+    } catch (e) {
+      return e as Error;
+    }
+  };
+  if (cfg.deployment === 'team') add('-', false, 'The task pipeline runs in individual deployments only for now.');
+  const docker = await probe.dockerUp();
+  add('-', docker, docker ? 'Docker is running.' : 'Docker is not running. Start Docker Desktop (or the docker daemon); agents only ever run in containers.');
+  add('-', Boolean(actor), actor ? `Dashboard and CLI approve as ${actor}.` : 'Set FACTORY_USER to your email (or git user.email) so you can approve plans from the dashboard.');
+
+  for (const p of piped) {
+    const a = agentSettings(p);
+    if (docker) {
+      const img = await probe.imagePresent(a.image);
+      add(p.id, img, img ? `Agent image ${a.image} is built.` : `Agent image ${a.image} is missing: run factory agent build-image.`);
+    }
+    for (const name of new Set([a.credentialEnv, a.reviewerCredentialEnv])) {
+      add(p.id, Boolean(env[name]), env[name] ? `${name} is set (agent credential).` : `${name} is not set: the agents cannot sign in.`);
+    }
+    const push = p.pushTokenEnv ? env[p.pushTokenEnv] : undefined;
+    add(p.id, Boolean(push), push ? `${p.pushTokenEnv} is set (push token).` : `${p.pushTokenEnv} is not set: the factory cannot push branches or open PRs.`);
+    if (push) {
+      const prot = await safe(() => probe.branchProtected(p, push));
+      if (prot instanceof Error) add(p.id, false, `Could not check branch protection on ${p.repo}: ${prot.message.slice(0, 160)}`);
+      else add(p.id, prot, prot ? `The default branch of ${p.repo} is protected.` : `The default branch of ${p.repo} is not protected. Protect it (require a PR) before turning the pipeline on: the push token could otherwise push there.`);
+    }
+    if (p.linear) {
+      const key = env[p.linear.apiKeyEnv];
+      add(p.id, Boolean(key), key ? `${p.linear.apiKeyEnv} is set (Linear).` : `${p.linear.apiKeyEnv} is not set: Linear sync is off for ${p.id}.`);
+      if (key) {
+        const states = await safe(() => probe.linearStates(p, key));
+        if (states instanceof Error) add(p.id, false, `Could not read Linear team ${p.linear.team}: ${states.message.slice(0, 160)}`);
+        else {
+          const missing = [...new Set(Object.values(p.linear.states))].filter((s) => !states.includes(s));
+          add(p.id, !missing.length, missing.length
+            ? `Linear team ${p.linear.team} has no status named ${missing.join(', ')}. Add them in Linear (Settings → Teams → Workflow), or the factory comments instead of moving the issue.`
+            : `Linear team ${p.linear.team} has every status the factory uses.`);
+        }
+      }
+    }
+  }
+  return out;
+}

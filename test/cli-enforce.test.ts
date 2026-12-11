@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { enforceDoctor, parseEnforceCommand, parseKillCommand, runEnforce, type EnforceProbe } from '../src/cli-enforce.ts';
+import { SqliteDb } from '../src/db.ts';
+import { EnforceState, graduationReport } from '../src/enforce/state.ts';
+import type { BranchRules } from '../src/enforce/protection.ts';
+import { Ledger } from '../src/ledger.ts';
+import { parsePolicy } from '../src/policy.ts';
+import { project } from './helpers.ts';
+
+describe('factory enforce / kill arguments', () => {
+  it('parses show, --auto, --human and --force', () => {
+    assert.deepEqual(parseEnforceCommand(['web'], {}), { show: 'web' });
+    assert.deepEqual(parseEnforceCommand(['web'], { auto: 'low' }), { project: 'web', tier: 'low', on: true, force: false });
+    assert.deepEqual(parseEnforceCommand(['web'], { human: 'medium', force: true }), { project: 'web', tier: 'medium', on: false, force: true });
+  });
+  it('refuses bad input with the usage line', () => {
+    assert.throws(() => parseEnforceCommand([], {}), /usage: factory enforce/);
+    assert.throws(() => parseEnforceCommand(['web'], { auto: 'high' }), /low or medium/);
+    assert.throws(() => parseEnforceCommand(['web'], { auto: 'low', human: 'low' }), /either --auto or --human/);
+  });
+  it('kill on|off with and without a project', () => {
+    assert.deepEqual(parseKillCommand('on', []), { on: true, project: '*' });
+    assert.deepEqual(parseKillCommand('off', ['web']), { on: false, project: 'web' });
+    assert.throws(() => parseKillCommand('maybe', []), /usage: factory kill on\|off/);
+  });
+});
+
+describe('factory enforce: switching tiers', () => {
+  const policy = parsePolicy('version: 1\nauto_merge:\n  low: auto\n  medium: auto\n');
+  const setup = async () => {
+    const ledger = await Ledger.open(new SqliteDb(':memory:'));
+    const state = new EnforceState(ledger, {});
+    return { ledger, state, report: await graduationReport(ledger, state, 'web') };
+  };
+
+  it('--auto low refuses an ungraduated tier and says why', async () => {
+    const s = await setup();
+    await assert.rejects(() => runEnforce({ project: 'web', tier: 'low', on: true, force: false }, { ...s, policy, actor: 'me' }), /has not graduated yet.*needs ≥30 settled PRs/s);
+    assert.equal((await s.state.tiersOn('web')).size, 0);
+  });
+
+  it('--force records the override', async () => {
+    const s = await setup();
+    assert.match(await runEnforce({ project: 'web', tier: 'low', on: true, force: true }, { ...s, policy, actor: 'me' }), /low tier of web now auto-merges/);
+    const ev = (await s.ledger.events({ project: 'web' }))[0];
+    assert.deepEqual(ev.payload, { tier: 'low', by: 'me', forced: true });
+  });
+
+  it('--human switches a tier off', async () => {
+    const s = await setup();
+    await runEnforce({ project: 'web', tier: 'low', on: true, force: true }, { ...s, policy, actor: 'me' });
+    assert.match(await runEnforce({ project: 'web', tier: 'low', on: false, force: false }, { ...s, policy, actor: 'me' }), /needs a person/);
+    assert.equal((await s.state.tiersOn('web')).size, 0);
+  });
+});
+
+describe('factory doctor: enforce', () => {
+  const rules: BranchRules = { requiredChecks: [{ context: 'software-factory/gate', appId: 42 }, { context: 'test', appId: null }], requiredReviews: 0, strict: true, mergeQueue: false, allowAutoMerge: false, readable: { classic: true } };
+  const env = { FACTORY_APP_ID: '42', FACTORY_APP_PRIVATE_KEY: 'k' };
+  const probe = (o: Partial<EnforceProbe> = {}): EnforceProbe => ({ rules, login: 'software-factory[bot]', appId: 42, seenChecks: ['test'], groupChecks: null, ...o });
+  const p = project('web', { mode: 'enforce', enforce: { ciChecks: ['test'] } });
+
+  it('all good has no fix lines', () => {
+    const r = enforceDoctor(p, env, probe());
+    assert.deepEqual(r.fix, []);
+    assert.deepEqual(r.warn, []);
+    assert.ok(r.ok.some((l) => /signed in as software-factory\[bot\]/.test(l)));
+  });
+  it('missing env vars are fix lines', () => {
+    assert.match(enforceDoctor(p, {}, probe()).fix.join(), /FACTORY_APP_ID, FACTORY_APP_PRIVATE_KEY/);
+  });
+  it('branch rules that do not match the style are fix lines', () => {
+    assert.match(enforceDoctor(p, env, probe({ rules: { ...rules, requiredReviews: 1 } })).fix.join(), /Turn off required reviews/);
+    assert.match(enforceDoctor(p, env, probe({ rules: new Error('403') })).fix.join(), /cannot read the branch rules: 403/);
+  });
+  it('no listed CI is a fix line that suggests what protection requires today', () => {
+    assert.match(enforceDoctor(project('web', { mode: 'enforce' }), env, probe()).fix.join(), /--ci-check test/);
+  });
+  it('a token identity warns that the check cannot be pinned', () => {
+    const t = project('web', { mode: 'enforce', enforce: { identity: 'token', tokenEnv: 'T', ciChecks: ['test'] } });
+    assert.match(enforceDoctor(t, { T: 'x' }, probe({ appId: null })).warn.join(), /cannot be pinned/);
+  });
+  it('a listed CI check never seen on recent PRs warns', () => {
+    assert.match(enforceDoctor(p, env, probe({ seenChecks: [] })).warn.join(), /"test" was not seen/);
+  });
+  it('with a merge queue, a listed check never seen on group commits warns', () => {
+    assert.match(enforceDoctor(p, env, probe({ rules: { ...rules, mergeQueue: true }, groupChecks: [] })).warn.join(), /merge_group/);
+  });
+  it('classic protection that cannot be read warns', () => {
+    assert.match(enforceDoctor(p, env, probe({ rules: { ...rules, readable: { classic: false } } })).warn.join(), /Administration: read/);
+  });
+  it('a project that left enforce is told the requirement can go', () => {
+    assert.match(enforceDoctor(project('web', { enforce: {} }), env, probe()).warn.join(), /still require software-factory\/gate/);
+  });
+});

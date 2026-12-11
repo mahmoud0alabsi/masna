@@ -1,0 +1,561 @@
+#!/usr/bin/env node
+// factory: command-line entry point for the software factory.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { classifierFromEnv } from './classifiers/llm.ts';
+import {
+  checkDeployment,
+  getProject,
+  loadConfig,
+  projectWorkspace,
+  saveConfig,
+  validateProject,
+  type AdvisoryChannel,
+  type Deployment,
+  type GateMode,
+  type ProjectConfig,
+} from './config.ts';
+import { openDb } from './db.ts';
+import { loadPolicy, runGate, type GateDecision } from './gate.ts';
+import { GitHubHost } from './hosts/github.ts';
+import { LocalGitHost } from './hosts/local.ts';
+import { Ledger } from './ledger.ts';
+import { buildReport, syncOutcomes } from './outcomes.ts';
+import { parsePolicy } from './policy.ts';
+import { createServer } from './server.ts';
+import { FactoryService } from './service.ts';
+import { realExec, Sandbox } from './agents/runner.ts';
+import { applyEnforceFlags, enforceDoctor, enforceSummary, parseEnforceCommand, parseKillCommand, runEnforce, type EnforceProbe } from './cli-enforce.ts';
+import { EnforceState, graduationReport } from './enforce/state.ts';
+import { enforceClientFor } from './hosts/github-enforce.ts';
+import { applyPipelineFlags, localActor, parseTaskCommand, pipelineDoctor } from './cli-tasks.ts';
+import { stateLabel } from './dashboard-tasks.ts';
+import { GitHubWriter } from './hosts/github.ts';
+import { LinearClient } from './linear/client.ts';
+import { agentSettings } from './config.ts';
+import { createTaskSystem } from './tasks/wiring.ts';
+
+const HELP = `factory — software factory merge gate
+
+Setup:
+  factory init [--deployment individual|team]
+        individual: one person's machine. SQLite in $FACTORY_HOME, dashboard on localhost, polling.
+        team:       shared service. Needs FACTORY_DATABASE_URL (Postgres), a dashboard password
+                    and a webhook secret.
+  factory project add <id> --repo owner/name [--token-env VAR] [--api-url URL]
+                           [--policy-path .factory/policy.yml] [--local-policy FILE]
+                           [--mode observe|advisory|enforce] [--write-token-env VAR] [--advisory-channel comment|check_run]
+  factory project set <id> [same flags as add, except --repo]
+  factory project list
+  Pipeline flags for project set (phase 2):
+        --pipeline on|off --push-token-env VAR
+        [--linear-team KEY --linear-key-env VAR [--linear-label factory]]
+        [--agent claude-code|codex] [--reviewer claude-code|codex]
+        [--agent-credential-env VAR] [--reviewer-credential-env VAR] [--agent-timeout MIN]
+  Enforce flags for project set (phase 3; needs the identity's env vars set):
+        [--enforce-style gate|reviews] [--identity app|token] [--app-id-env VAR --app-key-env VAR]
+        [--enforce-token-env VAR] [--merge-method squash|merge|rebase] [--ci-check NAME ...]
+  factory agent build-image             Build the Docker image the coding agents run in
+  factory doctor                        Check the pipeline (Docker, tokens, Linear) and enforce (identity, branch rules, CI)
+  factory enforce <project>             Show each tier: graduated?, auto or person, drop-backs, kill switch
+  factory enforce <project> --auto low|medium [--force]   Let a graduated tier auto-merge (--force: before graduating; recorded)
+  factory enforce <project> --human low|medium            Send a tier back to needing a person
+  factory kill on|off [<project>]       Stop (or resume) all auto-merging; no project = every project
+  factory policy check <file>            Validate a policy file
+
+Run:
+  factory serve [--port 4600] [--host 127.0.0.1] [--poll 60]
+        Dashboard + webhook endpoint (/webhook/github) + job worker + poller.
+  factory gate <project> <pr> [<pr>...]  Evaluate PRs now and record decisions
+  factory scan <project> [--state open|merged] [--limit N]
+  factory sync <project>                 Record what actually happened to judged PRs
+  factory report [<project>]             Calibration report and graduation check
+  factory ledger verify                  Check the event log hash chain
+
+Tasks (phase 2: a person approves each plan before code is written):
+  factory task new <project> <title> [--body TEXT]
+  factory task list [project]
+  factory task show|approve|retry|cancel <id>
+  factory task revise <id> <notes>
+  factory check <repo-dir> <branch> [<branch>...] [--base main]
+        Judge local branches before opening a PR (not recorded; CI assumed green)
+
+Common flags:  --json   machine-readable output
+
+Environment:
+  FACTORY_HOME                 Factory directory (default ./.factory): factory.yml, ledger.db, workspaces/
+  FACTORY_DEPLOYMENT           Overrides deployment in factory.yml (individual|team)
+  FACTORY_DATABASE_URL         postgres://… shared team database (otherwise SQLite at FACTORY_DB)
+  FACTORY_DB                   SQLite file (default $FACTORY_HOME/ledger.db)
+  FACTORY_DASHBOARD_PASSWORD   Dashboard login (required for team, or when not on localhost)
+  FACTORY_WEBHOOK_SECRET       GitHub webhook secret (required for team; webhooks off without it)
+  FACTORY_PUBLIC_URL           Public dashboard URL, used for links in PR comments and secure cookies
+  <token_env>                  Read-only token per project (GitHub App installation token or CI secret)
+  <write_token_env>            Advisory-mode token per project (may comment / create check runs)
+  FACTORY_USER                 Email you approve plans as (default: git config user.email)
+  FACTORY_ANTHROPIC_API_KEY    Team API key for the optional AI classifier (FACTORY_LLM_MODEL to override)
+`;
+
+function die(msg: string): never {
+  console.error(`error: ${msg}`);
+  process.exit(1);
+}
+
+function hostFor(p: ProjectConfig): GitHubHost {
+  const token = process.env[p.tokenEnv];
+  if (!token) console.error(`warning: ${p.tokenEnv} is not set; using unauthenticated GitHub API (public repos, low rate limit)`);
+  return new GitHubHost({ apiUrl: p.apiUrl, repo: p.repo, token });
+}
+
+async function openLedger(home: string): Promise<Ledger> {
+  return Ledger.open(await openDb(home));
+}
+
+function printDecision(d: GateDecision, recorded: boolean): void {
+  const icon = { would_auto_merge: '✅', needs_human: '👤', blocked: '⛔', pending: '⏳', not_ready: '·' }[d.verdict];
+  console.log(`${icon} ${d.project} #${d.prNumber} ${d.facts.title}`);
+  console.log(`   verdict: ${d.verdict}   tier: ${d.finalTier}${d.llm ? ` (rules: ${d.deterministicTier}, llm: ${d.llm.tier})` : ''}   sha: ${d.headSha.slice(0, 8)}   policy: ${d.policyHash}${recorded ? '' : '   (already recorded)'}`);
+  for (const r of d.reasons) console.log(`   - ${r}`);
+}
+
+async function main(): Promise<void> {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      repo: { type: 'string' },
+      'token-env': { type: 'string' },
+      'write-token-env': { type: 'string' },
+      'advisory-channel': { type: 'string' },
+      'api-url': { type: 'string' },
+      'policy-path': { type: 'string' },
+      'local-policy': { type: 'string' },
+      mode: { type: 'string' },
+      deployment: { type: 'string' },
+      state: { type: 'string', default: 'open' },
+      limit: { type: 'string', default: '50' },
+      base: { type: 'string', default: 'main' },
+      port: { type: 'string' },
+      host: { type: 'string' },
+      poll: { type: 'string' },
+      json: { type: 'boolean', default: false },
+      body: { type: 'string', default: '' },
+      pipeline: { type: 'string' },
+      'push-token-env': { type: 'string' },
+      'linear-team': { type: 'string' },
+      'linear-key-env': { type: 'string' },
+      'linear-label': { type: 'string' },
+      agent: { type: 'string' },
+      reviewer: { type: 'string' },
+      'agent-credential-env': { type: 'string' },
+      'reviewer-credential-env': { type: 'string' },
+      'agent-timeout': { type: 'string' },
+      'enforce-style': { type: 'string' },
+      identity: { type: 'string' },
+      'app-id-env': { type: 'string' },
+      'app-key-env': { type: 'string' },
+      'enforce-token-env': { type: 'string' },
+      'merge-method': { type: 'string' },
+      'ci-check': { type: 'string', multiple: true },
+      auto: { type: 'string' },
+      human: { type: 'string' },
+      force: { type: 'boolean', default: false },
+      help: { type: 'boolean', short: 'h', default: false },
+    },
+  });
+  const [cmd, sub, ...rest] = positionals;
+  if (!cmd || values.help) {
+    console.log(HELP);
+    return;
+  }
+  const cfg = loadConfig();
+
+  switch (cmd) {
+    case 'init': {
+      const dep = (values.deployment ?? 'individual') as Deployment;
+      if (dep !== 'individual' && dep !== 'team') die('--deployment must be individual or team');
+      cfg.deployment = dep;
+      saveConfig(cfg);
+      console.log(`factory home ${cfg.home} set to ${dep} deployment.`);
+      if (dep === 'team') {
+        console.log('Before `factory serve`, set FACTORY_DATABASE_URL (Postgres), FACTORY_DASHBOARD_PASSWORD and FACTORY_WEBHOOK_SECRET.');
+      } else {
+        console.log('Next: factory project add <id> --repo owner/name, then factory serve (dashboard on http://127.0.0.1:4600).');
+      }
+      return;
+    }
+
+    case 'project': {
+      if (sub === 'add' || sub === 'set') {
+        const id = rest[0] ?? die(`project ${sub} needs an <id>`);
+        const existing = cfg.projects.find((p) => p.id === id);
+        if (sub === 'add' && existing) die(`project "${id}" already exists (use project set)`);
+        if (sub === 'set' && !existing) die(`unknown project "${id}"`);
+        const base: ProjectConfig = existing ?? {
+          id,
+          host: 'github',
+          repo: values.repo ?? die('--repo owner/name is required'),
+          apiUrl: 'https://api.github.com',
+          tokenEnv: 'GITHUB_TOKEN',
+          advisoryChannel: 'comment',
+          policyPath: '.factory/policy.yml',
+          mode: 'observe',
+        };
+        const p: ProjectConfig = {
+          ...base,
+          apiUrl: values['api-url'] ?? base.apiUrl,
+          tokenEnv: values['token-env'] ?? base.tokenEnv,
+          writeTokenEnv: values['write-token-env'] ?? base.writeTokenEnv,
+          advisoryChannel: (values['advisory-channel'] as AdvisoryChannel) ?? base.advisoryChannel,
+          policyPath: values['policy-path'] ?? base.policyPath,
+          localPolicy: values['local-policy'] ? path.resolve(values['local-policy']) : base.localPolicy,
+        };
+        Object.assign(p, applyPipelineFlags(p, values));
+        Object.assign(p, applyEnforceFlags(p, values, process.env));
+        validateProject(p);
+        cfg.projects = existing ? cfg.projects.map((x) => (x.id === id ? p : x)) : [...cfg.projects, p];
+        saveConfig(cfg);
+        projectWorkspace(cfg, id);
+        console.log(`${sub === 'add' ? 'added' : 'updated'} project ${id} (${p.repo}, ${p.mode} mode). Config: ${path.join(cfg.home, 'factory.yml')}`);
+        if (p.pipeline) console.log('pipeline on: run factory agent build-image, then factory doctor.');
+        if (p.mode === 'advisory' && cfg.deployment === 'individual') {
+          console.log('note: in individual deployments, advisory mode posts from your machine. If teammates also run it, they will update the same PR comment.');
+        }
+      } else if (sub === 'list') {
+        if (values.json) return console.log(JSON.stringify(cfg.projects, null, 2));
+        console.log(`deployment: ${cfg.deployment}`);
+        if (!cfg.projects.length) console.log('no projects yet: factory project add <id> --repo owner/name');
+        for (const p of cfg.projects) {
+          console.log(`${p.id}\t${p.repo}\t${p.mode}${p.mode === 'advisory' ? `(${p.advisoryChannel})` : ''}\tread:${p.tokenEnv}${p.writeTokenEnv ? `\twrite:${p.writeTokenEnv}` : ''}\tpolicy:${p.localPolicy ?? p.policyPath}${p.pipeline ? `\tpipeline:on(push:${p.pushTokenEnv}${p.linear ? `, linear:${p.linear.team}` : ''})` : ''}`);
+        }
+      } else die('usage: factory project add|set|list');
+      return;
+    }
+
+    case 'policy': {
+      if (sub !== 'check' || !rest[0]) die('usage: factory policy check <file>');
+      const pol = parsePolicy(fs.readFileSync(rest[0], 'utf8'));
+      console.log(`ok: ${pol.rules.length} rules, ${pol.tripwires.length} tripwires (+ built-ins), default tier ${pol.defaultTier}, auto_merge low=${pol.autoMerge.low} medium=${pol.autoMerge.medium}, llm ${pol.llm.enabled ? 'on' : 'off'}`);
+      return;
+    }
+
+    case 'serve': {
+      const settings = {
+        host: values.host ?? (cfg.deployment === 'team' ? '0.0.0.0' : '127.0.0.1'),
+        port: Number(values.port ?? process.env.PORT ?? 4600),
+        pollSeconds: Number(values.poll ?? (cfg.deployment === 'team' ? 300 : 60)),
+        dashboardPassword: process.env.FACTORY_DASHBOARD_PASSWORD || undefined,
+        webhookSecret: process.env.FACTORY_WEBHOOK_SECRET || undefined,
+      };
+      const db = await openDb(cfg.home);
+      const problems = checkDeployment(cfg, settings, db.kind);
+      if (problems.length) {
+        await db.close();
+        die(`cannot start ${cfg.deployment} deployment:\n  - ${problems.join('\n  - ')}`);
+      }
+      const ledger = await Ledger.open(db);
+      const publicUrl = process.env.FACTORY_PUBLIC_URL?.replace(/\/+$/, '');
+      const service = new FactoryService(cfg, ledger, { dashboardUrl: publicUrl });
+      for (const p of cfg.projects) {
+        if (!process.env[p.tokenEnv]) console.error(`warning: ${p.id}: ${p.tokenEnv} is not set (unauthenticated, public repos only)`);
+        if (p.mode === 'advisory' && !process.env[p.writeTokenEnv!]) console.error(`warning: ${p.id}: advisory mode but ${p.writeTokenEnv} is not set; nothing will be posted`);
+      }
+      const actor = cfg.deployment === 'individual' ? localActor() : undefined;
+      const server = createServer({ ...settings, service, dbKind: db.kind, secureCookies: publicUrl?.startsWith('https://'), actor });
+      server.listen(settings.port, settings.host, () => {
+        const shown = settings.host === '0.0.0.0' ? 'localhost' : settings.host;
+        console.log(`software factory (${cfg.deployment}, ${db.kind}) on http://${shown}:${settings.port}`);
+        console.log(`  projects: ${cfg.projects.map((p) => `${p.id}[${p.mode}]`).join(', ') || '(none)'}`);
+        console.log(`  webhooks: ${settings.webhookSecret ? `POST /webhook/github` : 'off (no FACTORY_WEBHOOK_SECRET)'}   polling: ${settings.pollSeconds ? `every ${settings.pollSeconds}s` : 'off'}`);
+        console.log(`  dashboard login: ${settings.dashboardPassword ? 'password' : 'none (localhost only)'}`);
+        if (service.tasks) console.log(`  task pipeline: on for ${cfg.projects.filter((p) => p.pipeline).map((p) => p.id).join(', ')}; approving as ${actor ?? '(nobody: set FACTORY_USER)'}`);
+      });
+      service.start({ pollSeconds: settings.pollSeconds });
+      const shutdown = () => {
+        service.stop();
+        server.close(() => void ledger.close().then(() => process.exit(0)));
+        setTimeout(() => process.exit(0), 5000).unref();
+      };
+      process.on('SIGINT', shutdown);
+      process.on('SIGTERM', shutdown);
+      return;
+    }
+
+    case 'gate':
+    case 'scan': {
+      const project = getProject(cfg, sub ?? die(`usage: factory ${cmd} <project> ...`));
+      const host = hostFor(project);
+      const loaded = await loadPolicy(project, host);
+      const classifier = loaded.policy.llm.enabled ? classifierFromEnv(loaded.policy.llm.model) : null;
+      if (loaded.policy.llm.enabled && !classifier) {
+        console.error('warning: policy enables the LLM classifier but no API key is set; running rules only');
+      }
+      let numbers: number[];
+      if (cmd === 'gate') {
+        numbers = rest.map(Number);
+        if (!numbers.length || numbers.some((n) => !Number.isInteger(n) || n <= 0)) die('gate needs PR numbers');
+      } else {
+        const state = values.state === 'merged' ? 'merged' : 'open';
+        numbers = (await host.listPullRequests(state, Number(values.limit))).map((p) => p.number);
+        console.error(`scanning ${numbers.length} ${state} PRs in ${project.repo} with policy ${loaded.hash} (${loaded.source})`);
+      }
+      const ledger = await openLedger(cfg.home);
+      const out: GateDecision[] = [];
+      try {
+        for (const n of numbers) {
+          try {
+            const d = await runGate({ project, host, prNumber: n, loaded, classifier });
+            const recorded = await ledger.recordDecision(d);
+            out.push(d);
+            if (!values.json) printDecision(d, recorded);
+          } catch (e) {
+            console.error(`#${n}: ${(e as Error).message}`);
+          }
+        }
+      } finally {
+        await ledger.close();
+      }
+      if (values.json) console.log(JSON.stringify(out.map(({ facts, ...d }) => ({ ...d, title: facts.title })), null, 2));
+      return;
+    }
+
+    case 'check': {
+      const dir = path.resolve(sub ?? die('usage: factory check <repo-dir> <branch> [...]'));
+      if (!rest.length) die('check needs at least one branch');
+      const local: ProjectConfig = {
+        id: 'local',
+        host: 'github',
+        repo: 'local/check',
+        apiUrl: 'https://api.github.com',
+        tokenEnv: 'GITHUB_TOKEN',
+        advisoryChannel: 'comment',
+        policyPath: values['policy-path'] ?? '.factory/policy.yml',
+        localPolicy: values['local-policy'] ? path.resolve(values['local-policy']) : undefined,
+        mode: 'observe',
+      };
+      const out: GateDecision[] = [];
+      for (const branch of rest) {
+        const host = new LocalGitHost({ dir, base: values.base!, head: branch });
+        const loaded = await loadPolicy(local, host);
+        const classifier = loaded.policy.llm.enabled ? classifierFromEnv(loaded.policy.llm.model) : null;
+        const d = await runGate({ project: local, host, prNumber: 0, loaded, classifier });
+        d.facts.title = `${branch}: ${d.facts.title}`;
+        out.push(d);
+        if (!values.json) printDecision(d, true);
+      }
+      if (values.json) console.log(JSON.stringify(out.map(({ facts, ...d }) => ({ ...d, title: facts.title, files: facts.files })), null, 2));
+      else console.log(`\n(local check: CI assumed green; ${classifierFromEnv() ? 'LLM classifier on where policy enables it' : 'no API key, rules only'})`);
+      return;
+    }
+
+    case 'sync': {
+      const project = getProject(cfg, sub ?? die('usage: factory sync <project>'));
+      const ledger = await openLedger(cfg.home);
+      try {
+        const { updated } = await syncOutcomes(project.id, hostFor(project), ledger);
+        console.log(`synced outcomes for ${updated} PRs in ${project.id}`);
+      } finally {
+        await ledger.close();
+      }
+      return;
+    }
+
+    case 'report': {
+      const ledger = await openLedger(cfg.home);
+      try {
+        const ids = sub ? [getProject(cfg, sub).id] : cfg.projects.map((p) => p.id);
+        const reports = [];
+        for (const id of ids) reports.push(buildReport(id, await ledger.latestDecisions(id), await ledger.outcomes(id)));
+        if (values.json) return console.log(JSON.stringify(reports, null, 2));
+        for (const r of reports) {
+          console.log(`\n== ${r.project}: ${r.decisions} PRs judged`);
+          console.log(`   verdicts: ${Object.entries(r.byVerdict).map(([k, v]) => `${k}=${v}`).join('  ') || '(none)'}`);
+          for (const t of r.tiers) {
+            console.log(
+              `   ${t.tier.padEnd(6)} would-auto-merge ${t.wouldAutoMerge}, settled ${t.settled}, objections ${t.objections}, reverts ${t.reverts} → ${t.graduates ? 'GRADUATES' : 'not yet'}: ${t.why}`,
+            );
+          }
+          console.log(`   sent to humans and merged: ${r.mergedNeedsHuman}; of those merged with no requested changes: ${r.missedAutomation} (candidates to automate)`);
+        }
+      } finally {
+        await ledger.close();
+      }
+      return;
+    }
+
+    case 'ledger': {
+      if (sub !== 'verify') die('usage: factory ledger verify');
+      const ledger = await openLedger(cfg.home);
+      try {
+        const v = await ledger.verify();
+        if (v.ok) console.log(`ledger intact: ${v.events} events`);
+        else die(`ledger hash chain broken at event ${v.brokenAt} (of ${v.events})`);
+      } finally {
+        await ledger.close();
+      }
+      return;
+    }
+
+    case 'task': {
+      let c;
+      try {
+        c = parseTaskCommand(sub, rest, values.body);
+      } catch (e) {
+        die((e as Error).message);
+      }
+      const ledger = await openLedger(cfg.home);
+      try {
+        const sys = createTaskSystem(cfg, ledger, { hostFor, log: (m) => console.error(m) });
+        const who = localActor() ?? 'cli';
+        if (c.kind === 'new') {
+          const p = getProject(cfg, c.project);
+          if (!p.pipeline) die(`the pipeline is off for ${p.id}: factory project set ${p.id} --pipeline on --push-token-env NAME`);
+          const t = await sys.store.create({ project: p.id, source: 'dashboard', title: c.title, body: c.body });
+          await ledger.enqueue(p.id, t.id, 'task', 'cli: new task');
+          console.log(`task #${t.id} created. A running factory serve plans it next; follow it with: factory task show ${t.id}`);
+        } else if (c.kind === 'list') {
+          const list = await sys.store.list(c.project);
+          if (values.json) return console.log(JSON.stringify(list, null, 2));
+          if (!list.length) console.log('no tasks yet: factory task new <project> <title>');
+          for (const t of list) console.log(`#${t.id}\t${t.project}\t${stateLabel(t.state)}\t${t.linearKey ?? ''}\t${t.title}`);
+        } else {
+          const t = (await sys.store.get(c.id)) ?? die(`no task #${c.id}`);
+          if (c.kind === 'show') {
+            if (values.json) return console.log(JSON.stringify({ task: t, runs: await sys.store.runs(t.id) }, null, 2));
+            console.log(`#${t.id} ${t.title}\n${stateLabel(t.state)}${t.stuckReason ? `: ${t.stuckReason}` : ''}  (${t.project}${t.linearUrl ? `, ${t.linearUrl}` : ''}${t.prUrl ? `, ${t.prUrl}` : ''})`);
+            if (t.plan) console.log(`\n--- plan${t.approvedBy ? ` (approved by ${t.approvedBy})` : ''} ---\n${t.plan}`);
+            if (t.findings.length) console.log(`\n--- findings ---\n${t.findings.map((f) => `[${f.severity}] ${f.file ?? ''} ${f.message.split('\n')[0]}`).join('\n')}`);
+          } else if (c.kind === 'approve' || c.kind === 'revise') {
+            if (cfg.deployment === 'team') die('in a team deployment, approve on the Linear issue');
+            const actor = localActor() ?? die('set FACTORY_USER to your email (or git user.email) to approve');
+            const r = c.kind === 'approve' ? await sys.pipeline.approve(t.id, { email: actor }) : await sys.pipeline.revise(t.id, (c as { notes: string }).notes, { email: actor });
+            if (!r.ok) die(`${actor} cannot do that: ${r.reason}`);
+            console.log(c.kind === 'approve' ? `#${t.id} approved by ${actor}; a running factory serve builds it next.` : `#${t.id} sent back for a new plan.`);
+          } else if (c.kind === 'retry') {
+            const r = await sys.pipeline.retry(t.id, who);
+            console.log(r ? `#${t.id} resumes at: ${stateLabel(r.state)}.` : `#${t.id} is not stuck (${stateLabel(t.state)}).`);
+          } else {
+            const r = await sys.pipeline.cancel(t.id, who);
+            console.log(r ? `#${t.id} cancelled.` : `#${t.id} is already ${stateLabel(t.state)}.`);
+          }
+        }
+      } finally {
+        await ledger.close();
+      }
+      return;
+    }
+
+    case 'agent': {
+      if (sub !== 'build-image') die('usage: factory agent build-image');
+      const images = [...new Set(cfg.projects.filter((p) => p.pipeline).map((p) => agentSettings(p).image))];
+      const image = images[0] ?? agentSettings({}).image;
+      const dockerfile = new URL('../docker/agent.Dockerfile', import.meta.url).pathname;
+      console.log(`building ${image} from ${dockerfile} (a few minutes the first time)…`);
+      const r = await realExec('docker', ['build', '-t', image, '-f', dockerfile, path.dirname(dockerfile)], { timeoutMs: 30 * 60_000 });
+      if (r.code !== 0) die(`docker build failed:\n${(r.stderr || r.stdout).slice(-2000)}`);
+      for (const extra of images.slice(1)) await realExec('docker', ['tag', image, extra]);
+      console.log(`built ${images.join(', ') || image}.`);
+      return;
+    }
+
+    case 'doctor': {
+      const sb = new Sandbox(realExec, 'unused');
+      const checks = await pipelineDoctor(
+        cfg,
+        process.env,
+        {
+          dockerUp: () => sb.available(),
+          imagePresent: (image) => new Sandbox(realExec, image).imagePresent(),
+          branchProtected: async (p, token) => {
+            const branch = await hostFor(p).getDefaultBranch();
+            return new GitHubWriter({ apiUrl: p.apiUrl, repo: p.repo, token }).branchProtected(branch);
+          },
+          linearStates: async (p, key) => (await new LinearClient({ apiKey: key }).teamStates(p.linear!.team)).map((s) => s.name),
+        },
+        localActor(),
+      );
+      const enforced = [];
+      for (const p of cfg.projects.filter((x) => x.mode === 'enforce' || x.enforce)) enforced.push({ project: p.id, ...enforceDoctor(p, process.env, await probeEnforce(p)) });
+      if (values.json) return console.log(JSON.stringify({ pipeline: checks, enforce: enforced }, null, 2));
+      for (const c of checks) console.log(`${c.ok ? 'ok ' : 'FIX'}  ${c.project === '-' ? '' : `[${c.project}] `}${c.line}`);
+      for (const e of enforced) {
+        for (const l of e.ok) console.log(`ok   [${e.project}] enforce: ${l}`);
+        for (const l of e.warn) console.log(`WARN [${e.project}] enforce: ${l}`);
+        for (const l of e.fix) console.log(`FIX  [${e.project}] enforce: ${l}`);
+      }
+      if (checks.some((c) => !c.ok) || enforced.some((e) => e.fix.length)) process.exitCode = 1;
+      return;
+    }
+
+    case 'enforce': {
+      const cmd = parseEnforceCommand([sub, ...rest].filter(Boolean) as string[], { auto: values.auto, human: values.human, force: values.force });
+      const p = getProject(cfg, 'show' in cmd ? cmd.show : cmd.project);
+      const ledger = await openLedger(cfg.home);
+      try {
+        const state = new EnforceState(ledger);
+        const report = await graduationReport(ledger, state, p.id);
+        if ('show' in cmd) {
+          for (const l of enforceSummary(p, report, await state.tiersOn(p.id), await state.killed(p.id), await state.dropBacks(p.id))) console.log(l);
+          return;
+        }
+        const policy = (await loadPolicy(p, hostFor(p))).policy;
+        console.log(await runEnforce(cmd, { state, report, policy, actor: localActor() ?? 'cli' }));
+        if (cmd.on && p.mode !== 'enforce') console.log(`note: ${p.id} is in ${p.mode} mode; nothing merges until: factory project set ${p.id} --mode enforce`);
+      } finally {
+        await ledger.close();
+      }
+      return;
+    }
+
+    case 'kill': {
+      const k = parseKillCommand(sub, rest);
+      if (k.project !== '*') getProject(cfg, k.project);
+      const ledger = await openLedger(cfg.home);
+      try {
+        await new EnforceState(ledger).setKill(k.project, k.on, localActor() ?? 'cli');
+      } finally {
+        await ledger.close();
+      }
+      const scope = k.project === '*' ? 'every project' : k.project;
+      console.log(k.on ? `kill switch ON for ${scope}: nothing auto-merges; every PR needs a person. A running factory disarms queued auto-merges on its next poll.` : `kill switch off for ${scope}.`);
+      return;
+    }
+
+    default:
+      die(`unknown command "${cmd}". Run factory --help`);
+  }
+}
+
+/** Reads what `factory doctor` needs to judge a project's enforce setup. */
+async function probeEnforce(p: ProjectConfig): Promise<EnforceProbe> {
+  const probe: EnforceProbe = { rules: new Error('not read'), login: new Error('not signed in'), appId: null, seenChecks: [], groupChecks: null };
+  let client;
+  try {
+    client = enforceClientFor(p);
+  } catch (e) {
+    return { ...probe, login: e as Error, rules: e as Error };
+  }
+  const host = hostFor(p);
+  try {
+    probe.login = await client.login();
+    probe.appId = await client.appId();
+  } catch (e) {
+    probe.login = e as Error;
+  }
+  try {
+    const branch = await host.getDefaultBranch();
+    probe.rules = await client.branchRules(branch);
+    const names = async (sha: string) => [...(await client.checkRuns(sha)).map((c) => c.name), ...(await client.statuses(sha)).map((x) => x.context)];
+    for (const pr of (await host.listPullRequests('open', 5)).filter((x) => x.headSha)) probe.seenChecks.push(...(await names(pr.headSha!)));
+    if (probe.rules.mergeQueue) {
+      const groups = (await client.queueEntries(branch)).filter((e) => e.groupSha);
+      if (groups.length) probe.groupChecks = await names(groups[0].groupSha!);
+    }
+  } catch (e) {
+    if (probe.rules instanceof Error) probe.rules = e as Error;
+  }
+  return probe;
+}
+
+main().catch((e) => die((e as Error).message));

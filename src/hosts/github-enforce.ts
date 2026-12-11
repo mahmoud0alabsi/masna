@@ -1,0 +1,279 @@
+// The write side of enforce mode: post the required check, read branch rules and
+// reviews, and merge / queue / arm auto-merge. Signs in as the project's GitHub App
+// or with a token, both named by env var.
+
+import { enforceSettings, GATE_CHECK, type EnforceIdentity, type MergeMethod, type ProjectConfig } from '../config.ts';
+import type { CheckResult, CheckRunInfo, ReviewInfo, StatusInfo } from '../enforce/check.ts';
+import type { BranchRules } from '../enforce/protection.ts';
+import { AppTokens, readPem } from './github-app.ts';
+import type { FetchFn } from './github.ts';
+
+export interface PrMergeState {
+  mergeable: boolean | null;
+  behind: boolean;
+  nodeId: string;
+  fromFork: boolean;
+  headSha: string;
+}
+
+export interface EnforceClient {
+  identity: EnforceIdentity;
+  login(): Promise<string>;
+  appId(): Promise<number | null>;
+  postCheck(sha: string, r: CheckResult, detailsUrl?: string): Promise<string>;
+  checkRuns(sha: string): Promise<CheckRunInfo[]>;
+  statuses(sha: string): Promise<StatusInfo[]>;
+  reviews(pr: number): Promise<ReviewInfo[]>;
+  canWrite(login: string): Promise<boolean>;
+  teamMembers(org: string, team: string): Promise<string[]>;
+  readFile(ref: string, path: string): Promise<string | null>;
+  branchRules(branch: string): Promise<BranchRules>;
+  mergeable(pr: number): Promise<PrMergeState>;
+  merge(pr: number, sha: string, method: MergeMethod): Promise<{ merged: boolean; message: string }>;
+  updateBranch(pr: number, expectedHeadSha: string): Promise<boolean>;
+  enqueue(nodeId: string, expectedHeadOid: string): Promise<void>;
+  dequeue(nodeId: string): Promise<void>;
+  enableAutoMerge(nodeId: string, method: MergeMethod, expectedHeadOid: string): Promise<void>;
+  disableAutoMerge(nodeId: string): Promise<void>;
+  queueEntries(branch: string): Promise<{ pr: number; headSha: string; groupSha: string | null }[]>;
+  comment(pr: number, body: string): Promise<void>;
+  /**
+   * True only when `head` is a merge whose first parent is `from` and whose second parent is on the
+   * default branch, and no file differs from both sides: every change came either from the approved
+   * commit or from the default branch. Anything else (another branch, edits in the merge) is false.
+   */
+  baseOnlyUpdate(from: string, head: string, defaultBranch: string): Promise<boolean>;
+}
+
+class GitHubEnforceClient implements EnforceClient {
+  private writers = new Map<string, boolean>();
+  readonly identity: EnforceIdentity;
+  private o: { apiUrl: string; repo: string; fetch: FetchFn; token: () => Promise<string>; appIdValue: number | null; slug?: () => Promise<string> };
+
+  constructor(identity: EnforceIdentity, o: GitHubEnforceClient['o']) {
+    this.identity = identity;
+    this.o = o;
+  }
+
+  private async req(method: string, path: string, body?: unknown, accept = 'application/vnd.github+json'): Promise<{ status: number; body: any; text: string }> {
+    const res = await this.o.fetch(path.startsWith('http') ? path : `${this.o.apiUrl}${path}`, {
+      method,
+      headers: {
+        Accept: accept,
+        'X-GitHub-Api-Version': '2022-11-28',
+        'User-Agent': 'software-factory',
+        Authorization: `Bearer ${await this.o.token()}`,
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const text = await res.text();
+    let parsed: any = null;
+    try {
+      parsed = text ? JSON.parse(text) : null;
+    } catch {
+      parsed = null;
+    }
+    return { status: res.status, body: parsed, text };
+  }
+
+  private async ok(method: string, path: string, body?: unknown): Promise<any> {
+    const r = await this.req(method, path, body);
+    if (r.status >= 300) throw new Error(`GitHub ${r.status} ${method} ${path}: ${r.text.slice(0, 200)}`);
+    return r.body;
+  }
+
+  private r(path = ''): string {
+    return `/repos/${this.o.repo}${path}`;
+  }
+
+  private async graphql(query: string, variables: Record<string, unknown>): Promise<any> {
+    // github.com: api.github.com/graphql; GitHub Enterprise Server: <host>/api/graphql next to /api/v3.
+    const url = /\/api\/v3$/.test(this.o.apiUrl) ? this.o.apiUrl.replace(/\/v3$/, '/graphql') : `${this.o.apiUrl}/graphql`;
+    const r = await this.ok('POST', url, { query, variables });
+    if (r?.errors?.length) throw new Error(`GitHub GraphQL: ${r.errors.map((e: any) => e.message).join('; ')}`);
+    return r?.data;
+  }
+
+  async login(): Promise<string> {
+    if (this.identity === 'app') return `${await this.o.slug!()}[bot]`;
+    return (await this.ok('GET', '/user')).login;
+  }
+
+  async appId(): Promise<number | null> {
+    return this.o.appIdValue;
+  }
+
+  async postCheck(sha: string, r: CheckResult, detailsUrl?: string): Promise<string> {
+    if (this.identity === 'app') {
+      const done = r.state !== 'pending';
+      const run = await this.ok('POST', this.r('/check-runs'), {
+        name: GATE_CHECK,
+        head_sha: sha,
+        status: done ? 'completed' : 'in_progress',
+        ...(done ? { conclusion: r.state } : {}),
+        ...(detailsUrl ? { details_url: detailsUrl } : {}),
+        output: { title: r.title.slice(0, 250), summary: r.summary.slice(0, 60_000) },
+      });
+      return String(run.id);
+    }
+    await this.ok('POST', this.r(`/statuses/${sha}`), {
+      state: r.state,
+      context: GATE_CHECK,
+      description: r.title.slice(0, 140),
+      ...(detailsUrl ? { target_url: detailsUrl } : {}),
+    });
+    return GATE_CHECK;
+  }
+
+  async checkRuns(sha: string): Promise<CheckRunInfo[]> {
+    const b = await this.ok('GET', this.r(`/commits/${sha}/check-runs?per_page=100`));
+    return (b.check_runs ?? []).map((c: any) => ({ name: c.name, status: c.status, conclusion: c.conclusion, id: c.id, appId: c.app?.id }));
+  }
+
+  async statuses(sha: string): Promise<StatusInfo[]> {
+    const b = await this.ok('GET', this.r(`/commits/${sha}/status`));
+    return (b.statuses ?? []).map((s: any) => ({ context: s.context, state: s.state }));
+  }
+
+  async reviews(pr: number): Promise<ReviewInfo[]> {
+    const b = await this.ok('GET', this.r(`/pulls/${pr}/reviews?per_page=100`));
+    return b.map((x: any) => ({ user: x.user?.login ?? '', state: x.state, commitId: x.commit_id, submittedAt: x.submitted_at ?? '', isBot: x.user?.type === 'Bot' }));
+  }
+
+  async canWrite(login: string): Promise<boolean> {
+    const key = login.toLowerCase();
+    if (!this.writers.has(key)) {
+      const r = await this.req('GET', this.r(`/collaborators/${encodeURIComponent(login)}/permission`));
+      this.writers.set(key, r.status === 200 && ['admin', 'maintain', 'write'].includes(r.body?.permission ?? r.body?.role_name));
+    }
+    return this.writers.get(key)!;
+  }
+
+  async teamMembers(org: string, team: string): Promise<string[]> {
+    const r = await this.req('GET', `/orgs/${org}/teams/${team}/members?per_page=100`);
+    if (r.status !== 200) throw new Error(`cannot read members of team ${org}/${team} (${r.status}); the identity needs Members: read`);
+    return r.body.map((m: any) => m.login);
+  }
+
+  async readFile(ref: string, path: string): Promise<string | null> {
+    const r = await this.req('GET', this.r(`/contents/${path}?ref=${encodeURIComponent(ref)}`), undefined, 'application/vnd.github.raw+json');
+    if (r.status === 404) return null;
+    if (r.status !== 200) throw new Error(`GitHub ${r.status} reading ${path}`);
+    return r.text;
+  }
+
+  async branchRules(branch: string): Promise<BranchRules> {
+    const out: BranchRules = { requiredChecks: [], requiredReviews: 0, strict: false, mergeQueue: false, allowAutoMerge: false, readable: { classic: true } };
+    const add = (context: string, appId: number | null | undefined) => {
+      if (!out.requiredChecks.some((c) => c.context === context && c.appId === (appId ?? null))) out.requiredChecks.push({ context, appId: appId ?? null });
+    };
+    for (const rule of (await this.ok('GET', this.r(`/rules/branches/${encodeURIComponent(branch)}`))) ?? []) {
+      const p = rule.parameters ?? {};
+      if (rule.type === 'required_status_checks') {
+        for (const c of p.required_status_checks ?? []) add(c.context, c.integration_id);
+        out.strict ||= Boolean(p.strict_required_status_checks_policy);
+      } else if (rule.type === 'pull_request') out.requiredReviews = Math.max(out.requiredReviews, Number(p.required_approving_review_count ?? 0));
+      else if (rule.type === 'merge_queue') out.mergeQueue = true;
+    }
+    const classic = await this.req('GET', this.r(`/branches/${encodeURIComponent(branch)}/protection`));
+    if (classic.status === 200) {
+      const sc = classic.body.required_status_checks;
+      if (sc) {
+        out.strict ||= Boolean(sc.strict);
+        for (const c of sc.checks ?? (sc.contexts ?? []).map((context: string) => ({ context }))) add(c.context, c.app_id);
+      }
+      const rv = classic.body.required_pull_request_reviews;
+      if (rv) out.requiredReviews = Math.max(out.requiredReviews, Number(rv.required_approving_review_count ?? 1));
+    } else if (classic.status !== 404) out.readable.classic = false;
+    out.allowAutoMerge = Boolean((await this.ok('GET', this.r())).allow_auto_merge);
+    return out;
+  }
+
+  async mergeable(pr: number): Promise<PrMergeState> {
+    const b = await this.ok('GET', this.r(`/pulls/${pr}`));
+    return {
+      mergeable: b.mergeable ?? null,
+      behind: b.mergeable_state === 'behind',
+      nodeId: b.node_id,
+      fromFork: (b.head?.repo?.full_name ?? '').toLowerCase() !== this.o.repo.toLowerCase(),
+      headSha: b.head?.sha,
+    };
+  }
+
+  async merge(pr: number, sha: string, method: MergeMethod): Promise<{ merged: boolean; message: string }> {
+    const r = await this.req('PUT', this.r(`/pulls/${pr}/merge`), { sha, merge_method: method });
+    if (r.status === 200) return { merged: Boolean(r.body?.merged), message: r.body?.message ?? '' };
+    if ([405, 409, 422].includes(r.status)) return { merged: false, message: r.body?.message ?? r.text.slice(0, 200) };
+    throw new Error(`GitHub ${r.status} merging #${pr}: ${r.text.slice(0, 200)}`);
+  }
+
+  async updateBranch(pr: number, expectedHeadSha: string): Promise<boolean> {
+    const r = await this.req('PUT', this.r(`/pulls/${pr}/update-branch`), { expected_head_sha: expectedHeadSha });
+    return r.status === 202;
+  }
+
+  async enqueue(nodeId: string, expectedHeadOid: string): Promise<void> {
+    await this.graphql('mutation($id: ID!, $oid: GitObjectID) { enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $oid }) { clientMutationId } }', { id: nodeId, oid: expectedHeadOid });
+  }
+
+  async dequeue(nodeId: string): Promise<void> {
+    await this.graphql('mutation($id: ID!) { dequeuePullRequest(input: { id: $id }) { clientMutationId } }', { id: nodeId });
+  }
+
+  async enableAutoMerge(nodeId: string, method: MergeMethod, expectedHeadOid: string): Promise<void> {
+    await this.graphql(
+      'mutation($id: ID!, $method: PullRequestMergeMethod, $oid: GitObjectID) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: $method, expectedHeadOid: $oid }) { clientMutationId } }',
+      { id: nodeId, method: method.toUpperCase(), oid: expectedHeadOid },
+    );
+  }
+
+  async disableAutoMerge(nodeId: string): Promise<void> {
+    await this.graphql('mutation($id: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $id }) { clientMutationId } }', { id: nodeId });
+  }
+
+  async queueEntries(branch: string): Promise<{ pr: number; headSha: string; groupSha: string | null }[]> {
+    const [owner, name] = this.o.repo.split('/');
+    const d = await this.graphql(
+      'query($owner: String!, $name: String!, $branch: String!) { repository(owner: $owner, name: $name) { mergeQueue(branch: $branch) { entries(first: 100) { nodes { pullRequest { number headRefOid } headCommit { oid } } } } } }',
+      { owner, name, branch },
+    );
+    return (d?.repository?.mergeQueue?.entries?.nodes ?? []).map((n: any) => ({ pr: n.pullRequest.number, headSha: n.pullRequest.headRefOid, groupSha: n.headCommit?.oid ?? null }));
+  }
+
+  async baseOnlyUpdate(from: string, head: string, defaultBranch: string): Promise<boolean> {
+    const parents: string[] = ((await this.ok('GET', this.r(`/commits/${head}`))).parents ?? []).map((x: any) => x.sha);
+    if (parents.length !== 2 || parents[0] !== from) return false;
+    const base = parents[1];
+    const onDefault = await this.ok('GET', this.r(`/compare/${encodeURIComponent(defaultBranch)}...${base}`));
+    if (onDefault.status !== 'identical' && onDefault.status !== 'behind') return false;
+    // compare A...B diffs from merge-base(A, B); both parents are ancestors of head, so these are exact.
+    const files = async (a: string) => {
+      const list: string[] = ((await this.ok('GET', this.r(`/compare/${a}...${head}`))).files ?? []).map((f: any) => f.filename);
+      return list.length >= 300 ? null : new Set(list); // GitHub stops listing at 300: fail closed
+    };
+    const fromApproved = await files(from);
+    const fromBase = await files(base);
+    if (!fromApproved || !fromBase) return false;
+    for (const f of fromApproved) if (fromBase.has(f)) return false; // differs from both sides
+    return true;
+  }
+
+  async comment(pr: number, body: string): Promise<void> {
+    await this.ok('POST', this.r(`/issues/${pr}/comments`), { body });
+  }
+}
+
+/** The project's enforce client. Throws naming the env var that is missing. */
+export function enforceClientFor(p: ProjectConfig, env: Record<string, string | undefined> = process.env, fetchFn: FetchFn = fetch): EnforceClient {
+  const s = enforceSettings(p);
+  const apiUrl = p.apiUrl.replace(/\/+$/, '');
+  const need = (name: string) => env[name] || (() => { throw new Error(`${name} is not set (the ${s.identity === 'app' ? 'GitHub App' : 'enforce token'} for ${p.id})`); })();
+  if (s.identity === 'app') {
+    const appId = need(s.appIdEnv);
+    const tokens = new AppTokens({ apiUrl, appId, pem: readPem(need(s.appKeyEnv)), fetch: fetchFn });
+    return new GitHubEnforceClient('app', { apiUrl, repo: p.repo, fetch: fetchFn, token: () => tokens.token(p.repo), appIdValue: Number(appId), slug: () => tokens.slug() });
+  }
+  const token = need(s.tokenEnv ?? 'token_env');
+  return new GitHubEnforceClient('token', { apiUrl, repo: p.repo, fetch: fetchFn, token: async () => token, appIdValue: null });
+}

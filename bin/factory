@@ -1,0 +1,4 @@
+#!/bin/sh
+# Wrapper so `factory` works from anywhere once this folder is on PATH or installed with npm link.
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
+exec node --disable-warning=ExperimentalWarning "$DIR/src/cli.ts" "$@"

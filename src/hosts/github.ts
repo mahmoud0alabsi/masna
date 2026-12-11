@@ -1,0 +1,220 @@
+// GitHub REST adapter (github.com or GitHub Enterprise Server).
+// Authenticates with a token from an env var named in the project config,
+// e.g. an installation token for a team GitHub App or a CI secret.
+// Needs read-only permissions: contents, pull_requests, checks, statuses, metadata.
+
+import { GATE_CHECK } from '../config.ts';
+import type { ChecksState, PullRequestFacts, Review } from '../types.ts';
+import type { GitHost, PullRequestSummary } from './host.ts';
+
+export type FetchFn = typeof fetch;
+
+export class GitHubHost implements GitHost {
+  private apiUrl: string;
+  private repo: string;
+  private token: string | undefined;
+  private fetchFn: FetchFn;
+
+  constructor(opts: { apiUrl: string; repo: string; token?: string; fetchFn?: FetchFn }) {
+    this.apiUrl = opts.apiUrl.replace(/\/+$/, '');
+    this.repo = opts.repo;
+    this.token = opts.token;
+    this.fetchFn = opts.fetchFn ?? fetch;
+  }
+
+  private async request(path: string, accept = 'application/vnd.github+json'): Promise<Response> {
+    const headers: Record<string, string> = {
+      Accept: accept,
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'software-factory',
+    };
+    if (this.token) headers.Authorization = `Bearer ${this.token}`;
+    const res = await this.fetchFn(`${this.apiUrl}${path}`, { headers });
+    return res;
+  }
+
+  private async json<T = any>(path: string): Promise<T> {
+    const res = await this.request(path);
+    if (!res.ok) throw new Error(`GitHub ${res.status} for ${path}: ${(await res.text()).slice(0, 200)}`);
+    return (await res.json()) as T;
+  }
+
+  /** Follows `per_page` pagination up to `max` items. */
+  private async paged<T = any>(path: string, max = 3000, pick?: (body: any) => T[]): Promise<T[]> {
+    const out: T[] = [];
+    const sep = path.includes('?') ? '&' : '?';
+    for (let page = 1; out.length < max; page++) {
+      const body = await this.json(`${path}${sep}per_page=100&page=${page}`);
+      const items: T[] = pick ? pick(body) : body;
+      out.push(...items);
+      if (items.length < 100) break;
+    }
+    return out.slice(0, max);
+  }
+
+  private r(): string {
+    return `/repos/${this.repo}`;
+  }
+
+  async getDefaultBranch(): Promise<string> {
+    return (await this.json(this.r())).default_branch;
+  }
+
+  async getPullRequest(number: number): Promise<PullRequestFacts> {
+    const pr = await this.json(`${this.r()}/pulls/${number}`);
+    const files = await this.paged(`${this.r()}/pulls/${number}/files`);
+    const checks = await this.getChecksState(pr.head.sha);
+    const state: PullRequestFacts['state'] = pr.merged_at ? 'merged' : pr.state === 'open' ? 'open' : 'closed';
+    return {
+      host: 'github',
+      repo: this.repo,
+      number,
+      url: pr.html_url,
+      title: pr.title,
+      author: pr.user?.login ?? 'unknown',
+      authorIsBot: pr.user?.type === 'Bot',
+      isDraft: Boolean(pr.draft),
+      state,
+      baseRef: pr.base.ref,
+      baseSha: pr.base.sha,
+      headSha: pr.head.sha,
+      mergeCommitSha: pr.merged_at ? pr.merge_commit_sha : undefined,
+      createdAt: pr.created_at,
+      mergedAt: pr.merged_at ?? undefined,
+      labels: (pr.labels ?? []).map((l: any) => l.name),
+      files: files.map((f: any) => ({
+        path: f.filename,
+        previousPath: f.previous_filename,
+        status: f.status,
+        additions: f.additions,
+        deletions: f.deletions,
+      })),
+      additions: pr.additions,
+      deletions: pr.deletions,
+      checks,
+    };
+  }
+
+  /** Combines check runs (Actions etc.) and legacy commit statuses into one state. */
+  async getChecksState(sha: string): Promise<ChecksState> {
+    const runs = await this.paged(`${this.r()}/commits/${sha}/check-runs`, 500, (b) => b.check_runs);
+    const status = await this.json(`${this.r()}/commits/${sha}/status`);
+    const states: ChecksState[] = [];
+    for (const run of runs) {
+      if (run.name === GATE_CHECK) continue; // the factory's own check is a verdict, not CI
+      if (run.status !== 'completed') states.push('pending');
+      else if (['success', 'neutral', 'skipped'].includes(run.conclusion)) states.push('success');
+      else states.push('failure');
+    }
+    for (const s of status.statuses ?? []) {
+      if (s.context === GATE_CHECK) continue;
+      states.push(s.state === 'success' ? 'success' : s.state === 'pending' ? 'pending' : 'failure');
+    }
+    if (!states.length) return 'none';
+    if (states.includes('failure')) return 'failure';
+    if (states.includes('pending')) return 'pending';
+    return 'success';
+  }
+
+  async getDiff(number: number, maxBytes: number): Promise<{ diff: string; truncated: boolean }> {
+    const res = await this.request(`${this.r()}/pulls/${number}`, 'application/vnd.github.diff');
+    if (!res.ok) throw new Error(`GitHub ${res.status} fetching diff for #${number}`);
+    const text = await res.text();
+    const truncated = Buffer.byteLength(text) > maxBytes;
+    return { diff: truncated ? Buffer.from(text).subarray(0, maxBytes).toString() : text, truncated };
+  }
+
+  async readFile(ref: string, path: string): Promise<string | null> {
+    const res = await this.request(
+      `${this.r()}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(ref)}`,
+    );
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`GitHub ${res.status} reading ${path}@${ref}`);
+    const body: any = await res.json();
+    if (Array.isArray(body) || body.type !== 'file') return null;
+    return Buffer.from(body.content, 'base64').toString('utf8');
+  }
+
+  async listPullRequests(state: 'open' | 'merged', limit: number): Promise<PullRequestSummary[]> {
+    const apiState = state === 'open' ? 'open' : 'closed';
+    const out: PullRequestSummary[] = [];
+    for (let page = 1; out.length < limit && page <= 30; page++) {
+      const items: any[] = await this.json(
+        `${this.r()}/pulls?state=${apiState}&sort=updated&direction=desc&per_page=100&page=${page}`,
+      );
+      for (const p of items) {
+        if (state === 'merged' && !p.merged_at) continue;
+        out.push({
+          number: p.number,
+          title: p.title,
+          state: p.merged_at ? 'merged' : p.state === 'open' ? 'open' : 'closed',
+          mergedAt: p.merged_at ?? undefined,
+          body: p.body ?? undefined,
+          headSha: p.head?.sha,
+        });
+        if (out.length >= limit) break;
+      }
+      if (items.length < 100) break;
+    }
+    return out;
+  }
+
+  async getReviews(number: number): Promise<Review[]> {
+    const items = await this.paged(`${this.r()}/pulls/${number}/reviews`);
+    return items.map((r: any) => ({
+      user: r.user?.login ?? 'unknown',
+      state: r.state,
+      submittedAt: r.submitted_at,
+      commitId: r.commit_id,
+    }));
+  }
+}
+
+/**
+ * Phase 2: the write side the task pipeline needs: open and update pull requests,
+ * and check that the default branch is protected. Uses the project's push token.
+ */
+export class GitHubWriter {
+  private apiUrl: string;
+  private repo: string;
+  private token: string;
+  private fetchFn: FetchFn;
+
+  constructor(opts: { apiUrl: string; repo: string; token: string; fetchFn?: FetchFn }) {
+    this.apiUrl = opts.apiUrl.replace(/\/+$/, '');
+    this.repo = opts.repo;
+    this.token = opts.token;
+    this.fetchFn = opts.fetchFn ?? fetch;
+  }
+
+  private async call<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+    const res = await this.fetchFn(`${this.apiUrl}/repos/${this.repo}${path}`, {
+      method,
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'User-Agent': 'software-factory',
+        Authorization: `Bearer ${this.token}`,
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!res.ok) throw new Error(`GitHub ${res.status} ${method} ${path}: ${(await res.text()).slice(0, 200)}`);
+    return (await res.json()) as T;
+  }
+
+  async createPullRequest(o: { head: string; base: string; title: string; body: string; draft: boolean }): Promise<{ number: number; url: string }> {
+    const pr = await this.call('POST', '/pulls', o);
+    return { number: pr.number, url: pr.html_url };
+  }
+
+  async updatePullRequest(number: number, o: { body?: string; title?: string }): Promise<void> {
+    await this.call('PATCH', `/pulls/${number}`, o);
+  }
+
+  /** True when the branch has branch protection or a ruleset (GitHub reports both as `protected`). */
+  async branchProtected(branch: string): Promise<boolean> {
+    const b = await this.call('GET', `/branches/${encodeURIComponent(branch)}`);
+    return Boolean(b.protected);
+  }
+}

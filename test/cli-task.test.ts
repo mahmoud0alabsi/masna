@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { applyPipelineFlags, localActor, parseTaskCommand, pipelineDoctor } from '../src/cli-tasks.ts';
+import { DEFAULT_LINEAR_STATES, type FactoryConfig } from '../src/config.ts';
+import { project } from './helpers.ts';
+
+describe('factory task arguments', () => {
+  it('parses each subcommand', () => {
+    assert.deepEqual(parseTaskCommand('new', ['web', 'Add', 'CSV', 'export'], 'details'), { kind: 'new', project: 'web', title: 'Add CSV export', body: 'details' });
+    assert.deepEqual(parseTaskCommand('list', []), { kind: 'list', project: undefined });
+    assert.deepEqual(parseTaskCommand('list', ['web']), { kind: 'list', project: 'web' });
+    assert.deepEqual(parseTaskCommand('show', ['7']), { kind: 'show', id: 7 });
+    assert.deepEqual(parseTaskCommand('approve', ['7']), { kind: 'approve', id: 7 });
+    assert.deepEqual(parseTaskCommand('revise', ['7', 'keep', 'the', 'old', 'API']), { kind: 'revise', id: 7, notes: 'keep the old API' });
+    assert.deepEqual(parseTaskCommand('retry', ['7']), { kind: 'retry', id: 7 });
+    assert.deepEqual(parseTaskCommand('cancel', ['7']), { kind: 'cancel', id: 7 });
+  });
+
+  it('refuses bad input with the usage line', () => {
+    assert.throws(() => parseTaskCommand('new', ['web']), /task new <project> <title>/);
+    assert.throws(() => parseTaskCommand('show', ['x']), /task id/);
+    assert.throws(() => parseTaskCommand('revise', ['7']), /notes/);
+    assert.throws(() => parseTaskCommand('dance', []), /usage: factory task/);
+  });
+});
+
+describe('factory project set: pipeline flags', () => {
+  it('turns the pipeline on with a push token and sets up Linear with default statuses', () => {
+    const p = applyPipelineFlags(project('web'), { pipeline: 'on', 'push-token-env': 'WEB_PUSH', 'linear-team': 'ENG', 'linear-key-env': 'LINEAR_API_KEY' });
+    assert.equal(p.pipeline, true);
+    assert.equal(p.pushTokenEnv, 'WEB_PUSH');
+    assert.deepEqual(p.linear, { apiKeyEnv: 'LINEAR_API_KEY', team: 'ENG', label: 'factory', states: DEFAULT_LINEAR_STATES });
+  });
+
+  it('sets agents and turns the pipeline off', () => {
+    const on = applyPipelineFlags(project('web'), { pipeline: 'on', 'push-token-env': 'P', agent: 'codex', 'agent-credential-env': 'OPENAI_API_KEY' });
+    assert.deepEqual(on.agent, { runner: 'codex', credentialEnv: 'OPENAI_API_KEY' });
+    assert.equal(applyPipelineFlags(on, { pipeline: 'off' }).pipeline, false);
+  });
+
+  it('refuses a Linear team without a key env, and odd values', () => {
+    assert.throws(() => applyPipelineFlags(project('web'), { 'linear-team': 'ENG' }), /--linear-key-env/);
+    assert.throws(() => applyPipelineFlags(project('web'), { pipeline: 'maybe' }), /on or off/);
+  });
+});
+
+describe('local actor', () => {
+  it('prefers FACTORY_USER, then git user.email', () => {
+    assert.equal(localActor({ FACTORY_USER: 'a@x' }, () => 'b@x\n'), 'a@x');
+    assert.equal(localActor({}, () => 'b@x\n'), 'b@x');
+    assert.equal(localActor({}, () => { throw new Error('no git'); }), undefined);
+  });
+});
+
+describe('factory doctor', () => {
+  const cfg: FactoryConfig = {
+    home: '/tmp',
+    deployment: 'individual',
+    projects: [project('web', { pipeline: true, pushTokenEnv: 'WEB_PUSH', linear: { apiKeyEnv: 'LIN', team: 'ENG', label: 'factory', states: { ...DEFAULT_LINEAR_STATES } } })],
+  };
+  const probe = (o: { docker?: boolean; image?: boolean; protectedBranch?: boolean; states?: string[] } = {}) => ({
+    dockerUp: async () => o.docker ?? true,
+    imagePresent: async () => o.image ?? true,
+    branchProtected: async () => o.protectedBranch ?? true,
+    linearStates: async () => o.states ?? ['Todo', 'Plan review', 'Approved', 'In Progress', 'In Review', 'Done', 'Canceled'],
+  });
+
+  it('is clean when everything is in place', async () => {
+    const r = await pipelineDoctor(cfg, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', FACTORY_USER: 'me@x' }, probe());
+    assert.deepEqual(r.filter((c) => !c.ok), []);
+  });
+
+  it('names every missing piece without printing secret values', async () => {
+    const r = await pipelineDoctor(cfg, { WEB_PUSH: 'secret-value' }, probe({ docker: false, protectedBranch: false, states: ['Todo', 'In Progress', 'Done', 'Canceled'] }));
+    const bad = r.filter((c) => !c.ok).map((c) => c.line).join('\n');
+    assert.match(bad, /Docker/);
+    assert.match(bad, /CLAUDE_CODE_OAUTH_TOKEN is not set/);
+    assert.match(bad, /LIN is not set/);
+    assert.match(bad, /not protected/);
+    assert.match(bad, /FACTORY_USER/);
+    assert.ok(!r.map((c) => c.line).join('\n').includes('secret-value'));
+  });
+
+  it('lists Linear statuses the team is missing', async () => {
+    const r = await pipelineDoctor(cfg, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', FACTORY_USER: 'me@x' }, probe({ states: ['Todo', 'In Progress', 'In Review', 'Done', 'Canceled'] }));
+    const bad = r.filter((c) => !c.ok);
+    assert.equal(bad.length, 1);
+    assert.match(bad[0].line, /Plan review, Approved/);
+  });
+});

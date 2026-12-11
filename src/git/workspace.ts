@@ -1,0 +1,131 @@
+// Host-side git for a task's working copy.
+//
+// The agent's container mounts only the working tree. The git directory sits
+// beside it (`<dir>.git`) and is never mounted, so nothing the agent writes can
+// become a hook, a config entry or a credential redirect for the host's git.
+// On top of that every host git call ignores hooks, fsmonitor, credential
+// helpers and the user's global and system config. Tokens reach git through
+// GIT_CONFIG_* environment variables, never argv and never a file.
+
+import type { Exec } from '../agents/runner.ts';
+
+/** Git remote URL for a repo, derived from the API URL (github.com or GitHub Enterprise). */
+export function gitUrl(apiUrl: string, repo: string): string {
+  const u = new URL(apiUrl);
+  const host = u.hostname === 'api.github.com' ? 'github.com' : u.host;
+  return `${u.protocol}//${host}/${repo}.git`;
+}
+
+function authEnv(token: string | undefined): Record<string, string> {
+  if (!token) return {};
+  const basic = Buffer.from(`x-access-token:${token}`).toString('base64');
+  return { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.extraHeader', GIT_CONFIG_VALUE_0: `Authorization: Basic ${basic}` };
+}
+
+/** Settings that stop any repository-, user- or system-level config from running code or redirecting credentials. */
+const SAFE = [
+  '-c', 'core.hooksPath=/dev/null',
+  '-c', 'core.fsmonitor=false',
+  '-c', 'credential.helper=',
+  '-c', 'protocol.ext.allow=never',
+  '-c', 'user.name=Software Factory',
+  '-c', 'user.email=factory@users.noreply.github.com',
+];
+const SAFE_ENV = { GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+
+interface Remote {
+  apiUrl: string;
+  repo: string;
+  /** Overrides the URL derived from apiUrl/repo (tests use a local bare repository). */
+  url?: string;
+}
+const urlOf = (r: Remote) => r.url ?? gitUrl(r.apiUrl, r.repo);
+
+export class Workspace {
+  private exec: Exec;
+
+  constructor(exec: Exec) {
+    this.exec = exec;
+  }
+
+  static gitDir(dir: string): string {
+    return `${dir.replace(/\/+$/, '')}.git`;
+  }
+
+  private async run(dir: string | undefined, args: string[], env: Record<string, string> = {}, timeoutMs = 120_000) {
+    const scoped = dir ? ['--git-dir', Workspace.gitDir(dir), '--work-tree', dir] : [];
+    return this.exec('git', [...scoped, ...SAFE, ...args], { cwd: dir, env: { ...SAFE_ENV, ...env }, timeoutMs });
+  }
+
+  private async git(dir: string | undefined, args: string[], env: Record<string, string> = {}, timeoutMs = 120_000): Promise<string> {
+    const r = await this.run(dir, args, env, timeoutMs);
+    if (r.code !== 0) throw new Error(`git ${args.slice(0, 2).join(' ')} failed: ${(r.stderr || r.stdout).trim().slice(0, 300)}`);
+    return r.stdout;
+  }
+
+  async clone(o: Remote & { branch: string; token?: string; dir: string }): Promise<void> {
+    // Both folders belong to this one task; a redone plan starts from a fresh copy.
+    await this.exec('rm', ['-rf', o.dir, Workspace.gitDir(o.dir)]);
+    await this.git(undefined, ['clone', '--depth', '50', '--separate-git-dir', Workspace.gitDir(o.dir), '--branch', o.branch, urlOf(o), o.dir], authEnv(o.token), 600_000);
+    // The ".git" pointer file would tell the agent where the real git directory is; it does not need it.
+    await this.exec('rm', ['-f', `${o.dir}/.git`]);
+  }
+
+  /** Drops uncommitted edits (after read-only runs, where edits are not allowed). Keeps ignored files such as node_modules. */
+  async reset(dir: string): Promise<void> {
+    await this.git(dir, ['checkout', '--', '.']);
+    await this.git(dir, ['clean', '-fd']);
+  }
+
+  /** Files changed against HEAD and the full patch (including new files). */
+  async diff(dir: string): Promise<{ files: string[]; patch: string }> {
+    await this.git(dir, ['add', '-A']);
+    const names = await this.git(dir, ['diff', '--no-ext-diff', '--cached', '--name-only', 'HEAD']);
+    const patch = await this.git(dir, ['diff', '--no-ext-diff', '--no-textconv', '--cached', 'HEAD']);
+    return { files: names.split('\n').filter(Boolean), patch };
+  }
+
+  async commitAll(dir: string, message: string): Promise<string> {
+    await this.git(dir, ['add', '-A']);
+    await this.git(dir, ['commit', '--no-verify', '-q', '-m', message]);
+    return this.head(dir);
+  }
+
+  async head(dir: string): Promise<string> {
+    return (await this.git(dir, ['rev-parse', 'HEAD'])).trim();
+  }
+
+  /** The SHA of a branch on the remote, fetched into the local object store; null when the branch does not exist. */
+  async fetchBranch(o: Remote & { dir: string; branch: string; token?: string }): Promise<string | null> {
+    const ls = await this.git(o.dir, ['ls-remote', urlOf(o), `refs/heads/${o.branch}`], authEnv(o.token));
+    const sha = ls.split(/\s/)[0];
+    if (!sha) return null;
+    await this.git(o.dir, ['fetch', '-q', '--depth', '50', urlOf(o), `+refs/heads/${o.branch}:refs/factory/remote`], authEnv(o.token), 300_000);
+    return sha;
+  }
+
+  async isAncestor(dir: string, sha: string): Promise<boolean> {
+    const r = await this.run(dir, ['merge-base', '--is-ancestor', sha, 'HEAD']);
+    if (r.code === 0) return true;
+    if (r.code === 1) return false;
+    throw new Error(`git merge-base failed: ${r.stderr.trim().slice(0, 200)}`);
+  }
+
+  async resetTo(dir: string, sha: string): Promise<void> {
+    await this.git(dir, ['reset', '-q', '--hard', sha]);
+    await this.git(dir, ['clean', '-fd']);
+  }
+
+  /**
+   * Pushes HEAD to a factory/* branch. Any other branch name is refused.
+   * `expect` is the SHA the branch must still have (null: it must not exist yet), so a person's
+   * commits pushed in between are never overwritten.
+   */
+  async push(o: Remote & { dir: string; branch: string; token: string; expect?: string | null }): Promise<void> {
+    if (!/^factory\/[A-Za-z0-9._\/-]+$/.test(o.branch) || o.branch.includes('..')) {
+      throw new Error(`refusing to push "${o.branch}": the factory only pushes factory/* branches`);
+    }
+    const lease = o.expect === undefined ? '--force' : `--force-with-lease=refs/heads/${o.branch}:${o.expect ?? ''}`;
+    await this.git(o.dir, ['push', '-q', lease, urlOf(o), `HEAD:refs/heads/${o.branch}`], authEnv(o.token), 300_000);
+  }
+}

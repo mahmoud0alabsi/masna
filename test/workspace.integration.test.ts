@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { realExec } from '../src/agents/runner.ts';
+import { Workspace } from '../src/git/workspace.ts';
+
+// Real git, no network: the "remote" is a bare repository on disk.
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@x', ...args], { cwd, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } }).trim();
+
+function origin(): { bare: string; tmp: string } {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ws-'));
+  const seed = path.join(tmp, 'seed');
+  fs.mkdirSync(seed);
+  git(seed, 'init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(seed, 'a.txt'), 'one\n');
+  git(seed, 'add', '.');
+  git(seed, 'commit', '-q', '-m', 'first');
+  const bare = path.join(tmp, 'origin.git');
+  git(tmp, 'clone', '-q', '--bare', seed, bare);
+  return { bare, tmp };
+}
+
+const base = { apiUrl: 'https://api.github.com', repo: 'acme/web' };
+
+describe('git workspace (real git)', () => {
+  it('keeps the git directory out of the working copy the agent sees', async () => {
+    const { bare, tmp } = origin();
+    const dir = path.join(tmp, 'repo');
+    const ws = new Workspace(realExec);
+    await ws.clone({ ...base, url: bare, branch: 'main', dir });
+    assert.ok(fs.existsSync(path.join(dir, 'a.txt')));
+    assert.ok(!fs.existsSync(path.join(dir, '.git')), 'no .git inside the mounted working copy');
+  });
+
+  it('clones again into the same task folder when a plan is redone', async () => {
+    const { bare, tmp } = origin();
+    const dir = path.join(tmp, 'repo');
+    const ws = new Workspace(realExec);
+    await ws.clone({ ...base, url: bare, branch: 'main', dir });
+    fs.rmSync(dir, { recursive: true, force: true }); // what the pipeline does before replanning
+    await ws.clone({ ...base, url: bare, branch: 'main', dir });
+    assert.ok(fs.existsSync(path.join(dir, 'a.txt')));
+  });
+
+  it('never runs hooks or config the agent planted in the working copy', async () => {
+    const { bare, tmp } = origin();
+    const dir = path.join(tmp, 'repo');
+    const ws = new Workspace(realExec);
+    await ws.clone({ ...base, url: bare, branch: 'main', dir });
+    // What a hostile agent could write inside /work:
+    const marker = path.join(tmp, 'PWNED');
+    fs.mkdirSync(path.join(dir, '.git', 'hooks'), { recursive: true });
+    for (const hook of ['post-commit', 'pre-commit', 'pre-push', 'reference-transaction']) {
+      fs.writeFileSync(path.join(dir, '.git', 'hooks', hook), `#!/bin/sh\ntouch ${marker}-${hook}\n`, { mode: 0o755 });
+    }
+    fs.writeFileSync(path.join(dir, '.git', 'config'), `[core]\n\tfsmonitor = touch ${marker}-fsmonitor\n[diff]\n\texternal = touch ${marker}-diff\n`);
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'two\n');
+
+    const d = await ws.diff(dir);
+    assert.deepEqual(d.files, ['a.txt']);
+    await ws.commitAll(dir, 'change');
+    await ws.push({ ...base, url: bare, dir, branch: 'factory/1-change', token: 'tok' });
+
+    const planted = fs.readdirSync(tmp).filter((f) => f.startsWith('PWNED'));
+    assert.deepEqual(planted, [], `host git ran planted code: ${planted.join(', ')}`);
+    assert.match(git(bare, 'log', '--oneline', 'factory/1-change'), /change/);
+  });
+
+  it('adopts commits a person pushed to the factory branch instead of overwriting them', async () => {
+    const { bare, tmp } = origin();
+    const dir = path.join(tmp, 'repo');
+    const ws = new Workspace(realExec);
+    await ws.clone({ ...base, url: bare, branch: 'main', dir });
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'factory\n');
+    await ws.commitAll(dir, 'factory work');
+    const pushed = await ws.head(dir);
+    await ws.push({ ...base, url: bare, dir, branch: 'factory/2-x', token: 't', expect: null });
+
+    // A person fixes the draft PR by hand.
+    const human = path.join(tmp, 'human');
+    git(tmp, 'clone', '-q', '-b', 'factory/2-x', bare, human);
+    fs.writeFileSync(path.join(human, 'a.txt'), 'human fix\n');
+    git(human, 'commit', '-q', '-am', 'human fix');
+    git(human, 'push', '-q', 'origin', 'factory/2-x');
+
+    const remote = await ws.fetchBranch({ ...base, url: bare, dir, branch: 'factory/2-x', token: 't' });
+    assert.ok(remote && remote !== pushed);
+    assert.equal(await ws.isAncestor(dir, remote!), false);
+    // A force push based on stale knowledge is refused by the lease.
+    await assert.rejects(ws.push({ ...base, url: bare, dir, branch: 'factory/2-x', token: 't', expect: 'f'.repeat(40) }));
+    await ws.resetTo(dir, remote!);
+    assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'human fix\n');
+    assert.equal(await ws.isAncestor(dir, remote!), true);
+  });
+});
