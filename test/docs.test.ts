@@ -39,4 +39,11 @@ describe('setup docs', () => {
   it('the README no longer says enforce is unavailable', () => {
     assert.doesNotMatch(read('README.md'), /enforce`: Phase 3, not available/);
   });
+
+  it('the example policy has a valid proof.screenshots block', async () => {
+    const { parsePolicy } = await import('../src/policy.ts');
+    const shots = parsePolicy(read('examples/policy.yml')).proof.screenshots;
+    assert.ok(shots && shots.uiPaths.length && shots.port > 0);
+    assert.match(read('README.md'), /## Proof of work/);
+  });
 });

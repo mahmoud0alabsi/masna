@@ -64,3 +64,15 @@ always_human_authors: []
 llm:
   enabled: false
   # model: claude-sonnet-5-5
+
+# Proof of work (factory pipeline only): before/after screenshots when a task changes the UI.
+# Leave this block out and no screenshots are taken; the test receipt and plan checklist need no setup.
+# Images go on the factory/proof branch of this repo and are removed when the task's PR closes.
+proof:
+  screenshots:
+    ui_paths: ["src/app/**", "src/components/**", "app/**", "components/**", "**/*.css"]
+    start_command: npm run dev -- --port 3000
+    port: 3000
+    # ready_path: /            # the page to wait for before shooting
+    # image: mcr.microsoft.com/playwright:v1.55.0-noble
+    # timeout_seconds: 300     # for both sides together

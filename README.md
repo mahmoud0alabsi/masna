@@ -269,6 +269,30 @@ spend; nothing is ever limited or skipped because of cost.
   used) shows its tokens and "price unknown", never a made-up figure.
 - Agent runs from before cost tracking are counted from the cost they already saved.
 
+## Proof of work
+
+Every PR the factory opens ends with a **Proof of work** section, so the approver can decide without
+reading all the code. The same section shows on the task's dashboard page.
+
+- **Test receipt:** the test command, pass and fail counts, how long it took, the new or changed tests,
+  and the last 40 lines of output. It says which commit it is for, and only when that commit holds
+  exactly the files the tests ran on; otherwise it says "The tests did not run on this commit". Files
+  the test run itself changed (snapshots, for example) are listed.
+- **Plan checklist:** the plan's numbered `## Steps`, each marked ✅ done, ⚠️ changed on purpose (with
+  the builder's reason), 🟡 partly done or ❌ not done, with links to the changed lines and the tests that
+  show it. The factory checks every claim against the diff and the repository; anything it cannot
+  confirm says "not verified". A step not done blocks the PR like any blocking finding; partly done is
+  a minor finding. Tasks planned before this feature show "This task's plan has no step list".
+- **Screenshots (optional):** for changes to the UI, before and after shots at phone (390px) and
+  desktop (1280px) width, taken in a Playwright container. Turn them on with a `proof.screenshots`
+  block in the policy (see [examples/policy.yml](examples/policy.yml)): `ui_paths`, `start_command`,
+  `port`, and optionally `ready_path`, `image`, `timeout_seconds` (300 by default, for both sides).
+  The images are pushed to a `factory/proof` branch in the same repo (never merged), at most 12 per PR,
+  removed when the task's PR is merged or closed; the branch is squashed weekly so old images leave
+  its history. A screenshot failure is reported in the PR and never holds the task up.
+
+Proof never changes the gate's verdict.
+
 ## Safety properties (tested)
 
 - `observe` writes nothing to GitHub; `advisory` only comments or posts a neutral check; only
@@ -279,7 +303,7 @@ spend; nothing is ever limited or skipped because of cost.
 - Each decision is keyed by (project, PR, head SHA, policy hash); a new push or policy re-judges.
 - Event log is SHA-256 hash-chained; `factory ledger verify` detects edits.
 
-`npm test` runs 348 tests (plus a Docker test that runs when Docker is up); `npm run typecheck` type-checks.
+`npm test` runs 406 tests (plus a Docker test that runs when Docker is up); `npm run typecheck` type-checks.
 
 ## Roadmap
 

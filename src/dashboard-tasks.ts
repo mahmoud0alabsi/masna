@@ -5,6 +5,8 @@
 import type { ProjectConfig } from './config.ts';
 import { esc, layout, plural, post, verdict, when, type PageCtx } from './dashboard.ts';
 import type { LedgerEvent, StoredDecision } from './ledger.ts';
+import type { Check, ChecklistRow } from './proof/checklist.ts';
+import type { Proof } from './proof/store.ts';
 import type { AgentRun, Task, TaskState } from './tasks/types.ts';
 
 const STATE: Record<TaskState, [string, 'ok' | 'warn' | 'bad' | 'muted']> = {
@@ -112,6 +114,48 @@ function eventText(e: LedgerEvent): string {
   return esc(map[e.type] ?? e.type.replace(/^task\./, '').replaceAll('_', ' '));
 }
 
+const STEP_ICON: Record<ChecklistRow['status'], [string, string]> = {
+  done: ['✅', 'done'], changed: ['⚠️', 'changed on purpose'], partial: ['🟡', 'partly done'], not_done: ['❌', 'not done'], missing: ['❌', 'not mentioned by the reviewer'],
+};
+const unverified = (c: Check) => (c.ok ? '' : ` <span class="bad">not verified: ${esc(c.reason)}</span>`);
+
+/** The same proof the PR shows, for people reading the dashboard. Images come from the local copy. */
+function proofSection(taskId: number, p: Proof): string {
+  const r = p.receipt;
+  const head = p.commit ? `for commit <code>${esc(p.commit.slice(0, 7))}</code>` : '<span class="bad">the tests did not run on the pushed commit</span>';
+  const receipt = !r || !r.command
+    ? '<p class="dim">No test_command in the policy, so no tests ran.</p>'
+    : `<p>${r.ok ? '<span class="ok">Tests passed</span>' : '<span class="bad">Tests failed</span>'}: ${
+        r.counts ? `${r.counts.passed} passed, ${r.counts.failed} failed${r.counts.skipped ? `, ${r.counts.skipped} skipped` : ''}` : 'counts not recognised'
+      } <span class="dim">(<code>${esc(r.command)}</code>, ${Math.round(r.seconds)}s, exit ${r.exitCode})</span></p>${
+        r.changedTests.names.length ? `<p class="dim">New or changed tests: ${r.changedTests.names.map((n) => `“${esc(n)}”`).join(', ')}</p>` : ''
+      }${r.changedByTests.length ? `<p class="bad">The test run changed: ${r.changedByTests.map((f) => `<code>${esc(f)}</code>`).join(', ')}</p>` : ''}`;
+  const checklist = !p.hasSteps
+    ? '<p class="dim">This task\'s plan has no step list.</p>'
+    : !p.checklist
+      ? '<p class="bad">Checklist missing: the reviewer did not give a usable checklist.</p>'
+      : `<table class="jobs"><thead><tr><th scope="col">Step</th><th scope="col">Status</th><th scope="col">Where</th><th scope="col">Shown by</th></tr></thead><tbody>${p.checklist
+          .map((c) => {
+            const [icon, label] = STEP_ICON[c.status];
+            const where = c.where.map((w) => `<code>${esc(w.file)}:${w.lines[0]}-${w.lines[1]}</code>${unverified(w.check)}`).join('<br>') || '<span class="dim">—</span>';
+            const tests = c.tests.map((t) => `“${esc(t.name)}”${unverified(t.check)}`).join('<br>') || '<span class="dim">—</span>';
+            return `<tr><td>${c.step}. ${esc(c.text)}${c.reason ? `<br><span class="dim">${esc(c.reason)}</span>` : ''}</td><td><span aria-hidden="true">${icon}</span> ${label}</td><td>${where}</td><td>${tests}</td></tr>`;
+          })
+          .join('')}</tbody></table>`;
+  const s = p.screenshots;
+  const shots = !s
+    ? ''
+    : 'error' in s
+      ? `<h3>Screenshots</h3><p class="bad">Screenshots could not be taken: ${esc(s.error)}</p>`
+      : `<h3>Screenshots</h3><div class="shots">${s.shots
+          .map((x) => {
+            const file = x.path.split('/').pop()!;
+            return `<figure><img src="/tasks/${taskId}/proof/${esc(file)}" alt="${esc(`${x.side} ${x.page} at ${x.width}px`)}" loading="lazy" width="${x.width > 600 ? 320 : 160}"><figcaption class="dim">${esc(x.side)} <code>${esc(x.page)}</code> ${x.width}px</figcaption></figure>`;
+          })
+          .join('')}</div>`;
+  return `<section aria-labelledby="proof-h"><h2 id="proof-h">Proof of work <span class="dim">${head}</span></h2>${receipt}<h3>Plan checklist</h3>${checklist}${shots}</section>`;
+}
+
 export function taskPage(
   ctx: PageCtx,
   data: {
@@ -123,6 +167,7 @@ export function taskPage(
     need: string[] | null | { error: string };
     canApproveHere: boolean;
     approveNote: string;
+    proof?: Proof | null;
   },
 ): string {
   const t = data.task;
@@ -188,6 +233,6 @@ export function taskPage(
     ${stuck}${approve}
     <section aria-labelledby="req-h"><h2 id="req-h">Request</h2><div class="plan">${esc(t.body.trim() || '(no description)')}</div></section>
     ${t.reviseNotes && t.state !== 'plan_review' ? `<p class="dim">Last change request: ${esc(t.reviseNotes)}</p>` : ''}
-    ${plan}${gate}${findings}${runs}${history}`;
+    ${plan}${gate}${data.proof ? proofSection(t.id, data.proof) : ''}${findings}${runs}${history}`;
   return layout(ctx, `#${t.id} ${t.title}`, body, { active: 'tasks', refresh: ACTIVE.includes(t.state) ? 8 : undefined });
 }

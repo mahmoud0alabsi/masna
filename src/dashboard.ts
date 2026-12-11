@@ -499,6 +499,7 @@ td.path{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-a
 .ledger{font-weight:600;margin-bottom:0}.ledger.bad{background:var(--bad-bg);padding:10px 14px;border-radius:6px}
 .events .pr,.jobs .pr{display:inline-block;padding:2px 4px;min-width:24px}td.err{font-size:13px;max-width:420px}
 details{margin-top:24px}summary{cursor:pointer;padding:6px 0;font-weight:600;color:var(--dim)}details table{margin-top:8px}
+.shots{display:flex;flex-wrap:wrap;gap:12px;margin:8px 0}.shots figure{margin:0}.shots img{display:block;max-width:100%;height:auto;border:1px solid var(--line);border-radius:6px}.shots figcaption{font-size:13px;margin-top:4px}
 .log{list-style:none;padding:0;margin:8px 0;font-size:14px}.log li{padding:4px 0;border-bottom:1px solid var(--line)}
 pre{background:var(--muted-bg);padding:10px;border-radius:6px;overflow:auto;font-size:13px}
 .empty{margin-top:24px}

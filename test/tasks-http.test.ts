@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
@@ -6,6 +9,7 @@ import type { FactoryConfig } from '../src/config.ts';
 import { SqliteDb } from '../src/db.ts';
 import { Ledger } from '../src/ledger.ts';
 import { parsePolicy } from '../src/policy.ts';
+import { ProofStore } from '../src/proof/store.ts';
 import { createServer } from '../src/server.ts';
 import { FactoryService } from '../src/service.ts';
 import { Pipeline } from '../src/tasks/pipeline.ts';
@@ -42,11 +46,14 @@ describe('dashboard: tasks', () => {
   let base = '';
   let teamBase = '';
   let sys: TaskSystem;
+  let ledger: Ledger;
+  let home = '';
 
   before(async () => {
-    const ledger = await Ledger.open(new SqliteDb(':memory:'));
+    ledger = await Ledger.open(new SqliteDb(':memory:'));
     const p = project('web', { pipeline: true, pushTokenEnv: 'P' });
-    const cfg: FactoryConfig = { home: '/tmp', deployment: 'individual', projects: [p] };
+    home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-http-'));
+    const cfg: FactoryConfig = { home, deployment: 'individual', projects: [p] };
     sys = taskSystem(ledger, cfg);
     const service = new FactoryService(cfg, ledger, { log: () => {}, tasks: sys });
     const teamCfg: FactoryConfig = { ...cfg, deployment: 'team' };
@@ -129,6 +136,28 @@ describe('dashboard: tasks', () => {
     assert.equal(res.status, 403);
     assert.equal((await sys.store.get(t.id))!.state, 'plan_review');
   });
+
+  it('shows the proof of work on the task page and serves its images', async () => {
+    const t = await sys.store.create({ project: 'web', source: 'dashboard', title: 'With proof', body: '' });
+    await new ProofStore(ledger.db).save({
+      taskId: t.id, commit: 'abc1234def', hasSteps: true, deviations: [], createdAt: '2026-12-11T10:00:00Z',
+      receipt: { command: 'npm test', ok: true, exitCode: 0, seconds: 12, counts: { passed: 142, failed: 0, skipped: 0 }, changedTests: { files: [], names: [] }, tail: 'ok', testedTree: 't', changedByTests: [] },
+      checklist: [{ step: 1, text: 'Add <b>bold</b> export', status: 'done', where: [], tests: [] }],
+      screenshots: { shots: [{ page: '/', width: 390, side: 'after', path: `${t.id}/abc1234/home-390-after.png` }] },
+    });
+    fs.mkdirSync(path.join(home, 'proof', String(t.id)), { recursive: true });
+    fs.writeFileSync(path.join(home, 'proof', String(t.id), 'home-390-after.png'), 'PNGDATA');
+    const html = await (await fetch(`${base}/tasks/${t.id}`)).text();
+    assert.match(html, /Proof of work/);
+    assert.match(html, /142 passed, 0 failed/);
+    assert.match(html, /Add &lt;b&gt;bold&lt;\/b&gt; export/);
+    assert.match(html, new RegExp(`<img src="/tasks/${t.id}/proof/home-390-after\\.png"`));
+    const img = await fetch(`${base}/tasks/${t.id}/proof/home-390-after.png`);
+    assert.equal(img.status, 200);
+    assert.equal(img.headers.get('content-type'), 'image/png');
+    assert.equal(await img.text(), 'PNGDATA');
+    for (const bad of ['..%2F..%2Fx.png', 'a.PNG.svg', 'missing.png']) assert.equal((await fetch(`${base}/tasks/${t.id}/proof/${bad}`)).status, 404, bad);
+  });
 });
 
 describe('dashboard: a policy that cannot be read', () => {
@@ -141,4 +170,5 @@ describe('dashboard: a policy that cannot be read', () => {
     assert.ok(!html.includes('Not Found'));
     assert.ok(!html.includes('Approve plan'));
   });
+
 });

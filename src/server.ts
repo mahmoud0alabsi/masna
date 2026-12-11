@@ -7,7 +7,9 @@
 //  - Every state-changing request is a POST with a CSRF token and a same-origin check.
 
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
+import nodePath from 'node:path';
 import type { ServeSettings } from './config.ts';
 import { activityPage, loginPage, messagePage, overviewPage, prPage, projectPage, type PageCtx, type ProjectHealth } from './dashboard.ts';
 import { newTaskPage, taskPage, tasksPage } from './dashboard-tasks.ts';
@@ -16,6 +18,7 @@ import { runEnforce } from './cli-enforce.ts';
 import { enforceBanner, enforcePanel, type EnforceView } from './dashboard-enforce.ts';
 import { graduationReport } from './enforce/state.ts';
 import { currentMonth, SpendStore } from './cost/spend.ts';
+import { ProofStore } from './proof/store.ts';
 import { costOverview, costProject } from './dashboard-cost.ts';
 import { loadPolicy } from './gate.ts';
 import { buildReport } from './outcomes.ts';
@@ -115,7 +118,7 @@ export function createServer(opts: ServerOptions): http.Server {
         'X-Content-Type-Options': 'nosniff',
         'X-Frame-Options': 'DENY',
         'Referrer-Policy': 'same-origin',
-        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+        'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
         ...extra,
       });
       res.end(body);
@@ -339,16 +342,31 @@ export function createServer(opts: ServerOptions): http.Server {
         const selected = /^\/projects\/([^/]+)\/tasks\/new$/.exec(path)?.[1] ?? url.searchParams.get('project') ?? piped[0]?.id;
         return send(200, newTaskPage(ctx, { piped, selected }));
       }
+      m = /^\/tasks\/(\d+)\/proof\/([^/]+)$/.exec(path);
+      if (m) {
+        // Only plain names the factory writes: no dots before .png, no slashes, no case games.
+        if (!/^[a-z0-9-]+\.png$/.test(m[2])) return send(404, 'Not found', 'text/plain');
+        const file = nodePath.join(service.cfg.home, 'proof', String(Number(m[1])), m[2]);
+        let data: Buffer;
+        try {
+          data = fs.readFileSync(file);
+        } catch {
+          return send(404, 'Not found', 'text/plain');
+        }
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=300', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'" });
+        return res.end(data);
+      }
       m = /^\/tasks\/(\d+)$/.exec(path);
       if (m) {
         const task = service.tasks ? await service.tasks.store.get(Number(m[1])) : null;
         if (!task || !service.tasks) return send(404, messagePage(ctx, 'Not found', 'No such task.'));
         const project = service.project(task.project);
-        const [runs, events, need, decisions] = await Promise.all([
+        const [runs, events, need, decisions, proof] = await Promise.all([
           service.tasks.store.runs(task.id),
           ledger.events({ project: task.project, limit: 1000 }),
           task.state === 'plan_review' ? service.tasks.pipeline.approversFor(task) : Promise.resolve(null),
           task.prNumber ? ledger.latestDecisions(task.project) : Promise.resolve([]),
+          new ProofStore(ledger.db).latest(task.id),
         ]);
         const team = service.cfg.deployment === 'team';
         const approveNote = team
@@ -360,7 +378,7 @@ export function createServer(opts: ServerOptions): http.Server {
           task, project, runs,
           events: events.filter((e) => e.payload?.task === task.id),
           decision: decisions.find((d) => d.prNumber === task.prNumber),
-          need, canApproveHere: !team && Boolean(opts.actor), approveNote,
+          need, canApproveHere: !team && Boolean(opts.actor), approveNote, proof,
         }));
       }
       if (path === '/activity') {
