@@ -13,13 +13,15 @@ import type { EnforceClient, PullInfo } from '../hosts/github-enforce.ts';
 import type { Ledger } from '../ledger.ts';
 import type { Tier } from '../types.ts';
 import { blame, checkOn, watchedNames, type CheckResultOn } from './blame.ts';
-import type { MergeWatch, RevertStore } from './store.ts';
+import type { MergeWatch, RevertStore, WatchStatus } from './store.ts';
 
 const MIN = 60_000;
 const WAIT_CHECKS = 2 * MIN;
 const WAIT_RERUN = 3 * MIN;
 const WAIT_NEXT = 5 * MIN;
 const WAIT_REVERT = 5 * MIN;
+const WAIT_SLOW = 10 * MIN;
+const OPEN_STATUSES: WatchStatus[] = ['watching', 'rerun_requested', 'reverting', 'revert_open'];
 /** How long a revert the factory may merge itself waits for its own CI before it is handed to people. */
 export const REVERT_CI_WAIT_MS = 2 * 60 * MIN;
 /** How far back a merge-queue merge looks for the commit its group was built on. */
@@ -120,10 +122,20 @@ export class RevertWatcher {
   async step(p: ProjectConfig, pr: number, defaultBranch: string): Promise<number | null> {
     const w = await this.d.store.get(p.id, pr);
     if (!w) return null;
+    if (enforceSettings(p).revert === 'off' && OPEN_STATUSES.includes(w.status)) {
+      await this.stop(w, 'the post-merge watch was turned off (enforce.revert: off)');
+      return null;
+    }
     if (w.status === 'watching') return this.watching(p, w, defaultBranch);
+    if (w.status === 'reverting') return this.act(p, w, defaultBranch, 'it was confirmed earlier');
     if (w.status === 'rerun_requested') return this.rerunRequested(p, w, defaultBranch);
     if (w.status === 'revert_open') return this.revertOpen(p, w, defaultBranch);
     return null;
+  }
+
+  /** Ends a watch without acting; an open revert is left to people. */
+  async stop(w: MergeWatch, reason: string): Promise<void> {
+    await this.set(w, { status: 'skipped', autoMerge: false, reason });
   }
 
   private pastWindow(p: ProjectConfig, w: MergeWatch): boolean {
@@ -148,6 +160,7 @@ export class RevertWatcher {
   }
 
   private async watching(p: ProjectConfig, w: MergeWatch, defaultBranch: string): Promise<number | null> {
+    if (w.check && w.confirmBy === 'next') return this.confirmOnNext(p, w, defaultBranch);
     const client = this.d.clientFor(p);
     const merge = { runs: await client.checkRuns(w.mergeSha), statuses: await client.statuses(w.mergeSha) };
     const names = watchedNames(enforceSettings(p).ciChecks, merge.runs, merge.statuses);
@@ -175,7 +188,8 @@ export class RevertWatcher {
     }
     if (v.verdict === 'pending') {
       if (this.pastWindow(p, w)) return this.windowClosed(p, w);
-      return WAIT_CHECKS;
+      // CI that has not reported for an hour is probably not coming soon: look less often.
+      return this.now() - Date.parse(w.mergedAt) > 60 * MIN ? WAIT_SLOW : WAIT_CHECKS;
     }
 
     // Failing: the merge broke `check`. Confirm it before acting.
@@ -258,6 +272,11 @@ export class RevertWatcher {
   private async act(p: ProjectConfig, w: MergeWatch, defaultBranch: string, confirmed: string): Promise<number | null> {
     const client = this.d.clientFor(p);
     const s = enforceSettings(p);
+    // One job acts on a watch: the first to move it to `reverting` does, a second one stops here.
+    if (w.status !== 'reverting') {
+      if (!(await this.d.store.claim(p.id, w.pr, w.status, 'reverting'))) return null;
+      w = { ...w, status: 'reverting' };
+    }
     if (await this.fixedForward(client, w, defaultBranch)) {
       await this.set(w, { status: 'skipped', reason: `fixed forward: ${w.check} passes on ${defaultBranch} again` });
       return null;
@@ -297,19 +316,24 @@ export class RevertWatcher {
     }
 
     const branch = `factory/revert-${w.pr}`;
-    const made = await this.d.workspace.revert({
-      apiUrl: p.apiUrl, repo: p.repo, dir: path.join(this.d.cfg.home, 'projects', p.id, 'reverts', String(w.pr)),
-      token: await client.gitToken(), base: defaultBranch, from: w.beforeSha, to: w.mergeSha, branch,
-    });
-    if (!made.ok) {
-      await client.comment(w.pr, `${what} The software factory tried to revert it, but ${made.reason}: a person needs to undo this.${mention ? ` ${mention}` : ''}`);
-      await this.d.tellTask(p, w.pr, `${what} The revert ${made.reason}; a person needs to undo it.`);
-      await this.set(w, { status: 'reported', reason: made.reason });
-      return null;
+    // A retry after a failure further down keeps the commit already pushed (and the PR already opened).
+    if (!w.revertSha) {
+      const made = await this.d.workspace.revert({
+        apiUrl: p.apiUrl, repo: p.repo, dir: path.join(this.d.cfg.home, 'projects', p.id, 'reverts', String(w.pr)),
+        token: await client.gitToken(), base: defaultBranch, from: w.beforeSha, to: w.mergeSha, branch,
+      });
+      if (!made.ok) {
+        await client.comment(w.pr, `${what} The software factory tried to revert it, but ${made.reason}: a person needs to undo this.${mention ? ` ${mention}` : ''}`);
+        await this.d.tellTask(p, w.pr, `${what} The revert ${made.reason}; a person needs to undo it.`);
+        await this.set(w, { status: 'reported', reason: made.reason });
+        return null;
+      }
+      w = await this.set(w, { revertSha: made.sha });
     }
 
     const killed = (await this.d.state.killed(p.id)).on;
-    const autoMerge = w.auto && s.revert === 'auto' && !killed;
+    // Clear-cut only when a re-run confirmed the failure (the spec: no re-run possible is not clear-cut).
+    const autoMerge = w.auto && s.revert === 'auto' && !killed && w.confirmBy === 'rerun';
     const body = [
       `This reverts #${w.pr}.`,
       '',
@@ -319,11 +343,14 @@ export class RevertWatcher {
         ? 'The software factory merged #' + w.pr + ' on its own, so it will merge this revert on its own once the required checks pass. A person can merge or close it first.'
         : 'A person merged #' + w.pr + ' (or the project asks people to decide), so this revert waits for a person.',
     ].join('\n');
-    const opened = await client.openPullRequest({ head: branch, base: defaultBranch, title: `Revert "${w.title}"`, body });
+    const title = `Revert "${w.title}"`;
+    const opened =
+      (await client.openPrFor(branch)) ??
+      (await client.openPullRequest({ head: branch, base: defaultBranch, title: title.length > 256 ? `${title.slice(0, 254)}…"` : title, body }));
     await client.requestReviewers(opened.number, people);
     await client.comment(w.pr, `${what} The software factory opened a revert: #${opened.number}${autoMerge ? ', which it will merge once its checks pass' : ', for a person to merge'}.${mention ? ` ${mention}` : ''}`);
     await this.d.tellTask(p, w.pr, `${what} Revert opened: ${opened.url}`);
-    await this.set(w, { status: 'revert_open', revertPr: opened.number, revertSha: made.sha, autoMerge, revertOpenedAt: this.iso(), reason: null });
+    await this.set(w, { status: 'revert_open', revertPr: opened.number, autoMerge, revertOpenedAt: this.iso(), reason: null });
     await this.d.enqueueGate(p, opened.number);
     return WAIT_REVERT;
   }
@@ -357,7 +384,16 @@ export class RevertWatcher {
   /** For the enforcer: an open factory revert that may merge on its own, at the head the factory pushed, while the branch is still broken. */
   async verifiedRevert(p: ProjectConfig, pr: number, headSha: string, defaultBranch: string): Promise<boolean> {
     const w = await this.d.store.byRevertPr(p.id, pr);
-    if (!w || w.status !== 'revert_open' || !w.autoMerge || w.revertSha !== headSha) return false;
-    return !(await this.fixedForward(this.d.clientFor(p), w, defaultBranch));
+    if (!w || w.status !== 'revert_open' || !w.autoMerge || !w.revertSha) return false;
+    const client = this.d.clientFor(p);
+    // The factory's own update of the branch from the default branch (strict branch rules) keeps it verified.
+    if (w.revertSha !== headSha && !(await client.baseOnlyUpdate(w.revertSha, headSha, defaultBranch))) return false;
+    return !(await this.fixedForward(client, w, defaultBranch));
+  }
+
+  /** For the enforcer: a revert the factory opened that may not merge on its own. It always waits for a person. */
+  async heldRevert(p: ProjectConfig, pr: number, headSha: string, defaultBranch: string): Promise<boolean> {
+    if (!(await this.d.store.byRevertPr(p.id, pr))) return false;
+    return !(await this.verifiedRevert(p, pr, headSha, defaultBranch));
   }
 }

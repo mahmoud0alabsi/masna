@@ -115,7 +115,8 @@ export class FactoryService {
       });
       this.reverts = Object.assign(watcher, { store });
       const verifiedRevert = (p: ProjectConfig, pr: number, head: string, branch: string) => watcher.verifiedRevert(p, pr, head, branch);
-      this.enforce = { state, enforcer: new Enforcer({ ledger, state, clientFor, log: this.deps.log, dashboardUrl: deps.dashboardUrl, verifiedRevert }) };
+      const heldRevert = (p: ProjectConfig, pr: number, head: string, branch: string) => watcher.heldRevert(p, pr, head, branch);
+      this.enforce = { state, enforcer: new Enforcer({ ledger, state, clientFor, log: this.deps.log, dashboardUrl: deps.dashboardUrl, verifiedRevert, heldRevert }) };
     } else {
       this.enforce = null;
       this.reverts = null;
@@ -258,6 +259,12 @@ export class FactoryService {
       if (r.created || r.commands) this.note(project.id, 0, `Linear: ${r.created} new task(s), ${r.commands} command(s)`);
     } else if (job.kind === 'revert') {
       if (!this.reverts) throw new Error('enforce mode is not set up');
+      // Credentials or enforce settings removed since the watch started: end it without acting.
+      if (!this.watchable(project)) {
+        const w = await this.reverts.store.get(project.id, job.prNumber);
+        if (w && !['clean', 'reverted', 'reported', 'skipped', 'unconfirmed'].includes(w.status)) await this.reverts.stop(w, 'the project is no longer watched (enforce credentials or settings removed)');
+        return;
+      }
       const defaultBranch = await this.deps.hostFor(project).getDefaultBranch();
       const next = await this.reverts.step(project, job.prNumber, defaultBranch);
       if (next !== null) await this.ledger.enqueue(project.id, job.prNumber, 'revert', job.reason, next);

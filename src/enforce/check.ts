@@ -132,6 +132,8 @@ export interface CheckInput {
   rulesOk: boolean;
   /** The PR is a revert the factory opened of its own merge that broke the default branch, at the head it pushed. */
   verifiedRevert?: boolean;
+  /** A revert the factory opened for a person to merge: never merged through a tier. */
+  heldRevert?: boolean;
 }
 
 export interface CheckResult {
@@ -166,11 +168,13 @@ export function computeCheck(i: CheckInput): CheckResult {
     return out('success', 'auto-merge: verified revert of a merge that broke the default branch', '', true);
   }
   // An auto tier never skips the owners of a path (policy approval rules, CODEOWNERS).
-  if (d.verdict === 'would_auto_merge' && i.tierOn && !i.killed && i.rulesOk && !i.approval.missing.length) {
+  if (d.verdict === 'would_auto_merge' && i.tierOn && !i.heldRevert && !i.killed && i.rulesOk && !i.approval.missing.length) {
     return out('success', `auto-merge: ${d.finalTier} risk, tier enabled`, '', true);
   }
   if (i.approval.approved) return out('success', `approved by ${i.approval.approvers.join(', ')}`);
-  const why = i.killed
+  const why = i.heldRevert
+    ? 'This is a revert the software factory opened for a person to merge: it never merges it on its own.'
+    : i.killed
     ? 'The kill switch is on: every PR needs a person.'
     : !i.rulesOk
       ? 'Branch protection does not match the enforce style: every PR needs a person until it is fixed (see factory doctor).'

@@ -17,13 +17,13 @@ function decision(n: number, head: string, verdict: Verdict = 'would_auto_merge'
   return { project: 'web', prNumber: n, headSha: head, baseSha: 'base', policyHash: 'ph', policySource: 's', mode: 'enforce', deterministicTier: 'low', finalTier: verdict === 'needs_human' ? 'high' : 'low', verdict, reasons: ['r'], tripwires: [], facts: pr(files, { number: n, headSha: head, baseRef: 'main', author: 'dev' }) };
 }
 
-async function setup(over: Partial<ProjectConfig> = {}, opts: { tierOn?: boolean; verified?: Set<string> } = { tierOn: true }) {
+async function setup(over: Partial<ProjectConfig> = {}, opts: { tierOn?: boolean; verified?: Set<string>; held?: Set<number> } = { tierOn: true }) {
   const ledger = await Ledger.open(new SqliteDb(':memory:'));
   const state = new EnforceState(ledger, {});
   const client = new FakeEnforceClient();
   let clock = Date.now();
   const verified = opts.verified ?? new Set<string>();
-  const enforcer = new Enforcer({ ledger, state, clientFor: () => client, log: () => {}, now: () => clock, verifiedRevert: async (_p, n, head) => verified.has(`${n}@${head}`) });
+  const enforcer = new Enforcer({ ledger, state, clientFor: () => client, log: () => {}, now: () => clock, verifiedRevert: async (_p, n, head) => verified.has(`${n}@${head}`), heldRevert: async (_p, n) => (opts.held ?? new Set<number>()).has(n) });
   const p = project('web', { mode: 'enforce', enforce: { ciChecks: ['test'] }, ...over });
   if (opts.tierOn) await state.setTier('web', 'low', true, 'me', { graduates: true });
   const ctx = { policy: POLICY, defaultBranch: 'main' };
@@ -337,6 +337,15 @@ describe('enforcer: verified reverts', () => {
     assert.match(r.title, /verified revert/);
     assert.deepEqual(s.client.merges, [{ pr: 12, sha: 'r7', method: 'squash' }]);
     assert.equal((await s.state.autoMerged('web')).has(12), false, 'a revert is never itself watched for reverting');
+  });
+
+  it('a factory revert left to people is never merged through its tier', async () => {
+    const s = await setup({}, { tierOn: true, held: new Set([12]) });
+    s.client.pr(12, 'r7');
+    const r = await s.enforcer.act(s.p, decision(12, 'r7', 'would_auto_merge'), s.ctx);
+    assert.equal(r.state, 'pending');
+    assert.match(r.summary, /revert .*person/i);
+    assert.deepEqual(s.client.merges, []);
   });
 
   it('a revert whose head moved is not verified', async () => {

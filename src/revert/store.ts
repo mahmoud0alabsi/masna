@@ -1,6 +1,6 @@
 import type { Db } from '../db.ts';
 
-export type WatchStatus = 'watching' | 'rerun_requested' | 'revert_open' | 'reverted' | 'reported' | 'skipped' | 'unconfirmed' | 'clean';
+export type WatchStatus = 'watching' | 'rerun_requested' | 'reverting' | 'revert_open' | 'reverted' | 'reported' | 'skipped' | 'unconfirmed' | 'clean';
 
 /** One merged PR the factory watches after the merge. */
 export interface MergeWatch {
@@ -33,7 +33,7 @@ export interface MergeWatch {
 
 export type NewWatch = Pick<MergeWatch, 'project' | 'pr' | 'title' | 'mergeSha' | 'beforeSha' | 'mergedAt' | 'auto'>;
 
-const OPEN: WatchStatus[] = ['watching', 'rerun_requested', 'revert_open'];
+const OPEN: WatchStatus[] = ['watching', 'rerun_requested', 'reverting', 'revert_open'];
 
 const COLS: [keyof MergeWatch, string][] = [
   ['title', 'title'], ['mergeSha', 'merge_sha'], ['beforeSha', 'before_sha'], ['mergedAt', 'merged_at'], ['auto', 'auto'],
@@ -86,6 +86,15 @@ export class RevertStore {
       sets.push(`${c} = $${args.length}`);
     }
     await this.db.query(`UPDATE merge_watch SET ${sets.join(', ')} WHERE project = $1 AND pr = $2`, args);
+  }
+
+  /** Moves a watch from one status to another only if it is still in the first: false when another job got there first. */
+  async claim(project: string, pr: number, from: WatchStatus, to: WatchStatus): Promise<boolean> {
+    const rows = await this.db.query<any>(
+      'UPDATE merge_watch SET status = $4, updated_at = $5 WHERE project = $1 AND pr = $2 AND status = $3 RETURNING pr',
+      [project, pr, from, to, new Date().toISOString()],
+    );
+    return rows.length > 0;
   }
 
   /** Watches still in progress. */

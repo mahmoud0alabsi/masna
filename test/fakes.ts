@@ -210,7 +210,16 @@ export class FakeEnforceClient implements EnforceClient {
     this.pulls.set(number, { title: o.title, author: 'software-factory[bot]', authorIsBot: true, mergedBy: null, mergeSha: null, mergedAt: null, commits: 1, state: 'open', headSha: '' });
     return { number, url: `https://github.com/acme/web/pull/${number}` };
   }
+  failReviewsOnce = false;
+  async openPrFor(branch: string) {
+    const o = [...this.opened].reverse().find((x) => x.head === branch && this.pulls.get(x.number)?.state === 'open');
+    return o ? { number: o.number, url: `https://github.com/acme/web/pull/${o.number}` } : null;
+  }
   async requestReviewers(pr: number, logins: string[]) {
+    if (this.failReviewsOnce) {
+      this.failReviewsOnce = false;
+      throw new Error('GitHub 502 requesting reviewers');
+    }
     const people = logins.filter((l) => l && !/\[bot\]$/.test(l));
     if (people.length) this.reviewRequests.push({ pr, logins: people });
   }

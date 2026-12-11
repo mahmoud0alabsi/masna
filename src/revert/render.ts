@@ -6,6 +6,7 @@ import type { MergeWatch, WatchStatus } from './store.ts';
 const WORDS: Record<WatchStatus, string> = {
   watching: 'watching',
   rerun_requested: 're-running CI',
+  reverting: 'opening a revert',
   revert_open: 'revert open',
   reverted: 'reverted',
   reported: 'reported',
@@ -23,6 +24,8 @@ function sentence(w: MergeWatch): string {
       return 'The factory is watching CI on the merge commit.';
     case 'rerun_requested':
       return `${check} failed on the merge commit. The factory re-ran it to rule out a flaky test.`;
+    case 'reverting':
+      return `${check} failed on the default branch after this merge. The factory is opening a revert.`;
     case 'revert_open':
       return `${check} failed on the default branch after this merge, so a revert is open.${w.autoMerge ? ' The factory will merge it on its own once its CI passes.' : ' A person needs to merge it.'}`;
     case 'reverted':
@@ -54,7 +57,7 @@ export function watchSection(w: MergeWatch | null, repo: string): string {
     <p class="dim">Status: ${esc(WORDS[w.status])}, updated ${when(w.updatedAt)}.</p></section>`;
 }
 
-const BROKE: WatchStatus[] = ['rerun_requested', 'revert_open', 'reverted', 'reported', 'unconfirmed'];
+const BROKE: WatchStatus[] = ['rerun_requested', 'reverting', 'revert_open', 'reverted', 'reported', 'unconfirmed'];
 
 /** "Recent reverts" on a project page: merges that broke (or may have broken) the default branch. */
 export function recentRevertsSection(watches: MergeWatch[], project: string): string {

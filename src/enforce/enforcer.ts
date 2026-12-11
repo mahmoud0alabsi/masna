@@ -40,10 +40,10 @@ interface Armed {
 export type VerifiedRevert = (p: ProjectConfig, pr: number, headSha: string, defaultBranch: string) => Promise<boolean>;
 
 export class Enforcer {
-  private o: { ledger: Ledger; state: EnforceState; clientFor: (p: ProjectConfig) => EnforceClient; log: (m: string) => void; now: () => number; dashboardUrl?: string; verifiedRevert?: VerifiedRevert };
+  private o: { ledger: Ledger; state: EnforceState; clientFor: (p: ProjectConfig) => EnforceClient; log: (m: string) => void; now: () => number; dashboardUrl?: string; verifiedRevert?: VerifiedRevert; heldRevert?: VerifiedRevert };
   private cache = new Map<string, { at: number; rules: BranchRules; problems: string[]; owners: OwnerRule[] | null }>();
 
-  constructor(o: { ledger: Ledger; state: EnforceState; clientFor: (p: ProjectConfig) => EnforceClient; log: (m: string) => void; now?: () => number; dashboardUrl?: string; verifiedRevert?: VerifiedRevert }) {
+  constructor(o: { ledger: Ledger; state: EnforceState; clientFor: (p: ProjectConfig) => EnforceClient; log: (m: string) => void; now?: () => number; dashboardUrl?: string; verifiedRevert?: VerifiedRevert; heldRevert?: VerifiedRevert }) {
     this.o = { ...o, now: o.now ?? Date.now };
   }
 
@@ -120,8 +120,10 @@ export class Enforcer {
     const tierOn = d.finalTier !== 'high' && tiers.has(d.finalTier) && ctx.policy.autoMerge[d.finalTier] === 'auto';
     const acting = p.mode === 'enforce';
     const verifiedRevert = acting && this.o.verifiedRevert ? await this.o.verifiedRevert(p, d.prNumber, d.headSha, ctx.defaultBranch) : false;
+    const heldRevert = !verifiedRevert && this.o.heldRevert ? await this.o.heldRevert(p, d.prNumber, d.headSha, ctx.defaultBranch) : false;
     const result = computeCheck({
       verifiedRevert,
+      heldRevert,
       decision: d,
       ci,
       approval,

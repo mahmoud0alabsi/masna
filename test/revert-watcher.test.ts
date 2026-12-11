@@ -158,6 +158,7 @@ describe('revert watcher', () => {
     s.client.runs.set('c8', [{ name: 'test', status: 'completed', conclusion: 'failure', id: 7 }]);
     await s.step();
     assert.equal((await s.store.get('web', 7))!.status, 'revert_open');
+    assert.equal((await s.store.get('web', 7))!.autoMerge, false, 'not clear-cut without a re-run: a person merges it');
   });
 
   it('an Actions check the factory may not re-run falls back to the next commit', async () => {
@@ -170,6 +171,7 @@ describe('revert watcher', () => {
     s.client.runs.set('c8', [{ name: 'test', status: 'completed', conclusion: 'failure', id: 7 }]);
     await s.step();
     assert.equal((await s.store.get('web', 7))!.status, 'revert_open');
+    assert.equal((await s.store.get('web', 7))!.autoMerge, false);
   });
 
   it('never confirmed inside the window: one comment, nothing else', async () => {
@@ -361,6 +363,124 @@ describe('revert watcher', () => {
     s.client.commitPrs.set('m7a', [7]);
     await s.w.start(s.p, 7, 'main');
     assert.equal((await s.store.get('web', 7))!.beforeSha, 'b7');
+  });
+
+  it('CI that has not reported on the merge commit yet is waited for, not called clean', async () => {
+    const s = await setup();
+    s.client.runs.set('m7', []);
+    await s.w.start(s.p, 7, 'main');
+    assert.ok((await s.step())! > 0);
+    assert.equal((await s.store.get('web', 7))!.status, 'watching');
+    s.client.runs.set('m7', [{ name: 'test', status: 'completed', conclusion: 'failure', id: 5, detailsUrl: ACTIONS }]);
+    await s.step();
+    assert.equal((await s.store.get('web', 7))!.status, 'rerun_requested');
+  });
+
+  it('with no CI listed, a merge commit with no checks yet is waited for', async () => {
+    const s = await setup();
+    s.p.enforce!.ciChecks = [];
+    s.client.runs.set('m7', []);
+    await s.w.start(s.p, 7, 'main');
+    assert.ok((await s.step())! > 0);
+    assert.equal((await s.store.get('web', 7))!.status, 'watching');
+  });
+
+  it('a check still running on the commit before the merge is waited for, not skipped', async () => {
+    const s = await setup();
+    s.client.runs.set('b7', [{ name: 'test', status: 'in_progress', conclusion: null, id: 1 }]);
+    await s.w.start(s.p, 7, 'main');
+    assert.ok((await s.step())! > 0);
+    assert.equal((await s.store.get('web', 7))!.status, 'watching');
+    s.client.runs.set('b7', [{ name: 'test', status: 'completed', conclusion: 'success', id: 1 }]);
+    await s.step();
+    assert.equal((await s.store.get('web', 7))!.status, 'rerun_requested');
+  });
+
+  it('a cancelled re-run falls back to the next commit instead of ending clean', async () => {
+    const s = await setup();
+    await s.w.start(s.p, 7, 'main');
+    await s.step();
+    s.client.runs.get('m7')!.push({ name: 'test', status: 'completed', conclusion: 'cancelled', id: 9, detailsUrl: ACTIONS });
+    await s.step();
+    assert.ok((await s.step())! > 0, 'no next commit yet: wait');
+    assert.equal((await s.store.get('web', 7))!.status, 'watching');
+    s.client.history.set('main', [{ sha: 'c8', parent: 'm7' }]);
+    s.client.runs.set('c8', [{ name: 'test', status: 'completed', conclusion: 'failure', id: 11 }]);
+    await s.step();
+    const w = (await s.store.get('web', 7))!;
+    assert.equal(w.status, 'revert_open');
+    assert.equal(w.autoMerge, false);
+  });
+
+  it('a failure after the revert PR was opened is resumed on retry: no second push, no second PR', async () => {
+    const s = await setup();
+    await s.w.start(s.p, 7, 'main');
+    await s.step();
+    s.rerunFails();
+    s.client.failReviewsOnce = true;
+    await assert.rejects(s.step());
+    assert.equal((await s.store.get('web', 7))!.status, 'reverting');
+    await s.step();
+    const w = (await s.store.get('web', 7))!;
+    assert.equal(w.status, 'revert_open');
+    assert.equal(s.reverts.length, 1, 'pushed once');
+    assert.equal(s.client.opened.length, 1, 'one revert PR');
+    assert.equal(w.revertPr, s.client.opened[0].number);
+    assert.equal(w.revertSha, 'r7');
+  });
+
+  it('two steps at once act once', async () => {
+    const s = await setup();
+    await s.w.start(s.p, 7, 'main');
+    await s.step();
+    s.rerunFails();
+    await Promise.all([s.step(), s.step()]);
+    assert.equal(s.reverts.length, 1);
+    assert.equal(s.client.opened.length, 1);
+  });
+
+  it('a long title still fits GitHub\'s 256-character limit', async () => {
+    const s = await setup();
+    s.client.pulls.get(7)!.title = 'x'.repeat(300);
+    await s.w.start(s.p, 7, 'main');
+    await s.step();
+    s.rerunFails();
+    await s.step();
+    assert.ok(s.client.opened[0].title.length <= 256);
+  });
+
+  it('turning revert off stops a watch already running: no GitHub writes', async () => {
+    const s = await setup();
+    await s.w.start(s.p, 7, 'main');
+    s.p.enforce!.revert = 'off';
+    assert.equal(await s.step(), null);
+    const w = (await s.store.get('web', 7))!;
+    assert.equal(w.status, 'skipped');
+    assert.match(w.reason!, /turned off/);
+    assert.equal(s.client.reruns.length + s.client.opened.length + s.client.comments.length, 0);
+  });
+
+  it('verifiedRevert accepts the factory\'s own update of the revert branch from the default branch', async () => {
+    const s = await setup();
+    await s.w.start(s.p, 7, 'main');
+    await s.step();
+    s.rerunFails();
+    await s.step();
+    const n = (await s.store.get('web', 7))!.revertPr!;
+    s.client.baseOnly.add('r7>r7u');
+    assert.equal(await s.w.verifiedRevert(s.p, n, 'r7u', 'main'), true);
+    assert.equal(await s.w.verifiedRevert(s.p, n, 'r7x', 'main'), false);
+  });
+
+  it('heldRevert: a factory revert that may not merge itself must wait for a person', async () => {
+    const s = await setup({ auto: false });
+    await s.w.start(s.p, 7, 'main');
+    await s.step();
+    s.rerunFails();
+    await s.step();
+    const n = (await s.store.get('web', 7))!.revertPr!;
+    assert.equal(await s.w.heldRevert(s.p, n, 'r7', 'main'), true);
+    assert.equal(await s.w.heldRevert(s.p, 999, 'r7', 'main'), false, 'not a factory revert');
   });
 
   it('verifiedRevert: only the pushed head, only while open and auto', async () => {

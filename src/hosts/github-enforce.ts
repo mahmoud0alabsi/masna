@@ -45,6 +45,8 @@ export interface EnforceClient {
   /** Re-runs a GitHub Actions run's failed jobs. False when not allowed (no actions: write) or the run is gone. */
   rerunFailedJobs(runId: number): Promise<boolean>;
   openPullRequest(o: { head: string; base: string; title: string; body: string }): Promise<{ number: number; url: string }>;
+  /** The open pull request whose head is this branch of the repo, if any. */
+  openPrFor(branch: string): Promise<{ number: number; url: string } | null>;
   /** Asks people to review; bots are left out, and people GitHub will not accept are skipped. */
   requestReviewers(pr: number, logins: string[]): Promise<void>;
   closePullRequest(pr: number): Promise<void>;
@@ -353,6 +355,13 @@ class GitHubEnforceClient implements EnforceClient {
   async openPullRequest(o: { head: string; base: string; title: string; body: string }): Promise<{ number: number; url: string }> {
     const b = await this.ok('POST', this.r('/pulls'), { head: o.head, base: o.base, title: o.title, body: o.body });
     return { number: Number(b.number), url: String(b.html_url) };
+  }
+
+  async openPrFor(branch: string): Promise<{ number: number; url: string } | null> {
+    const owner = this.o.repo.split('/')[0];
+    const list = await this.ok('GET', this.r(`/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}`));
+    const b = (list ?? [])[0];
+    return b ? { number: Number(b.number), url: String(b.html_url) } : null;
   }
 
   async requestReviewers(pr: number, logins: string[]): Promise<void> {
