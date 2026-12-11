@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
@@ -37,13 +40,15 @@ describe('dashboard JSON API', () => {
   let anonTeamBase = '';
   let service: FactoryService;
   let store: TaskStore;
+  let home = '';
 
   before(async () => {
     const ledger = await Ledger.open(new SqliteDb(':memory:'));
     store = new TaskStore(ledger);
     const host = new FakeHost();
     host.files.set('main:.factory/policy.yml', examplePolicyText);
-    const cfg: FactoryConfig = { home: '/tmp', deployment: 'individual', projects: [project('web', { mode: 'enforce', enforce: { ciChecks: ['test'] }, pipeline: true })] };
+    home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-home-'));
+    const cfg: FactoryConfig = { home, deployment: 'individual', projects: [project('web', { mode: 'enforce', enforce: { ciChecks: ['test'] }, pipeline: true })] };
     const mk = (c: FactoryConfig) => {
       const s = new FactoryService(c, ledger, { hostFor: () => host, enforceClientFor: () => new FakeEnforceClient(), log: () => {}, tasks: taskSystem(store, c) });
       (s as any).drain = async () => {};
@@ -167,6 +172,16 @@ describe('dashboard JSON API', () => {
     assert.equal(out.status, 200);
     assert.match(out.headers.get('set-cookie')!, /Max-Age=0/);
     assert.equal((await post(teamBase, '/api/login', { password: 'pw' }, {})).status, 403);
+  });
+
+  it('proof images come from /api/tasks/:id/proof/:file', async () => {
+    fs.mkdirSync(path.join(home, 'proof', '3'), { recursive: true });
+    fs.writeFileSync(path.join(home, 'proof', '3', 'after-home-1280.png'), Buffer.from([0x89, 0x50]));
+    const r = await fetch(base + '/api/tasks/3/proof/after-home-1280.png');
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('content-type'), 'image/png');
+    assert.equal(r.headers.get('content-security-policy'), "default-src 'none'");
+    for (const f of ['..%2Fx.png', 'A.PNG', 'missing.png']) assert.equal((await fetch(base + `/api/tasks/3/proof/${f}`)).status, 404, f);
   });
 
   it('unknown api path is 404 JSON', async () => {

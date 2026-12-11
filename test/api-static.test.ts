@@ -25,6 +25,8 @@ function fixture(): string {
   put('p/_/prs/_.html', '<p>PR SHELL</p>');
   put('p/_/tasks/_.html', '<p>TASK SHELL</p>');
   put('p/_/tasks/new.html', '<p>NEW TASK</p>');
+  put('p/_/prs/_.txt', 'PR RSC');
+  put('login.html', '<p>LOGIN</p>');
   return out;
 }
 
@@ -99,9 +101,22 @@ describe('serving the dashboard app', () => {
     assert.equal((await fetch(noBundle + '/api/session')).status, 200);
   });
 
-  it('with a password and no session, /app redirects to /login', async () => {
+  it('with a password and no session, /app redirects to the app login with next', async () => {
     const r = await fetch(locked + '/app/p/web', { redirect: 'manual' });
     assert.equal(r.status, 303);
-    assert.equal(r.headers.get('location'), '/login');
+    assert.equal(r.headers.get('location'), '/app/login?next=%2Fapp%2Fp%2Fweb');
+  });
+
+  it('a client-navigation payload for a dynamic route falls back to _.txt', async () => {
+    const r = await fetch(base + '/app/p/web/prs/9.txt');
+    assert.equal(r.status, 200);
+    assert.equal(await r.text(), 'PR RSC');
+  });
+
+  it('the login page and assets are served without a session', async () => {
+    assert.equal((await fetch(locked + '/app/login', { redirect: 'manual' })).status, 200);
+    assert.equal((await fetch(locked + '/app/_next/static/a.js', { redirect: 'manual' })).status, 200);
+    const r = await fetch(locked + '/app/p/web?x=1', { redirect: 'manual' });
+    assert.equal(r.headers.get('location'), '/app/login?next=%2Fapp%2Fp%2Fweb%3Fx%3D1');
   });
 });

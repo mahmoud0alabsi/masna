@@ -71,9 +71,11 @@ export function resolveAppFile(urlPath: string, outDir: string): string | null {
     const exact = path.join(dir, segs[i]);
     const holder = path.join(dir, '_');
     if (last) {
-      for (const base of [exact, holder]) {
-        for (const c of [`${base}.html`, path.join(base, 'index.html'), base]) if (isFile(c)) return inside(c, outDir);
-      }
+      for (const c of [`${exact}.html`, path.join(exact, 'index.html'), exact]) if (isFile(c)) return inside(c, outDir);
+      // A file name with an extension (Next's client-navigation payload `9.txt`) falls back to `_.txt`.
+      const ext = path.extname(segs[i]);
+      const fallbacks = ext ? [path.join(dir, `_${ext}`)] : [`${holder}.html`, path.join(holder, 'index.html')];
+      for (const c of fallbacks) if (isFile(c)) return inside(c, outDir);
       return null;
     }
     if (exists(exact) && !isFile(exact)) dir = exact;
@@ -136,4 +138,23 @@ export function dashboardBundleCheck(outDir: string, srcDir: string): { ok: bool
   const src = exists(srcDir) ? newestMtime(srcDir) : 0;
   if (src > fs.statSync(index).mtimeMs) return { ok: false, message: 'dashboard build is older than its source: run npm run dashboard:build' };
   return { ok: true, message: 'dashboard built' };
+}
+
+/** A proof-of-work screenshot: only plain names the factory writes (no dots before .png, no slashes, no case games). */
+export function serveProof(res: http.ServerResponse, home: string, taskId: number, file: string): void {
+  let data: Buffer | null = null;
+  if (/^[a-z0-9-]+\.png$/.test(file) && Number.isInteger(taskId) && taskId > 0) {
+    try {
+      data = fs.readFileSync(path.join(home, 'proof', String(taskId), file));
+    } catch {
+      data = null;
+    }
+  }
+  if (!data) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+    res.end('Not found');
+    return;
+  }
+  res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=300', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'" });
+  res.end(data);
 }

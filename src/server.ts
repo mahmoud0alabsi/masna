@@ -26,7 +26,7 @@ import { Actions } from './api/actions.ts';
 import { header, readBody, sameOrigin } from './api/http.ts';
 import { handleApi } from './api/routes.ts';
 import { ChangeWatcher, serveEvents } from './api/events.ts';
-import { APP_BASE, appOutDir, serveApp } from './api/static.ts';
+import { APP_BASE, appOutDir, serveApp, serveProof } from './api/static.ts';
 import type { SessionView } from './api/types.ts';
 import { enforceViewOf as viewEnforceOf, healthOf as viewHealthOf, type ApiDeps } from './api/views.ts';
 
@@ -162,6 +162,14 @@ export function createServer(opts: ServerOptions): http.Server {
 
       if (opts.dashboardPassword && !session) {
         if (path.startsWith('/api/')) return json(401, { error: 'sign in required' });
+        if (path === APP_BASE || path.startsWith(APP_BASE + '/')) {
+          // The app's own sign-in page and its static assets hold no data.
+          const rest = path.slice(APP_BASE.length);
+          if ((method === 'GET' || method === 'HEAD') && (rest === '/login' || rest.startsWith('/_next/static/') || rest === '/favicon.ico')) {
+            return serveApp(rest, res, opts.dashboardOut ?? appOutDir());
+          }
+          return redirect(`${APP_BASE}/login?next=${encodeURIComponent(path + url.search)}`);
+        }
         return redirect('/login');
       }
 
@@ -172,6 +180,8 @@ export function createServer(opts: ServerOptions): http.Server {
 
       // --- JSON API (dashboard app) ------------------------------------------------------
       if (path === '/api/events' && method === 'GET') return serveEvents(req, res, watcher);
+      const proof = /^\/api\/tasks\/(\d+)\/proof\/([^/]+)$/.exec(path);
+      if (proof && method === 'GET') return serveProof(res, service.cfg.home, Number(proof[1]), proof[2]);
       if (path.startsWith('/api/')) {
         const csrf = csrfFor(session);
         const view: SessionView = {
@@ -305,19 +315,7 @@ export function createServer(opts: ServerOptions): http.Server {
         return send(200, newTaskPage(ctx, { piped, selected }));
       }
       m = /^\/tasks\/(\d+)\/proof\/([^/]+)$/.exec(path);
-      if (m) {
-        // Only plain names the factory writes: no dots before .png, no slashes, no case games.
-        if (!/^[a-z0-9-]+\.png$/.test(m[2])) return send(404, 'Not found', 'text/plain');
-        const file = nodePath.join(service.cfg.home, 'proof', String(Number(m[1])), m[2]);
-        let data: Buffer;
-        try {
-          data = fs.readFileSync(file);
-        } catch {
-          return send(404, 'Not found', 'text/plain');
-        }
-        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=300', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'" });
-        return res.end(data);
-      }
+      if (m) return serveProof(res, service.cfg.home, Number(m[1]), m[2]);
       m = /^\/tasks\/(\d+)$/.exec(path);
       if (m) {
         const task = service.tasks ? await service.tasks.store.get(Number(m[1])) : null;
