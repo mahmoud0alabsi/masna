@@ -2,7 +2,7 @@
 // Output that does not end in the expected JSON is a failed run, never
 // "no findings": a reviewer that cannot answer must not wave a change through.
 
-import type { Finding, Task } from '../tasks/types.ts';
+import type { ChecklistClaim, Deviation, Finding, Task } from '../tasks/types.ts';
 
 const MAX_DIFF = 120_000;
 
@@ -21,32 +21,45 @@ Write a short plan a teammate can approve in two minutes, in Markdown with these
 ### Files
 ### Tests
 ### Risks and open questions
+## Steps
+A numbered list of 1 to 12 short steps (one line each) that together make the change. The reviewer will check each one.
 
 Keep it concrete: name real files and functions you found in the repository.
-End your answer with a fenced JSON block listing every file you expect to create or change, like this:
+End your answer with a fenced JSON block listing every file you expect to create or change, the same steps word for word,
+and (only if the change is visible in the app's UI) up to 6 app paths a person would open to see it:
 
 \`\`\`json
-{"files": ["src/example.ts", "test/example.test.ts"]}
+{"files": ["src/example.ts", "test/example.test.ts"], "steps": ["Add the export button", "Escape commas in notes"], "pages": ["/history"]}
 \`\`\``;
 }
 
-export function buildPrompt(t: Task): string {
+const stepList = (steps: string[]) => (steps.length ? `\n## Plan steps\n\n${steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\n` : '');
+
+const DEVIATIONS = `End your answer with a fenced JSON block naming every plan step you changed or skipped on purpose, with the reason (an empty list if none):
+
+\`\`\`json
+{"deviations": [{"step": 2, "reason": "why it was changed or skipped"}]}
+\`\`\``;
+
+export function buildPrompt(t: Task, steps: string[] = []): string {
   return `You are implementing an approved plan in the repository in the current directory.
 
 ${taskBlock(t)}
 ## Approved plan
 
 ${t.plan ?? ''}
-
+${stepList(steps)}
 Rules:
 - Follow the plan. If something in it turns out to be wrong, make the smallest sensible change and say so in your final message.
 - Add or update tests for what you change.
 - Do not commit, push, or change git configuration; the factory handles git.
 - Do not touch CI configuration, the factory policy file, or secrets.
-- Finish with a short summary of what you changed.`;
+- Finish with a short summary of what you changed.
+
+${DEVIATIONS}`;
 }
 
-export function reviewPrompt(t: Task, diff: string, tests: { ok: boolean; output: string }): string {
+export function reviewPrompt(t: Task, diff: string, tests: { ok: boolean; output: string }, steps: string[] = [], deviations: Deviation[] = []): string {
   const d = diff.length > MAX_DIFF ? `${diff.slice(0, MAX_DIFF)}\n[diff truncated]` : diff;
   return `You are reviewing a change before it becomes a pull request. Do not edit any files.
 
@@ -54,7 +67,7 @@ ${taskBlock(t)}
 ## Approved plan
 
 ${t.plan ?? ''}
-
+${stepList(steps)}${deviations.length ? `\n## Steps the builder changed or skipped on purpose\n\n${deviations.map((d) => `- Step ${d.step}: ${d.reason}`).join('\n')}\n` : ''}
 ## Test run (${tests.ok ? 'passed' : 'FAILED'})
 
 \`\`\`
@@ -69,14 +82,16 @@ ${d}
 
 Check that the change does what the task and plan say, is correct, has tests, and does nothing unrelated or unsafe.
 A finding is "blocking" only if the change should not be merged without fixing it; everything else is "minor".
-End your answer with a fenced JSON block exactly like this:
+${steps.length ? `For every plan step, add a "checklist" entry: status "done", "partial", "not_done", or "changed" (only for steps listed as changed on purpose);
+"where" lists the changed lines that do it (file and [first, last] line numbers in the new file); "tests" names the tests that show it, exactly as written in the test files.
+` : ''}End your answer with a fenced JSON block exactly like this:
 
 \`\`\`json
-{"summary": "one or two sentences", "findings": [{"severity": "blocking", "file": "src/a.ts", "message": "what is wrong and how to fix it"}]}
+{"summary": "one or two sentences", "findings": [{"severity": "blocking", "file": "src/a.ts", "message": "what is wrong and how to fix it"}]${steps.length ? ', "checklist": [{"step": 1, "status": "done", "where": [{"file": "src/a.ts", "lines": [10, 24]}], "tests": ["exports history as CSV"]}]' : ''}}
 \`\`\``;
 }
 
-export function fixPrompt(t: Task, findings: Finding[]): string {
+export function fixPrompt(t: Task, findings: Finding[], steps: string[] = []): string {
   const list = findings.map((f, i) => `${i + 1}. [${f.severity}]${f.file ? ` ${f.file}:` : ''} ${f.message}`).join('\n');
   return `You are fixing review findings on a change in the repository in the current directory.
 
@@ -84,12 +99,14 @@ ${taskBlock(t)}
 ## Approved plan
 
 ${t.plan ?? ''}
-
+${stepList(steps)}
 ## Findings to fix (all blocking ones must be fixed)
 
 ${list}
 
-Rules: fix the findings and keep tests passing; do not commit, push, or change git configuration; do not touch CI configuration, the factory policy file, or secrets. Finish with a short summary.`;
+Rules: fix the findings and keep tests passing; do not commit, push, or change git configuration; do not touch CI configuration, the factory policy file, or secrets. Finish with a short summary.
+
+${DEVIATIONS}`;
 }
 
 function lastJson(output: string): any {
@@ -103,17 +120,62 @@ function lastJson(output: string): any {
   }
 }
 
-export function parsePlan(output: string): { markdown: string; files: string[] } {
+/** The numbered list under a "## Steps" heading, or null when there is none. */
+function stepsInMarkdown(md: string): string[] | null {
+  const m = /^#{2,3}\s+Steps\s*$/m.exec(md);
+  if (!m) return null;
+  const out: string[] = [];
+  for (const line of md.slice(m.index + m[0].length).split('\n')) {
+    const item = /^\s*\d+[.)]\s+(.+?)\s*$/.exec(line);
+    if (item) out.push(item[1]);
+    else if (out.length && line.trim()) break;
+  }
+  return out;
+}
+
+export function parsePlan(output: string): { markdown: string; files: string[]; steps: string[]; pages: string[] } {
   const j = lastJson(output);
   const files = j?.value?.files;
   if (!Array.isArray(files) || !files.every((f: unknown) => typeof f === 'string')) throw new Error('no plan JSON with a "files" list');
   // The file list decides who must approve, so an empty one is never taken as "touches nothing".
   if (!files.length) throw new Error('no files in the plan JSON');
   if (!output.slice(0, j.index).trim()) throw new Error('no plan text before the JSON');
-  return { markdown: output.slice(0, j.index).trim(), files: [...new Set(files as string[])].map((f) => f.replace(/^\.\//, '')) };
+  const markdown = output.slice(0, j.index).trim();
+  const steps = j.value.steps;
+  const listed = stepsInMarkdown(markdown);
+  const ok = Array.isArray(steps) && steps.length >= 1 && steps.length <= 12 && steps.every((s: unknown) => typeof s === 'string') && listed !== null &&
+    listed.length === steps.length && listed.every((s, i) => s === String(steps[i]).trim());
+  if (!ok) throw new Error('no "## Steps" list (1 to 12 steps) matching the JSON steps');
+  const pages = (Array.isArray(j.value.pages) ? j.value.pages : []).filter((x: unknown) => typeof x === 'string' && x.startsWith('/')).slice(0, 6);
+  return { markdown, files: [...new Set(files as string[])].map((f) => f.replace(/^\.\//, '')), steps: steps.map((s: string) => s.trim()), pages };
 }
 
-export function parseReview(output: string): { summary: string; findings: Finding[] } {
+export function parseDeviations(output: string): Deviation[] {
+  const v = lastJson(output)?.value;
+  if (!v || !Array.isArray(v.deviations)) return [];
+  return v.deviations
+    .filter((d: any) => Number.isInteger(d?.step) && d.step > 0 && typeof d.reason === 'string' && d.reason.trim())
+    .map((d: any) => ({ step: d.step, reason: d.reason.trim() }));
+}
+
+const STATUSES = ['done', 'changed', 'partial', 'not_done'];
+
+function checklistOf(v: unknown): ChecklistClaim[] | null {
+  if (!Array.isArray(v)) return null;
+  const ok = v.every(
+    (c: any) =>
+      Number.isInteger(c?.step) && STATUSES.includes(c.status) && Array.isArray(c.where) && Array.isArray(c.tests) &&
+      c.where.every((w: any) => typeof w?.file === 'string' && Array.isArray(w.lines) && w.lines.length === 2 && w.lines.every(Number.isInteger)) &&
+      c.tests.every((x: unknown) => typeof x === 'string'),
+  );
+  if (!ok) return null;
+  return v.map((c: any) => ({
+    step: c.step, status: c.status, where: c.where.map((w: any) => ({ file: w.file, lines: [w.lines[0], w.lines[1]] })), tests: c.tests,
+    ...(typeof c.note === 'string' ? { note: c.note } : {}),
+  }));
+}
+
+export function parseReview(output: string): { summary: string; findings: Finding[]; checklist: ChecklistClaim[] | null } {
   const j = lastJson(output);
   const v = j?.value;
   const ok =
@@ -123,5 +185,6 @@ export function parseReview(output: string): { summary: string; findings: Findin
   return {
     summary: String(v.summary ?? ''),
     findings: v.findings.map((f: any) => ({ severity: f.severity, ...(f.file ? { file: String(f.file) } : {}), message: f.message })),
+    checklist: checklistOf(v.checklist),
   };
 }

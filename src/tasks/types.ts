@@ -53,6 +53,28 @@ export interface Finding {
   message: string;
 }
 
+/** A plan step the build or fix agent changed or dropped on purpose (step is 1-based). */
+export interface Deviation {
+  step: number;
+  reason: string;
+}
+
+/** The review agent's claim about one plan step; the factory verifies it before showing it. */
+export interface ChecklistClaim {
+  step: number;
+  status: 'done' | 'changed' | 'partial' | 'not_done';
+  where: { file: string; lines: [number, number] }[];
+  tests: string[];
+  note?: string;
+}
+
+/** Per-task proof inputs kept beside the task (a separate table: the tasks table has no migrations). */
+export interface TaskExtras {
+  planSteps: string[];
+  planPages: string[];
+  deviations: Deviation[];
+}
+
 export interface Usage {
   costUsd?: number;
   inputTokens?: number;

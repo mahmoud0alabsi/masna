@@ -69,6 +69,15 @@ for (const [name, open] of BACKENDS) {
       assert.equal((await store.runs(t.id))[0].ok, true);
     });
 
+    it('keeps plan steps, pages and deviations per task, empty by default', async () => {
+      const { store } = await setup();
+      const t = await store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
+      assert.deepEqual(await store.extras(t.id), { planSteps: [], planPages: [], deviations: [] });
+      await store.setExtras(t.id, { planSteps: ['a', 'b'], planPages: ['/'] });
+      await store.setExtras(t.id, { deviations: [{ step: 2, reason: 'why' }] });
+      assert.deepEqual(await store.extras(t.id), { planSteps: ['a', 'b'], planPages: ['/'], deviations: [{ step: 2, reason: 'why' }] });
+    });
+
     it('records agent runs and cursors', async () => {
       const { store } = await setup();
       const t = await store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });

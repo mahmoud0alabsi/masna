@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import type { Db } from '../db.ts';
 import { SpendStore } from '../cost/spend.ts';
 import { CHAIN_LOCK, type Ledger } from '../ledger.ts';
-import type { AgentRun, Task, TaskState } from './types.ts';
+import type { AgentRun, Task, TaskExtras, TaskState } from './types.ts';
 
 export const hashText = (s: string): string => crypto.createHash('sha256').update(s).digest('hex');
 const now = () => new Date().toISOString();
@@ -60,6 +60,22 @@ export class TaskStore {
   constructor(ledger: Ledger) {
     this.ledger = ledger;
     this.db = ledger.db;
+  }
+
+  async extras(taskId: number): Promise<TaskExtras> {
+    const r = (await this.db.query<any>('SELECT * FROM task_extras WHERE task_id = $1', [taskId]))[0];
+    return r
+      ? { planSteps: JSON.parse(r.plan_steps), planPages: JSON.parse(r.plan_pages), deviations: JSON.parse(r.deviations) }
+      : { planSteps: [], planPages: [], deviations: [] };
+  }
+
+  async setExtras(taskId: number, patch: Partial<TaskExtras>): Promise<void> {
+    const x = { ...(await this.extras(taskId)), ...patch };
+    await this.db.query(
+      `INSERT INTO task_extras (task_id, plan_steps, plan_pages, deviations) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (task_id) DO UPDATE SET plan_steps = excluded.plan_steps, plan_pages = excluded.plan_pages, deviations = excluded.deviations`,
+      [taskId, JSON.stringify(x.planSteps), JSON.stringify(x.planPages), JSON.stringify(x.deviations)],
+    );
   }
 
   async create(t: NewTask): Promise<Task> {

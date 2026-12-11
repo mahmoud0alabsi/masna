@@ -16,7 +16,7 @@ import { FakeLinear } from './fakes.ts';
 import { project } from './helpers.ts';
 
 const fence = (o: unknown) => '```json\n' + JSON.stringify(o) + '\n```';
-const PLAN = `### What will change\nAdd CSV export.\n\n${fence({ files: ['src/export.ts'] })}`;
+const PLAN = `### What will change\nAdd CSV export.\n## Steps\n1. Add CSV export\n\n${fence({ files: ['src/export.ts'], steps: ['Add CSV export'] })}`;
 const CLEAN = fence({ summary: 'Looks right.', findings: [] });
 const BLOCKING = fence({ summary: 'One problem.', findings: [{ severity: 'blocking', file: 'src/export.ts', message: 'escape commas' }] });
 

@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AgentRunner, ExecResult, SandboxRun } from '../agents/runner.ts';
-import { buildPrompt, fixPrompt, parsePlan, parseReview, planPrompt, reviewPrompt } from '../agents/prompts.ts';
+import { buildPrompt, fixPrompt, parseDeviations, parsePlan, parseReview, planPrompt, reviewPrompt } from '../agents/prompts.ts';
 import { agentSettings, projectWorkspace, type FactoryConfig, type ProjectConfig } from '../config.ts';
 import type { GitHubWriter } from '../hosts/github.ts';
 import type { Workspace } from '../git/workspace.ts';
@@ -193,12 +193,13 @@ export class Pipeline {
     await this.d.workspace.clone({ apiUrl: p.apiUrl, repo: p.repo, branch: defaultBranch, token: this.env(p.tokenEnv), dir: repo });
     const output = await this.agent(p, task, 'plan', planPrompt(task, task.reviseNotes), true);
     await this.d.workspace.reset(repo);
-    let plan: { markdown: string; files: string[] };
+    let plan: ReturnType<typeof parsePlan>;
     try {
       plan = parsePlan(output);
     } catch (e) {
       throw new StepError(`the plan agent's answer had ${(e as Error).message}`);
     }
+    await this.d.store.setExtras(task.id, { planSteps: plan.steps, planPages: plan.pages, deviations: [] });
     const t = await this.d.store.transition(
       task.id,
       ['planning'],
@@ -218,7 +219,8 @@ export class Pipeline {
       const r = await this.command(p, task, 'install', policy.pipeline.installCommand);
       if (!r.ok) throw new StepError(`install command failed: ${r.output.slice(-300)}`);
     }
-    await this.agent(p, task, 'build', buildPrompt(task), false);
+    const built = await this.agent(p, task, 'build', buildPrompt(task, (await this.d.store.extras(task.id)).planSteps), false);
+    await this.d.store.setExtras(task.id, { deviations: parseDeviations(built) });
     const diff = await this.d.workspace.diff(repo);
     if (!diff.files.length) throw new StuckError('the build agent made no changes');
     await this.moved(p, await this.d.store.transition(task.id, ['building'], 'reviewing', { attempts: 0 }, { type: 'task.built', payload: { files: diff.files.length } }));
@@ -231,7 +233,8 @@ export class Pipeline {
     await this.adopt(p, task, repo);
     const tests = policy.pipeline.testCommand ? await this.command(p, task, 'test', policy.pipeline.testCommand) : { ok: true, output: 'No test_command in the policy.' };
     const diff = await this.d.workspace.diff(repo);
-    const output = await this.agent(p, task, 'review', reviewPrompt(task, diff.patch, tests), true);
+    const extras = await this.d.store.extras(task.id);
+    const output = await this.agent(p, task, 'review', reviewPrompt(task, diff.patch, tests, extras.planSteps, extras.deviations), true);
     await this.d.workspace.reset(repo); // the reviewer may not edit; staged build changes survive
     let review: { summary: string; findings: Finding[] };
     try {
@@ -274,7 +277,12 @@ export class Pipeline {
   private async fix(p: ProjectConfig, task: Task): Promise<void> {
     await this.requireDocker();
     await this.adopt(p, task, this.dirs(p, task).repo);
-    await this.agent(p, task, 'fix', fixPrompt(task, task.findings), false);
+    const extras = await this.d.store.extras(task.id);
+    const fixed = parseDeviations(await this.agent(p, task, 'fix', fixPrompt(task, task.findings, extras.planSteps), false));
+    // Latest reason per step wins.
+    const merged = new Map(extras.deviations.map((d) => [d.step, d]));
+    for (const d of fixed) merged.set(d.step, d);
+    await this.d.store.setExtras(task.id, { deviations: [...merged.values()].sort((a, b) => a.step - b.step) });
     await this.moved(p, await this.d.store.transition(task.id, ['fixing'], 'reviewing', { fixRounds: task.fixRounds + 1, attempts: 0 }, { type: 'task.fixed', payload: { round: task.fixRounds + 1 } }));
   }
 
