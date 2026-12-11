@@ -137,6 +137,36 @@ export class Workspace {
   }
 
   /**
+   * Undoes the commits `from..to` on top of `base` and pushes the result to `branch` (a factory/* branch).
+   * One commit whose parent is `from` is reverted as one (with -m 1 when it is a merge commit);
+   * a longer range (a rebase merge) is reverted commit by commit, newest first. `main` is never pushed.
+   */
+  async revert(o: Remote & { dir: string; token: string; base: string; from: string; to: string; branch: string }): Promise<{ ok: true; sha: string } | { ok: false; reason: string }> {
+    if (!/^factory\/[A-Za-z0-9._\/-]+$/.test(o.branch) || o.branch.includes('..')) {
+      throw new Error(`refusing to push "${o.branch}": the factory only pushes factory/* branches`);
+    }
+    await this.clone({ ...o, branch: o.base });
+    for (const sha of [o.from, o.to]) {
+      if ((await this.run(o.dir, ['cat-file', '-e', `${sha}^{commit}`])).code !== 0) {
+        await this.git(o.dir, ['fetch', '-q', '--unshallow', urlOf(o), o.base], authEnv(o.token), 600_000);
+        break;
+      }
+    }
+    const parents = (await this.git(o.dir, ['rev-list', '--parents', '-n', '1', o.to])).trim().split(' ').slice(1);
+    const args = parents[0] === o.from
+      ? ['revert', '--no-edit', ...(parents.length > 1 ? ['-m', '1'] : []), o.to]
+      : ['revert', '--no-edit', `${o.from}..${o.to}`];
+    const r = await this.run(o.dir, args);
+    if (r.code !== 0) {
+      await this.run(o.dir, ['revert', '--abort']);
+      return { ok: false, reason: 'the revert conflicts with later changes' };
+    }
+    // The branch is the factory's own; a retry after a crash may overwrite what an earlier attempt pushed.
+    await this.push({ ...o, expect: undefined });
+    return { ok: true, sha: await this.head(o.dir) };
+  }
+
+  /**
    * Adds and removes files on the factory/proof branch (an orphan branch that is never merged) and pushes it.
    * `squash` rewrites the branch to one commit of its current files, so old images leave its history.
    * The push goes through push()'s factory/* guard, with a lease on the branch as it was fetched.

@@ -227,3 +227,68 @@ describe('client: tokens and paging', () => {
     assert.equal(reviews.at(-1)!.state, 'CHANGES_REQUESTED');
   });
 });
+
+describe('enforce client: post-merge reverts', () => {
+  const tok = (routes: Parameters<typeof fakeFetch>[0], calls: Call[] = []) =>
+    enforceClientFor(project('web', { enforce: { identity: 'token', tokenEnv: 'T' } }), { T: 'tok' }, fakeFetch(routes, calls));
+
+  it('re-running failed jobs posts to the run, and a missing permission is false, not an error', async () => {
+    const calls: Call[] = [];
+    assert.equal(await tok({ 'POST /repos/acme/web/actions/runs/77/rerun-failed-jobs': [201, {}] }, calls).rerunFailedJobs(77), true);
+    assert.equal(calls[0].path, '/repos/acme/web/actions/runs/77/rerun-failed-jobs');
+    assert.equal(await tok({ 'POST /repos/acme/web/actions/runs/77/rerun-failed-jobs': [403, { message: 'Resource not accessible by integration' }] }).rerunFailedJobs(77), false);
+    assert.equal(await tok({}).rerunFailedJobs(77), false, '404');
+    await assert.rejects(tok({ 'POST /repos/acme/web/actions/runs/77/rerun-failed-jobs': [500, 'boom'] }).rerunFailedJobs(77));
+  });
+
+  it('check runs carry their details URL', async () => {
+    const c = tok({ 'GET /repos/acme/web/commits/abc/check-runs': [200, { check_runs: [{ name: 'test', status: 'completed', conclusion: 'failure', id: 3, details_url: 'https://github.com/acme/web/actions/runs/77/job/1' }] }] });
+    assert.equal((await c.checkRuns('abc'))[0].detailsUrl, 'https://github.com/acme/web/actions/runs/77/job/1');
+  });
+
+  it('pull info reads who merged and how many commits', async () => {
+    const c = tok({ 'GET /repos/acme/web/pulls/7': [200, {
+      title: 'Add x', user: { login: 'dev', type: 'User' }, merged_by: { login: 'ann' }, merge_commit_sha: 'm1', merged_at: '2026-12-11T00:00:00Z',
+      commits: 3, state: 'closed', head: { sha: 'h1' },
+    }] });
+    assert.deepEqual(await c.pullInfo(7), { title: 'Add x', author: 'dev', authorIsBot: false, mergedBy: 'ann', mergeSha: 'm1', mergedAt: '2026-12-11T00:00:00Z', commits: 3, state: 'merged', headSha: 'h1' });
+    const open = tok({ 'GET /repos/acme/web/pulls/8': [200, { title: 't', user: { login: 'bot[bot]', type: 'Bot' }, merged_by: null, merge_commit_sha: 'test-merge', merged_at: null, commits: 1, state: 'open', head: { sha: 'h' } }] });
+    const o = await open.pullInfo(8);
+    assert.equal(o.state, 'open');
+    assert.equal(o.mergeSha, null, 'an open PR\'s test merge commit is not a merge');
+    assert.equal(o.authorIsBot, true);
+  });
+
+  it('reads commit parents, the branch tip, the next commit on the branch and the PRs of a commit', async () => {
+    const c = tok({
+      'GET /repos/acme/web/commits/m1': [200, { sha: 'm1', parents: [{ sha: 'p1' }, { sha: 'f1' }] }],
+      'GET /repos/acme/web/branches/main': [200, { commit: { sha: 'tip' } }],
+      'GET /repos/acme/web/commits?sha=main&per_page=30': [200, [{ sha: 'tip', parents: [{ sha: 'c2' }] }, { sha: 'c2', parents: [{ sha: 'm1' }] }, { sha: 'm1', parents: [{ sha: 'p1' }] }]],
+      'GET /repos/acme/web/commits/m1/pulls': [200, [{ number: 7, merged_at: 't' }, { number: 9, merged_at: null }]],
+    });
+    assert.deepEqual(await c.commitParents('m1'), ['p1', 'f1']);
+    assert.equal(await c.branchTip('main'), 'tip');
+    assert.equal(await c.firstParentChild('main', 'm1'), 'c2');
+    assert.equal(await c.firstParentChild('main', 'tip'), null);
+    assert.deepEqual(await c.prsForCommit('m1'), [7]);
+  });
+
+  it('opens and closes a pull request, and review requests skip bots and swallow not-a-collaborator', async () => {
+    const calls: Call[] = [];
+    const c = tok({
+      'POST /repos/acme/web/pulls': [201, { number: 12, html_url: 'https://github.com/acme/web/pull/12' }],
+      'POST /repos/acme/web/pulls/12/requested_reviewers': [422, { message: 'Reviews may only be requested from collaborators' }],
+      'PATCH /repos/acme/web/pulls/12': [200, {}],
+    }, calls);
+    assert.deepEqual(await c.openPullRequest({ head: 'factory/revert-7', base: 'main', title: 'Revert "Add x"', body: 'This reverts #7.' }), { number: 12, url: 'https://github.com/acme/web/pull/12' });
+    assert.deepEqual(calls[0].body, { head: 'factory/revert-7', base: 'main', title: 'Revert "Add x"', body: 'This reverts #7.' });
+    await c.requestReviewers(12, ['ann', 'renovate[bot]']);
+    assert.deepEqual(calls[1].body, { reviewers: ['ann'] });
+    await c.requestReviewers(12, ['dependabot[bot]']);
+    assert.equal(calls.length, 2, 'nobody left to ask: no request');
+    await c.closePullRequest(12);
+    assert.deepEqual(calls[2].body, { state: 'closed' });
+    assert.equal(await c.gitToken(), 'tok');
+  });
+});
+

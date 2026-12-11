@@ -94,7 +94,7 @@ export class FakeLinear implements LinearApi {
 
 import type { CheckResult, CheckRunInfo, ReviewInfo, StatusInfo } from '../src/enforce/check.ts';
 import type { BranchRules } from '../src/enforce/protection.ts';
-import type { EnforceClient, PrMergeState } from '../src/hosts/github-enforce.ts';
+import type { EnforceClient, PrMergeState, PullInfo } from '../src/hosts/github-enforce.ts';
 
 export class FakeEnforceClient implements EnforceClient {
   identity: 'app' | 'token' = 'app';
@@ -162,4 +162,59 @@ export class FakeEnforceClient implements EnforceClient {
   /** "from>head" pairs whose head is a clean merge of the default branch into from. */
   baseOnly = new Set<string>();
   async baseOnlyUpdate(from: string, head: string) { return this.baseOnly.has(`${from}>${head}`); }
+
+  // Post-merge watch.
+  pulls = new Map<number, PullInfo>();
+  parents = new Map<string, string[]>();
+  tips = new Map<string, string>();
+  /** branch → commits newest first, each with its first parent. */
+  history = new Map<string, { sha: string; parent: string }[]>();
+  commitPrs = new Map<string, number[]>();
+  /** Run ids that may be re-run; anything else answers "not allowed". */
+  rerunnable = new Set<number>();
+  reruns: number[] = [];
+  opened: { number: number; head: string; base: string; title: string; body: string }[] = [];
+  reviewRequests: { pr: number; logins: string[] }[] = [];
+  closed: number[] = [];
+  nextPr = 100;
+
+  /** A merged PR (merged by `mergedBy`, default a person) with its merge commit on main. */
+  merged(n: number, o: Partial<PullInfo> & { mergeSha: string }): void {
+    this.pulls.set(n, { title: `PR ${n}`, author: 'dev', authorIsBot: false, mergedBy: 'ann', mergedAt: '2026-12-11T10:00:00Z', commits: 1, state: 'merged', headSha: `h${n}`, ...o });
+  }
+
+  async gitToken() { return 'fake-token'; }
+  async pullInfo(pr: number) {
+    const p = this.pulls.get(pr);
+    if (!p) throw new Error(`no PR ${pr}`);
+    return { ...p };
+  }
+  async commitParents(sha: string) { return this.parents.get(sha) ?? []; }
+  async branchTip(branch: string) {
+    const t = this.tips.get(branch);
+    if (!t) throw new Error(`no branch ${branch}`);
+    return t;
+  }
+  async firstParentChild(branch: string, sha: string) { return (this.history.get(branch) ?? []).find((c) => c.parent === sha)?.sha ?? null; }
+  async prsForCommit(sha: string) { return this.commitPrs.get(sha) ?? []; }
+  async rerunFailedJobs(runId: number) {
+    if (!this.rerunnable.has(runId)) return false;
+    this.reruns.push(runId);
+    return true;
+  }
+  async openPullRequest(o: { head: string; base: string; title: string; body: string }) {
+    const number = this.nextPr++;
+    this.opened.push({ number, ...o });
+    this.pulls.set(number, { title: o.title, author: 'software-factory[bot]', authorIsBot: true, mergedBy: null, mergeSha: null, mergedAt: null, commits: 1, state: 'open', headSha: '' });
+    return { number, url: `https://github.com/acme/web/pull/${number}` };
+  }
+  async requestReviewers(pr: number, logins: string[]) {
+    const people = logins.filter((l) => l && !/\[bot\]$/.test(l));
+    if (people.length) this.reviewRequests.push({ pr, logins: people });
+  }
+  async closePullRequest(pr: number) {
+    this.closed.push(pr);
+    const p = this.pulls.get(pr);
+    if (p) p.state = 'closed';
+  }
 }

@@ -17,8 +17,37 @@ export interface PrMergeState {
   headSha: string;
 }
 
+/** A pull request as the post-merge watch needs it. */
+export interface PullInfo {
+  title: string;
+  author: string;
+  authorIsBot: boolean;
+  mergedBy: string | null;
+  /** The commit the merge put on the base branch; null until merged. */
+  mergeSha: string | null;
+  mergedAt: string | null;
+  commits: number;
+  state: 'open' | 'merged' | 'closed';
+  headSha: string;
+}
+
 export interface EnforceClient {
   identity: EnforceIdentity;
+  /** The token this client calls GitHub with, for git over HTTPS (pushing a revert branch). */
+  gitToken(): Promise<string>;
+  pullInfo(pr: number): Promise<PullInfo>;
+  commitParents(sha: string): Promise<string[]>;
+  branchTip(branch: string): Promise<string>;
+  /** The commit on `branch` (among its 30 newest) whose first parent is `sha`, or null. */
+  firstParentChild(branch: string, sha: string): Promise<string | null>;
+  /** Merged PRs that brought this commit in. */
+  prsForCommit(sha: string): Promise<number[]>;
+  /** Re-runs a GitHub Actions run's failed jobs. False when not allowed (no actions: write) or the run is gone. */
+  rerunFailedJobs(runId: number): Promise<boolean>;
+  openPullRequest(o: { head: string; base: string; title: string; body: string }): Promise<{ number: number; url: string }>;
+  /** Asks people to review; bots are left out, and people GitHub will not accept are skipped. */
+  requestReviewers(pr: number, logins: string[]): Promise<void>;
+  closePullRequest(pr: number): Promise<void>;
   login(): Promise<string>;
   appId(): Promise<number | null>;
   postCheck(sha: string, r: CheckResult, detailsUrl?: string): Promise<string>;
@@ -267,6 +296,68 @@ class GitHubEnforceClient implements EnforceClient {
 
   async comment(pr: number, body: string): Promise<void> {
     await this.ok('POST', this.r(`/issues/${pr}/comments`), { body });
+  }
+
+  async gitToken(): Promise<string> {
+    return this.o.token();
+  }
+
+  async pullInfo(pr: number): Promise<PullInfo> {
+    const b = await this.ok('GET', this.r(`/pulls/${pr}`));
+    const merged = Boolean(b.merged_at);
+    return {
+      title: String(b.title ?? ''),
+      author: String(b.user?.login ?? ''),
+      authorIsBot: b.user?.type === 'Bot' || /\[bot\]$/.test(String(b.user?.login ?? '')),
+      mergedBy: b.merged_by?.login ?? null,
+      mergeSha: merged ? (b.merge_commit_sha ?? null) : null,
+      mergedAt: b.merged_at ?? null,
+      commits: Number(b.commits ?? 1),
+      state: merged ? 'merged' : b.state === 'open' ? 'open' : 'closed',
+      headSha: String(b.head?.sha ?? ''),
+    };
+  }
+
+  async commitParents(sha: string): Promise<string[]> {
+    return ((await this.ok('GET', this.r(`/commits/${sha}`))).parents ?? []).map((p: any) => String(p.sha));
+  }
+
+  async branchTip(branch: string): Promise<string> {
+    return String((await this.ok('GET', this.r(`/branches/${encodeURIComponent(branch)}`))).commit.sha);
+  }
+
+  async firstParentChild(branch: string, sha: string): Promise<string | null> {
+    const list: any[] = await this.ok('GET', this.r(`/commits?sha=${encodeURIComponent(branch)}&per_page=30`));
+    return list.find((c) => c.parents?.[0]?.sha === sha)?.sha ?? null;
+  }
+
+  async prsForCommit(sha: string): Promise<number[]> {
+    const list: any[] = await this.ok('GET', this.r(`/commits/${sha}/pulls`));
+    return list.filter((p) => p.merged_at).map((p) => Number(p.number));
+  }
+
+  async rerunFailedJobs(runId: number): Promise<boolean> {
+    const r = await this.req('POST', this.r(`/actions/runs/${runId}/rerun-failed-jobs`));
+    if (r.status === 403 || r.status === 404) return false;
+    if (r.status >= 300) throw new Error(`GitHub ${r.status} re-running run ${runId}: ${r.text.slice(0, 200)}`);
+    return true;
+  }
+
+  async openPullRequest(o: { head: string; base: string; title: string; body: string }): Promise<{ number: number; url: string }> {
+    const b = await this.ok('POST', this.r('/pulls'), { head: o.head, base: o.base, title: o.title, body: o.body });
+    return { number: Number(b.number), url: String(b.html_url) };
+  }
+
+  async requestReviewers(pr: number, logins: string[]): Promise<void> {
+    const people = [...new Set(logins.filter((l) => l && !/\[bot\]$/.test(l)))];
+    if (!people.length) return;
+    const r = await this.req('POST', this.r(`/pulls/${pr}/requested_reviewers`), { reviewers: people });
+    if (r.status === 422) return; // not a collaborator, or the PR author: GitHub refuses; the comment still names them
+    if (r.status >= 300) throw new Error(`GitHub ${r.status} requesting reviewers on #${pr}: ${r.text.slice(0, 200)}`);
+  }
+
+  async closePullRequest(pr: number): Promise<void> {
+    await this.ok('PATCH', this.r(`/pulls/${pr}`), { state: 'closed' });
   }
 }
 

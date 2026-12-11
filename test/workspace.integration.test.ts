@@ -128,4 +128,75 @@ describe('git workspace (real git)', () => {
     assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'human fix\n');
     assert.equal(await ws.isAncestor(dir, remote!), true);
   });
+
+  describe('reverting a merge', () => {
+    /** main: first → merge of feature (adds b.txt, edits a.txt) as a --no-ff merge commit. */
+    function merged(): { bare: string; tmp: string; seed: string; before: string; merge: string } {
+      const { tmp } = origin();
+      const seed = path.join(tmp, 'seed');
+      const before = git(seed, 'rev-parse', 'HEAD');
+      git(seed, 'checkout', '-q', '-b', 'feature');
+      fs.writeFileSync(path.join(seed, 'b.txt'), 'new\n');
+      fs.writeFileSync(path.join(seed, 'a.txt'), 'one\nbroken\n');
+      git(seed, 'add', '.');
+      git(seed, 'commit', '-q', '-m', 'feature');
+      git(seed, 'checkout', '-q', 'main');
+      git(seed, 'merge', '-q', '--no-ff', '-m', 'Merge pull request #7', 'feature');
+      const merge = git(seed, 'rev-parse', 'HEAD');
+      const bare = path.join(tmp, 'origin2.git');
+      git(tmp, 'clone', '-q', '--bare', seed, bare);
+      return { bare, tmp, seed, before, merge };
+    }
+
+    it('reverts a merge commit onto the default branch and pushes factory/revert-N', async () => {
+      const m = merged();
+      const ws = new Workspace(realExec);
+      const r = await ws.revert({ ...base, url: m.bare, dir: path.join(m.tmp, 'rev'), token: 't', base: 'main', from: m.before, to: m.merge, branch: 'factory/revert-7' });
+      assert.equal(r.ok, true);
+      if (!r.ok) return;
+      assert.equal(git(m.bare, 'rev-parse', 'factory/revert-7'), r.sha);
+      assert.equal(git(m.bare, 'rev-parse', 'factory/revert-7^{tree}'), git(m.bare, 'rev-parse', `${m.before}^{tree}`), 'the tree is back to before the merge');
+      assert.equal(git(m.bare, 'rev-parse', 'main'), m.merge, 'main itself is untouched');
+    });
+
+    it('reverts a rebase merge (several commits) as one range', async () => {
+      const { tmp } = origin();
+      const seed = path.join(tmp, 'seed');
+      const before = git(seed, 'rev-parse', 'HEAD');
+      fs.writeFileSync(path.join(seed, 'b.txt'), 'x\n');
+      git(seed, 'add', '.');
+      git(seed, 'commit', '-q', '-m', 'one');
+      fs.writeFileSync(path.join(seed, 'c.txt'), 'y\n');
+      git(seed, 'add', '.');
+      git(seed, 'commit', '-q', '-m', 'two');
+      const to = git(seed, 'rev-parse', 'HEAD');
+      const bare = path.join(tmp, 'origin3.git');
+      git(tmp, 'clone', '-q', '--bare', seed, bare);
+      const r = await new Workspace(realExec).revert({ ...base, url: bare, dir: path.join(tmp, 'rev'), token: 't', base: 'main', from: before, to, branch: 'factory/revert-8' });
+      assert.equal(r.ok, true);
+      assert.equal(git(bare, 'rev-parse', 'factory/revert-8^{tree}'), git(bare, 'rev-parse', `${before}^{tree}`));
+    });
+
+    it('a revert that conflicts with a later change returns the reason and pushes nothing', async () => {
+      const m = merged();
+      git(m.seed, 'remote', 'add', 'o2', m.bare);
+      fs.writeFileSync(path.join(m.seed, 'a.txt'), 'one\nbroken\nlater\n');
+      git(m.seed, 'commit', '-q', '-am', 'later change on the same lines');
+      fs.writeFileSync(path.join(m.seed, 'a.txt'), 'rewritten\n');
+      git(m.seed, 'commit', '-q', '-am', 'rewrite');
+      git(m.seed, 'push', '-q', 'o2', 'main');
+      const r = await new Workspace(realExec).revert({ ...base, url: m.bare, dir: path.join(m.tmp, 'rev'), token: 't', base: 'main', from: m.before, to: m.merge, branch: 'factory/revert-7' });
+      assert.deepEqual(r, { ok: false, reason: 'the revert conflicts with later changes' });
+      assert.throws(() => git(m.bare, 'rev-parse', '--verify', '-q', 'factory/revert-7'));
+    });
+
+    it('refuses a revert branch outside factory/', async () => {
+      const m = merged();
+      await assert.rejects(
+        new Workspace(realExec).revert({ ...base, url: m.bare, dir: path.join(m.tmp, 'rev'), token: 't', base: 'main', from: m.before, to: m.merge, branch: 'main' }),
+        /only pushes factory/,
+      );
+      assert.equal(git(m.bare, 'rev-parse', 'main'), m.merge);
+    });
+  });
 });
