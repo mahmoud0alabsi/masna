@@ -75,5 +75,8 @@ export interface LlmClassification {
   concerns: string[];
   model?: string;
   costUsd?: number;
+  /** Tokens the API reported for this call (absent when the call failed before a response). */
+  inputTokens?: number;
+  outputTokens?: number;
   error?: string;
 }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { currentMonth, SpendStore } from '../src/cost/spend.ts';
 import { Ledger } from '../src/ledger.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import { BACKENDS } from './helpers.ts';
@@ -40,6 +41,23 @@ for (const [name, open] of BACKENDS) {
       assert.equal((await store.byLinearId('L1'))?.id, t.id);
       assert.equal((await ledger.verify()).ok, true);
       assert.equal((await ledger.events({ project: 'web' })).filter((e) => e.type === 'task.planned').length, 1);
+    });
+
+    it('a finished run records its spend, failed runs included; a run with no usage records nothing', async () => {
+      const { store } = await setup();
+      const t = await store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
+      const a = await store.startRun({ taskId: t.id, role: 'build', runner: 'claude-code', startedAt: new Date().toISOString() });
+      await store.finishRun(a, { exitCode: 1, ok: false, summary: 'boom', usage: { costUsd: 0.3 }, transcriptPath: null });
+      const b = await store.startRun({ taskId: t.id, role: 'test', runner: 'docker', startedAt: new Date().toISOString() });
+      await store.finishRun(b, { exitCode: 0, ok: true, summary: 'ok', usage: null, transcriptPath: null });
+      const c = await store.startRun({ taskId: t.id, role: 'review', runner: 'codex', startedAt: new Date().toISOString() });
+      await store.finishRun(c, { exitCode: 0, ok: true, summary: 'ok', usage: { inputTokens: 900, outputTokens: 100 }, transcriptPath: null });
+      const s = await new SpendStore(store.ledger.db).summary(currentMonth(), 'web');
+      assert.equal(s.total.calls, 2);
+      assert.equal(s.bySource.build.usd, 0.3);
+      assert.equal(s.bySource.review.unknownTokens, 1000);
+      assert.equal(s.byTask[0].taskId, t.id);
+      assert.equal(await new SpendStore(store.ledger.db).backfill(), 0, 'already recorded');
     });
 
     it('records agent runs and cursors', async () => {

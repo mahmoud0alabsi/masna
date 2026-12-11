@@ -18,7 +18,8 @@ import {
   type ProjectConfig,
 } from './config.ts';
 import { openDb } from './db.ts';
-import { loadPolicy, runGate, type GateDecision } from './gate.ts';
+import { gateSpend, loadPolicy, runGate, type GateDecision } from './gate.ts';
+import { SpendStore } from './cost/spend.ts';
 import { GitHubHost } from './hosts/github.ts';
 import { LocalGitHost } from './hosts/local.ts';
 import { Ledger } from './ledger.ts';
@@ -34,7 +35,7 @@ import { applyPipelineFlags, localActor, parseTaskCommand, pipelineDoctor } from
 import { stateLabel } from './dashboard-tasks.ts';
 import { GitHubWriter } from './hosts/github.ts';
 import { LinearClient } from './linear/client.ts';
-import { agentSettings } from './config.ts';
+import { agentSettings, pricesOf } from './config.ts';
 import { createTaskSystem } from './tasks/wiring.ts';
 
 const HELP = `factory — software factory merge gate
@@ -306,6 +307,8 @@ async function main(): Promise<void> {
         for (const n of numbers) {
           try {
             const d = await runGate({ project, host, prNumber: n, loaded, classifier });
+            const spent = gateSpend(d);
+            if (spent) await new SpendStore(ledger.db).record(spent, pricesOf(cfg));
             const recorded = await ledger.recordDecision(d);
             out.push(d);
             if (!values.json) printDecision(d, recorded);

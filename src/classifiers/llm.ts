@@ -92,6 +92,8 @@ export class AnthropicClassifier implements Classifier {
         summary: String(out.summary ?? ''),
         concerns: Array.isArray(out.concerns) ? out.concerns.map(String) : [],
         model: body.model ?? this.model,
+        ...(typeof body.usage?.input_tokens === 'number' ? { inputTokens: body.usage.input_tokens } : {}),
+        ...(typeof body.usage?.output_tokens === 'number' ? { outputTokens: body.usage.output_tokens } : {}),
       };
     } catch (e) {
       // Fail closed: an unavailable classifier means the change needs a human.

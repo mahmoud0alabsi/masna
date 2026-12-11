@@ -3,11 +3,12 @@
 // deployments; only the database and the front door differ.
 
 import { classifierFromEnv, type Classifier } from './classifiers/llm.ts';
-import { GATE_CHECK, type FactoryConfig, type ProjectConfig } from './config.ts';
+import { GATE_CHECK, pricesOf, type FactoryConfig, type ProjectConfig } from './config.ts';
 import { Enforcer } from './enforce/enforcer.ts';
 import { EnforceState } from './enforce/state.ts';
 import { enforceClientFor, type EnforceClient } from './hosts/github-enforce.ts';
-import { loadPolicy, runGate, type GateDecision } from './gate.ts';
+import { gateSpend, loadPolicy, runGate, type GateDecision } from './gate.ts';
+import { SpendStore } from './cost/spend.ts';
 import { GitHubHost } from './hosts/github.ts';
 import type { GitHost, PullRequestSummary } from './hosts/host.ts';
 import type { Job, Ledger, Outcome } from './ledger.ts';
@@ -118,6 +119,9 @@ export class FactoryService {
     const loaded = await loadPolicy(project, host);
     const classifier = loaded.policy.llm.enabled ? this.deps.classifier(loaded.policy.llm.model) : null;
     const d = await runGate({ project, host, prNumber: pr, loaded, classifier });
+    // The risk check was paid for even when this head was already decided.
+    const spent = gateSpend(d);
+    if (spent) await new SpendStore(this.ledger.db).record(spent, pricesOf(this.cfg));
     const recorded = await this.ledger.recordDecision(d);
     this.note(project.id, pr, `${recorded ? 'judged' : 'unchanged'}: ${d.verdict} (${d.finalTier}) @ ${d.headSha.slice(0, 8)}`);
 

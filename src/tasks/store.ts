@@ -4,6 +4,7 @@
 
 import crypto from 'node:crypto';
 import type { Db } from '../db.ts';
+import { SpendStore } from '../cost/spend.ts';
 import { CHAIN_LOCK, type Ledger } from '../ledger.ts';
 import type { AgentRun, Task, TaskState } from './types.ts';
 
@@ -151,6 +152,17 @@ export class TaskStore {
       'UPDATE agent_runs SET ended_at = $1, exit_code = $2, ok = $3, summary = $4, usage = $5, transcript_path = $6 WHERE id = $7',
       [now(), r.exitCode, r.ok ? 1 : 0, r.summary.slice(0, 4000), r.usage ? JSON.stringify(r.usage) : null, r.transcriptPath, id],
     );
+    // Spend: failed runs cost money too. Codex reports no model, so its tokens stay unpriced.
+    const u = r.usage;
+    if (u && (u.costUsd !== undefined || u.inputTokens !== undefined || u.outputTokens !== undefined)) {
+      const run = (await this.db.query<any>('SELECT r.task_id, r.role, r.runner, t.project FROM agent_runs r JOIN tasks t ON t.id = r.task_id WHERE r.id = $1', [id]))[0];
+      if (run) {
+        await new SpendStore(this.db).record({
+          project: run.project, taskId: Number(run.task_id), source: run.role, runner: run.runner, runId: id,
+          inputTokens: u.inputTokens ?? null, outputTokens: u.outputTokens ?? null, costUsd: u.costUsd ?? null,
+        });
+      }
+    }
   }
 
   async runs(taskId: number): Promise<AgentRun[]> {

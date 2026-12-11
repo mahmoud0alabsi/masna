@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import { checkDeployment, type FactoryConfig } from '../src/config.ts';
+import { currentMonth, SpendStore } from '../src/cost/spend.ts';
 import { SqliteDb } from '../src/db.ts';
 import type { GateDecision } from '../src/gate.ts';
 import { Ledger } from '../src/ledger.ts';
@@ -158,6 +159,24 @@ describe('advisory reporter', () => {
     await rep.createCheckRun(decision(), 'summary');
     assert.equal(calls[2].body.conclusion, 'neutral');
     assert.equal(calls[2].body.head_sha, 'a'.repeat(40));
+  });
+});
+
+describe('factory service: spend', () => {
+  it('the risk check is recorded every time it runs, even when the same head is judged again', async () => {
+    const ledger = await memLedger();
+    const host = new FakeHost();
+    host.files.set('main:.factory/policy.yml', examplePolicyText.replace('enabled: false', 'enabled: true'));
+    host.prs.set(7, pr([file('docs/a.md')], { number: 7 }));
+    const classifier = { classify: async () => ({ tier: 'low' as const, summary: '', concerns: [], model: 'claude-sonnet-5-5', inputTokens: 1_000_000, outputTokens: 100_000 }) };
+    const p = project('web');
+    const service = new FactoryService({ home: '/tmp', deployment: 'individual', projects: [p] }, ledger, { hostFor: () => host, classifier: () => classifier, log: () => {} });
+    await service.judge(p, 7);
+    await service.judge(p, 7);
+    assert.equal((await ledger.latestDecisions('web')).length, 1);
+    const s = await new SpendStore(ledger.db).summary(currentMonth());
+    assert.equal(s.bySource.risk_check.calls, 2);
+    assert.equal(s.bySource.risk_check.usd, 6, '2 × ($2 + $1) at the default Sonnet 5.5 price');
   });
 });
 

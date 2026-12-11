@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { AnthropicClassifier, type Classifier } from '../src/classifiers/llm.ts';
 import type { ProjectConfig } from '../src/config.ts';
-import { loadPolicy, runGate } from '../src/gate.ts';
+import { gateSpend, loadPolicy, runGate } from '../src/gate.ts';
 import { parsePolicy, policyHash } from '../src/policy.ts';
 import type { LlmClassification, Tier } from '../src/types.ts';
 import { examplePolicyText, FakeHost, file, pr } from './helpers.ts';
@@ -100,6 +100,22 @@ describe('LLM classifier can only raise risk', () => {
     const d = await gate([file('docs/a.md')], {}, { classifier: c });
     assert.equal(c.calls, 0);
     assert.equal(d.verdict, 'would_auto_merge');
+  });
+
+  it('the risk check reports its tokens, and gateSpend turns them into a spend row', async () => {
+    const ok = (async () => Response.json({ model: 'claude-sonnet-5-5', usage: { input_tokens: 1200, output_tokens: 300 }, content: [{ type: 'tool_use', name: 'report_risk', input: { tier: 'low', summary: 'x', concerns: [] } }] })) as unknown as typeof fetch;
+    const d = await gate([file('docs/a.md')], {}, { text: withLlm, classifier: new AnthropicClassifier({ apiKey: 'k', fetchFn: ok }) });
+    assert.equal(d.llm?.inputTokens, 1200);
+    assert.equal(d.llm?.outputTokens, 300);
+    const row = gateSpend(d)!;
+    assert.equal(row.source, 'risk_check');
+    assert.equal(row.runner, 'anthropic-api');
+    assert.equal(row.model, 'claude-sonnet-5-5');
+    assert.equal(row.inputTokens, 1200);
+    const failing = (async () => { throw new Error('offline'); }) as typeof fetch;
+    const d2 = await gate([file('docs/a.md')], {}, { text: withLlm, classifier: new AnthropicClassifier({ apiKey: 'k', fetchFn: failing }) });
+    assert.equal(gateSpend(d2), null, 'no response, nothing paid');
+    assert.equal(gateSpend(await gate([file('docs/a.md')], {})), null, 'no risk check');
   });
 
   it('Anthropic classifier fails closed on API errors', async () => {

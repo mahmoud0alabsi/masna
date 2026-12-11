@@ -11,6 +11,7 @@
 
 import type { Classifier } from './classifiers/llm.ts';
 import type { ProjectConfig } from './config.ts';
+import type { SpendRow } from './cost/spend.ts';
 import type { GitHost } from './hosts/host.ts';
 import { evaluateContent, evaluateDeterministic, parsePolicy, policyHash, type DeterministicResult, type Policy } from './policy.ts';
 import { maxTier, type LlmClassification, type PullRequestFacts, type Tier, type Verdict } from './types.ts';
@@ -140,5 +141,15 @@ export async function runGate(opts: {
     reasons,
     tripwires: det.tripwires.map((t) => `${t.tripwire}:${t.path}`),
     facts,
+  };
+}
+
+/** The risk check's spend for this decision, or null when no risk check got a response (nothing paid). */
+export function gateSpend(d: GateDecision): SpendRow | null {
+  const l = d.llm;
+  if (!l || (typeof l.inputTokens !== 'number' && typeof l.outputTokens !== 'number' && typeof l.costUsd !== 'number')) return null;
+  return {
+    project: d.project, prNumber: d.prNumber || null, source: 'risk_check', runner: 'anthropic-api', model: l.model ?? null,
+    inputTokens: l.inputTokens ?? null, outputTokens: l.outputTokens ?? null, costUsd: l.costUsd ?? null,
   };
 }
