@@ -62,6 +62,9 @@ export interface SandboxRun {
   timeoutMs: number;
   network: boolean;
   input?: string;
+  /** Another image for this run only (default: the sandbox's image). */
+  image?: string;
+  mounts?: { host: string; container: string; readOnly: boolean }[];
 }
 
 export class Sandbox {
@@ -92,8 +95,9 @@ export class Sandbox {
       '--user', uid, '-e', 'HOME=/tmp/home',
       '-v', `${o.workdir}:/work`, '-w', '/work',
     ];
+    for (const m of o.mounts ?? []) args.push('-v', `${m.host}:${m.container}${m.readOnly ? ':ro' : ''}`);
     for (const k of Object.keys(o.env)) args.push('-e', k);
-    args.push(this.image, ...o.command);
+    args.push(o.image ?? this.image, ...o.command);
     const r = await this.exec('docker', args, { env: o.env, timeoutMs: o.timeoutMs, input: o.input });
     if (r.timedOut) await this.exec('docker', ['kill', name], { timeoutMs: 15_000 });
     return r;

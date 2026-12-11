@@ -90,3 +90,18 @@ describe('deterministic evaluation', () => {
     assert.equal(evaluateDeterministic(policy, pr([])).tier, 'high');
   });
 });
+
+describe('policy: proof screenshots', () => {
+  it('reads the screenshot settings with defaults', () => {
+    const p = parsePolicy('version: 1\nproof:\n  screenshots:\n    ui_paths: ["src/app/**"]\n    start_command: npm run dev\n    port: 3000\n');
+    assert.deepEqual(p.proof.screenshots, {
+      uiPaths: ['src/app/**'], startCommand: 'npm run dev', port: 3000, readyPath: '/',
+      image: 'mcr.microsoft.com/playwright:v1.55.0-noble', timeoutSeconds: 300,
+    });
+  });
+  it('names the missing key, and no proof block means none', () => {
+    assert.throws(() => parsePolicy('version: 1\nproof:\n  screenshots:\n    ui_paths: ["a/**"]\n    port: 3000\n'), /start_command/);
+    assert.throws(() => parsePolicy('version: 1\nproof:\n  screenshots:\n    ui_paths: ["a/**"]\n    start_command: x\n    port: 70000\n'), /port/);
+    assert.deepEqual(parsePolicy('version: 1\n').proof, {});
+  });
+});

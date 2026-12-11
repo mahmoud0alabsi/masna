@@ -36,6 +36,15 @@ describe('sandbox', () => {
     assert.deepEqual(args.slice(-3), ['sh', '-c', 'npm test']);
   });
 
+  it('can use another image and mount extra folders', async () => {
+    const calls: Call[] = [];
+    const sb = new Sandbox(fakeExec(calls), 'img:1');
+    await sb.run({ workdir: '/w', command: ['true'], env: {}, timeoutMs: 1000, network: true, image: 'shots:2', mounts: [{ host: '/h', container: '/c', readOnly: true }, { host: '/o', container: '/out', readOnly: false }] });
+    const args = calls[0].args;
+    assert.ok(args.includes('shots:2') && !args.includes('img:1'));
+    assert.ok(args.includes('/h:/c:ro') && args.includes('/o:/out'));
+  });
+
   it('reports Docker as unavailable when docker info fails', async () => {
     const sb = new Sandbox(fakeExec([], () => ({ code: 1, stderr: 'Cannot connect to the Docker daemon' })), 'img:1');
     assert.equal(await sb.available(), false);

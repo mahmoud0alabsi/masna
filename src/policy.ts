@@ -64,7 +64,21 @@ export interface Policy {
   approvals: { paths: string[]; approvers: string[] }[];
   /** Phase 2: how the factory installs and tests a change. Read from the default branch only. */
   pipeline: { installCommand?: string; testCommand?: string };
+  /** Phase 4b: proof of work. Screenshots are taken only when this block exists. */
+  proof: { screenshots?: ScreenshotSettings };
 }
+
+export interface ScreenshotSettings {
+  uiPaths: string[];
+  startCommand: string;
+  port: number;
+  readyPath: string;
+  image: string;
+  timeoutSeconds: number;
+}
+
+/** Keep in step with the Playwright version capture.mjs installs. */
+export const SCREENSHOT_IMAGE = 'mcr.microsoft.com/playwright:v1.55.0-noble';
 
 /** Files that control review must always be protected, whatever the policy says. */
 export const BUILTIN_TRIPWIRES: Tripwire[] = [
@@ -163,6 +177,22 @@ export function parsePolicy(text: string): Policy {
     ...(pl.test_command ? { testCommand: String(pl.test_command) } : {}),
   };
 
+  const proof: Policy['proof'] = {};
+  const ss = raw.proof?.screenshots;
+  if (ss) {
+    if (!ss.start_command) throw new PolicyError('proof.screenshots needs start_command');
+    const port = Number(ss.port);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new PolicyError('proof.screenshots needs port (1 to 65535)');
+    const readyPath = String(ss.ready_path ?? '/');
+    const timeoutSeconds = Number(ss.timeout_seconds ?? 300);
+    if (!readyPath.startsWith('/')) throw new PolicyError('proof.screenshots.ready_path must start with /');
+    if (!Number.isFinite(timeoutSeconds) || timeoutSeconds <= 0) throw new PolicyError('proof.screenshots.timeout_seconds must be a positive number');
+    proof.screenshots = {
+      uiPaths: toPaths(ss.ui_paths, 'proof.screenshots.ui_paths'), startCommand: String(ss.start_command), port, readyPath,
+      image: String(ss.image ?? SCREENSHOT_IMAGE), timeoutSeconds,
+    };
+  }
+
   return {
     version: 1,
     defaultTier,
@@ -177,6 +207,7 @@ export function parsePolicy(text: string): Policy {
     people,
     approvals,
     pipeline,
+    proof,
   };
 }
 
@@ -225,7 +256,7 @@ export interface DeterministicResult {
 }
 
 const matcherCache = new Map<string, (p: string) => boolean>();
-function matches(globs: string[], file: string): boolean {
+export function matches(globs: string[], file: string): boolean {
   return globs.some((g) => {
     let m = matcherCache.get(g);
     if (!m) {
