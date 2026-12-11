@@ -149,6 +149,7 @@ function schema(kind: Db['kind']): string {
       project TEXT NOT NULL, pr INTEGER NOT NULL, title TEXT NOT NULL, merge_sha TEXT NOT NULL, before_sha TEXT NOT NULL,
       merged_at TEXT NOT NULL, auto INTEGER NOT NULL, status TEXT NOT NULL, check_name TEXT, run_url TEXT, revert_pr INTEGER,
       revert_sha TEXT, auto_merge INTEGER NOT NULL DEFAULT 0, revert_opened_at TEXT, reason TEXT, updated_at TEXT NOT NULL,
+      failed_run_id INTEGER, confirm_by TEXT, group_prs TEXT,
       PRIMARY KEY (project, pr)
     );
     CREATE INDEX IF NOT EXISTS merge_watch_status ON merge_watch (status);

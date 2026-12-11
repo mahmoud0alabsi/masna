@@ -23,6 +23,12 @@ export interface MergeWatch {
   revertOpenedAt: string | null;
   reason: string | null;
   updatedAt: string;
+  /** The check run that failed first (a re-run's results have higher ids). */
+  failedRunId: number | null;
+  /** How the failure is being confirmed: a re-run, or the next commit on the branch. */
+  confirmBy: 'rerun' | 'next' | null;
+  /** A merge-queue group that landed together (more than one PR: no single PR to blame). */
+  groupPrs: number[] | null;
 }
 
 export type NewWatch = Pick<MergeWatch, 'project' | 'pr' | 'title' | 'mergeSha' | 'beforeSha' | 'mergedAt' | 'auto'>;
@@ -33,14 +39,16 @@ const COLS: [keyof MergeWatch, string][] = [
   ['title', 'title'], ['mergeSha', 'merge_sha'], ['beforeSha', 'before_sha'], ['mergedAt', 'merged_at'], ['auto', 'auto'],
   ['status', 'status'], ['check', 'check_name'], ['runUrl', 'run_url'], ['revertPr', 'revert_pr'], ['revertSha', 'revert_sha'],
   ['autoMerge', 'auto_merge'], ['revertOpenedAt', 'revert_opened_at'], ['reason', 'reason'], ['updatedAt', 'updated_at'],
+  ['failedRunId', 'failed_run_id'], ['confirmBy', 'confirm_by'], ['groupPrs', 'group_prs'],
 ];
+const NUMS = new Set<keyof MergeWatch>(['revertPr', 'failedRunId']);
 const BOOLS = new Set<keyof MergeWatch>(['auto', 'autoMerge']);
 
 function fromRow(r: any): MergeWatch {
   const w: any = { project: r.project, pr: Number(r.pr) };
   for (const [k, c] of COLS) {
     const v = r[c];
-    w[k] = BOOLS.has(k) ? Boolean(Number(v)) : k === 'revertPr' ? (v == null ? null : Number(v)) : (v ?? null);
+    w[k] = BOOLS.has(k) ? Boolean(Number(v)) : NUMS.has(k) ? (v == null ? null : Number(v)) : k === 'groupPrs' ? (v ? JSON.parse(v) : null) : (v ?? null);
   }
   return w as MergeWatch;
 }
@@ -74,7 +82,7 @@ export class RevertStore {
     for (const [k, c] of COLS) {
       if (!(k in all)) continue;
       const v = (all as any)[k];
-      args.push(BOOLS.has(k) ? (v ? 1 : 0) : v);
+      args.push(BOOLS.has(k) ? (v ? 1 : 0) : k === 'groupPrs' ? (v ? JSON.stringify(v) : null) : v);
       sets.push(`${c} = $${args.length}`);
     }
     await this.db.query(`UPDATE merge_watch SET ${sets.join(', ')} WHERE project = $1 AND pr = $2`, args);
