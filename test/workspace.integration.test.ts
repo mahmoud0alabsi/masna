@@ -50,6 +50,24 @@ describe('git workspace (real git)', () => {
     assert.equal(await ws.treeOf(dir), tested);
   });
 
+  it('publishes proof images to factory/proof: orphan first, then on top, squashed on request', async () => {
+    const { bare, tmp } = origin();
+    const ws = new Workspace(realExec);
+    const img = path.join(tmp, 'a.png');
+    fs.writeFileSync(img, 'png');
+    const dir = path.join(tmp, 'proof');
+    await ws.publish({ ...base, url: bare, dir, token: 't', add: { '7/abc/home-390-after.png': img }, remove: [], squash: false, message: 'proof 7' });
+    assert.equal(git(bare, 'cat-file', '-p', 'factory/proof:7/abc/home-390-after.png'), 'png');
+    assert.equal(git(bare, 'rev-list', '--count', 'factory/proof'), '1');
+    assert.throws(() => git(bare, 'merge-base', 'main', 'factory/proof'), 'orphan: no shared history with main');
+    await ws.publish({ ...base, url: bare, dir, token: 't', add: { '8/def/home-390-after.png': img }, remove: ['7/'], squash: false, message: 'proof 8' });
+    assert.equal(git(bare, 'rev-list', '--count', 'factory/proof'), '2');
+    assert.equal(git(bare, 'ls-tree', '-r', '--name-only', 'factory/proof'), '8/def/home-390-after.png');
+    await ws.publish({ ...base, url: bare, dir, token: 't', add: {}, remove: [], squash: true, message: 'compact' });
+    assert.equal(git(bare, 'rev-list', '--count', 'factory/proof'), '1');
+    assert.equal(git(bare, 'ls-tree', '-r', '--name-only', 'factory/proof'), '8/def/home-390-after.png');
+  });
+
   it('clones again into the same task folder when a plan is redone', async () => {
     const { bare, tmp } = origin();
     const dir = path.join(tmp, 'repo');

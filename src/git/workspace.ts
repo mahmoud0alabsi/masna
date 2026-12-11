@@ -7,6 +7,8 @@
 // helpers and the user's global and system config. Tokens reach git through
 // GIT_CONFIG_* environment variables, never argv and never a file.
 
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Exec } from '../agents/runner.ts';
 
 /** Git remote URL for a repo, derived from the API URL (github.com or GitHub Enterprise). */
@@ -131,6 +133,41 @@ export class Workspace {
   async resetTo(dir: string, sha: string): Promise<void> {
     await this.git(dir, ['reset', '-q', '--hard', sha]);
     await this.git(dir, ['clean', '-fd']);
+  }
+
+  /**
+   * Adds and removes files on the factory/proof branch (an orphan branch that is never merged) and pushes it.
+   * `squash` rewrites the branch to one commit of its current files, so old images leave its history.
+   * The push goes through push()'s factory/* guard, with a lease on the branch as it was fetched.
+   */
+  async publish(o: Remote & { dir: string; token: string; add: Record<string, string>; remove: string[]; squash: boolean; message: string }): Promise<void> {
+    const branch = 'factory/proof';
+    await this.exec('rm', ['-rf', o.dir, Workspace.gitDir(o.dir)]);
+    await this.exec('mkdir', ['-p', o.dir]);
+    await this.git(o.dir, ['init', '-q']);
+    const ls = await this.git(o.dir, ['ls-remote', urlOf(o), `refs/heads/${branch}`], authEnv(o.token));
+    const remote = ls.split(/\s/)[0] || null;
+    if (remote) {
+      await this.git(o.dir, ['fetch', '-q', '--depth', '1', urlOf(o), `+refs/heads/${branch}:refs/factory/proof`], authEnv(o.token), 300_000);
+      await this.git(o.dir, ['reset', '-q', '--hard', remote]);
+    }
+    for (const r of o.remove) {
+      const rel = path.posix.normalize(r).replace(/\/+$/, '');
+      if (!rel || rel === '.' || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`refusing to remove "${r}" from ${branch}`);
+      fs.rmSync(path.join(o.dir, rel), { recursive: true, force: true });
+    }
+    for (const [to, from] of Object.entries(o.add)) {
+      const rel = path.posix.normalize(to);
+      if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`refusing to write "${to}" to ${branch}`);
+      fs.mkdirSync(path.dirname(path.join(o.dir, rel)), { recursive: true });
+      fs.copyFileSync(from, path.join(o.dir, rel));
+    }
+    await this.git(o.dir, ['add', '-A']);
+    if (o.squash && remote) await this.git(o.dir, ['checkout', '-q', '--orphan', 'factory-proof-squashed']);
+    const staged = (await this.run(o.dir, ['diff', '--cached', '--quiet', ...(remote && !o.squash ? ['HEAD'] : [])])).code !== 0;
+    if (!staged && !(o.squash && remote)) return;
+    await this.git(o.dir, ['commit', '-q', '--allow-empty', '-m', o.message]);
+    await this.push({ ...o, branch, expect: remote });
   }
 
   /**

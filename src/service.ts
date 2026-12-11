@@ -294,6 +294,7 @@ export class FactoryService {
         if (project.pipeline && this.tasks) {
           if (project.linear) await this.ledger.enqueue(project.id, 0, 'linear', 'poll: Linear');
           await this.tasks.pipeline.reconcile(project.id, await this.ledger.outcomes(project.id));
+          await this.tasks.pipeline.compactProof(); // at most once a week, across projects
           // Resume tasks that were mid-step when the service stopped (the queue drops duplicates).
           for (const t of await this.tasks.store.list(project.id)) {
             if (AUTOMATIC_STATES.includes(t.state)) await this.ledger.enqueue(project.id, t.id, 'task', 'poll: resume');

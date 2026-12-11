@@ -39,6 +39,7 @@ async function setup(
   opts: {
     dockerUp?: boolean; testsPass?: boolean[]; noChanges?: boolean; linear?: boolean; policyError?: string;
     diffFiles?: string[]; unprotected?: boolean; prState?: 'open' | 'merged' | 'closed'; remote?: { sha: string; ancestor: boolean };
+    screenshots?: boolean; shotsTimeout?: boolean; treeOf?: string; changedByTests?: string[];
   } = {},
 ) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-pipe-'));
@@ -60,7 +61,11 @@ async function setup(
   const prs: { draft: boolean; body: string; head: string }[] = [];
   const queued: { id: number; delay: number }[] = [];
   const api = new FakeLinear();
-  const policy = parsePolicy('version: 1\npeople:\n  sara: { linear: sara@example.com }\napprovals:\n  - paths: ["src/billing/**"]\n    approvers: [sara]\npipeline:\n  install_command: npm ci\n  test_command: npm test\n');
+  const policy = parsePolicy(
+    'version: 1\npeople:\n  sara: { linear: sara@example.com }\napprovals:\n  - paths: ["src/billing/**"]\n    approvers: [sara]\npipeline:\n  install_command: npm ci\n  test_command: npm test\n' +
+      (opts.screenshots ? 'proof:\n  screenshots:\n    ui_paths: ["src/app/**"]\n    start_command: npm run dev\n    port: 3000\n    image: shots:1\n' : ''),
+  );
+  const publishes: { add: Record<string, string>; remove: string[]; squash: boolean }[] = [];
   const sync = opts.linear ? new LinearSync(p, store, api, async () => policy, () => {}) : null;
   const pipe = new Pipeline({
     store,
@@ -71,6 +76,12 @@ async function setup(
       available: async () => opts.dockerUp ?? true,
       run: async (o) => {
         sandboxCalls.push(o.command);
+        if (o.image === 'shots:1') {
+          if (opts.shotsTimeout) return { code: 137, stdout: '', stderr: '', timedOut: true };
+          const out = o.mounts!.find((m) => m.container === '/factory/out')!.host;
+          for (const n of ['history-390.png', 'history-1280.png']) fs.writeFileSync(path.join(out, n), 'png');
+          return { code: 0, stdout: '', stderr: '', timedOut: false };
+        }
         const isTest = o.command.join(' ').includes('npm test');
         const ok = isTest ? (testsPass.length ? testsPass.shift()! : true) : true;
         return { code: ok ? 0 : 1, stdout: ok ? 'all green' : 'FAIL export.test.ts', stderr: '', timedOut: false };
@@ -81,6 +92,11 @@ async function setup(
       reset: async () => {},
       diff: async () => (opts.noChanges ? { files: [], patch: '' } : { files: opts.diffFiles ?? ['src/export.ts'], patch: 'diff --git a/src/export.ts' }),
       commitAll: async () => 'abc123',
+      head: async () => 'abc123',
+      treeHash: async () => 'tree1',
+      treeOf: async () => opts.treeOf ?? 'tree1',
+      changedSince: async () => opts.changedByTests ?? [],
+      publish: async (o) => void publishes.push({ add: o.add, remove: o.remove, squash: o.squash }),
       push: async (o) => {
         pushes.push(o.branch);
         pushExpect.push(o.expect);
@@ -120,7 +136,7 @@ async function setup(
     }
   };
   const setRemote = (r: { sha: string; ancestor: boolean } | null) => void (remote = r);
-  return { store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle };
+  return { store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home };
 }
 
 describe('task pipeline', () => {
@@ -370,3 +386,123 @@ describe('review fixes', () => {
     assert.equal(s.pushes.length, 0);
   });
 });
+
+describe('task pipeline: proof of work', () => {
+  const STEPS_PLAN = `### What will change\nCSV.\n## Steps\n1. Add CSV export\n2. Escape notes\n\n${fence({ files: ['src/export.ts'], steps: ['Add CSV export', 'Escape notes'], pages: ['/history'] })}`;
+  const review = (checklist: unknown[], findings: unknown[] = []) => fence({ summary: 'ok', findings, checklist });
+  const done = (step: number) => ({ step, status: 'done', where: [{ file: 'src/export.ts', lines: [1, 1] }], tests: [] });
+  async function toPr(s: Awaited<ReturnType<typeof setup>>, title = 'Add CSV export') {
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title, body: '' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    return t.id;
+  }
+
+  it('PR body carries proof pinned to the commit', async () => {
+    const s = await setup();
+    s.runner.scripts.plan = [STEPS_PLAN];
+    s.runner.scripts.review = [review([done(1), done(2)])];
+    await toPr(s);
+    assert.match(s.prs[0].body, /## Proof of work — for commit abc123/);
+    assert.match(s.prs[0].body, /\| ✅ \| 1\. Add CSV export/);
+    assert.match(s.prs[0].body, /npm test/);
+  });
+
+  it('receipt is not pinned when the commit differs from the tested tree', async () => {
+    const s = await setup({ treeOf: 'other-tree' });
+    await toPr(s);
+    assert.match(s.prs[0].body, /The tests did not run on this commit\./);
+    assert.doesNotMatch(s.prs[0].body, /for commit abc123/);
+  });
+
+  it('lists files the test run changed', async () => {
+    const s = await setup({ changedByTests: ['src/__snapshots__/x.snap'] });
+    await toPr(s);
+    assert.match(s.prs[0].body, /The test run changed these files[^\n]*x\.snap/);
+  });
+
+  it('a not-done step blocks and goes to a fix round', async () => {
+    const s = await setup();
+    s.runner.scripts.plan = [STEPS_PLAN];
+    s.runner.scripts.review = [review([done(1), { step: 2, status: 'not_done', where: [], tests: [] }]), review([done(1), done(2)])];
+    await toPr(s);
+    assert.equal(s.runner.calls.filter((c) => c.role === 'fix').length, 1);
+    assert.match(s.runner.calls.find((c) => c.role === 'fix')!.prompt, /Plan step 2 not done: Escape notes/);
+    assert.equal(s.prs[0].draft, false);
+  });
+
+  it('a changed step with a reason does not block', async () => {
+    const s = await setup();
+    s.runner.scripts.plan = [STEPS_PLAN];
+    s.runner.scripts.build = [`done\n${fence({ deviations: [{ step: 2, reason: 'notes are already escaped' }] })}`];
+    s.runner.scripts.review = [review([done(1), { step: 2, status: 'changed', where: [], tests: [] }])];
+    await toPr(s);
+    assert.equal(s.runner.calls.filter((c) => c.role === 'fix').length, 0);
+    assert.match(s.prs[0].body, /Changed from the approved plan[\s\S]*Step 2: notes are already escaped/);
+  });
+
+  it('missing checklist still opens the PR', async () => {
+    const s = await setup();
+    s.runner.scripts.plan = [STEPS_PLAN];
+    await toPr(s);
+    assert.equal(s.prs.length, 1);
+    assert.match(s.prs[0].body, /Checklist missing/);
+  });
+
+  it('old task without steps', async () => {
+    const s = await setup();
+    s.runner.scripts.plan = [`### What will change\nx\n## Steps\n1. a\n\n${fence({ files: ['src/export.ts'], steps: ['a'] })}`];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'old', body: '' });
+    await s.runUntilIdle(t.id);
+    await s.ledger.db.query('DELETE FROM task_extras WHERE task_id = $1', [t.id]); // planned before proof of work
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+    assert.match(s.prs[0].body, /This task's plan has no step list/);
+  });
+
+  it('UI changes get before/after screenshots on the factory/proof branch', async () => {
+    const s = await setup({ screenshots: true, diffFiles: ['src/app/history.tsx'] });
+    s.runner.scripts.plan = [STEPS_PLAN];
+    const id = await toPr(s);
+    assert.equal(s.publishes.length, 1);
+    assert.deepEqual(Object.keys(s.publishes[0].add).sort(), [`${id}/abc123/history-1280-after.png`, `${id}/abc123/history-1280-before.png`, `${id}/abc123/history-390-after.png`, `${id}/abc123/history-390-before.png`]);
+    assert.match(s.prs[0].body, /blob\/factory\/proof\/\d+\/abc123\/history-390-after\.png\?raw=true/);
+    assert.ok(fs.existsSync(path.join(s.home, 'proof', String(id), 'history-390-after.png')), 'kept for the dashboard');
+  });
+
+  it('screenshot failure still opens the PR on time', async () => {
+    const s = await setup({ screenshots: true, shotsTimeout: true, diffFiles: ['src/app/history.tsx'] });
+    await toPr(s);
+    assert.equal(s.prs.length, 1);
+    assert.match(s.prs[0].body, /Screenshots could not be taken: timed out/);
+    assert.equal(s.publishes.length, 0);
+  });
+
+  it('no screenshots when the change does not touch the UI', async () => {
+    const s = await setup({ screenshots: true });
+    await toPr(s);
+    assert.ok(!s.sandboxCalls.some((c) => c.join(' ').includes('capture.mjs')));
+    assert.doesNotMatch(s.prs[0].body, /### Screenshots/);
+  });
+
+  it('closing the task removes its images', async () => {
+    const s = await setup({ prState: 'merged' });
+    const id = await toPr(s);
+    await s.pipe.reconcile('web', new Map());
+    assert.equal((await s.store.get(id))!.state, 'done');
+    assert.deepEqual(s.publishes.at(-1), { add: {}, remove: [`${id}/`], squash: false });
+  });
+
+  it('compacts the proof branch at most once a week', async () => {
+    const s = await setup();
+    const now = Date.parse('2026-12-11T00:00:00Z');
+    await s.pipe.compactProof(now);
+    await s.pipe.compactProof(now + 24 * 3600_000);
+    assert.equal(s.publishes.filter((x) => x.squash).length, 1);
+    await s.pipe.compactProof(now + 8 * 24 * 3600_000);
+    assert.equal(s.publishes.filter((x) => x.squash).length, 2);
+  });
+});
+

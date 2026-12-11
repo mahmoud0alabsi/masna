@@ -55,7 +55,7 @@ export interface NewTask {
 
 export class TaskStore {
   readonly ledger: Ledger;
-  private db: Db;
+  readonly db: Db;
 
   constructor(ledger: Ledger) {
     this.ledger = ledger;

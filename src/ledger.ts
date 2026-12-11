@@ -126,6 +126,11 @@ function schema(kind: Db['kind']): string {
     CREATE TABLE IF NOT EXISTS task_extras (
       task_id INTEGER PRIMARY KEY, plan_steps TEXT NOT NULL, plan_pages TEXT NOT NULL, deviations TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS proof (
+      id ${id},
+      task_id INTEGER NOT NULL, commit_sha TEXT, created_at TEXT NOT NULL, body TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS proof_task ON proof (task_id);
     CREATE TABLE IF NOT EXISTS agent_runs (
       id ${id},
       task_id INTEGER NOT NULL, role TEXT NOT NULL, runner TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT,

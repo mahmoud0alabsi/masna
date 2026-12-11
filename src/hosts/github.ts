@@ -218,3 +218,20 @@ export class GitHubWriter {
     return Boolean(b.protected);
   }
 }
+
+/** The web address of a GitHub instance, from its API address (github.com or GitHub Enterprise). */
+function webBase(apiUrl: string): string {
+  const u = new URL(apiUrl);
+  return u.hostname === 'api.github.com' ? 'https://github.com' : `${u.protocol}//${u.host}`;
+}
+
+/** A link to a file (and optionally a line range) at a commit. */
+export function blobUrl(apiUrl: string, repo: string, ref: string, path: string, lines?: [number, number]): string {
+  const anchor = lines ? `#L${lines[0]}-L${lines[1]}` : '';
+  return `${webBase(apiUrl)}/${repo}/blob/${ref}/${path.split('/').map(encodeURIComponent).join('/')}${anchor}`;
+}
+
+/** An image on the factory/proof branch, as GitHub shows it to anyone who can see the repo. */
+export function proofImageUrl(apiUrl: string, repo: string, path: string): string {
+  return `${blobUrl(apiUrl, repo, 'factory/proof', path)}?raw=true`;
+}

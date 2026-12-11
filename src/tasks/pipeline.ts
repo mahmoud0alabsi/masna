@@ -12,7 +12,12 @@ import path from 'node:path';
 import type { AgentRunner, ExecResult, SandboxRun } from '../agents/runner.ts';
 import { buildPrompt, fixPrompt, parseDeviations, parsePlan, parseReview, planPrompt, reviewPrompt } from '../agents/prompts.ts';
 import { agentSettings, projectWorkspace, type FactoryConfig, type ProjectConfig } from '../config.ts';
-import type { GitHubWriter } from '../hosts/github.ts';
+import { blobUrl, proofImageUrl, type GitHubWriter } from '../hosts/github.ts';
+import { checklistFindings, testNameIndex, verifyChecklist, type ChecklistRow } from '../proof/checklist.ts';
+import { changedTests, isTestFile, parseTestCounts } from '../proof/receipt.ts';
+import { renderProof } from '../proof/render.ts';
+import { pageSlug, takeScreenshots, uiTouched, type Shot } from '../proof/screenshots.ts';
+import { ProofStore, type Proof, type ProofShot, type Receipt } from '../proof/store.ts';
 import type { Workspace } from '../git/workspace.ts';
 import type { Outcome } from '../ledger.ts';
 import type { LinearSync } from '../linear/sync.ts';
@@ -20,7 +25,7 @@ import type { Policy } from '../policy.ts';
 import { approveTask, cancelTask, reviseTask, type ApprovalResult } from './actions.ts';
 import { requiredApprovers, type Actor } from './approvals.ts';
 import { hashText, type TaskStore } from './store.ts';
-import { AUTOMATIC_STATES, BUILD_SLOT_STATES, type AgentRole, type Finding, type Task, type TaskState } from './types.ts';
+import { AUTOMATIC_STATES, BUILD_SLOT_STATES, type AgentRole, type Deviation, type Finding, type Task, type TaskState } from './types.ts';
 
 export const RETRY_DELAY_MS = 60_000;
 const MAX_ATTEMPTS = 2;
@@ -30,7 +35,7 @@ export interface PipelineDeps {
   cfg: FactoryConfig;
   runnerFor: (p: ProjectConfig, role: AgentRole) => AgentRunner;
   sandbox: { available(): Promise<boolean>; run(o: SandboxRun): Promise<ExecResult> };
-  workspace: Pick<Workspace, 'clone' | 'reset' | 'diff' | 'commitAll' | 'push' | 'fetchBranch' | 'isAncestor' | 'resetTo'>;
+  workspace: Pick<Workspace, 'clone' | 'reset' | 'diff' | 'commitAll' | 'push' | 'fetchBranch' | 'isAncestor' | 'resetTo' | 'head' | 'treeHash' | 'treeOf' | 'changedSince' | 'publish'>;
   writerFor: (p: ProjectConfig, token: string) => Pick<GitHubWriter, 'createPullRequest' | 'updatePullRequest' | 'branchProtected'>;
   /** Current state of a PR on GitHub, for tasks whose outcome the gate has not recorded. */
   prState?: (p: ProjectConfig, pr: number) => Promise<'open' | 'merged' | 'closed'>;
@@ -46,6 +51,17 @@ export interface PipelineDeps {
 class StepError extends Error {}
 /** A step cannot succeed until a person changes something: go straight to stuck. */
 class StuckError extends Error {}
+
+/** What review() gathered for the proof; openPr() pins it to the commit it pushes. */
+interface ProofParts {
+  receipt: Receipt | null;
+  checklist: ChecklistRow[] | null;
+  hasSteps: boolean;
+  deviations: Deviation[];
+  shots: { shots: Shot[] } | { error: string } | null;
+}
+
+const PROOF_COMPACT_MS = 7 * 24 * 3600_000;
 
 export function branchName(t: Task): string {
   const slug = t.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'task';
@@ -175,13 +191,13 @@ export class Pipeline {
   }
 
   /** Runs a repo command (install/test) in the sandbox and records it. */
-  private async command(p: ProjectConfig, task: Task, role: 'install' | 'test', cmd: string): Promise<{ ok: boolean; output: string }> {
+  private async command(p: ProjectConfig, task: Task, role: 'install' | 'test', cmd: string): Promise<{ ok: boolean; output: string; code: number }> {
     const runId = await this.d.store.startRun({ taskId: task.id, role, runner: 'docker', startedAt: new Date().toISOString() });
     const r = await this.d.sandbox.run({ workdir: this.dirs(p, task).repo, command: ['sh', '-c', cmd], env: {}, timeoutMs: this.timeoutMs(p), network: true });
     const output = `${r.stdout}\n${r.stderr}`.trim();
     const ok = r.code === 0 && !r.timedOut;
     await this.d.store.finishRun(runId, { exitCode: r.code, ok, summary: output.slice(-500), usage: null, transcriptPath: null });
-    return { ok, output };
+    return { ok, output, code: r.code };
   }
 
   private async plan(p: ProjectConfig, task: Task): Promise<void> {
@@ -231,12 +247,18 @@ export class Pipeline {
     const { policy } = await this.d.loadPolicy(p);
     const { repo } = this.dirs(p, task);
     await this.adopt(p, task, repo);
-    const tests = policy.pipeline.testCommand ? await this.command(p, task, 'test', policy.pipeline.testCommand) : { ok: true, output: 'No test_command in the policy.' };
+    const cmd = policy.pipeline.testCommand ?? null;
+    const treeBefore = await this.proofStep(p, task, 'tree hash', () => this.d.workspace.treeHash(repo), null);
+    const started = Date.now();
+    const tests = cmd ? await this.command(p, task, 'test', cmd) : { ok: true, output: 'No test_command in the policy.', code: 0 };
+    const seconds = (Date.now() - started) / 1000;
+    const testedTree = await this.proofStep(p, task, 'tree hash', () => this.d.workspace.treeHash(repo), null);
+    const changedByTests = treeBefore ? await this.proofStep(p, task, 'test changes', () => this.d.workspace.changedSince(repo, treeBefore), []) : [];
     const diff = await this.d.workspace.diff(repo);
     const extras = await this.d.store.extras(task.id);
     const output = await this.agent(p, task, 'review', reviewPrompt(task, diff.patch, tests, extras.planSteps, extras.deviations), true);
     await this.d.workspace.reset(repo); // the reviewer may not edit; staged build changes survive
-    let review: { summary: string; findings: Finding[] };
+    let review: ReturnType<typeof parseReview>;
     try {
       review = parseReview(output);
     } catch (e) {
@@ -244,15 +266,29 @@ export class Pipeline {
     }
     const findings = [...review.findings];
     if (!tests.ok) findings.unshift({ severity: 'blocking', message: `Tests failed:\n${tests.output.slice(-1500)}` });
+    const hasSteps = extras.planSteps.length > 0;
+    const checklist = hasSteps
+      ? await this.proofStep(p, task, 'checklist', async () =>
+          verifyChecklist(extras.planSteps, review.checklist, extras.deviations, { patch: diff.patch, testNameExists: testNameIndex(repo, isTestFile) }), null)
+      : null;
+    if (checklist) findings.push(...checklistFindings(checklist));
+    const receipt: Receipt | null = testedTree
+      ? {
+          command: cmd, ok: tests.ok, exitCode: tests.code, seconds, counts: cmd ? parseTestCounts(tests.output) : null,
+          changedTests: changedTests(diff.patch), tail: tests.output.split('\n').slice(-40).join('\n'), testedTree, changedByTests,
+        }
+      : null;
+    const parts: ProofParts = { receipt, checklist, hasSteps, deviations: extras.deviations, shots: null };
     const drift = await this.drift(p, task, policy, diff.files);
     if (drift) findings.push({ severity: 'minor', message: drift });
     const blocking = findings.filter((f) => f.severity === 'blocking');
     const s = this.d.store;
     // A person may have cancelled while the reviewer ran: never push or open a PR for a task that moved on.
     const stillReviewing = async () => (await s.get(task.id))?.state === 'reviewing';
+    if (!blocking.length || task.fixRounds >= task.fixGrant) parts.shots = await this.screenshots(p, task, policy, diff.files, extras.planPages);
     if (!blocking.length) {
       if (!(await stillReviewing())) return;
-      const pr = await this.openPr(p, task, false, review.summary, findings);
+      const pr = await this.openPr(p, task, false, review.summary, findings, parts);
       const t = await s.transition(task.id, ['reviewing'], 'pr_open', { ...pr, findings, attempts: 0 }, { type: 'task.pr_opened', payload: { pr: pr.prNumber } });
       if (!t) await this.orphanedPr(task, pr);
       await this.moved(p, t);
@@ -263,7 +299,7 @@ export class Pipeline {
       return;
     }
     if (!(await stillReviewing())) return;
-    const pr = await this.openPr(p, task, true, review.summary, findings);
+    const pr = await this.openPr(p, task, true, review.summary, findings, parts);
     const reason = `review found blocking problems after ${task.fixRounds} fix rounds; a draft PR is open. Fix it by hand, or press Retry for 2 more rounds.`;
     await this.moved(
       p,
@@ -272,6 +308,89 @@ export class Pipeline {
         payload: { reason: 'fix limit', pr: pr.prNumber },
       }),
     );
+  }
+
+  /** Runs one part of the proof; a failure is logged and gives `fallback`, never stops the task. */
+  private async proofStep<T>(p: ProjectConfig, task: Task, what: string, f: () => Promise<T>, fallback: T): Promise<T> {
+    try {
+      return await f();
+    } catch (e) {
+      this.d.log(`[${p.id}] task ${task.id}: proof (${what}) failed: ${(e as Error).message}`);
+      return fallback;
+    }
+  }
+
+  /** Before/after screenshots for UI changes, when the policy asks for them. */
+  private async screenshots(p: ProjectConfig, task: Task, policy: Policy, files: string[], pages: string[]): Promise<ProofParts['shots']> {
+    const settings = policy.proof.screenshots;
+    if (!settings || !uiTouched(files, settings.uiPaths)) return null;
+    const { base, repo } = this.dirs(p, task);
+    const before = path.join(base, 'shots-before');
+    const after = path.join(base, 'shots-after');
+    const out = path.join(base, 'shots-out');
+    try {
+      for (const d of [before, after, out]) fs.rmSync(d, { recursive: true, force: true });
+      const { defaultBranch } = await this.d.loadPolicy(p);
+      await this.d.workspace.clone({ apiUrl: p.apiUrl, repo: p.repo, branch: defaultBranch, token: this.env(p.tokenEnv), dir: before });
+      fs.cpSync(repo, after, { recursive: true });
+      return await takeScreenshots({ sandbox: this.d.sandbox, before, after, out, settings, installCommand: policy.pipeline.installCommand, pages });
+    } catch (e) {
+      return { error: (e as Error).message.slice(0, 300) };
+    } finally {
+      for (const d of [before, after]) fs.rmSync(d, { recursive: true, force: true });
+    }
+  }
+
+  private proofDir(p: ProjectConfig, tag: string): string {
+    return path.join(projectWorkspace(this.d.cfg, p.id), 'proof-branch', tag);
+  }
+
+  /** Puts the shots on factory/proof and beside the factory for the dashboard; gives what the PR shows. */
+  private async publishShots(p: ProjectConfig, task: Task, token: string, commit: string | null, s: ProofParts['shots']): Promise<Proof['screenshots']> {
+    if (!s || 'error' in s) return s;
+    const folder = `${task.id}/${commit ? commit.slice(0, 7) : 'untested'}`;
+    const shots: ProofShot[] = s.shots.map((x) => ({ page: x.page, width: x.width, side: x.side, path: `${folder}/${pageSlug(x.page)}-${x.width}-${x.side}.png` }));
+    const local = path.join(this.d.cfg.home, 'proof', String(task.id));
+    fs.rmSync(local, { recursive: true, force: true });
+    fs.mkdirSync(local, { recursive: true });
+    s.shots.forEach((x, i) => fs.copyFileSync(x.file, path.join(local, path.basename(shots[i].path))));
+    try {
+      await this.d.workspace.publish({
+        apiUrl: p.apiUrl, repo: p.repo, dir: this.proofDir(p, `task-${task.id}`), token,
+        add: Object.fromEntries(s.shots.map((x, i) => [shots[i].path, x.file])), remove: [`${task.id}/`], squash: false, message: `Proof for task ${task.id}`,
+      });
+    } catch (e) {
+      return { error: `could not publish them to factory/proof: ${(e as Error).message.slice(0, 200)}` };
+    }
+    return { shots };
+  }
+
+  /** Removes a finished task's images from factory/proof. */
+  private async dropShots(p: ProjectConfig, taskId: number): Promise<void> {
+    const token = this.env(p.pushTokenEnv);
+    if (!token) return;
+    try {
+      await this.d.workspace.publish({ apiUrl: p.apiUrl, repo: p.repo, dir: this.proofDir(p, `task-${taskId}`), token, add: {}, remove: [`${taskId}/`], squash: false, message: `Remove proof for task ${taskId}` });
+    } catch (e) {
+      this.d.log(`[${p.id}] task ${taskId}: could not remove its proof images: ${(e as Error).message}`);
+    }
+    fs.rmSync(path.join(this.d.cfg.home, 'proof', String(taskId)), { recursive: true, force: true });
+  }
+
+  /** Once a week, rewrites factory/proof as one commit so removed images leave its history. */
+  async compactProof(now = Date.now()): Promise<void> {
+    const last = Date.parse((await this.d.store.getCursor('proof_compacted_at')) ?? '');
+    if (Number.isFinite(last) && now - last < PROOF_COMPACT_MS) return;
+    await this.d.store.setCursor('proof_compacted_at', new Date(now).toISOString());
+    for (const p of this.d.cfg.projects.filter((x) => x.pipeline)) {
+      const token = this.env(p.pushTokenEnv);
+      if (!token) continue;
+      try {
+        await this.d.workspace.publish({ apiUrl: p.apiUrl, repo: p.repo, dir: this.proofDir(p, 'compact'), token, add: {}, remove: [], squash: true, message: 'Proof images (compacted)' });
+      } catch (e) {
+        this.d.log(`[${p.id}] could not compact factory/proof: ${(e as Error).message}`);
+      }
+    }
   }
 
   private async fix(p: ProjectConfig, task: Task): Promise<void> {
@@ -344,7 +463,7 @@ export class Pipeline {
     return lines.filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n');
   }
 
-  private async openPr(p: ProjectConfig, task: Task, draft: boolean, summary: string, findings: Finding[]): Promise<Pick<Task, 'branch' | 'prNumber' | 'prUrl'>> {
+  private async openPr(p: ProjectConfig, task: Task, draft: boolean, summary: string, findings: Finding[], parts: ProofParts): Promise<Pick<Task, 'branch' | 'prNumber' | 'prUrl'>> {
     const token = this.env(p.pushTokenEnv);
     if (!token) throw new StuckError(`${p.pushTokenEnv} is not set, so the factory cannot push the branch`);
     const { defaultBranch } = await this.d.loadPolicy(p);
@@ -362,7 +481,19 @@ export class Pipeline {
       throw new StuckError(`someone pushed to ${branch} after the factory did. Press Retry to carry on from their commits.`);
     }
     await this.d.workspace.push({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch, token, expect: remote });
-    const body = this.prBody(task, summary, findings, draft);
+    let body = this.prBody(task, summary, findings, draft);
+    const proof = await this.proofStep(p, task, 'pr section', async () => {
+      const head = await this.d.workspace.head(repo);
+      // Pinned only when the pushed commit holds exactly the files the tests ran on.
+      const commit = parts.receipt && (await this.d.workspace.treeOf(repo)) === parts.receipt.testedTree ? head : null;
+      const record: Proof = {
+        taskId: task.id, commit, receipt: parts.receipt, checklist: parts.checklist, hasSteps: parts.hasSteps, deviations: parts.deviations,
+        screenshots: await this.publishShots(p, task, token, commit, parts.shots), createdAt: new Date().toISOString(),
+      };
+      await new ProofStore(this.d.store.db).save(record);
+      return renderProof(record, { blob: (f, lines) => blobUrl(p.apiUrl, p.repo, head, f, lines), image: (f) => proofImageUrl(p.apiUrl, p.repo, f) }, head);
+    }, null);
+    if (proof) body += `\n\n${proof}`;
     if (task.prNumber) {
       await writer.updatePullRequest(task.prNumber, { body });
       return { branch, prNumber: task.prNumber, prUrl: task.prUrl };
@@ -473,7 +604,10 @@ export class Pipeline {
       if (!state || state === 'open') continue;
       const to: TaskState = state === 'merged' ? 'done' : 'cancelled';
       const moved = await this.d.store.transition(t.id, ['pr_open', 'stuck'], to, {}, { type: `task.${to}`, payload: { by: 'github', pr: t.prNumber } });
-      if (moved && p) await this.tellLinear(p, moved);
+      if (moved && p) {
+        await this.tellLinear(p, moved);
+        await this.dropShots(p, t.id);
+      }
     }
   }
 }
