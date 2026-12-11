@@ -114,3 +114,26 @@ export function serveApp(urlPath: string, res: http.ServerResponse, outDir: stri
   res.writeHead(200, headers);
   res.end(res.req?.method === 'HEAD' ? undefined : body);
 }
+
+/** The dashboard app's source folder (dashboard/app), for the staleness check. */
+export function appSrcDir(): string {
+  return path.join(import.meta.dirname, '..', '..', 'dashboard', 'app');
+}
+
+function newestMtime(dir: string): number {
+  let newest = 0;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    newest = Math.max(newest, e.isDirectory() ? newestMtime(p) : fs.statSync(p).mtimeMs);
+  }
+  return newest;
+}
+
+/** For `factory doctor`: is the built dashboard there and newer than its source? A warning only. */
+export function dashboardBundleCheck(outDir: string, srcDir: string): { ok: boolean; message: string } {
+  const index = path.join(outDir, 'index.html');
+  if (!isFile(index)) return { ok: false, message: 'dashboard not built: run npm run dashboard:build' };
+  const src = exists(srcDir) ? newestMtime(srcDir) : 0;
+  if (src > fs.statSync(index).mtimeMs) return { ok: false, message: 'dashboard build is older than its source: run npm run dashboard:build' };
+  return { ok: true, message: 'dashboard built' };
+}

@@ -2,6 +2,7 @@
 // GitHub webhooks and/or a poller. Same code for individual and team
 // deployments; only the database and the front door differ.
 
+import type { ActivityEntry, PollStatus } from './types.ts';
 import path from 'node:path';
 import { realExec } from './agents/runner.ts';
 import { classifierFromEnv, type Classifier } from './classifiers/llm.ts';
@@ -44,19 +45,7 @@ export interface ServiceDeps {
 /** Re-post a pending check before GitHub would mark it stale (14 days); the enforcer re-posts after 7. */
 const CHECK_REFRESH_POLL_MS = 6 * 24 * 3600_000;
 
-export interface PollStatus {
-  at: string;
-  ok: boolean;
-  error?: string;
-  openPrs?: number;
-}
-
-export interface ActivityEntry {
-  ts: string;
-  project: string;
-  pr: number;
-  message: string;
-}
+export type { ActivityEntry, PollStatus } from './types.ts';
 
 /** When CI is still running, check again after this long (webhooks usually arrive first). */
 export const PENDING_RECHECK_MS = 2 * 60_000;

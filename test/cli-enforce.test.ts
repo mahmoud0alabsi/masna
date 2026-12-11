@@ -99,3 +99,29 @@ describe('factory doctor: enforce', () => {
     assert.match(enforceDoctor(project('web', { enforce: {} }), env, probe()).warn.join(), /still require software-factory\/gate/);
   });
 });
+
+describe('doctor: dashboard bundle', () => {
+  it('warns when the dashboard is not built or is stale', async () => {
+    const { dashboardBundleCheck } = await import('../src/api/static.ts');
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-bundle-'));
+    const src = path.join(root, 'app');
+    fs.mkdirSync(path.join(src, 'p'), { recursive: true });
+    fs.writeFileSync(path.join(src, 'p', 'page.tsx'), 'x');
+    const empty = path.join(root, 'empty');
+    fs.mkdirSync(empty);
+    assert.match(dashboardBundleCheck(empty, src).message, /not built/);
+    assert.equal(dashboardBundleCheck(empty, src).ok, false);
+    const out = path.join(root, 'out');
+    fs.mkdirSync(out);
+    fs.writeFileSync(path.join(out, 'index.html'), '<p>');
+    const old = new Date(Date.now() - 60_000);
+    fs.utimesSync(path.join(out, 'index.html'), old, old);
+    assert.match(dashboardBundleCheck(out, src).message, /older than its source/);
+    const later = new Date(Date.now() + 60_000);
+    fs.utimesSync(path.join(out, 'index.html'), later, later);
+    assert.equal(dashboardBundleCheck(out, src).ok, true);
+  });
+});

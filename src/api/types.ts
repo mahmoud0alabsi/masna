@@ -8,9 +8,8 @@ import type { Job, LedgerEvent, Outcome, Report, StoredDecision } from '../ledge
 import type { ProjectReport, TierStats } from '../outcomes.ts';
 import type { Proof } from '../proof/store.ts';
 import type { MergeWatch } from '../revert/store.ts';
-import type { ActivityEntry, PollStatus } from '../service.ts';
 import type { AgentRole, AgentRun, Task } from '../tasks/types.ts';
-import type { ChangedFile } from '../types.ts';
+import type { ActivityEntry, ChangedFile, PollStatus } from '../types.ts';
 
 export type { AgentRole, AutoTier, MergeWatch, Task };
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // factory: command-line entry point for the software factory.
 
+import { appOutDir, appSrcDir, dashboardBundleCheck } from './api/static.ts';
 import { formatReverts } from './revert/render.ts';
 import { RevertStore } from './revert/store.ts';
 import fs from 'node:fs';
@@ -487,7 +488,9 @@ async function main(): Promise<void> {
       );
       const enforced = [];
       for (const p of cfg.projects.filter((x) => x.mode === 'enforce' || x.enforce)) enforced.push({ project: p.id, ...enforceDoctor(p, process.env, await probeEnforce(p)) });
-      if (values.json) return console.log(JSON.stringify({ pipeline: checks, enforce: enforced }, null, 2));
+      const bundle = dashboardBundleCheck(appOutDir(), appSrcDir());
+      if (values.json) return console.log(JSON.stringify({ pipeline: checks, enforce: enforced, dashboard: bundle }, null, 2));
+      console.log(`${bundle.ok ? 'ok  ' : 'WARN'} ${bundle.message}`);
       for (const c of checks) console.log(`${c.ok ? 'ok ' : 'FIX'}  ${c.project === '-' ? '' : `[${c.project}] `}${c.line}`);
       for (const e of enforced) {
         for (const l of e.ok) console.log(`ok   [${e.project}] enforce: ${l}`);

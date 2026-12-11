@@ -80,3 +80,19 @@ export interface LlmClassification {
   outputTokens?: number;
   error?: string;
 }
+
+/** The last poll of a project (shown on the dashboard). */
+export interface PollStatus {
+  at: string;
+  ok: boolean;
+  error?: string;
+  openPrs?: number;
+}
+
+/** One line of the in-memory activity list. */
+export interface ActivityEntry {
+  ts: string;
+  project: string;
+  pr: number;
+  message: string;
+}

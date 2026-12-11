@@ -13,7 +13,10 @@
   "scripts": {
     "factory": "node src/cli.ts",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "dashboard:dev": "npm run dev -w dashboard",
+    "dashboard:build": "npm run build -w dashboard",
+    "postinstall": "npm run dashboard:build"
   },
   "dependencies": {
     "pg": "^8.23.1",
@@ -26,5 +29,8 @@
     "@types/pg": "^8.23.1",
     "@types/picomatch": "^4.0.3",
     "typescript": "^7.0.2"
-  }
+  },
+  "workspaces": [
+    "dashboard"
+  ]
 }

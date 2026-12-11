@@ -59,3 +59,25 @@ describe('setup docs', () => {
     assert.match(read('README.md'), /## Proof of work/);
   });
 });
+
+describe('dashboard docs and boundaries', () => {
+  it('README says npm install builds the dashboard and names dashboard:build', () => {
+    const readme = read('README.md');
+    assert.match(readme, /npm install[^\n]*builds the dashboard|builds the dashboard[^\n]*npm install/i);
+    assert.match(readme, /npm run dashboard:build/);
+  });
+
+  it('the engine never imports from dashboard/', () => {
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(new URL(`../${dir}`, import.meta.url), { withFileTypes: true })) {
+        const rel = `${dir}/${e.name}`;
+        if (e.isDirectory()) walk(rel);
+        else if (/\.ts$/.test(e.name) && /from\s+['"][^'"]*dashboard\//.test(read(rel))) offenders.push(rel);
+      }
+    };
+    walk('src');
+    walk('test');
+    assert.deepEqual(offenders, []);
+  });
+});

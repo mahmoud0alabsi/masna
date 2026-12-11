@@ -43,6 +43,9 @@ factory project list
    ```bash
    npm install && npm link        # provides the `factory` command
    ```
+   `npm install` also builds the dashboard (a Next.js app in `dashboard/`, exported to static files
+   that the engine serves). If you install with `--ignore-scripts`, or change the dashboard's source,
+   run `npm run dashboard:build`; `factory doctor` warns when the build is missing or stale.
 2. **Credentials — never personal logins.**
    - GitHub: create a team **GitHub App** (or fine-grained token owned by a service account) with
      **read-only** permissions: Contents, Pull requests, Checks, Commit statuses, Metadata. Put its
@@ -131,6 +134,10 @@ dashboard ──────┘   (dedup, retry with   └─> outcome sync (mer
 
 ### Dashboard
 
+A new dashboard is being built in `dashboard/` (Next.js, exported to static files). `npm install` builds the dashboard; rebuild by hand with `npm run dashboard:build`, or work on it live with `npm run dashboard:dev` (port 4610, proxying `/api` to the engine at `FACTORY_URL`, default `http://localhost:4600`). Until it replaces the pages below it is served at `/app`. It reads the JSON API (`/api/session`, `/api/projects/<id>/orchestration`, …) and gets live updates from `/api/events` (Server-Sent Events, including changes made from the CLI or other replicas).
+
+The current pages:
+
 - **Projects:** per project, the open PRs by verdict, plus a progress bar towards graduation for each tier.
 - **Project:** the PR table with a filter by verdict, the reason for each verdict, the outcome (approvals, change requests, reverts), the calibration numbers, and a re-check button for each PR.
 - **PR:** the verdict, tier, reasons, tripwires, the AI classifier's view, the changed files, the outcome, what was posted to GitHub, and the decision history across commits and policy versions.
@@ -143,6 +150,7 @@ dashboard ──────┘   (dedup, retry with   └─> outcome sync (mer
 - **Sessions are signed cookies** (HttpOnly, SameSite=Strict, and Secure behind https `FACTORY_PUBLIC_URL`).
 - **Every action is a POST** with a CSRF token and a same-origin check.
 - **Pages are locked down.** Every value is HTML-escaped, and a strict CSP allows no scripts.
+- **The new dashboard's JSON actions** need the session's CSRF token in an `X-CSRF-Token` header, a same-origin request and a JSON body (128 KB max). Its pages get a CSP that allows only the hashes of their own inline scripts.
 - **PR comments are sanitized.** Comment text has HTML stripped and @mentions defused, so PR content can't ping people or inject markup.
 
 ## Policy in one screen
