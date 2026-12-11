@@ -518,7 +518,7 @@ async function main(): Promise<void> {
         await ledger.close();
       }
       const scope = k.project === '*' ? 'every project' : k.project;
-      console.log(k.on ? `kill switch ON for ${scope}: nothing auto-merges; every PR needs a person. A running factory disarms queued auto-merges on its next poll.` : `kill switch off for ${scope}.`);
+      console.log(k.on ? `kill switch ON for ${scope}: nothing auto-merges; every PR needs a person. A running factory takes back queued auto-merges within about 30 seconds.` : `kill switch off for ${scope}.`);
       return;
     }
 

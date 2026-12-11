@@ -253,3 +253,76 @@ describe('enforcer: kill switch and merge queue groups', () => {
     assert.match(rules.title, /branch rules/);
   });
 });
+
+describe('enforcer: review follow-ups', () => {
+  it('a disarm GitHub refuses is kept and retried, and given up after 5 tries', async () => {
+    const s = await setup({ enforce: { style: 'reviews', ciChecks: ['test'] } });
+    s.client.rules.requiredReviews = 1;
+    s.client.pr(7, 'abc');
+    await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    await s.state.setKill('web', true, 'me');
+    s.client.failDisarm = 1;
+    await s.enforcer.sweep(s.p);
+    assert.ok((await s.types()).includes('enforce.disarm_failed'));
+    assert.ok(await s.state.cursor('enforce:armed:web:7'), 'still armed, so it is retried');
+    await s.enforcer.sweep(s.p);
+    assert.deepEqual(s.client.disarmed, ['PR_7']);
+    assert.equal(await s.state.cursor('enforce:armed:web:7'), null);
+
+    s.client.pr(8, 'def');
+    await s.state.setKill('web', false, 'me');
+    await s.enforcer.act(s.p, decision(8, 'def'), s.ctx);
+    await s.state.setKill('web', true, 'me');
+    s.client.failDisarm = 10;
+    for (let i = 0; i < 5; i++) await s.enforcer.sweep(s.p);
+    assert.equal(await s.state.cursor('enforce:armed:web:8'), null, 'given up after 5 tries');
+    assert.ok((await s.types()).includes('enforce.disarm_gave_up'));
+  });
+
+  it('reviews style never counts a PR as merged without a person (a person approves first)', async () => {
+    const s = await setup({ enforce: { style: 'reviews', ciChecks: ['test'] } });
+    s.client.rules.requiredReviews = 1;
+    s.client.pr(7, 'abc');
+    await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    assert.equal(s.client.armed.length, 1);
+    assert.equal((await s.state.autoMerged('web')).has(7), false);
+  });
+
+  it('a queued PR that is taken out of the queue is no longer counted as merged without a person', async () => {
+    const s = await setup();
+    s.client.rules.mergeQueue = true;
+    s.client.pr(8, 'def');
+    await s.enforcer.act(s.p, decision(8, 'def'), s.ctx);
+    assert.ok((await s.state.autoMerged('web')).has(8));
+    await s.state.setTier('web', 'low', false, 'me');
+    await s.enforcer.act(s.p, decision(8, 'def'), s.ctx);
+    assert.deepEqual(s.client.dequeued, ['PR_8']);
+    assert.equal((await s.state.autoMerged('web')).has(8), false);
+  });
+
+  it('CI pinned to an app in the branch rules only counts runs from that app', async () => {
+    const s = await setup();
+    s.client.rules.requiredChecks.push({ context: 'test', appId: 15368 });
+    s.client.pr(7, 'abc');
+    s.client.runs.set('abc', [{ name: 'test', status: 'completed', conclusion: 'success', id: 1, appId: 999 }]);
+    const r = await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    assert.equal(r.state, 'pending');
+    assert.deepEqual(s.client.merges, []);
+    s.enforcer.forget('web');
+    s.client.runs.set('abc', [{ name: 'test', status: 'completed', conclusion: 'success', id: 2, appId: 15368 }]);
+    assert.equal((await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx)).state, 'success');
+  });
+
+  it('with a token, a check someone else overwrote is posted again', async () => {
+    const s = await setup({ enforce: { identity: 'token', tokenEnv: 'T', ciChecks: ['test'] } }, { tierOn: false });
+    s.client.pr(7, 'abc');
+    await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    assert.equal(s.client.posted.length, 1);
+    s.client.stats.set('abc', [{ context: 'software-factory/gate', state: 'pending' }]);
+    await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    assert.equal(s.client.posted.length, 1, 'ours is still there: nothing to do');
+    s.client.stats.set('abc', [{ context: 'software-factory/gate', state: 'success' }, { context: 'software-factory/gate', state: 'pending' }]);
+    await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    assert.equal(s.client.posted.length, 2, 'a forged success is replaced');
+  });
+});

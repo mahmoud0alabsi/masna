@@ -93,8 +93,9 @@ factory kill off         # resume
 
 The dashboard has the same controls ("Stop all auto-merging" on the overview). Setting
 `FACTORY_KILL_SWITCH=1` in the factory's environment stops it too, and wins over everything else.
-A stop takes effect on the next poll: queued PRs that passed without a person are taken out of the
-merge queue or have GitHub auto-merge turned off.
+A running factory notices a stop within about 30 seconds, even with polling off: queued PRs that
+passed without a person are taken out of the merge queue or have GitHub auto-merge turned off. If
+GitHub refuses, the factory tries again (up to 5 times) and records each failure.
 
 ## If the factory is down
 
@@ -115,5 +116,6 @@ remind you.
 `factory project set web --identity token --enforce-token-env FACTORY_ENFORCE_TOKEN`. Use a
 fine-grained token for the repo with Contents, Pull requests, Commit statuses: read & write, and
 Administration: read. The check is then a commit status, and GitHub cannot pin it to the factory:
-anyone with write access could post a passing `software-factory/gate`. `factory doctor` warns about
-this. Prefer the App for a team.
+anyone with write access could post a passing `software-factory/gate`. The factory notices such a
+status and posts its own again, but a person could merge in the moment between. `factory doctor`
+warns about this. Prefer the App for a team.

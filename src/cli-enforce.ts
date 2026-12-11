@@ -27,6 +27,7 @@ export function applyEnforceFlags(p: ProjectConfig, f: EnforceFlags, env: Record
   if (f['app-key-env']) e.appKeyEnv = f['app-key-env'];
   if (f['enforce-token-env']) e.tokenEnv = f['enforce-token-env'];
   if (f['merge-method']) e.mergeMethod = f['merge-method'] as EnforceSettings['mergeMethod'];
+  if (f['ci-check']?.includes(GATE_CHECK)) throw new Error(`--ci-check cannot list ${GATE_CHECK}: it is the factory's own check, and it would wait for itself`);
   if (f['ci-check']?.length) e.ciChecks = [...f['ci-check']];
   if (Object.keys(e).length) out.enforce = e;
   if (f.mode) out.mode = f.mode as GateMode;

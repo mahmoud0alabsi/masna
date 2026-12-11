@@ -161,7 +161,16 @@ export class FactoryService {
     if (!st || o.state !== 'merged' || !(await st.autoMerged(project.id)).has(o.prNumber)) return;
     let why: string | null = o.reverted ? `PR #${o.prNumber} was reverted${o.revertPr ? ` by #${o.revertPr}` : ''}` : null;
     if (!why && o.mergedAt) {
-      const late = (await host.getReviews(o.prNumber)).find((r) => r.state === 'CHANGES_REQUESTED' && r.submittedAt > o.mergedAt!);
+      // Only people who could have blocked it count: write access, not a bot.
+      const client = this.enforceClient(project);
+      let late: { user: string } | undefined;
+      for (const r of await host.getReviews(o.prNumber)) {
+        if (r.state !== 'CHANGES_REQUESTED' || r.submittedAt <= o.mergedAt || /\[bot\]$/i.test(r.user)) continue;
+        if (await client.canWrite(r.user)) {
+          late = r;
+          break;
+        }
+      }
       if (late) why = `${late.user} requested changes on PR #${o.prNumber} after it was merged`;
     }
     if (!why) return;
@@ -296,14 +305,33 @@ export class FactoryService {
     this.lastPoll = new Date().toISOString();
   }
 
+  /** Queues a sweep when the kill switch or the tiers changed since the last look. The sweep re-judges open PRs. */
+  private async switchesChanged(project: ProjectConfig, reason: string): Promise<boolean> {
+    const state = this.enforce!.state;
+    const snapshot = JSON.stringify({ kill: (await state.killed(project.id)).on, tiers: [...(await state.tiersOn(project.id))].sort() });
+    const key = `enforce:swept:${project.id}`;
+    if ((await state.cursor(key)) === snapshot) return false;
+    await state.setCursor(key, snapshot);
+    await this.ledger.enqueue(project.id, 0, 'enforce', reason);
+    return true;
+  }
+
+  /** Every 30 seconds, even with polling off: a kill switch set from the CLI must not wait for a poll. */
+  async watchSwitches(): Promise<void> {
+    if (!this.enforce) return;
+    for (const p of this.cfg.projects.filter((x) => x.mode === 'enforce')) {
+      try {
+        await this.switchesChanged(p, 'enforcement changed');
+      } catch (e) {
+        this.note(p.id, 0, `could not check the kill switch: ${(e as Error).message}`);
+      }
+    }
+  }
+
   /** Phase 3 polling: kill-switch/tier changes, stale checks, and merge-queue groups. */
   private async pollEnforce(project: ProjectConfig, host: GitHost, openPrs: PullRequestSummary[]): Promise<void> {
     const { state, enforcer } = this.enforce!;
-    const snapshot = JSON.stringify({ kill: (await state.killed(project.id)).on, tiers: [...(await state.tiersOn(project.id))].sort() });
-    const key = `enforce:swept:${project.id}`;
-    if ((await state.cursor(key)) !== snapshot) {
-      await state.setCursor(key, snapshot);
-      await this.ledger.enqueue(project.id, 0, 'enforce', 'poll: enforcement changed');
+    if (await this.switchesChanged(project, 'poll: enforcement changed')) {
       for (const pr of openPrs) await this.ledger.enqueue(project.id, pr.number, 'gate', 'poll: enforcement changed');
     }
     for (const pr of openPrs) {
@@ -323,6 +351,7 @@ export class FactoryService {
     void this.ledger.requeueStale();
     const tick = () => void this.drain(opts.concurrency ?? 2);
     this.timers.push(setInterval(tick, 2_000));
+    if (this.enforce) this.timers.push(setInterval(() => void this.watchSwitches().then(tick), 30_000));
     if (opts.pollSeconds > 0) {
       const doPoll = () => void this.poll().then(tick);
       doPoll();

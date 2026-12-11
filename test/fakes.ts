@@ -151,7 +151,12 @@ export class FakeEnforceClient implements EnforceClient {
   async enqueue(nodeId: string) { this.enqueued.push(nodeId); }
   async dequeue(nodeId: string) { this.dequeued.push(nodeId); }
   async enableAutoMerge(nodeId: string, method: string, oid: string) { this.armed.push({ nodeId, method, oid }); }
-  async disableAutoMerge(nodeId: string) { this.disarmed.push(nodeId); }
+  /** How many of the next disarm calls fail (GitHub error). */
+  failDisarm = 0;
+  async disableAutoMerge(nodeId: string) {
+    if (this.failDisarm > 0 && this.failDisarm--) throw new Error('GitHub 502');
+    this.disarmed.push(nodeId);
+  }
   async queueEntries() { return this.queue; }
   async comment(pr: number, body: string) { this.comments.push({ pr, body }); }
   /** "from>head" pairs whose head is a clean merge of the default branch into from. */

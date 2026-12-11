@@ -72,7 +72,10 @@ export async function handleWebhook(opts: {
       }
       case 'status': {
         // Legacy commit statuses carry only a SHA: find PRs we judged at that SHA.
-        if (payload.state === 'pending' || payload.context === GATE_CHECK) break;
+        if (payload.state === 'pending') break;
+        // The factory's own check does not re-judge, except with a token: then anyone with write access can
+        // post this status, so the factory looks again and replaces a check it did not post.
+        if (payload.context === GATE_CHECK && enforceSettings(p).identity !== 'token') break;
         const sha = String(payload.sha ?? '');
         for (const d of await ledger.latestDecisions(p.id)) if (d.headSha === sha) await q(p, d.prNumber, 'gate', 'webhook: status');
         break;

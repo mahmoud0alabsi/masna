@@ -29,14 +29,16 @@ export interface CiState {
 }
 
 /** Green only when every listed check succeeded; a listed check not reported yet is pending. */
-export function ciState(ciChecks: string[], runs: CheckRunInfo[], statuses: StatusInfo[]): CiState {
+export function ciState(ciChecks: string[], runs: CheckRunInfo[], statuses: StatusInfo[], pins: Record<string, number> = {}): CiState {
   if (!ciChecks.length) return { state: 'pending', missing: [], failed: [], unlisted: true };
   const missing: string[] = [];
   const failed: string[] = [];
   let pending = false;
   for (const name of ciChecks.filter((n) => n !== GATE_CHECK)) {
-    const run = runs.filter((r) => r.name === name).sort((a, b) => (a.id ?? 0) - (b.id ?? 0)).at(-1);
-    const status = statuses.find((s) => s.context === name); // the API lists the latest first
+    // A check the branch rules pin to an app counts only from that app (a status has no app, so it never does).
+    const pin = pins[name];
+    const run = runs.filter((r) => r.name === name && (pin === undefined || r.appId === pin)).sort((a, b) => (a.id ?? 0) - (b.id ?? 0)).at(-1);
+    const status = pin === undefined ? statuses.find((s) => s.context === name) : undefined; // the API lists the latest first
     if (!run && !status) {
       missing.push(name);
       continue;

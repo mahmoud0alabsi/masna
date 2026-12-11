@@ -2,7 +2,7 @@
 // then (only in enforce mode, with matching rules and no kill switch) merge, queue,
 // update the branch, or arm GitHub auto-merge. Every action is a ledger event.
 
-import { enforceSettings, type ProjectConfig } from '../config.ts';
+import { enforceSettings, GATE_CHECK, type ProjectConfig } from '../config.ts';
 import type { GateDecision } from '../gate.ts';
 import type { EnforceClient } from '../hosts/github-enforce.ts';
 import type { Ledger } from '../ledger.ts';
@@ -14,6 +14,13 @@ import type { AutoTier, EnforceState } from './state.ts';
 
 export const RULES_CACHE_MS = 10 * 60_000;
 export const CHECK_REFRESH_MS = 7 * 24 * 3600_000;
+/** A disarm GitHub keeps refusing is given up after this many tries (the PR was usually merged or closed). */
+const DISARM_TRIES = 5;
+
+/** CI checks the branch rules pin to one app: only runs from that app count. */
+const pinsOf = (rules: BranchRules): Record<string, number> =>
+  Object.fromEntries(rules.requiredChecks.filter((c) => c.appId != null && c.context !== GATE_CHECK).map((c) => [c.context, c.appId as number]));
+
 const CODEOWNERS_PATHS = ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS'];
 
 export interface EnforceContext {
@@ -25,6 +32,8 @@ interface Armed {
   kind: 'queue' | 'auto';
   sha: string;
   nodeId: string;
+  /** Failed disarm attempts so far. */
+  tries?: number;
 }
 
 export class Enforcer {
@@ -73,7 +82,7 @@ export class Enforcer {
     const client = this.o.clientFor(p);
     const s = enforceSettings(p);
     const { rules, problems, owners } = await this.rules(p, ctx.defaultBranch);
-    const ci = ciState(s.ciChecks, await client.checkRuns(d.headSha), await client.statuses(d.headSha));
+    const ci = ciState(s.ciChecks, await client.checkRuns(d.headSha), await client.statuses(d.headSha), pinsOf(rules));
 
     const reviews = await client.reviews(d.prNumber);
     const writers = new Set<string>();
@@ -132,7 +141,7 @@ export class Enforcer {
       if (result.auto && armed?.sha !== d.headSha) {
         await client.enableAutoMerge(m.nodeId, s.mergeMethod, d.headSha);
         await this.o.state.setCursor(this.armedKey(p, d.prNumber), JSON.stringify({ kind: 'auto', sha: d.headSha, nodeId: m.nodeId }));
-        await this.o.state.markAuto(p.id, d.prNumber, 'auto_merge_enabled');
+        // Not marked as merged without a person: in reviews style GitHub waits for a person's approval.
         await this.event(p, 'auto_merge_enabled', base);
       }
       return result;
@@ -171,20 +180,39 @@ export class Enforcer {
     const key = `${result.state}|${result.auto ? `auto:${tier}` : ''}|${result.title}`;
     const last = await this.o.ledger.getReport(p.id, pr, 'enforce');
     const fresh = last && last.headSha === sha && last.verdict === key && this.o.now() - Date.parse(last.postedAt) < CHECK_REFRESH_MS;
-    if (fresh) return;
+    if (fresh && enforceSettings(p).identity !== 'token') return;
+    if (fresh) {
+      // With a token the check is a commit status anyone with write access can post: make sure ours is the latest.
+      const latest = (await client.statuses(sha)).find((x) => x.context === GATE_CHECK);
+      if (!latest || latest.state === result.state) return;
+      this.o.log(`[${p.id} #${pr}] ${GATE_CHECK} was overwritten (${latest.state}); posting ours again`);
+    }
     const id = await client.postCheck(sha, result, this.o.dashboardUrl ? `${this.o.dashboardUrl}/projects/${p.id}/prs/${pr}` : undefined);
     await this.o.ledger.saveReport({ project: p.id, prNumber: pr, channel: 'enforce', headSha: sha, externalId: id, verdict: key });
   }
 
-  private async disarm(p: ProjectConfig, client: EnforceClient, pr: number, armed: Armed, why: string): Promise<void> {
+  /** Takes a PR out of the queue or GitHub auto-merge. A refusal is kept and retried, up to DISARM_TRIES times. */
+  private async disarm(p: ProjectConfig, client: EnforceClient, pr: number, armed: Armed, why: string): Promise<boolean> {
     try {
       if (armed.kind === 'auto') await client.disableAutoMerge(armed.nodeId);
       else await client.dequeue(armed.nodeId);
     } catch (e) {
-      this.o.log(`[${p.id} #${pr}] could not disarm (${armed.kind}): ${(e as Error).message}`); // already merged, closed or dropped
+      const tries = (armed.tries ?? 0) + 1;
+      const message = (e as Error).message;
+      this.o.log(`[${p.id} #${pr}] could not disarm (${armed.kind}, try ${tries}): ${message}`);
+      if (tries < DISARM_TRIES) {
+        await this.o.state.setCursor(this.armedKey(p, pr), JSON.stringify({ ...armed, tries }));
+        await this.event(p, 'disarm_failed', { pr, sha: armed.sha, kind: armed.kind, why, message, tries });
+      } else {
+        await this.o.state.setCursor(this.armedKey(p, pr), null);
+        await this.event(p, 'disarm_gave_up', { pr, sha: armed.sha, kind: armed.kind, why, message, tries });
+      }
+      return false;
     }
     await this.o.state.setCursor(this.armedKey(p, pr), null);
+    await this.o.state.unmarkAuto(p.id, pr); // it will not land without a person now
     await this.event(p, 'disarmed', { pr, sha: armed.sha, kind: armed.kind, why });
+    return true;
   }
 
   /** Kill switch on (or a tier off): disarms everything armed for auto PRs. Returns the PRs touched. */
@@ -220,7 +248,7 @@ export class Enforcer {
       else if (auto?.startsWith('auto') && (kill.on || p.mode !== 'enforce')) bad.push(`#${e.pr} passed without a person, and the kill switch is on`);
       else if (auto?.startsWith('auto') && !tiers.has(auto.slice('auto:'.length) as AutoTier)) bad.push(`#${e.pr} passed without a person, and its ${auto.slice('auto:'.length)} tier is no longer switched on`);
     }
-    const ci = ciState(s.ciChecks, await client.checkRuns(groupSha), await client.statuses(groupSha));
+    const ci = ciState(s.ciChecks, await client.checkRuns(groupSha), await client.statuses(groupSha), pinsOf((await this.rules(p, defaultBranch)).rules));
     const list = prs.map((e) => `#${e.pr}`).join(', ');
     const result: CheckResult = problems.length
       ? { state: 'failure', title: 'merge group: the branch rules no longer match', summary: problems.join('\n'), auto: false }

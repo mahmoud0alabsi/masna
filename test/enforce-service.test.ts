@@ -125,6 +125,34 @@ describe('service: enforce mode', () => {
   });
 });
 
+describe('service: review follow-ups', () => {
+  it('kill switch changes are noticed without polling', async () => {
+    const s = await setup();
+    await s.svc.watchSwitches();
+    await s.runQueued();
+    await s.svc.enforce!.state.setKill('web', true, 'me');
+    await s.svc.watchSwitches();
+    assert.ok((await s.jobs()).includes('enforce:0:enforcement changed'));
+  });
+
+  it('a late change request from someone without write access, or a bot, does not drop the tier', async () => {
+    const s = await setup();
+    const st = s.svc.enforce!.state;
+    await st.setTier('web', 'low', true, 'me', { graduates: true });
+    s.addPr(7, 'abc');
+    await s.svc.judge(s.p, 7);
+    s.host.prs.get(7)!.state = 'merged';
+    s.host.merged = [{ number: 7, title: 'PR 7', state: 'merged', mergedAt: '2026-12-11T01:00:00Z' }];
+    s.host.reviews.set(7, [
+      { user: 'zed', state: 'CHANGES_REQUESTED', submittedAt: '2026-12-11T03:00:00Z' },
+      { user: 'renovate[bot]', state: 'CHANGES_REQUESTED', submittedAt: '2026-12-11T03:00:00Z' },
+    ]);
+    await s.ledger.enqueue('web', 7, 'outcome', 'test');
+    await s.runQueued();
+    assert.equal((await st.tiersOn('web')).size, 1);
+  });
+});
+
 describe('service: merge-group jobs', () => {
   it('a group still waiting for CI is checked again later, not remembered as pending', async () => {
     const s = await setup();
@@ -180,6 +208,14 @@ describe('webhook: enforce events', () => {
       assert.deepEqual(kinds, ['gate:7', 'outcome:7'], action);
       assert.equal(r.queued, 2);
     }
+  });
+
+  it('with a token identity, a software-factory/gate status from anyone re-judges (the check may be forged)', async () => {
+    const ledger = await ledgerP();
+    const tp = project('web', { mode: 'enforce', enforce: { identity: 'token', tokenEnv: 'T', ciChecks: ['test'] } });
+    await ledger.recordDecision({ project: 'web', prNumber: 7, headSha: 'abc', baseSha: 'b', policyHash: 'h', policySource: 's', mode: 'enforce', deterministicTier: 'low', finalTier: 'low', verdict: 'needs_human', reasons: [], tripwires: [], facts: pr([], { number: 7, headSha: 'abc' }) });
+    const r = await handleWebhook({ event: 'status', payload: { state: 'success', sha: 'abc', context: 'software-factory/gate', repository }, projects: [tp], ledger });
+    assert.equal(r.queued, 1);
   });
 
   it('merge_group queues an enforce job for the PR at the head of the group', async () => {

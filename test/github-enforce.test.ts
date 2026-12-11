@@ -19,7 +19,7 @@ function fakeFetch(routes: Record<string, [number, unknown] | ((body: any) => [n
     const method = init.method ?? 'GET';
     const body = init.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ method, path: u.pathname, body, auth: (init.headers as Record<string, string>)?.Authorization });
-    const r = routes[`${method} ${u.pathname}`];
+    const r = routes[`${method} ${u.pathname}${u.search}`] ?? routes[`${method} ${u.pathname}`];
     if (!r) return new Response('not found', { status: 404 });
     const [status, out] = typeof r === 'function' ? r(body) : r;
     return typeof out === 'string' ? new Response(out, { status }) : Response.json(out, { status });
@@ -201,5 +201,29 @@ describe('carrying an approval across the factory\'s branch update', () => {
   it('a compare too large to list fails closed', async () => {
     const many = Array.from({ length: 300 }, (_, i) => `f${i}`);
     assert.equal(await c(routes({ fromX: many })).baseOnlyUpdate('X', 'M', 'main'), false);
+  });
+});
+
+describe('client: tokens and paging', () => {
+  it('the App installation token is reused across clients for the same App', async () => {
+    const calls: Call[] = [];
+    const f = fakeFetch({ ...appRoutes, 'POST /repos/acme/web/check-runs': [201, { id: 9 }] }, calls);
+    const p = project('web', { enforce: {} });
+    const result = { state: 'pending' as const, title: 't', summary: 's', auto: false };
+    await enforceClientFor(p, appEnv, f).postCheck('abc', result);
+    await enforceClientFor(p, appEnv, f).postCheck('abc', result);
+    assert.equal(calls.filter((c) => c.path === '/app/installations/55/access_tokens').length, 1);
+  });
+
+  it('reads every page of reviews', async () => {
+    const page = (n: number, from: number) => Array.from({ length: n }, (_, i) => ({ user: { login: `u${from + i}`, type: 'User' }, state: 'COMMENTED', commit_id: 'abc', submitted_at: '1' }));
+    const f = fakeFetch({
+      'GET /repos/acme/web/pulls/7/reviews?per_page=100&page=1': [200, page(100, 0)],
+      'GET /repos/acme/web/pulls/7/reviews?per_page=100&page=2': [200, [...page(1, 100).map((r) => ({ ...r, state: 'CHANGES_REQUESTED' }))]],
+    });
+    const c = enforceClientFor(project('web', { enforce: { identity: 'token', tokenEnv: 'T' } }), { T: 'tok' }, f);
+    const reviews = await c.reviews(7);
+    assert.equal(reviews.length, 101);
+    assert.equal(reviews.at(-1)!.state, 'CHANGES_REQUESTED');
   });
 });

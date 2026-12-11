@@ -54,6 +54,11 @@ describe('factory project set: enforce flags', () => {
     assert.equal(p.mode, 'enforce');
   });
 
+  it('refuses software-factory/gate as a CI check (it would wait for itself)', () => {
+    assert.throws(() => applyEnforceFlags(project('web'), { 'ci-check': ['test', 'software-factory/gate'] }, {}), /cannot list software-factory\/gate/);
+    assert.throws(() => validateProject(project('web', { enforce: { ciChecks: ['software-factory/gate'] } })), /cannot list software-factory\/gate/);
+  });
+
   it('refuses mode enforce with no CI listed, since nothing would wait for CI', () => {
     const env = { FACTORY_APP_ID: '1', FACTORY_APP_PRIVATE_KEY: 'k' };
     assert.throws(() => applyEnforceFlags(project('web'), { mode: 'enforce' }, env), /--ci-check NAME/);

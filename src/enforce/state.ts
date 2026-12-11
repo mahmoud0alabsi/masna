@@ -127,6 +127,11 @@ export class EnforceState {
     if (!list.includes(pr)) await this.set(`enforce:auto:${project}`, JSON.stringify([...list, pr]));
   }
 
+  async unmarkAuto(project: string, pr: number): Promise<void> {
+    const list = await this.json<number[]>(`enforce:auto:${project}`, []);
+    if (list.includes(pr)) await this.set(`enforce:auto:${project}`, JSON.stringify(list.filter((n) => n !== pr)));
+  }
+
   async autoMerged(project: string): Promise<Set<number>> {
     return new Set(await this.json<number[]>(`enforce:auto:${project}`, []));
   }

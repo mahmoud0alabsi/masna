@@ -295,6 +295,7 @@ export function validateProject(p: ProjectConfig): void {
     for (const v of [e.appIdEnv, e.appKeyEnv, e.tokenEnv]) if (v && !ENV_RE.test(v)) throw new Error(`project ${p.id}: enforce credentials must be env var names, got "${v.slice(0, 12)}…"`);
     if (e.identity === 'token' && !e.tokenEnv) throw new Error(`project ${p.id}: enforce.identity token needs enforce.token_env`);
     if (e.ciChecks && !e.ciChecks.every((c) => typeof c === 'string' && c.trim())) throw new Error(`project ${p.id}: enforce.ci_checks must be check names`);
+    if (e.ciChecks?.includes(GATE_CHECK)) throw new Error(`project ${p.id}: enforce.ci_checks cannot list ${GATE_CHECK}: it is the factory's own check, and it would wait for itself`);
   }
   if (p.pipeline && !p.pushTokenEnv) {
     throw new Error(`project ${p.id}: pipeline: on needs push_token_env (a token allowed to push factory/* branches and open PRs)`);
