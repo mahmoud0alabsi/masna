@@ -15,7 +15,9 @@ async function setup(over: Partial<ProjectConfig> = {}) {
   const client = new FakeEnforceClient();
   const p = project('web', { mode: 'enforce', enforce: { ciChecks: ['test'] }, ...over });
   const cfg: FactoryConfig = { home: '/tmp/x', deployment: 'individual', projects: [p] };
-  const svc = new FactoryService(cfg, ledger, { hostFor: () => host, enforceClientFor: () => client, log: () => {}, tasks: null });
+  const reverted: any[] = [];
+  const revertWorkspace = { revert: async (x: any) => { reverted.push(x); return { ok: true as const, sha: 'r7' }; } };
+  const svc = new FactoryService(cfg, ledger, { hostFor: () => host, enforceClientFor: () => client, log: () => {}, tasks: null, revertWorkspace });
   const addPr = (n: number, head: string, path = 'docs/guide.md') => {
     host.prs.set(n, pr([file(path)], { number: n, headSha: head, title: `PR ${n}` }));
     client.pr(n, head);
@@ -27,7 +29,11 @@ async function setup(over: Partial<ProjectConfig> = {}) {
       await ledger.completeJob(j.id);
     }
   };
-  return { ledger, host, client, p, svc, addPr, jobs, runQueued };
+  /** Runs a job now even if it is queued for later (the revert watch re-queues itself with a delay). */
+  const runNow = async (kind: 'revert', pr: number) => {
+    await svc.runJob({ id: 0, project: 'web', prNumber: pr, kind, reason: 'test', status: 'running', attempts: 1, runAfter: '', lastError: null });
+  };
+  return { ledger, host, client, p, svc, addPr, jobs, runQueued, runNow, reverted };
 }
 
 describe('service: enforce mode', () => {
@@ -226,3 +232,106 @@ describe('webhook: enforce events', () => {
     assert.deepEqual([j.kind, j.prNumber, j.reason], ['enforce', 12, 'group:grp']);
   });
 });
+
+describe('service: post-merge watch', () => {
+  const FACTORY = 'software-factory[bot]';
+  /** PR 7 merged as m7 (on b7); `test` passed on b7 and failed on m7 in GitHub Actions run 77. */
+  const breakMain = (s: Awaited<ReturnType<typeof setup>>, mergedBy = FACTORY) => {
+    s.host.prs.get(7)!.state = 'merged';
+    s.host.merged = [{ number: 7, title: 'PR 7', state: 'merged', mergedAt: new Date().toISOString() }];
+    s.client.merged(7, { mergeSha: 'm7', mergedBy, mergedAt: new Date().toISOString() });
+    s.client.parents.set('m7', ['b7']);
+    s.client.runs.set('b7', [{ name: 'test', status: 'completed', conclusion: 'success', id: 1 }]);
+    s.client.runs.set('m7', [{ name: 'test', status: 'completed', conclusion: 'failure', id: 5, detailsUrl: 'https://github.com/acme/web/actions/runs/77/job/1' }]);
+    s.client.tips.set('main', 'm7');
+    s.client.rerunnable.add(77);
+  };
+
+  it('a merged judged PR starts a watch and a revert job', async () => {
+    const s = await setup();
+    s.addPr(7, 'abc');
+    await s.svc.judge(s.p, 7);
+    breakMain(s, 'ann');
+    await s.ledger.enqueue('web', 7, 'outcome', 'test');
+    const job = await s.ledger.claimNext();
+    await s.svc.runJob(job!);
+    assert.ok((await s.jobs()).includes('revert:7:revert: started'));
+    assert.equal((await s.svc.reverts!.store.get('web', 7))!.status, 'watching');
+  });
+
+  it('a project without its enforce credentials is not watched', async () => {
+    const ledger = await Ledger.open(new SqliteDb(':memory:'));
+    const host = new FakeHost();
+    host.files.set('main:.factory/policy.yml', examplePolicyText);
+    const p = project('web', { mode: 'advisory', enforce: { ciChecks: ['test'] } });
+    const svc = new FactoryService({ home: '/tmp/x', deployment: 'individual', projects: [p] }, ledger, { hostFor: () => host, log: () => {}, tasks: null, env: {} });
+    host.prs.set(7, pr([file('docs/a.md')], { number: 7, headSha: 'abc', state: 'merged' }));
+    host.merged = [{ number: 7, title: 'PR 7', state: 'merged', mergedAt: new Date().toISOString() }];
+    await svc.judge(p, 7);
+    await ledger.enqueue('web', 7, 'outcome', 'test');
+    await svc.runJob((await ledger.claimNext())!);
+    assert.equal((await ledger.recentJobs(10)).some((j) => j.kind === 'revert'), false);
+  });
+
+  it('a failing check on the merge commit, or any check on the default branch, queues the watch from the webhook', async () => {
+    const ledger = await Ledger.open(new SqliteDb(':memory:'));
+    const { RevertStore } = await import('../src/revert/store.ts');
+    await new RevertStore(ledger.db).start({ project: 'web', pr: 7, title: 'PR 7', mergeSha: 'm7', beforeSha: 'b7', mergedAt: new Date().toISOString(), auto: true });
+    const p = project('web', { mode: 'enforce' });
+    const repository = { full_name: 'acme/web', default_branch: 'main' };
+    const r = await handleWebhook({ event: 'check_run', payload: { action: 'completed', repository, check_run: { name: 'test', head_sha: 'm7', app: { id: 1 }, pull_requests: [], check_suite: { head_branch: 'main' } } }, projects: [p], ledger });
+    assert.equal(r.queued, 1);
+    assert.deepEqual((await ledger.recentJobs(5)).map((j) => `${j.kind}:${j.prNumber}`), ['revert:7']);
+    const ledger2 = await Ledger.open(new SqliteDb(':memory:'));
+    await new RevertStore(ledger2.db).start({ project: 'web', pr: 7, title: 'PR 7', mergeSha: 'm7', beforeSha: 'b7', mergedAt: new Date().toISOString(), auto: true });
+    const st = await handleWebhook({ event: 'status', payload: { state: 'failure', sha: 'later', context: 'ci', branches: [{ name: 'main' }], repository }, projects: [p], ledger: ledger2 });
+    assert.equal(st.queued, 1, 'a later commit on main may confirm or fix it');
+    const other = await handleWebhook({ event: 'status', payload: { state: 'failure', sha: 'x', context: 'ci', branches: [{ name: 'feature' }], repository }, projects: [p], ledger: await Ledger.open(new SqliteDb(':memory:')) });
+    assert.equal(other.queued, 0);
+  });
+
+  it('poll resumes open watches', async () => {
+    const s = await setup();
+    await s.svc.reverts!.store.start({ project: 'web', pr: 7, title: 'PR 7', mergeSha: 'm7', beforeSha: 'b7', mergedAt: new Date().toISOString(), auto: true });
+    await s.svc.reverts!.store.start({ project: 'web', pr: 8, title: 'PR 8', mergeSha: 'm8', beforeSha: 'b8', mergedAt: new Date().toISOString(), auto: true });
+    await s.svc.reverts!.store.update('web', 8, { status: 'clean' });
+    await s.svc.poll();
+    const queued = await s.jobs();
+    assert.ok(queued.includes('revert:7:poll: watch'));
+    assert.ok(!queued.some((j) => j.startsWith('revert:8')));
+  });
+
+  it('a broken auto-merged PR ends with a merged revert and the tier needing a person', async () => {
+    const s = await setup();
+    const st = s.svc.enforce!.state;
+    await st.setTier('web', 'low', true, 'me', { graduates: true });
+    s.addPr(7, 'abc');
+    await s.svc.judge(s.p, 7);
+    assert.ok((await st.autoMerged('web')).has(7), 'the factory merged #7 alone');
+    breakMain(s);
+
+    await s.ledger.enqueue('web', 7, 'outcome', 'merged');
+    await s.runQueued(); // outcome → watch → re-run requested
+    assert.deepEqual(s.client.reruns, [77]);
+    s.client.runs.get('m7')!.push({ name: 'test', status: 'completed', conclusion: 'failure', id: 9 });
+    await s.runNow('revert', 7); // confirmed → revert opened, gate queued
+    const w = (await s.svc.reverts!.store.get('web', 7))!;
+    assert.equal(w.status, 'revert_open');
+    assert.equal(s.reverted[0].branch, 'factory/revert-7');
+    assert.equal((await st.tiersOn('web')).size, 0, 'tier needs a person while main is red');
+
+    // The gate judges the revert PR; the enforcer merges it as a verified revert.
+    const n = w.revertPr!;
+    s.host.prs.set(n, pr([file('docs/guide.md')], { number: n, headSha: 'r7', title: 'Revert "PR 7"', author: FACTORY, authorIsBot: true }));
+    s.client.pr(n, 'r7');
+    await s.runQueued();
+    assert.ok(s.client.merges.some((m) => m.pr === n && m.sha === 'r7'), 'the factory merged its own revert');
+    assert.equal((await st.autoMerged('web')).has(n), false);
+
+    s.client.pulls.get(n)!.state = 'merged';
+    await s.runNow('revert', 7);
+    assert.equal((await s.svc.reverts!.store.get('web', 7))!.status, 'reverted');
+    assert.equal((await st.dropBacks('web'))[0].pr, 7);
+  });
+});
+

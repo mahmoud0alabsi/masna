@@ -95,6 +95,8 @@ export class RevertWatcher {
     const client = this.d.clientFor(p);
     const info = await client.pullInfo(pr);
     if (info.state !== 'merged' || !info.mergeSha || !info.mergedAt) return false;
+    // A merge from before the watch window (an old PR seen for the first time) is not watched.
+    if (this.now() - Date.parse(info.mergedAt) > s.revertWatchHours * 60 * MIN) return false;
     if (/^Revert "/.test(info.title)) return false;
     // Only merges into the default branch (the merge commit must be on it).
     const parents = await client.commitParents(info.mergeSha);

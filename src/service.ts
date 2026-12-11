@@ -2,8 +2,13 @@
 // GitHub webhooks and/or a poller. Same code for individual and team
 // deployments; only the database and the front door differ.
 
+import path from 'node:path';
+import { realExec } from './agents/runner.ts';
 import { classifierFromEnv, type Classifier } from './classifiers/llm.ts';
-import { GATE_CHECK, pricesOf, type FactoryConfig, type ProjectConfig } from './config.ts';
+import { enforceEnvMissing, enforceSettings, GATE_CHECK, pricesOf, type FactoryConfig, type ProjectConfig } from './config.ts';
+import { Workspace } from './git/workspace.ts';
+import { RevertStore } from './revert/store.ts';
+import { RevertWatcher } from './revert/watcher.ts';
 import { Enforcer } from './enforce/enforcer.ts';
 import { EnforceState } from './enforce/state.ts';
 import { enforceClientFor, type EnforceClient } from './hosts/github-enforce.ts';
@@ -30,6 +35,10 @@ export interface ServiceDeps {
   tasks?: TaskSystem | null;
   /** Phase 3: the write client for enforce mode (overridable in tests). */
   enforceClientFor?: (p: ProjectConfig) => EnforceClient;
+  /** Phase 4c: makes and pushes revert branches (overridable in tests). */
+  revertWorkspace?: Pick<Workspace, 'revert'>;
+  /** Environment the enforce credentials are read from (defaults to process.env). */
+  env?: Record<string, string | undefined>;
 }
 
 /** Re-post a pending check before GitHub would mark it stale (14 days); the enforcer re-posts after 7. */
@@ -55,7 +64,10 @@ export const PENDING_RECHECK_MS = 2 * 60_000;
 export class FactoryService {
   readonly cfg: FactoryConfig;
   readonly ledger: Ledger;
-  private deps: Required<Omit<ServiceDeps, 'dashboardUrl' | 'tasks' | 'enforceClientFor'>> & { dashboardUrl?: string };
+  private deps: Required<Omit<ServiceDeps, 'dashboardUrl' | 'tasks' | 'enforceClientFor' | 'revertWorkspace' | 'env'>> & { dashboardUrl?: string };
+  private env: Record<string, string | undefined>;
+  /** Phase 4c: the post-merge watch; null when enforce is not set up. */
+  readonly reverts: (RevertWatcher & { store: RevertStore }) | null;
   /** Phase 3: null when no project uses enforce mode or enforce settings. */
   readonly enforce: { state: EnforceState; enforcer: Enforcer } | null;
   /** Phase 2: null when no project has the pipeline turned on. */
@@ -84,12 +96,30 @@ export class FactoryService {
         : cfg.projects.some((p) => p.pipeline)
           ? createTaskSystem(cfg, ledger, { hostFor: this.deps.hostFor, log: this.deps.log })
           : null;
+    this.env = deps.env ?? process.env;
     const enforceUsed = Boolean(deps.enforceClientFor) || cfg.projects.some((p) => p.mode === 'enforce' || p.enforce);
     if (enforceUsed) {
       const state = new EnforceState(ledger);
-      const clientFor = deps.enforceClientFor ?? ((p: ProjectConfig) => enforceClientFor(p));
-      this.enforce = { state, enforcer: new Enforcer({ ledger, state, clientFor, log: this.deps.log, dashboardUrl: deps.dashboardUrl }) };
-    } else this.enforce = null;
+      const clientFor = deps.enforceClientFor ?? ((p: ProjectConfig) => enforceClientFor(p, this.env));
+      const store = new RevertStore(ledger.db);
+      const watcher = new RevertWatcher({
+        store,
+        ledger,
+        state,
+        cfg,
+        clientFor,
+        workspace: deps.revertWorkspace ?? new Workspace(realExec),
+        tellTask: (p, pr, text) => this.tellTask(p, pr, text),
+        enqueueGate: async (p, pr) => void (await ledger.enqueue(p.id, pr, 'gate', 'revert: judge the revert')),
+        log: this.deps.log,
+      });
+      this.reverts = Object.assign(watcher, { store });
+      const verifiedRevert = (p: ProjectConfig, pr: number, head: string, branch: string) => watcher.verifiedRevert(p, pr, head, branch);
+      this.enforce = { state, enforcer: new Enforcer({ ledger, state, clientFor, log: this.deps.log, dashboardUrl: deps.dashboardUrl, verifiedRevert }) };
+    } else {
+      this.enforce = null;
+      this.reverts = null;
+    }
     this.enforceClient = deps.enforceClientFor ?? ((p: ProjectConfig) => enforceClientFor(p));
     this.enforceEverywhere = Boolean(deps.enforceClientFor);
   }
@@ -159,6 +189,27 @@ export class FactoryService {
     }
   }
 
+  /**
+   * Phase 4c: whether merges of this project are watched. Reading checks and pushing a revert need the
+   * project's enforce identity, so a project without its credentials set is not watched.
+   */
+  private watchable(p: ProjectConfig): boolean {
+    if (!this.reverts || enforceSettings(p).revert === 'off') return false;
+    if (this.enforceEverywhere) return true;
+    return Boolean(p.mode === 'enforce' || p.enforce) && enforceEnvMissing(p, this.env).length === 0;
+  }
+
+  /** Posts a note on the Linear issue of the factory task that opened this PR, if any. Never throws. */
+  private async tellTask(p: ProjectConfig, pr: number, text: string): Promise<void> {
+    try {
+      const task = this.tasks ? (await this.tasks.store.list(p.id)).find((t) => t.prNumber === pr) : undefined;
+      if (!task?.linearId) return;
+      await this.tasks!.linearFor(p)?.push(task, { comment: text });
+    } catch (e) {
+      this.note(p.id, pr, `Linear note failed: ${(e as Error).message}`);
+    }
+  }
+
   /** Phase 3: sends a tier back to needing a person when a PR the factory merged alone is reverted or objected to. */
   private async watchAutoMerged(project: ProjectConfig, host: GitHost, o: Outcome): Promise<void> {
     const st = this.enforce?.state;
@@ -205,6 +256,11 @@ export class FactoryService {
       const r = await sync.pull();
       for (const id of r.touched) await this.ledger.enqueue(project.id, id, 'task', 'linear: changed');
       if (r.created || r.commands) this.note(project.id, 0, `Linear: ${r.created} new task(s), ${r.commands} command(s)`);
+    } else if (job.kind === 'revert') {
+      if (!this.reverts) throw new Error('enforce mode is not set up');
+      const defaultBranch = await this.deps.hostFor(project).getDefaultBranch();
+      const next = await this.reverts.step(project, job.prNumber, defaultBranch);
+      if (next !== null) await this.ledger.enqueue(project.id, job.prNumber, 'revert', job.reason, next);
     } else if (job.kind === 'enforce') {
       if (!this.enforce) throw new Error('enforce mode is not set up');
       const host = this.deps.hostFor(project);
@@ -230,6 +286,13 @@ export class FactoryService {
       const merged = await host.listPullRequests('merged', 100);
       const o = await syncOne(project.id, host, this.ledger, { number: job.prNumber, title: facts.title }, merged);
       await this.watchAutoMerged(project, host, o);
+      if (o.state === 'merged' && this.watchable(project)) {
+        const defaultBranch = await host.getDefaultBranch();
+        if (facts.baseRef === defaultBranch && (await this.reverts!.start(project, job.prNumber, defaultBranch))) {
+          await this.ledger.enqueue(project.id, job.prNumber, 'revert', 'revert: started');
+          this.note(project.id, job.prNumber, 'post-merge watch started');
+        }
+      }
       this.note(project.id, job.prNumber, `outcome: ${o.state}${o.changesRequested ? `, ${o.changesRequested} change request(s)` : ''}${o.reverted ? ', reverted' : ''}`);
     }
   }
@@ -291,6 +354,10 @@ export class FactoryService {
           else if (auto.has(pr.number)) await this.ledger.enqueue(project.id, pr.number, 'outcome', 'poll: watch auto-merged');
         }
         if (this.enforce && project.mode === 'enforce') await this.pollEnforce(project, host, openPrs);
+        // Webhooks can be missed and the service may have restarted: look at every watch still open.
+        if (this.reverts && this.watchable(project)) {
+          for (const w of await this.reverts.store.open(project.id)) await this.ledger.enqueue(project.id, w.pr, 'revert', 'poll: watch');
+        }
         if (project.pipeline && this.tasks) {
           if (project.linear) await this.ledger.enqueue(project.id, 0, 'linear', 'poll: Linear');
           await this.tasks.pipeline.reconcile(project.id, await this.ledger.outcomes(project.id));

@@ -5,6 +5,7 @@
 import crypto from 'node:crypto';
 import { enforceSettings, GATE_CHECK, type ProjectConfig } from './config.ts';
 import type { Ledger } from './ledger.ts';
+import { RevertStore } from './revert/store.ts';
 
 export function verifySignature(secret: string, body: Buffer, header: string | undefined): boolean {
   if (!header?.startsWith('sha256=')) return false;
@@ -43,7 +44,14 @@ export async function handleWebhook(opts: {
     const mine = env[enforceSettings(p).appIdEnv];
     return Boolean(mine) && String(appId) === mine;
   };
-  const q = async (p: ProjectConfig, pr: number, kind: 'gate' | 'outcome' | 'enforce', reason: string) => {
+  // Post-merge watch: a check result on a watched merge commit, or on any commit of the default branch
+  // (a later commit can confirm the failure or show it was fixed), moves the open watches along.
+  const watches = async (p: ProjectConfig, sha: string, branches: string[], why: string) => {
+    const open = await new RevertStore(ledger.db).open(p.id);
+    const onDefault = branches.includes(String(payload.repository?.default_branch ?? ''));
+    for (const w of open) if (onDefault || w.mergeSha === sha) await q(p, w.pr, 'revert', why);
+  };
+  const q = async (p: ProjectConfig, pr: number, kind: 'gate' | 'outcome' | 'enforce' | 'revert', reason: string) => {
     if (Number.isInteger(pr) && pr > 0 && (await ledger.enqueue(p.id, pr, kind, reason)) !== null) queued++;
   };
 
@@ -68,6 +76,9 @@ export async function handleWebhook(opts: {
         if (ownApp(p, payload[event]?.app?.id)) break;
         const prs = payload[event]?.pull_requests ?? [];
         for (const pr of prs) await q(p, Number(pr.number), 'gate', `webhook: ${event} completed`);
+        const item = payload[event] ?? {};
+        const branch = event === 'check_run' ? item.check_suite?.head_branch : item.head_branch;
+        await watches(p, String(item.head_sha ?? ''), branch ? [String(branch)] : [], `webhook: ${event}`);
         break;
       }
       case 'status': {
@@ -78,6 +89,7 @@ export async function handleWebhook(opts: {
         if (payload.context === GATE_CHECK && enforceSettings(p).identity !== 'token') break;
         const sha = String(payload.sha ?? '');
         for (const d of await ledger.latestDecisions(p.id)) if (d.headSha === sha) await q(p, d.prNumber, 'gate', 'webhook: status');
+        await watches(p, sha, (payload.branches ?? []).map((b: any) => String(b?.name ?? '')), 'webhook: status');
         break;
       }
       case 'merge_group': {

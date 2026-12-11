@@ -347,6 +347,12 @@ describe('revert watcher', () => {
     assert.equal(await s.store.get('web', revertPr), null);
   });
 
+  it('a merge older than the watch window is not watched', async () => {
+    const s = await setup();
+    s.setNow(MERGED_AT + 30 * HOUR);
+    assert.equal(await s.w.start(s.p, 7, 'main'), false);
+  });
+
   it('a rebase merge is reverted from before its first commit', async () => {
     const s = await setup();
     s.client.merged(7, { mergeSha: 'm7', mergedBy: FACTORY, commits: 2 });

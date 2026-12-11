@@ -185,8 +185,8 @@ export class FakeEnforceClient implements EnforceClient {
 
   async gitToken() { return 'fake-token'; }
   async pullInfo(pr: number) {
-    const p = this.pulls.get(pr);
-    if (!p) throw new Error(`no PR ${pr}`);
+    // A PR the test never set up reads as open: nothing to watch.
+    const p = this.pulls.get(pr) ?? { title: `PR ${pr}`, author: 'dev', authorIsBot: false, mergedBy: null, mergeSha: null, mergedAt: null, commits: 1, state: 'open' as const, headSha: '' };
     return { ...p };
   }
   async commitParents(sha: string) { return this.parents.get(sha) ?? []; }
