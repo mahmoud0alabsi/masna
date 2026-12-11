@@ -1,6 +1,6 @@
 // Shared wording, kept the same as the old server-rendered pages (src/revert/render.ts, src/dashboard.ts).
 
-import type { MergeWatch, Signal } from '@api/types.ts';
+import type { MergeWatch, PrDetail, Signal } from '@api/types.ts';
 
 type WatchStatus = MergeWatch['status'];
 type Verdict = 'would_auto_merge' | 'needs_human' | 'blocked' | 'pending' | 'not_ready';
@@ -62,3 +62,41 @@ export function prUrl(repo: string, n: number): string | null {
 }
 
 export const safeHttp = (u: string | null | undefined): string | null => (u && /^https?:\/\//i.test(u) ? u : null);
+
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+type OutcomeLike = NonNullable<PrDetail['outcome']>;
+
+export function outcomeText(o: OutcomeLike | null | undefined, long = false): string {
+  const bits: string[] = [];
+  if (o?.approvals) bits.push(plural(o.approvals, 'approval'));
+  if (o?.changesRequested) bits.push(plural(o.changesRequested, 'change request'));
+  if (!o || o.state === 'open') return bits.length ? `Open: ${bits.join(', ')}` : long ? 'Still open, with no reviews yet.' : 'Open';
+  if (o.reverted) bits.push(`reverted in #${o.revertPr ?? '?'}`);
+  return [o.state === 'merged' ? 'Merged' : 'Closed', ...bits].join(', ');
+}
+
+/** The one reason a row shows: the one that set the final tier. */
+export function headline(d: { tripwires: string[]; reasons: string[] }): string {
+  if (d.tripwires.length) return `Tripwire: ${d.tripwires.map((t) => t.split(':')[0]).join(', ')}`;
+  const pick = (re: RegExp) => d.reasons.find((x) => re.test(x));
+  const r = pick(/^content tripwire/i) ?? pick(/^size escalation/i) ?? pick(/^llm|AI classifier/i) ?? pick(/^tier \w+ from/i) ?? d.reasons[0] ?? '';
+  return r.replace(/^tier (\w+) from /, '').replace(/\(rule ([^)]+)\)/, '— rule “$1”');
+}
+
+export type ReasonLine = { kind: 'tripwire'; label: string; text: string } | { kind: 'plain'; text: string } | { kind: 'start'; text: string };
+
+/** Tripwires first, then escalations, then the rest, then the starting tier. */
+export function orderedReasons(d: { reasons: string[] }): ReasonLine[] {
+  const rank = (r: string) => (/tripwire/i.test(r) ? 0 : /^size escalation|classifier|^llm/i.test(r) ? 1 : /^tier \w+ from/i.test(r) ? 3 : 2);
+  return [...d.reasons]
+    .sort((a, b) => rank(a) - rank(b))
+    .map((r): ReasonLine => {
+      if (/tripwire/i.test(r)) {
+        const m = /^(content tripwire|tripwire) ([\w-]+)(.*)$/i.exec(r);
+        return { kind: 'tripwire', label: m ? `Tripwire: ${m[2]}` : 'Tripwire', text: m ? m[3] : ` ${r}` };
+      }
+      if (/^tier \w+ from/i.test(r)) return { kind: 'start', text: `Starting point: ${r.replace(/^tier (\w+) from /, '$1 risk from ')}` };
+      return { kind: 'plain', text: r };
+    });
+}
