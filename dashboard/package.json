@@ -4,16 +4,23 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 4610",
-    "build": "next build"
+    "build": "next build",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.ts"
   },
   "dependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@xyflow/react": "^13.1.0",
+    "cmdk": "^1.1.1",
     "next": "^16",
+    "postcss": "^8.5.23",
     "react": "^19",
-    "react-dom": "^19"
+    "react-dom": "^19",
+    "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "typescript": "^5"
-  }
+  },
+  "type": "module"
 }

@@ -1,0 +1,113 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useState, type ReactNode } from 'react';
+import { applyTheme, storedChoice, type ThemeChoice } from '../lib/theme';
+import type { ProjectTab } from '../lib/route';
+import { useRoute } from './useRoute';
+
+const TABS: { tab: ProjectTab; label: string; path: string }[] = [
+  { tab: 'orchestration', label: 'Orchestration', path: '' },
+  { tab: 'prs', label: 'Pull requests', path: '/prs' },
+  { tab: 'tasks', label: 'Tasks', path: '/tasks' },
+  { tab: 'settings', label: 'Settings', path: '/settings' },
+  { tab: 'spend', label: 'Spend', path: '/spend' },
+];
+
+/** Opens the ⌘K palette (Task 9 fills it in). */
+export const PALETTE_EVENT = 'sf:palette';
+export const openPalette = () => window.dispatchEvent(new Event(PALETTE_EVENT));
+
+function ThemeSwitch() {
+  const [choice, setChoice] = useState<ThemeChoice>('system');
+  useEffect(() => {
+    const c = storedChoice();
+    setChoice(c);
+    applyTheme(c); // re-attaches the OS listener for "system"
+  }, []);
+  const pick = (c: ThemeChoice) => {
+    setChoice(c);
+    applyTheme(c);
+  };
+  return (
+    <div role="group" aria-label="Theme" className="flex rounded-md border border-line p-0.5 text-xs">
+      {(['dark', 'light', 'system'] as const).map((c) => (
+        <button
+          key={c}
+          type="button"
+          aria-pressed={choice === c}
+          onClick={() => pick(c)}
+          className={`rounded px-2 py-1 capitalize ${choice === c ? 'bg-raise text-ink' : 'text-dim hover:text-ink'}`}
+        >
+          {c}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Shell({ children }: { children: ReactNode }) {
+  const route = useRoute();
+  const project = route && 'project' in route && route.project ? route.project : null;
+  const tab: ProjectTab | null =
+    route?.kind === 'project' ? route.tab : route?.kind === 'pr' ? 'prs' : route?.kind === 'task' || (route?.kind === 'newTask' && project) || (route?.kind === 'tasks' && project) ? 'tasks' : null;
+
+  if (route?.kind === 'login') return <main className="mx-auto max-w-md px-4 py-16">{children}</main>;
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      <header className="sticky top-0 z-30 border-b border-line bg-bg/95 backdrop-blur">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
+          <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden className="text-teal">
+              <rect x="1" y="1" width="6" height="6" rx="1.5" fill="currentColor" />
+              <rect x="11" y="1" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+              <rect x="6" y="11" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+              <path d="M4 7v3h5v1M14 7v3H9" fill="none" stroke="currentColor" strokeWidth="1.2" />
+            </svg>
+            Software Factory
+          </Link>
+          {project && (
+            <>
+              <span className="text-dim" aria-hidden>
+                /
+              </span>
+              <Link href={`/p/${encodeURIComponent(project)}`} className="font-mono text-sm">
+                {project}
+              </Link>
+            </>
+          )}
+          <div className="ml-auto flex items-center gap-2">
+            <Link href="/ledger" className={`text-sm ${route?.kind === 'ledger' ? 'text-ink' : 'text-dim hover:text-ink'}`}>
+              Ledger
+            </Link>
+            <button
+              type="button"
+              onClick={openPalette}
+              className="flex items-center gap-2 rounded-md border border-line px-2.5 py-1 text-sm text-dim hover:text-ink"
+            >
+              Jump or act
+              <kbd className="font-mono text-xs">⌘K</kbd>
+            </button>
+            <ThemeSwitch />
+          </div>
+        </div>
+        {project && (
+          <nav aria-label="Project" className="flex gap-1 overflow-x-auto px-3">
+            {TABS.map((t) => (
+              <Link
+                key={t.tab}
+                href={`/p/${encodeURIComponent(project)}${t.path}`}
+                aria-current={tab === t.tab ? 'page' : undefined}
+                className={`whitespace-nowrap border-b-2 px-2.5 py-2 text-sm ${tab === t.tab ? 'border-teal text-ink' : 'border-transparent text-dim hover:text-ink'}`}
+              >
+                {t.label}
+              </Link>
+            ))}
+          </nav>
+        )}
+      </header>
+      <main className="flex-1 px-4 py-5">{children}</main>
+    </div>
+  );
+}

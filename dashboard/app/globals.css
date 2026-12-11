@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+/* One set of tokens for both themes. Colour language: teal running, amber needs a person,
+   coral broke main / failed, green done. Every state also carries a label. */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0c0f12;
+  --panel: #12171c;
+  --line: #24303a;
+  --ink: #e5ebee;
+  --dim: #83919a;
+  --teal: #5ad1c4;
+  --amber: #f2a93b;
+  --coral: #f2766b;
+  --green: #4cc38a;
+  --raise: #171d23;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f6f1;
+  --panel: #ffffff;
+  --line: #dfdbd0;
+  --ink: #191d20;
+  --dim: #687076;
+  --teal: #0e8a7f;
+  --amber: #b8700f;
+  --coral: #c4453a;
+  --green: #1f8a5b;
+  --raise: #efede6;
+}
+
+@theme {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-dim: var(--dim);
+  --color-teal: var(--teal);
+  --color-amber: var(--amber);
+  --color-coral: var(--coral);
+  --color-green: var(--green);
+  --color-raise: var(--raise);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--ink);
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+/* A running item's dot breathes; still for people who ask for less motion. */
+@keyframes sf-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.sf-pulse {
+  animation: sf-pulse 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sf-pulse {
+    animation: none;
+  }
+}
+
+/* React Flow, themed by the tokens. */
+.react-flow {
+  --xy-background-color: transparent;
+  --xy-edge-stroke: var(--line);
+  --xy-edge-stroke-width: 1.5;
+  --xy-controls-button-background-color: var(--panel);
+  --xy-controls-button-color: var(--ink);
+  --xy-controls-button-border-color: var(--line);
+  --xy-controls-button-background-color-hover: var(--raise);
+}
+.react-flow__attribution {
+  display: none;
+}

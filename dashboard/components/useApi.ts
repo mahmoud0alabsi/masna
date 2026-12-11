@@ -1,0 +1,58 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { getJson } from '../lib/api';
+import { affects, type Scope } from '../lib/live';
+import { useLive } from './LiveProvider';
+
+/** Fetches `path` and refetches when a live event concerns `scope` (debounced) or the stream reconnects. */
+export function useApi<T>(path: string | null, scope: Scope) {
+  const { hub } = useLive();
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(Boolean(path));
+  const scopeKey = JSON.stringify(scope);
+  const seq = useRef(0);
+
+  const reload = useCallback(() => {
+    if (!path) return;
+    const mine = ++seq.current;
+    getJson<T>(path).then(
+      (d) => {
+        if (mine !== seq.current) return;
+        setData(d);
+        setError(null);
+        setLoading(false);
+      },
+      (e: Error) => {
+        if (mine !== seq.current) return;
+        setError(e.message);
+        setLoading(false);
+      },
+    );
+  }, [path]);
+
+  useEffect(() => {
+    setData(null);
+    setError(null);
+    setLoading(Boolean(path));
+    reload();
+  }, [path, reload]);
+
+  useEffect(() => {
+    if (!hub || !path) return;
+    const s: Scope = JSON.parse(scopeKey);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const off = hub.subscribe((m) => {
+      if (m !== 'reconnected' && !affects(m, s)) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(reload, 250);
+    });
+    return () => {
+      off();
+      if (timer) clearTimeout(timer);
+    };
+  }, [hub, path, scopeKey, reload]);
+
+  return { data, error, loading, reload };
+}
