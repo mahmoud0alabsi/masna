@@ -1,0 +1,138 @@
+'use client';
+
+import '@xyflow/react/dist/style.css';
+import { Handle, Position, ReactFlow, type Edge, type Node, type NodeProps, type NodeTypes } from '@xyflow/react';
+import Link from 'next/link';
+import { useMemo } from 'react';
+import type { CanvasItem } from '@api/types.ts';
+import { LAYOUT, STAGE_TITLES, STAGES, layoutCanvas, matchesStrip, type Box, type More, type StripKey } from '../lib/layout';
+import { SIGNAL_BORDER, SignalBadge } from './SignalBadge';
+
+type BoxData = { box: Box; dim: boolean; selected: boolean; onSelect(item: CanvasItem): void };
+type MoreData = { more: More };
+type TitleData = { title: string; count: number };
+
+export function kindLabel(item: CanvasItem): string {
+  if (item.kind === 'task') return `Task #${item.task ?? item.id.slice(5)}`;
+  if (item.kind === 'watch') return `After merge #${item.pr ?? item.id.slice(6)}`;
+  return `PR #${item.pr ?? item.id.slice(3)}`;
+}
+
+/** One box, shared by the canvas and the phone list. */
+export function BoxCard({ item, fromTask, dim, selected, onSelect }: { item: CanvasItem; fromTask?: number; dim?: boolean; selected?: boolean; onSelect(item: CanvasItem): void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(item)}
+      aria-pressed={selected}
+      className={`flex h-full w-full flex-col gap-1 rounded-md border border-line border-l-[3px] ${SIGNAL_BORDER[item.signal]} bg-panel px-3 py-2 text-left transition-[opacity,background-color] hover:bg-raise ${dim ? 'opacity-35' : ''} ${selected ? 'ring-2 ring-teal' : ''}`}
+    >
+      <span className="flex items-center justify-between gap-2 text-[11px] text-dim">
+        <span className="font-mono">{kindLabel(item)}</span>
+        <SignalBadge signal={item.signal} />
+      </span>
+      <span className="line-clamp-1 text-sm font-medium text-ink">{item.title}</span>
+      <span className="line-clamp-1 text-xs text-dim">
+        {fromTask !== undefined ? `from task #${fromTask}${item.subtitle ? ' · ' : ''}` : ''}
+        {item.subtitle}
+      </span>
+    </button>
+  );
+}
+
+function BoxNode({ data }: NodeProps<Node<BoxData>>) {
+  return (
+    <div style={{ width: LAYOUT.colWidth, height: LAYOUT.rowHeight }}>
+      <Handle type="target" position={Position.Left} className="!h-1.5 !w-1.5 !border-0 !bg-line" />
+      <BoxCard item={data.box.item} fromTask={data.box.fromTask} dim={data.dim} selected={data.selected} onSelect={data.onSelect} />
+      <Handle type="source" position={Position.Right} className="!h-1.5 !w-1.5 !border-0 !bg-line" />
+    </div>
+  );
+}
+
+function MoreNode({ data }: NodeProps<Node<MoreData>>) {
+  return (
+    <Link
+      href={data.more.href}
+      style={{ width: LAYOUT.colWidth, height: LAYOUT.rowHeight }}
+      className="flex items-center justify-center rounded-md border border-dashed border-line text-sm text-dim hover:bg-raise hover:text-ink"
+    >
+      +{data.more.count} more
+    </Link>
+  );
+}
+
+function TitleNode({ data }: NodeProps<Node<TitleData>>) {
+  return (
+    <div style={{ width: LAYOUT.colWidth }} className="flex items-baseline gap-2 text-xs text-dim">
+      <span className="font-medium text-ink">{data.title}</span>
+      <span className="font-mono">{data.count}</span>
+    </div>
+  );
+}
+
+const nodeTypes = { box: BoxNode, more: MoreNode, title: TitleNode } as unknown as NodeTypes;
+
+export function Canvas({
+  view,
+  highlight,
+  selectedId,
+  onSelect,
+}: {
+  view: { project: string; items: CanvasItem[]; edges: { from: string; to: string }[] };
+  highlight: StripKey | null;
+  selectedId: string | null;
+  onSelect(item: CanvasItem): void;
+}) {
+  const layout = useMemo(() => layoutCanvas(view), [view]);
+  const { nodes, edges } = useMemo(() => {
+    const nodes: Node[] = STAGES.map((s, i) => ({
+      id: `title:${s}`,
+      type: 'title',
+      position: { x: i * (LAYOUT.colWidth + LAYOUT.colGap), y: -36 },
+      data: { title: STAGE_TITLES[s], count: view.items.filter((it) => it.stage === s).length },
+      draggable: false,
+      selectable: false,
+    }));
+    for (const b of layout.boxes) {
+      nodes.push({
+        id: b.id,
+        type: 'box',
+        position: { x: b.x, y: b.y },
+        data: { box: b, dim: highlight !== null && !matchesStrip(b.item, highlight), selected: b.id === selectedId, onSelect },
+        draggable: false,
+      });
+    }
+    for (const m of layout.more) nodes.push({ id: m.id, type: 'more', position: { x: m.x, y: m.y }, data: { more: m }, draggable: false, selectable: false });
+    const edges: Edge[] = layout.edges.map((e) => ({
+      id: `${e.from}>${e.to}`,
+      source: e.from,
+      target: e.to,
+      type: 'smoothstep',
+      animated: layout.boxes.find((b) => b.id === e.to)?.item.signal === 'running',
+    }));
+    return { nodes, edges };
+  }, [layout, highlight, selectedId, onSelect, view.items]);
+
+  // Tall enough for the tallest column (at about the zoom a 4-column fit gives), never a sea of dots.
+  const rows = Math.max(1, ...Object.values(layout.columns).map((c) => c.length));
+  const height = Math.min(640, Math.max(260, rows * (LAYOUT.rowHeight + LAYOUT.rowGap) * 0.75 + 90));
+
+  return (
+    <div style={{ height }} className="w-full rounded-lg border border-line bg-bg [background-image:radial-gradient(var(--line)_1px,transparent_1px)] [background-size:20px_20px]">
+      <ReactFlow
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        nodesDraggable={false}
+        nodesConnectable={false}
+        elementsSelectable
+        fitView
+        fitViewOptions={{ padding: 0.06, maxZoom: 1 }}
+        minZoom={0.3}
+        maxZoom={1.5}
+        proOptions={{ hideAttribution: true }}
+      />
+    </div>
+  );
+}
