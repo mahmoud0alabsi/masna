@@ -25,6 +25,7 @@ export class ChangeWatcher {
   private timer: ReturnType<typeof setInterval> | null = null;
   private running: Promise<LiveEvent[]> | null = null;
   private again = false;
+  private readonly streams = new Set<() => void>();
 
   constructor(d: { db: Db; periodMs?: number }) {
     this.db = d.db;
@@ -45,6 +46,19 @@ export class ChangeWatcher {
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+  }
+
+  /** Ends every open event stream (on shutdown, so the server can close at once). */
+  endStreams(): void {
+    for (const end of [...this.streams]) end();
+  }
+
+  /** Registers a stream's end function; returns the unregister. */
+  track(end: () => void): () => void {
+    this.streams.add(end);
+    return () => {
+      this.streams.delete(end);
+    };
   }
 
   subscribe(fn: (e: LiveEvent) => void): () => void {
@@ -108,8 +122,8 @@ export class ChangeWatcher {
           task: typeof pl?.task === 'number' ? pl.task : undefined,
         });
       }
-      // More than one batch behind: skip ahead so the next check does not replay old history.
-      if (rows.length === MAX_EVENTS_PER_CHECK) this.markers.seq = Number(rows[rows.length - 1].seq);
+      // More than one batch behind: the rest is skipped (the marker is already at the newest event),
+      // so the next check is current; a client refetches on any change anyway.
     }
     if (now.runs !== before.runs) out.push({ type: 'runs', project: null });
     if (now.jobs !== before.jobs) out.push({ type: 'jobs', project: null });
@@ -132,10 +146,16 @@ export function serveEvents(req: http.IncomingMessage, res: http.ServerResponse,
   });
   const hb = setInterval(() => res.write(': hb\n\n'), heartbeatMs);
   hb.unref();
+  let untrack = () => {};
   const close = () => {
     off();
+    untrack();
     clearInterval(hb);
   };
+  untrack = w.track(() => {
+    close();
+    res.end();
+  });
   req.on('close', close);
   res.on('close', close);
 }

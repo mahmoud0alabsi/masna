@@ -16,7 +16,7 @@
     "typecheck": "tsc --noEmit",
     "dashboard:dev": "npm run dev -w dashboard",
     "dashboard:build": "npm run build -w dashboard",
-    "postinstall": "npm run dashboard:build"
+    "postinstall": "npm run dashboard:build || echo 'warning: the dashboard was not built; the engine works without it. Run: npm run dashboard:build'"
   },
   "dependencies": {
     "pg": "^8.23.1",

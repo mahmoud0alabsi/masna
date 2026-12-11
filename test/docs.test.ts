@@ -67,6 +67,11 @@ describe('dashboard docs and boundaries', () => {
     assert.match(readme, /npm run dashboard:build/);
   });
 
+  it('a failed dashboard build does not fail npm install', () => {
+    const pkg = JSON.parse(read('package.json'));
+    assert.match(pkg.scripts.postinstall, /npm run dashboard:build\s*\|\|/);
+  });
+
   it('the engine never imports from dashboard/', () => {
     const offenders: string[] = [];
     const walk = (dir: string) => {

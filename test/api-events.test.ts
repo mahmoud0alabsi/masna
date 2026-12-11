@@ -56,6 +56,16 @@ describe('change watcher', () => {
     assert.deepEqual((await w.check()).map((e) => e.type), ['jobs']);
   });
 
+  it('after a burst of more than 200 events the next check is current, not paging through the backlog', async () => {
+    const ledger = await Ledger.open(new SqliteDb(':memory:'));
+    const w = new ChangeWatcher({ db: ledger.db });
+    await w.check();
+    for (let i = 0; i < 250; i++) await ledger.recordEvent('web', 'gate.decision', { pr: i });
+    assert.equal((await w.check()).length, 200);
+    await ledger.recordEvent('*', 'enforce.kill_on', {});
+    assert.deepEqual((await w.check()).map((e) => e.type), ['enforce.kill_on']);
+  });
+
   it('subscribe and unsubscribe; nudge delivers without waiting for the period', async () => {
     const ledger = await Ledger.open(new SqliteDb(':memory:'));
     const w = new ChangeWatcher({ db: ledger.db, periodMs: 60_000 });
@@ -95,6 +105,20 @@ describe('/api/events', () => {
     watcherOf = (s) => (s as any).changeWatcher as ChangeWatcher;
   });
   after(() => servers.forEach((s) => s.close()));
+
+  it('closing the server ends open streams instead of waiting for them', async () => {
+    const ledger = await Ledger.open(new SqliteDb(':memory:'));
+    const cfg: FactoryConfig = { home: '/tmp', deployment: 'individual', projects: [project('web')] };
+    const svc = new FactoryService(cfg, ledger, { log: () => {}, tasks: null });
+    const s = createServer({ host: '127.0.0.1', port: 0, pollSeconds: 0, service: svc, dbKind: 'sqlite' });
+    await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
+    const r = await fetch(`http://127.0.0.1:${(s.address() as AddressInfo).port}/api/events`);
+    const reader = r.body!.getReader();
+    await reader.read();
+    const t0 = Date.now();
+    await new Promise<void>((done) => s.close(() => done()));
+    assert.ok(Date.now() - t0 < 1000);
+  });
 
   it('is 401 without a session when a password is set', async () => {
     assert.equal((await fetch(lockedBase + '/api/events')).status, 401);

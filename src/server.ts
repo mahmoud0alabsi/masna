@@ -359,6 +359,12 @@ export function createServer(opts: ServerOptions): http.Server {
   });
   server.on('listening', () => watcher.start());
   server.on('close', () => watcher.stop());
+  // Open event streams would otherwise keep close() waiting until every browser tab goes away.
+  const close = server.close.bind(server);
+  server.close = ((cb?: (err?: Error) => void) => {
+    watcher.endStreams();
+    return close(cb);
+  }) as typeof server.close;
   // Tests reach the watcher through the server object.
   (server as http.Server & { changeWatcher?: ChangeWatcher }).changeWatcher = watcher;
   return server;

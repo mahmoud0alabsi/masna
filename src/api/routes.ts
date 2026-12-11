@@ -59,7 +59,11 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
       return true;
     }
     if (path === '/api/poll') return answer(await actions.poll(typeof body.project === 'string' ? body.project : undefined));
-    if (path === '/api/kill') return answer(await actions.kill(str(body.project) || '*', body.on === true));
+    if (path === '/api/kill') {
+      // Never default the dangerous direction: a missing `on` must not resume auto-merging.
+      if (typeof body.on !== 'boolean') return json(400, { ok: false, error: 'on must be true or false' }), true;
+      return answer(await actions.kill(str(body.project) || '*', body.on));
+    }
     if (path === '/api/tasks') return answer(await actions.createTask(str(body.project), str(body.title), str(body.body)));
     let m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)\/recheck$/.exec(path);
     if (m) return answer(await actions.recheck(m[1], Number(m[2])));

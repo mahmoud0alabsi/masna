@@ -133,6 +133,16 @@ describe('dashboard JSON API', () => {
     assert.equal((await post(anonTeamBase, '/api/projects/web/tier', { tier: 'low', on: true, force: false }, h)).status, 403);
   });
 
+  it('kill without a boolean on is 400 and changes nothing', async () => {
+    const { csrf } = await session(base);
+    const h = { origin: base, 'x-csrf-token': csrf };
+    await post(base, '/api/kill', { project: 'web', on: true }, h);
+    assert.equal((await post(base, '/api/kill', { project: 'web' }, h)).status, 400);
+    assert.equal((await post(base, '/api/kill', { project: 'web', on: 'false' }, h)).status, 400);
+    assert.equal((await service.enforce!.state.killed('web')).on, true);
+    await post(base, '/api/kill', { project: 'web', on: false }, h);
+  });
+
   it('a body over 128 KB is 413', async () => {
     const { csrf } = await session(base);
     const r = await post(base, '/api/tasks', { project: 'web', title: 'x', body: 'y'.repeat(200 * 1024) }, { origin: base, 'x-csrf-token': csrf });
