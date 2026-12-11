@@ -146,6 +146,9 @@ export interface SettingsView {
   project: string;
   repo: string;
   mode: ProjectConfig['mode'];
+  /** Names of the env vars holding this project's tokens (never their values). */
+  tokenEnv: string;
+  writeTokenEnv: string | null;
   health: ProjectHealthView;
   enforce: EnforceViewJson | null;
   graduation: ProjectReport | null;

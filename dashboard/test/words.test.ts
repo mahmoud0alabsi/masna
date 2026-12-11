@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { MergeWatch } from '@api/types.ts';
-import { headline, orderedReasons, outcomeText, plural, prUrl, VERDICT_LABELS, verdictSignal, watchSentence, WATCH_WORDS } from '../lib/words.ts';
+import { BROKE_STATUSES, enforceEventText, headline, orderedReasons, outcomeText, plural, prUrl, VERDICT_LABELS, verdictSignal, watchSentence, WATCH_WORDS } from '../lib/words.ts';
 
 const w = (p: Partial<MergeWatch>): MergeWatch =>
   ({ project: 'web', pr: 39, title: 't', mergeSha: 'm', beforeSha: 'b', mergedAt: '', auto: true, status: 'watching', check: null, runUrl: null, revertPr: null, revertSha: null, autoMerge: false, ...p }) as MergeWatch;
@@ -45,5 +45,13 @@ describe('words', () => {
       { kind: 'plain', text: 'ci green' },
       { kind: 'start', text: 'Starting point: low risk from docs' },
     ]);
+  });
+
+  it('word enforcement events like the old panel', () => {
+    assert.equal(enforceEventText('enforce.merged', { pr: 7, sha: 'abcdef123456', auto: true }), 'merged #7 at abcdef12 without a person');
+    assert.equal(enforceEventText('enforce.tier_on', { by: 'ana', tier: 'low', forced: true }), 'ana switched the low tier on before it graduated');
+    assert.equal(enforceEventText('enforce.group_checked', { prs: [1, 2], state: 'passed' }), 'merge group of #1, #2: passed');
+    assert.equal(enforceEventText('enforce.something_new', {}), 'enforce.something_new');
+    assert.ok(BROKE_STATUSES.includes('reverted') && !BROKE_STATUSES.includes('watching'));
   });
 });

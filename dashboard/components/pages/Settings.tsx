@@ -1,0 +1,324 @@
+'use client';
+
+import Link from 'next/link';
+import { useState } from 'react';
+import type { SettingsView } from '@api/types.ts';
+import { postAction } from '../../lib/api';
+import { ago } from '../../lib/format';
+import { BROKE_STATUSES, enforceEventText, plural, WATCH_WORDS } from '../../lib/words';
+import { ConfirmDialog } from '../ConfirmDialog';
+import { Graduation } from '../Graduation';
+import { useSession } from '../LiveProvider';
+import { State } from '../State';
+import { useApi } from '../useApi';
+import { useNow } from '../useNow';
+import { useRoute } from '../useRoute';
+
+const CARD = 'flex flex-col gap-3 rounded-lg border border-line bg-panel p-4';
+const H2 = 'text-sm font-semibold';
+const BTN = 'rounded-md border border-line px-3 py-1.5 text-sm hover:bg-raise disabled:opacity-50';
+const TIER_NAME = { low: 'Low risk', medium: 'Medium risk' } as const;
+const MODE_TEXT: Record<string, string> = {
+  observe: 'Observe: the gate decides in shadow and posts nothing.',
+  advisory: 'Advisory: the gate posts its verdict on each PR.',
+  enforce: 'Enforce: PRs in switched-on tiers merge without a person.',
+};
+const shortError = (m: string) => m.replace(/:\s*\{[\s\S]*$/, '').slice(0, 160);
+
+type EnforceSettings = { style?: string; identity?: string; tokenEnv?: string; mergeMethod?: string; ciChecks?: string[] };
+type Pending = { title: string; body: string; label: string; danger?: boolean; run: () => Promise<void> } | null;
+
+export function Settings() {
+  const route = useRoute();
+  const project = route?.kind === 'project' ? route.project : null;
+  const enc = project ? encodeURIComponent(project) : '';
+  const { session } = useSession();
+  const now = useNow(30_000);
+  const { data, error } = useApi<SettingsView>(project ? `/api/projects/${enc}/settings` : null, { project: project ?? undefined, jobs: true });
+  const [pending, setPending] = useState<Pending>(null);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (!route) return <State kind="loading" />;
+  if (error && !data) return <State kind="error" text={error} />;
+  if (!data) return <State kind="loading" text="Loading settings…" />;
+
+  const can = session?.can;
+  const send = async (path: string, body: object, okText: string) => {
+    if (!session) return;
+    setBusy(true);
+    const r = await postAction(path, body, session.csrf);
+    setBusy(false);
+    setNote({ ok: r.ok, text: r.ok ? okText : `${r.title ? `${r.title}: ` : ''}${r.error ?? 'The factory refused.'}` });
+  };
+  const tierSwitch = (tier: 'low' | 'medium', on: boolean, force = false) =>
+    setPending({
+      title: on ? `Let ${TIER_NAME[tier].toLowerCase()} PRs merge without a person?` : `Send ${TIER_NAME[tier].toLowerCase()} PRs back to a person?`,
+      body: on
+        ? force
+          ? 'This tier has not graduated. The ledger records that you switched it on early, and the first revert sends it back to a person.'
+          : 'PRs in this tier merge on their own once their checks pass. The first revert sends the tier back to a person.'
+        : 'Every PR in this tier needs a person again.',
+      label: on ? (force ? 'Switch on anyway' : 'Let it auto-merge') : 'Needs a person',
+      danger: on,
+      run: () => send(`/api/projects/${enc}/tier`, { tier, on, force }, on ? `${TIER_NAME[tier]} is switched on.` : `${TIER_NAME[tier]} needs a person again.`),
+    });
+
+  const e = data.enforce;
+  const s = (e?.settings ?? {}) as EnforceSettings;
+  const k = e?.killed;
+  const h = data.health;
+  const warnings: string[] = [];
+  if (h.poll && !h.poll.ok) warnings.push(`Could not read ${data.repo} from GitHub ${ago(h.poll.at, now)}: ${shortError(h.poll.error ?? '')}. Check that ${data.tokenEnv} holds a token with read access to this repo.`);
+  if (!h.readTokenSet) warnings.push(`${data.tokenEnv} is not set, so GitHub is read without a token: public repos only, 60 requests an hour.`);
+  if (h.writeTokenSet === false) warnings.push(`Advisory mode is on but ${data.writeTokenEnv ?? 'write_token_env'} is not set, so nothing is posted to PRs.`);
+  if (h.failedJobs) warnings.push(`${plural(h.failedJobs, 'job')} gave up after 5 tries. See the ledger’s job queue for the errors.`);
+  const reverts = data.reverts.filter((w) => BROKE_STATUSES.includes(w.status));
+
+  return (
+    <div className="mx-auto flex max-w-5xl flex-col gap-5">
+      <div>
+        <h1 className="text-lg font-semibold">Settings</h1>
+        <p className="text-sm text-dim">
+          {data.repo} · {MODE_TEXT[data.mode] ?? data.mode}
+        </p>
+      </div>
+
+      {warnings.length > 0 && (
+        <ul role="alert" className="flex flex-col gap-1 rounded-lg border border-coral/40 bg-coral/10 p-3 text-sm">
+          {warnings.map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+        </ul>
+      )}
+      {note && (
+        <p role="status" className={`text-sm ${note.ok ? 'text-dim' : 'text-coral'}`}>
+          {note.text}
+        </p>
+      )}
+
+      {!e ? (
+        <section aria-labelledby="enf-h" className={CARD}>
+          <h2 id="enf-h" className={H2}>
+            Enforcement
+          </h2>
+          <p className="text-sm">This project does not use enforce mode, so the factory merges nothing. The gate’s graduation report below shows how close each tier is.</p>
+          <p className="text-xs text-dim">To let graduated tiers merge on their own:</p>
+          <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 font-mono text-xs">factory project set {data.project} --mode enforce</pre>
+        </section>
+      ) : (
+        <section aria-labelledby="enf-h" className={CARD}>
+          <h2 id="enf-h" className={H2}>
+            Enforcement
+          </h2>
+          <p className="text-xs text-dim">
+            {[
+              s.style === 'reviews' ? 'Reviews style (GitHub auto-merge)' : 'Gate style (the factory merges)',
+              s.identity === 'app' ? 'signs in as a GitHub App' : `signs in with the token in ${s.tokenEnv ?? data.tokenEnv}`,
+              s.mergeMethod ? `${s.mergeMethod} merges` : null,
+              s.ciChecks?.length ? `CI that must pass: ${s.ciChecks.join(', ')}` : 'no CI listed',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+
+          {data.mode !== 'enforce' ? (
+            <p className="text-sm text-dim">This project is in {data.mode} mode, so the factory merges nothing. Tier switches take effect once it is in enforce mode.</p>
+          ) : k?.on ? (
+            <div className="flex flex-wrap items-center gap-3 rounded-md border border-coral/40 bg-coral/10 p-3 text-sm">
+              <p className="flex-1">
+                {k.scope === 'env'
+                  ? 'Auto-merging is stopped by FACTORY_KILL_SWITCH on the server. Every PR needs a person until it is unset.'
+                  : `Auto-merging is stopped for ${k.scope === 'global' ? 'every project' : data.project}${k.by ? ` by ${k.by}` : ''}${k.at ? ` ${ago(k.at, now)}` : ''}. Every PR needs a person.`}
+              </p>
+              {k.scope !== 'env' &&
+                (can?.killOff ? (
+                  <button type="button" disabled={busy} className={BTN} onClick={() => send('/api/kill', { project: k.scope === 'global' ? '*' : data.project, on: false }, 'Auto-merging resumed.')}>
+                    Resume auto-merging
+                  </button>
+                ) : (
+                  <span className="text-xs text-dim">Set FACTORY_DASHBOARD_PASSWORD to resume from the team dashboard, or run factory kill off.</span>
+                ))}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <p className="flex-1">
+                Auto-merging is on
+                {e.on.length === 0
+                  ? ', but no tier is switched on yet, so every PR needs a person.'
+                  : e.rulesError || e.problems?.length
+                    ? ` for ${e.on.join(' and ')} risk PRs, but nothing merges until the branch rules below are fixed.`
+                    : `: ${e.on.join(' and ')} risk PRs merge without a person when their checks pass.`}
+              </p>
+              {can?.killOn && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  className="rounded-md border border-coral px-3 py-1.5 text-sm text-coral hover:bg-coral/10"
+                  onClick={() =>
+                    setPending({
+                      title: `Stop auto-merging in ${data.project}?`,
+                      body: 'Every PR in this project then needs a person, until someone resumes it.',
+                      label: 'Stop auto-merging',
+                      danger: true,
+                      run: () => send('/api/kill', { project: data.project, on: true }, 'Auto-merging is stopped.'),
+                    })
+                  }
+                >
+                  Stop auto-merging
+                </button>
+              )}
+            </div>
+          )}
+
+          {e.rulesError ? (
+            <p role="alert" className="text-sm text-coral">
+              Could not read the branch rules: {shortError(e.rulesError)}. Nothing merges until they can be read.
+            </p>
+          ) : e.problems?.length ? (
+            <div role="alert" className="text-sm text-coral">
+              <p>The branch rules do not match the {s.style ?? 'gate'} style, so nothing merges:</p>
+              <ul className="list-disc pl-5">
+                {e.problems.map((x) => (
+                  <li key={x}>{x}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          <ul className="divide-y divide-line rounded-md border border-line">
+            {e.tiers
+              .filter((t) => t.tier === 'low' || t.tier === 'medium')
+              .map((t) => {
+                const tier = t.tier as 'low' | 'medium';
+                const on = e.on.includes(tier);
+                const policyHuman = e.policyAuto && e.policyAuto[tier] !== 'auto';
+                return (
+                  <li key={tier} className="grid gap-2 p-3 text-sm sm:grid-cols-[8rem_1fr_auto] sm:items-center">
+                    <span className="font-medium">{TIER_NAME[tier]}</span>
+                    <span className="flex flex-col gap-0.5">
+                      <span>
+                        {policyHuman
+                          ? `The repo policy keeps ${TIER_NAME[tier].toLowerCase()} with a person (auto_merge.${tier}: human).`
+                          : on
+                            ? k?.on
+                              ? 'Switched on, but paused while auto-merging is stopped.'
+                              : `${TIER_NAME[tier]} merges without a person.`
+                            : t.graduates
+                              ? 'Graduated. Still needs a person until you switch it on.'
+                              : `Needs a person. Not graduated: ${t.why}.`}
+                      </span>
+                      <span className="font-mono text-xs text-dim">
+                        {t.wouldAutoMerge} would auto-merge · {t.settled}/30 settled · {plural(t.objections, 'objection')} ({(t.objectionRate * 100).toFixed(1)}%) · {plural(t.reverts, 'revert')}
+                      </span>
+                    </span>
+                    {can?.tiers && !policyHuman && (
+                      <span className="flex flex-wrap gap-2 sm:justify-end">
+                        {on ? (
+                          <button type="button" disabled={busy} className={BTN} onClick={() => tierSwitch(tier, false)}>
+                            Needs a person
+                          </button>
+                        ) : (
+                          <>
+                            <button type="button" disabled={busy} className={BTN} onClick={() => tierSwitch(tier, true)}>
+                              Let it auto-merge
+                            </button>
+                            {!t.graduates && (
+                              <button type="button" disabled={busy} className={`${BTN} text-amber`} onClick={() => tierSwitch(tier, true, true)}>
+                                Force anyway (recorded)
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            <li className="grid gap-2 p-3 text-sm sm:grid-cols-[8rem_1fr]">
+              <span className="font-medium">High risk</span>
+              <span className="text-dim">High risk always needs a person.</span>
+            </li>
+          </ul>
+
+          {e.dropBacks.length > 0 && (
+            <div className="text-sm">
+              <h3 className="text-xs font-semibold">Dropped back</h3>
+              <ul className="list-disc pl-5">
+                {e.dropBacks.map((d) => (
+                  <li key={`${d.tier}-${d.at}`}>
+                    {ago(d.at, now)}: the {d.tier} tier, because {d.why} (
+                    <Link href={`/p/${enc}/prs/${d.pr}`} className="underline underline-offset-2">
+                      #{d.pr}
+                    </Link>
+                    ).
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {e.recent.length > 0 && (
+            <details className="text-sm">
+              <summary className="cursor-pointer text-xs font-semibold">Recent enforcement ({e.recent.length})</summary>
+              <ul className="mt-1 flex flex-col gap-0.5">
+                {e.recent.map((ev) => (
+                  <li key={ev.seq}>
+                    <span className="text-xs text-dim">{ago(ev.ts, now)}</span> {enforceEventText(ev.type, ev.payload)}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </section>
+      )}
+
+      {data.graduation && (
+        <section aria-labelledby="grad-h" className={CARD}>
+          <h2 id="grad-h" className={H2}>
+            Towards real auto-merge
+          </h2>
+          <Graduation tiers={data.graduation.tiers} missedAutomation={data.graduation.missedAutomation} />
+        </section>
+      )}
+
+      {reverts.length > 0 && (
+        <section aria-labelledby="rev-h" className={CARD}>
+          <h2 id="rev-h" className={H2}>
+            Recent reverts
+          </h2>
+          <ul className="flex flex-col divide-y divide-line text-sm">
+            {reverts.map((w) => (
+              <li key={`${w.pr}-${w.mergeSha}`} className="flex flex-wrap items-baseline gap-x-3 py-1.5">
+                <Link href={`/p/${enc}/prs/${w.pr}`} className="hover:underline">
+                  <span className="font-mono text-dim">#{w.pr}</span> {w.title}
+                </Link>
+                <span className="text-xs text-coral">{WATCH_WORDS[w.status]}</span>
+                {w.revertPr && (
+                  <Link href={`/p/${enc}/prs/${w.revertPr}`} className="text-xs underline underline-offset-2">
+                    revert #{w.revertPr}
+                  </Link>
+                )}
+                {w.check && <code className="font-mono text-xs text-dim">{w.check}</code>}
+                <span className="ml-auto text-xs text-dim">{ago(w.updatedAt, now)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <ConfirmDialog
+        open={pending !== null}
+        title={pending?.title ?? ''}
+        body={pending?.body ?? ''}
+        confirmLabel={pending?.label ?? 'Confirm'}
+        danger={pending?.danger}
+        onConfirm={async () => {
+          const p = pending;
+          setPending(null);
+          await p?.run();
+        }}
+        onCancel={() => setPending(null)}
+      />
+    </div>
+  );
+}

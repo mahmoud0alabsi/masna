@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ago, elapsed, signalLabel, usd } from '../lib/format.ts';
+import { ago, elapsed, signalLabel, usd, sourceLabel, spendText } from '../lib/format.ts';
 
 const at = (ms: number) => new Date(ms).toISOString();
 
@@ -26,5 +26,13 @@ describe('formatting', () => {
     assert.equal(usd(null), '—');
     assert.equal(usd(1.234), '$1.23');
     assert.equal(usd(0.004), '$0.004');
+  });
+
+  it('say spend in dollars and flag unpriced calls', () => {
+    assert.equal(spendText({ usd: 1.5, unknownTokens: 0, unknownCalls: 0, calls: 3 }), '$1.50');
+    assert.equal(spendText({ usd: 1.5, unknownTokens: 12000, unknownCalls: 1, calls: 3 }), '$1.50 + 12,000 tokens, price unknown');
+    assert.equal(spendText({ usd: 0, unknownTokens: 500, unknownCalls: 2, calls: 2 }), '500 tokens, price unknown');
+    assert.equal(sourceLabel('build'), 'Coding agent');
+    assert.equal(sourceLabel('other'), 'Other');
   });
 });

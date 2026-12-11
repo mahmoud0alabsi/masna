@@ -28,3 +28,18 @@ const LABELS: Record<Signal, string> = { running: 'Running', needs_person: 'Need
 export function signalLabel(s: Signal): string {
   return LABELS[s];
 }
+
+type SpendTotalLike = { usd: number; unknownTokens: number; unknownCalls: number; calls: number };
+
+/** Dollars, plus the tokens of calls with no known price (never guessed into dollars). */
+export function spendText(t: SpendTotalLike): string {
+  const unknown = t.unknownCalls ? `${t.unknownTokens.toLocaleString('en-US')} tokens, price unknown` : '';
+  if (!unknown) return usd(t.usd);
+  return t.calls > t.unknownCalls ? `${usd(t.usd)} + ${unknown}` : unknown;
+}
+
+const SOURCE_LABEL: Record<string, string> = { risk_check: 'risk check', plan: 'planning agent', build: 'coding agent', review: 'review agent', fix: 'fixing agent' };
+export function sourceLabel(s: string): string {
+  const l = SOURCE_LABEL[s] ?? s;
+  return l.charAt(0).toUpperCase() + l.slice(1);
+}

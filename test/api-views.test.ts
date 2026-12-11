@@ -8,7 +8,7 @@ import { RevertStore } from '../src/revert/store.ts';
 import { FactoryService } from '../src/service.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import type { TaskState } from '../src/tasks/types.ts';
-import { ledgerView, orchestration, prDetail, projectSummaries, signalOfWatch, taskDetail, type ApiDeps } from '../src/api/views.ts';
+import { ledgerView, orchestration, prDetail, projectSummaries, settingsView, signalOfWatch, taskDetail, type ApiDeps } from '../src/api/views.ts';
 import { pr as prFacts, file, project } from './helpers.ts';
 
 const NOW = Date.parse('2026-12-12T12:00:00Z');
@@ -142,6 +142,13 @@ describe('api views', () => {
     assert.equal(await prDetail(deps, 'web', 999), null);
     await decide(7, 'needs_human');
     assert.equal((await prDetail(deps, 'web', 7))!.history[0].prNumber, 7);
+  });
+
+  it('settingsView names the token env vars, never their values', async () => {
+    const v = (await settingsView(deps, 'web'))!;
+    assert.equal(typeof v.tokenEnv, 'string');
+    assert.ok(v.tokenEnv.length > 0);
+    assert.ok(!('token' in v));
   });
 
   it('taskDetail and ledgerView gather what the pages show', async () => {

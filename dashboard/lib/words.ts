@@ -100,3 +100,28 @@ export function orderedReasons(d: { reasons: string[] }): ReasonLine[] {
       return { kind: 'plain', text: r };
     });
 }
+
+type WatchStatusKey = keyof typeof WATCH_WORDS;
+/** Merges that broke, or may have broken, the default branch. */
+export const BROKE_STATUSES: WatchStatusKey[] = ['rerun_requested', 'reverting', 'revert_open', 'reverted', 'reported', 'unconfirmed'];
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const ENFORCE_TEXT: Record<string, (p: any) => string> = {
+  'enforce.merged': (p) => `merged #${p.pr} at ${String(p.sha).slice(0, 8)}${p.auto ? ' without a person' : ''}`,
+  'enforce.merge_refused': (p) => `GitHub refused to merge #${p.pr}: ${p.message ?? ''}`,
+  'enforce.enqueued': (p) => `queued #${p.pr} in the merge queue`,
+  'enforce.auto_merge_enabled': (p) => `turned on GitHub auto-merge for #${p.pr}`,
+  'enforce.disarmed': (p) => `took #${p.pr} out of auto-merge: ${p.why ?? ''}`,
+  'enforce.branch_updated': (p) => `updated the branch of #${p.pr}`,
+  'enforce.tier_on': (p) => `${p.by} switched the ${p.tier} tier on${p.forced ? ' before it graduated' : ''}`,
+  'enforce.tier_off': (p) => `${p.by} sent the ${p.tier} tier back to a person`,
+  'enforce.kill_on': (p) => `${p.by} stopped auto-merging`,
+  'enforce.kill_off': (p) => `${p.by} resumed auto-merging`,
+  'enforce.drop_back': (p) => `the ${p.tier} tier dropped back: ${p.why}`,
+  'enforce.group_checked': (p) => `merge group of ${(p.prs ?? []).map((n: number) => `#${n}`).join(', ')}: ${p.state}`,
+};
+
+export function enforceEventText(type: string, payload: unknown): string {
+  const f = ENFORCE_TEXT[type];
+  return f ? f(payload ?? {}) : type;
+}

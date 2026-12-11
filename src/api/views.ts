@@ -329,6 +329,8 @@ export async function settingsView(d: ApiDeps, project: string): Promise<Setting
     project: p.id,
     repo: p.repo,
     mode: p.mode,
+    tokenEnv: p.tokenEnv,
+    writeTokenEnv: p.writeTokenEnv ?? null,
     health: await healthOf(d, p),
     enforce: enforced ? enforceJson(await enforceViewOf(d.service, p)) : null,
     graduation: d.service.enforce ? await graduationReport(d.service.ledger, d.service.enforce.state, p.id) : null,
