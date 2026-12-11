@@ -50,6 +50,18 @@ describe('dashboard: enforcement', () => {
     fetch(url, { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: origin }, body: new URLSearchParams(form).toString() });
   const st = () => service.enforce!.state;
 
+  it('the PR page shows what happened after the merge, and the project lists recent reverts', async () => {
+    await service.reverts!.store.start({ project: 'web', pr: 3, title: 'PR 3', mergeSha: 'm'.repeat(40), beforeSha: 'b'.repeat(40), mergedAt: new Date().toISOString(), auto: true });
+    await service.reverts!.store.update('web', 3, { status: 'revert_open', check: '<i>test</i>', revertPr: 40, autoMerge: true });
+    const html = await page(`${base}/projects/web/prs/3`);
+    assert.match(html, /After the merge/);
+    assert.match(html, /&lt;i&gt;test&lt;\/i&gt;/);
+    assert.match(html, /pull\/40/);
+    const proj = await page(`${base}/projects/web`);
+    assert.match(proj, /Recent reverts/);
+    assert.match(proj, /\/projects\/web\/prs\/3/);
+  });
+
   it('project page shows style, identity, kill state and each tier with its control', async () => {
     const html = await page(`${base}/projects/web`);
     assert.match(html, /<h2 id="enf-h">Enforcement<\/h2>/);

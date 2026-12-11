@@ -67,6 +67,11 @@ describe('factory doctor: enforce', () => {
     assert.deepEqual(r.warn, []);
     assert.ok(r.ok.some((l) => /signed in as software-factory\[bot\]/.test(l)));
   });
+  it('a missing actions: write permission is a warning: failures are then confirmed by the next commit', () => {
+    assert.match(enforceDoctor(p, env, probe({ actionsWrite: false })).warn.join(), /actions: write/);
+    assert.deepEqual(enforceDoctor(p, env, probe({ actionsWrite: null })).warn, [], 'unknown (token identity): no warning');
+    assert.deepEqual(enforceDoctor(project('web', { mode: 'enforce', enforce: { ciChecks: ['test'], revert: 'off' } }), env, probe({ actionsWrite: false })).warn, []);
+  });
   it('missing env vars are fix lines', () => {
     assert.match(enforceDoctor(p, {}, probe()).fix.join(), /FACTORY_APP_ID, FACTORY_APP_PRIVATE_KEY/);
   });

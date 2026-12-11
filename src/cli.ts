@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // factory: command-line entry point for the software factory.
 
+import { formatReverts } from './revert/render.ts';
+import { RevertStore } from './revert/store.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -75,6 +77,7 @@ Run:
   factory sync <project>                 Record what actually happened to judged PRs
   factory report [<project>]             Calibration report and graduation check
   factory cost [<project>] [--month YYYY-MM]  Model spend this month (or that month), per project, kind and task
+  factory reverts [<project>]            Merges watched after landing: clean, re-run, reverted or reported
   factory ledger verify                  Check the event log hash chain
 
 Tasks (phase 2: a person approves each plan before code is written):
@@ -529,6 +532,17 @@ async function main(): Promise<void> {
       return;
     }
 
+    case 'reverts': {
+      if (sub) getProject(cfg, sub);
+      const ledger = await openLedger(cfg.home);
+      try {
+        console.log(formatReverts(await new RevertStore(ledger.db).recent(sub, 50)));
+      } finally {
+        await ledger.close();
+      }
+      return;
+    }
+
     case 'cost': {
       let c: ReturnType<typeof parseCostCommand>;
       try {
@@ -566,6 +580,7 @@ async function probeEnforce(p: ProjectConfig): Promise<EnforceProbe> {
   try {
     probe.login = await client.login();
     probe.appId = await client.appId();
+    probe.actionsWrite = await client.actionsWrite().catch(() => null);
   } catch (e) {
     probe.login = e as Error;
   }

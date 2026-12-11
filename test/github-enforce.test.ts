@@ -215,6 +215,16 @@ describe('client: tokens and paging', () => {
     assert.equal(calls.filter((c) => c.path === '/app/installations/55/access_tokens').length, 1);
   });
 
+  it('actionsWrite reads the App installation permissions; a token cannot tell', async () => {
+    const p = project('web', { enforce: {} });
+    const withActions = fakeFetch({ ...appRoutes, 'GET /repos/acme/web/installation': [200, { id: 55, permissions: { actions: 'write', checks: 'write' } }] }, []);
+    assert.equal(await enforceClientFor(p, appEnv, withActions).actionsWrite(), true);
+    const without = fakeFetch({ ...appRoutes, 'GET /repos/acme/web/installation': [200, { id: 55, permissions: { checks: 'write' } }] }, []);
+    assert.equal(await enforceClientFor(p, appEnv, without).actionsWrite(), false);
+    const tp = project('web', { enforce: { identity: 'token', tokenEnv: 'T' } });
+    assert.equal(await enforceClientFor(tp, { T: 'x' }, fakeFetch({}, [])).actionsWrite(), null);
+  });
+
   it('reads every page of reviews', async () => {
     const page = (n: number, from: number) => Array.from({ length: n }, (_, i) => ({ user: { login: `u${from + i}`, type: 'User' }, state: 'COMMENTED', commit_id: 'abc', submitted_at: '1' }));
     const f = fakeFetch({

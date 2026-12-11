@@ -18,6 +18,8 @@ projects:
       ci_checks:                         # CI that must pass; a listed check that has not reported yet counts as pending
         - test
         - lint
+      # revert: auto                     # after a merge breaks CI on the default branch: auto | ask | off
+      # revert_watch_hours: 24           # how long after a merge the factory keeps watching
 
 # Model prices for the spend view, in USD per million tokens. Optional: Anthropic list prices for the
 # factory's default models ship built in; entries here add models or override those.

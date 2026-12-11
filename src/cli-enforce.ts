@@ -99,6 +99,8 @@ export interface EnforceProbe {
   seenChecks: string[];
   /** Check names seen on merge-group commits, or null when there is no merge queue or no group yet. */
   groupChecks: string[] | null;
+  /** Whether the App may re-run Actions workflows; null when unknown. */
+  actionsWrite?: boolean | null;
 }
 
 export function enforceDoctor(p: ProjectConfig, env: Record<string, string | undefined>, probe: EnforceProbe): { ok: string[]; fix: string[]; warn: string[] } {
@@ -130,6 +132,9 @@ export function enforceDoctor(p: ProjectConfig, env: Record<string, string | und
   if (!s.ciChecks.length) {
     const today = rules.requiredChecks.map((c) => c.context).filter((c) => c !== GATE_CHECK);
     fix.push(`list the CI that must pass: factory project set ${p.id} ${today.length ? today.map((c) => `--ci-check ${c}`).join(' ') : '--ci-check NAME'}`);
+  }
+  if (s.revert !== 'off' && probe.actionsWrite === false) {
+    warn.push('the GitHub App lacks "actions: write": after a merge breaks CI, the factory cannot re-run the failed job to rule out a flaky test and waits for the next commit instead. Grant it in the App settings.');
   }
   for (const c of s.ciChecks) {
     if (!probe.seenChecks.includes(c)) warn.push(`CI check "${c}" was not seen on recent PRs; check the name (PRs wait for it until it reports)`);

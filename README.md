@@ -294,6 +294,30 @@ reading all the code. The same section shows on the task's dashboard page.
 
 Proof never changes the gate's verdict.
 
+## Post-merge watch
+
+A PR can pass every check and still break the default branch: two PRs that each pass alone, a flaky
+test, or CI that only runs after the merge. For every PR the factory judged, in a project whose enforce
+identity is set up, it watches the CI you listed (`ci_checks`) on the merge commit for
+`revert_watch_hours` (24 by default).
+
+- **Blame.** A check counts against the PR only if it passed just before the merge and fails on the
+  merge commit. If there was no result before the merge, the factory says so and does not act.
+- **Confirm.** It re-runs the failed GitHub Actions job once (the App needs `actions: write`; `factory
+  doctor` warns when it lacks it). A pass on the re-run is logged as flaky. For other CI, the next
+  commit on the default branch confirms or clears it.
+- **Fixed forward.** Before acting, it checks the default branch again; if the check passes there now,
+  it does nothing.
+- **Act.** The tier that merged the PR goes back to needing a person. The factory opens a revert PR,
+  asks the PR's author and merger to review it, and comments on the original PR (and its Linear issue).
+  If the factory merged the PR on its own (`revert: auto`), it also merges the revert on its own once
+  the revert's CI passes; otherwise, or if that CI has not passed within 2 hours, a person merges it.
+  A merge-queue group of several PRs, or a revert that conflicts with later changes, is only reported.
+
+`revert: ask` always hands the revert to people; `revert: off` turns the watch off. In `observe` mode the
+factory only records what it would have done. `factory reverts [<project>]` lists recent watches, and the
+dashboard shows them on each PR page ("After the merge") and project page ("Recent reverts").
+
 ## Safety properties (tested)
 
 - `observe` writes nothing to GitHub; `advisory` only comments or posts a neutral check; only
@@ -304,7 +328,7 @@ Proof never changes the gate's verdict.
 - Each decision is keyed by (project, PR, head SHA, policy hash); a new push or policy re-judges.
 - Event log is SHA-256 hash-chained; `factory ledger verify` detects edits.
 
-`npm test` runs 418 tests (plus a Docker test that runs when Docker is up); `npm run typecheck` type-checks.
+`npm test` runs 475 tests (plus a Docker test that runs when Docker is up); `npm run typecheck` type-checks.
 
 ## Roadmap
 
@@ -314,4 +338,4 @@ Proof never changes the gate's verdict.
 | 1 ✅ | Individual + team deployments; SQLite or shared Postgres; webhook + poller + durable job queue; `advisory` mode (PR comment or neutral check run); dashboard |
 | 2 (built, live trial pending) | Factory pipeline: tasks from the dashboard or Linear → approved plan → Claude Code / Codex in Docker → review → capped fix loop → PR |
 | 3 ✅ (live trial pending) | `enforce` for graduated tiers: required check, gate or reviews style, GitHub App or token, merge-queue group checks, kill switch, drop-back |
-| 4 | Cost tracking ✅; next: proof-of-work artifacts, post-merge watch + auto-revert, more git hosts |
+| 4 ✅ | Cost tracking, proof of work, post-merge watch + auto-revert. GitHub is the only git host for now (more hosts are not planned) |

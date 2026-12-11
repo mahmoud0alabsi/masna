@@ -47,6 +47,11 @@ export class AppTokens {
     return t.token;
   }
 
+  /** The permissions the App's installation on this repo was granted (e.g. { actions: 'write' }). */
+  async permissions(repo: string): Promise<Record<string, string>> {
+    return (await this.asApp('GET', `/repos/${repo}/installation`)).permissions ?? {};
+  }
+
   async slug(): Promise<string> {
     return (this.slugCache ??= (await this.asApp('GET', '/app')).slug);
   }

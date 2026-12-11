@@ -50,6 +50,8 @@ export interface EnforceClient {
   closePullRequest(pr: number): Promise<void>;
   login(): Promise<string>;
   appId(): Promise<number | null>;
+  /** Whether the identity may re-run Actions workflows: true/false for an App, null when it cannot be told (a token). */
+  actionsWrite(): Promise<boolean | null>;
   postCheck(sha: string, r: CheckResult, detailsUrl?: string): Promise<string>;
   checkRuns(sha: string): Promise<CheckRunInfo[]>;
   statuses(sha: string): Promise<StatusInfo[]>;
@@ -78,7 +80,7 @@ export interface EnforceClient {
 class GitHubEnforceClient implements EnforceClient {
   private writers = new Map<string, boolean>();
   readonly identity: EnforceIdentity;
-  private o: { apiUrl: string; repo: string; fetch: FetchFn; token: () => Promise<string>; appIdValue: number | null; slug?: () => Promise<string> };
+  private o: { apiUrl: string; repo: string; fetch: FetchFn; token: () => Promise<string>; appIdValue: number | null; slug?: () => Promise<string>; permissions?: () => Promise<Record<string, string>> };
 
   constructor(identity: EnforceIdentity, o: GitHubEnforceClient['o']) {
     this.identity = identity;
@@ -132,6 +134,11 @@ class GitHubEnforceClient implements EnforceClient {
 
   async appId(): Promise<number | null> {
     return this.o.appIdValue;
+  }
+
+  async actionsWrite(): Promise<boolean | null> {
+    if (!this.o.permissions) return null;
+    return (await this.o.permissions()).actions === 'write';
   }
 
   async postCheck(sha: string, r: CheckResult, detailsUrl?: string): Promise<string> {
@@ -377,7 +384,7 @@ export function enforceClientFor(p: ProjectConfig, env: Record<string, string | 
     const key = `${apiUrl}|${appId}|${crypto.createHash('sha256').update(pem).digest('hex')}`;
     const tokens = byFetch.get(key) ?? new AppTokens({ apiUrl, appId, pem, fetch: fetchFn });
     byFetch.set(key, tokens);
-    return new GitHubEnforceClient('app', { apiUrl, repo: p.repo, fetch: fetchFn, token: () => tokens.token(p.repo), appIdValue: Number(appId), slug: () => tokens.slug() });
+    return new GitHubEnforceClient('app', { apiUrl, repo: p.repo, fetch: fetchFn, token: () => tokens.token(p.repo), appIdValue: Number(appId), slug: () => tokens.slug(), permissions: () => tokens.permissions(p.repo) });
   }
   const token = need(s.tokenEnv ?? 'token_env');
   return new GitHubEnforceClient('token', { apiUrl, repo: p.repo, fetch: fetchFn, token: async () => token, appIdValue: null });

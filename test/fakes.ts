@@ -124,6 +124,8 @@ export class FakeEnforceClient implements EnforceClient {
 
   async login() { return 'software-factory[bot]'; }
   async appId() { return 42; }
+  actions: boolean | null = true;
+  async actionsWrite() { return this.actions; }
   async postCheck(sha: string, result: CheckResult) { this.posted.push({ sha, result }); return String(this.posted.length); }
   async checkRuns(sha: string) { return this.runs.get(sha) ?? []; }
   async statuses(sha: string) { return this.stats.get(sha) ?? []; }

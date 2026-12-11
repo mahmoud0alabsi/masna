@@ -6,6 +6,7 @@
 //    password, sessions are signed cookies (HttpOnly, SameSite=Strict).
 //  - Every state-changing request is a POST with a CSRF token and a same-origin check.
 
+import { recentRevertsSection, watchSection } from './revert/render.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -315,7 +316,7 @@ export function createServer(opts: ServerOptions): http.Server {
           ? url.searchParams.get('filter')!
           : 'open';
         const enforceHtml = service.enforce && (p.mode === 'enforce' || p.enforce) ? enforcePanel(ctx, await enforceViewOf(p)) : undefined;
-        return send(200, projectPage(ctx, { p, decisions, outcomes, report: buildReport(p.id, decisions, outcomes), filter, health: await healthOf(p), enforceHtml, costHtml: costProject(await spend.summary(currentMonth(), p.id)) }));
+        return send(200, projectPage(ctx, { p, decisions, outcomes, report: buildReport(p.id, decisions, outcomes), filter, health: await healthOf(p), enforceHtml, costHtml: costProject(await spend.summary(currentMonth(), p.id)), revertsHtml: service.reverts ? recentRevertsSection(await service.reverts.store.recent(p.id, 10), p.id) : undefined }));
       }
       m = /^\/projects\/([^/]+)\/prs\/(\d+)$/.exec(path);
       if (m) {
@@ -327,7 +328,8 @@ export function createServer(opts: ServerOptions): http.Server {
         const outcome = (await ledger.outcomes(p.id)).get(`${p.id}#${n}`);
         const report = await ledger.getReport(p.id, n, p.advisoryChannel);
         const inFlight = (await ledger.recentJobs(500)).some((j) => j.project === p.id && j.prNumber === n && (j.status === 'queued' || j.status === 'running'));
-        return send(200, prPage(ctx, { p, history, files: facts?.files ?? [], outcome, report, inFlight }));
+        const afterHtml = service.reverts ? watchSection(await service.reverts.store.get(p.id, n), p.repo) : undefined;
+        return send(200, prPage(ctx, { p, history, files: facts?.files ?? [], outcome, report, inFlight, afterHtml }));
       }
       if (path === '/tasks' || /^\/projects\/[^/]+\/tasks$/.test(path)) {
         const piped = service.cfg.projects.filter((p) => p.pipeline);

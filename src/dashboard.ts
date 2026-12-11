@@ -250,7 +250,7 @@ export function overviewPage(
 
 export function projectPage(
   ctx: PageCtx,
-  data: { p: ProjectConfig; decisions: StoredDecision[]; outcomes: Map<string, Outcome>; report: ProjectReport; filter: string; health: ProjectHealth; enforceHtml?: string; costHtml?: string },
+  data: { p: ProjectConfig; decisions: StoredDecision[]; outcomes: Map<string, Outcome>; report: ProjectReport; filter: string; health: ProjectHealth; enforceHtml?: string; costHtml?: string; revertsHtml?: string },
 ): string {
   const { p, outcomes, report, health } = data;
   const open = data.decisions.filter((d) => isOpen(outcomes.get(`${p.id}#${d.prNumber}`)));
@@ -284,6 +284,7 @@ export function projectPage(
         .map(([k, label]) => `<a href="?filter=${k}"${data.filter === k ? ' aria-current="true"' : ''}>${label} <span class="n">${count(k)}</span></a>`)
         .join('')}</nav></div>${table}</section>
     ${data.enforceHtml ?? ''}
+    ${data.revertsHtml ?? ''}
     ${data.costHtml ?? ''}
     <section aria-labelledby="grad-h"><h2 id="grad-h">Towards real auto-merge</h2>
       <p class="dim">The gate only decides in shadow until a tier has 30 settled PRs it would have merged, with no reverts and at most 1.5% of them drawing a change request. ${
@@ -296,7 +297,7 @@ export function projectPage(
 
 export function prPage(
   ctx: PageCtx,
-  data: { p: ProjectConfig; history: StoredDecision[]; files: ChangedFile[]; outcome?: Outcome; report: Report | null; inFlight: boolean },
+  data: { p: ProjectConfig; history: StoredDecision[]; files: ChangedFile[]; outcome?: Outcome; report: Report | null; inFlight: boolean; afterHtml?: string },
 ): string {
   const { p, history } = data;
   const d = history[0];
@@ -338,6 +339,7 @@ export function prPage(
       <section aria-labelledby="out-h"><h2 id="out-h">What happened</h2><p>${outcomeText(data.outcome, true)}</p><p class="dim">${posted}</p></section>
       <section aria-labelledby="ai-h"><h2 id="ai-h">AI classifier</h2>${llm}</section>
     </div>
+    ${data.afterHtml ?? ''}
     <section aria-labelledby="files-h"><h2 id="files-h">Changed files <span class="dim">${data.files.length}</span></h2><table class="files"><tbody>${files}</tbody></table></section>
     <section aria-labelledby="hist-h"><h2 id="hist-h">Decisions for this PR</h2><p class="dim">A new decision is recorded when the commit or the policy changes.</p>
       <table class="hist"><thead><tr><th scope="col">Commit / policy</th><th scope="col">Verdict</th><th scope="col">Tier</th><th scope="col">Decided</th></tr></thead><tbody>${hist}</tbody></table></section>`;

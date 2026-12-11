@@ -16,6 +16,7 @@ describe('setup docs', () => {
       administration: 'read',
       members: 'read',
       metadata: 'read',
+      actions: 'write',
     });
     for (const e of ['pull_request', 'pull_request_review', 'check_run', 'check_suite', 'status', 'push', 'merge_group']) assert.ok(m.default_events.includes(e), e);
     assert.equal(m.public, false);
@@ -34,6 +35,14 @@ describe('setup docs', () => {
     const enforce = parse(text).projects[0].enforce;
     assert.deepEqual(Object.keys(enforce).sort(), ['app_id_env', 'app_key_env', 'ci_checks', 'identity', 'merge_method', 'style']);
     assert.doesNotMatch(text, /gh[ps]_[A-Za-z0-9]{20,}|-----BEGIN/);
+  });
+
+  it('the README explains the post-merge watch and its settings', () => {
+    const readme = read('README.md');
+    assert.match(readme, /## Post-merge watch/);
+    assert.match(readme, /revert_watch_hours/);
+    assert.match(readme, /factory reverts/);
+    assert.doesNotMatch(readme, /next: proof of work/i);
   });
 
   it('the README no longer says enforce is unavailable', () => {
