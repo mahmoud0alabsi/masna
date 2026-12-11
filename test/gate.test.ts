@@ -118,6 +118,13 @@ describe('LLM classifier can only raise risk', () => {
     assert.equal(gateSpend(await gate([file('docs/a.md')], {})), null, 'no risk check');
   });
 
+  it('a paid answer with no usable tier still reports its tokens (refusal, max_tokens)', async () => {
+    const refused = (async () => Response.json({ model: 'claude-sonnet-5-5', stop_reason: 'refusal', usage: { input_tokens: 5000, output_tokens: 20 }, content: [] })) as unknown as typeof fetch;
+    const d = await gate([file('docs/a.md')], {}, { text: withLlm, classifier: new AnthropicClassifier({ apiKey: 'k', fetchFn: refused }) });
+    assert.equal(d.finalTier, 'high', 'still fails closed');
+    assert.equal(gateSpend(d)?.inputTokens, 5000);
+  });
+
   it('Anthropic classifier fails closed on API errors', async () => {
     const failing = (async () => new Response('boom', { status: 500 })) as typeof fetch;
     const c = new AnthropicClassifier({ apiKey: 'k', fetchFn: failing });

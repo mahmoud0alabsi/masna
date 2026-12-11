@@ -279,7 +279,7 @@ spend; nothing is ever limited or skipped because of cost.
 - Each decision is keyed by (project, PR, head SHA, policy hash); a new push or policy re-judges.
 - Event log is SHA-256 hash-chained; `factory ledger verify` detects edits.
 
-`npm test` runs 343 tests (plus a Docker test that runs when Docker is up); `npm run typecheck` type-checks.
+`npm test` runs 348 tests (plus a Docker test that runs when Docker is up); `npm run typecheck` type-checks.
 
 ## Roadmap
 

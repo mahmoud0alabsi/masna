@@ -312,7 +312,7 @@ async function main(): Promise<void> {
           try {
             const d = await runGate({ project, host, prNumber: n, loaded, classifier });
             const spent = gateSpend(d);
-            if (spent) await new SpendStore(ledger.db).record(spent, pricesOf(cfg));
+            if (spent) await new SpendStore(ledger.db).tryRecord(spent, pricesOf(cfg));
             const recorded = await ledger.recordDecision(d);
             out.push(d);
             if (!values.json) printDecision(d, recorded);

@@ -180,6 +180,21 @@ describe('factory service: spend', () => {
   });
 });
 
+describe('factory service: spend failures', () => {
+  it('a spend write that fails never stops the decision', async () => {
+    const ledger = await memLedger();
+    const host = new FakeHost();
+    host.files.set('main:.factory/policy.yml', examplePolicyText.replace('enabled: false', 'enabled: true'));
+    host.prs.set(7, pr([file('docs/a.md')], { number: 7 }));
+    const classifier = { classify: async () => ({ tier: 'low' as const, summary: '', concerns: [], model: 'claude-sonnet-5-5', inputTokens: 10, outputTokens: 1 }) };
+    const p = project('web');
+    const service = new FactoryService({ home: '/tmp', deployment: 'individual', projects: [p] }, ledger, { hostFor: () => host, classifier: () => classifier, log: () => {} });
+    await ledger.db.query('DROP TABLE spend');
+    await service.judge(p, 7);
+    assert.equal((await ledger.latestDecisions('web')).length, 1);
+  });
+});
+
 describe('factory service', () => {
   it('judges, records, posts advisory output, and rechecks when CI is pending', async () => {
     const ledger = await memLedger();

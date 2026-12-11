@@ -49,6 +49,8 @@ export const realExec: Exec = (cmd, args, opts = {}) =>
       if (timer) clearTimeout(timer);
       resolve({ code: code ?? 137, stdout, stderr, timedOut });
     });
+    // A process may exit without reading its input; that EPIPE is not an error of ours (its exit code says what happened).
+    child.stdin.on('error', () => {});
     child.stdin.end(opts.input ?? '');
   });
 

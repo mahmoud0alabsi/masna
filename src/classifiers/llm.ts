@@ -50,6 +50,8 @@ export class AnthropicClassifier implements Classifier {
   }
 
   async classify({ facts, diff, diffTruncated, deterministicTier }: Parameters<Classifier['classify']>[0]): Promise<LlmClassification> {
+    // Tokens of a paid response, kept even when its answer is unusable (refusal, max_tokens).
+    let tokens: { inputTokens?: number; outputTokens?: number } = {};
     const user = [
       `Repository: ${facts.repo}`,
       `Deterministic policy tier (for context only): ${deterministicTier}`,
@@ -84,6 +86,10 @@ export class AnthropicClassifier implements Classifier {
       });
       if (!res.ok) throw new Error(`Anthropic API ${res.status}: ${(await res.text()).slice(0, 200)}`);
       const body: any = await res.json();
+      tokens = {
+        ...(typeof body.usage?.input_tokens === 'number' ? { inputTokens: body.usage.input_tokens } : {}),
+        ...(typeof body.usage?.output_tokens === 'number' ? { outputTokens: body.usage.output_tokens } : {}),
+      };
       const block = (body.content ?? []).find((b: any) => b.type === 'tool_use');
       const out = block?.input ?? {};
       if (!isTier(out.tier)) throw new Error('classifier returned no valid tier');
@@ -92,12 +98,11 @@ export class AnthropicClassifier implements Classifier {
         summary: String(out.summary ?? ''),
         concerns: Array.isArray(out.concerns) ? out.concerns.map(String) : [],
         model: body.model ?? this.model,
-        ...(typeof body.usage?.input_tokens === 'number' ? { inputTokens: body.usage.input_tokens } : {}),
-        ...(typeof body.usage?.output_tokens === 'number' ? { outputTokens: body.usage.output_tokens } : {}),
+        ...tokens,
       };
     } catch (e) {
       // Fail closed: an unavailable classifier means the change needs a human.
-      return { tier: 'high', summary: '', concerns: [], model: this.model, error: (e as Error).message };
+      return { tier: 'high', summary: '', concerns: [], model: this.model, error: (e as Error).message, ...tokens };
     }
   }
 }

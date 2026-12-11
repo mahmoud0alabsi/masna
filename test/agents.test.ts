@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ClaudeCodeRunner, CodexRunner, Sandbox, type Exec, type ExecOpts } from '../src/agents/runner.ts';
+import { ClaudeCodeRunner, CodexRunner, realExec, Sandbox, type Exec, type ExecOpts } from '../src/agents/runner.ts';
 import { gitUrl, Workspace } from '../src/git/workspace.ts';
 
 type Call = { cmd: string; args: string[]; opts: ExecOpts };
@@ -13,6 +13,13 @@ function fakeExec(calls: Call[], reply: (c: Call) => { code?: number; stdout?: s
     return { code: r.code ?? 0, stdout: r.stdout ?? '', stderr: r.stderr ?? '', timedOut: r.timedOut ?? false };
   };
 }
+
+describe('realExec', () => {
+  it('a process that exits without reading its input returns, it does not throw EPIPE', async () => {
+    const r = await realExec('sh', ['-c', 'exit 3'], { input: 'x'.repeat(4 * 1024 * 1024) });
+    assert.equal(r.code, 3);
+  });
+});
 
 describe('sandbox', () => {
   it('passes credentials by name only and can cut the network', async () => {

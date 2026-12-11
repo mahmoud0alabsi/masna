@@ -155,12 +155,17 @@ export class TaskStore {
     // Spend: failed runs cost money too. Codex reports no model, so its tokens stay unpriced.
     const u = r.usage;
     if (u && (u.costUsd !== undefined || u.inputTokens !== undefined || u.outputTokens !== undefined)) {
-      const run = (await this.db.query<any>('SELECT r.task_id, r.role, r.runner, t.project FROM agent_runs r JOIN tasks t ON t.id = r.task_id WHERE r.id = $1', [id]))[0];
-      if (run) {
-        await new SpendStore(this.db).record({
-          project: run.project, taskId: Number(run.task_id), source: run.role, runner: run.runner, runId: id,
-          inputTokens: u.inputTokens ?? null, outputTokens: u.outputTokens ?? null, costUsd: u.costUsd ?? null,
-        });
+      // Never let bookkeeping fail the run (that would re-run a paid agent); backfill repairs a miss.
+      try {
+        const run = (await this.db.query<any>('SELECT r.task_id, r.role, r.runner, t.project FROM agent_runs r JOIN tasks t ON t.id = r.task_id WHERE r.id = $1', [id]))[0];
+        if (run) {
+          await new SpendStore(this.db).record({
+            project: run.project, taskId: Number(run.task_id), source: run.role, runner: run.runner, runId: id,
+            inputTokens: u.inputTokens ?? null, outputTokens: u.outputTokens ?? null, costUsd: u.costUsd ?? null,
+          });
+        }
+      } catch (e) {
+        console.error(`spend: could not record agent run ${id}: ${(e as Error).message}`);
       }
     }
   }

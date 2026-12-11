@@ -121,7 +121,7 @@ export class FactoryService {
     const d = await runGate({ project, host, prNumber: pr, loaded, classifier });
     // The risk check was paid for even when this head was already decided.
     const spent = gateSpend(d);
-    if (spent) await new SpendStore(this.ledger.db).record(spent, pricesOf(this.cfg));
+    if (spent) await new SpendStore(this.ledger.db).tryRecord(spent, pricesOf(this.cfg), this.deps.log);
     const recorded = await this.ledger.recordDecision(d);
     this.note(project.id, pr, `${recorded ? 'judged' : 'unchanged'}: ${d.verdict} (${d.finalTier}) @ ${d.headSha.slice(0, 8)}`);
 

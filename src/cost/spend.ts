@@ -113,6 +113,15 @@ export class SpendStore {
     this.db = db;
   }
 
+  /** Records spend without ever throwing: bookkeeping must never stop or repeat paid work. */
+  async tryRecord(row: SpendRow, prices: Record<string, Price> = DEFAULT_PRICES, log: (m: string) => void = console.error): Promise<void> {
+    try {
+      await this.record(row, prices);
+    } catch (e) {
+      log(`spend: could not record ${row.source} for ${row.project}: ${(e as Error).message}`);
+    }
+  }
+
   async record(row: SpendRow, prices: Record<string, Price> = DEFAULT_PRICES): Promise<void> {
     const { usd, priced } = priceRow(row, prices);
     await this.db.query(

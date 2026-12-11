@@ -60,6 +60,15 @@ for (const [name, open] of BACKENDS) {
       assert.equal(await new SpendStore(store.ledger.db).backfill(), 0, 'already recorded');
     });
 
+    it('a spend write that fails never fails the run', async () => {
+      const { store } = await setup();
+      const t = await store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
+      const id = await store.startRun({ taskId: t.id, role: 'build', runner: 'claude-code', startedAt: new Date().toISOString() });
+      await store.ledger.db.query('DROP TABLE spend');
+      await store.finishRun(id, { exitCode: 0, ok: true, summary: 'built', usage: { costUsd: 1 }, transcriptPath: null });
+      assert.equal((await store.runs(t.id))[0].ok, true);
+    });
+
     it('records agent runs and cursors', async () => {
       const { store } = await setup();
       const t = await store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
