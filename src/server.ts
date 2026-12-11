@@ -14,17 +14,16 @@ import nodePath from 'node:path';
 import type { ServeSettings } from './config.ts';
 import { activityPage, loginPage, messagePage, overviewPage, prPage, projectPage, type PageCtx, type ProjectHealth } from './dashboard.ts';
 import { newTaskPage, taskPage, tasksPage } from './dashboard-tasks.ts';
-import { enforceSettings, type ProjectConfig } from './config.ts';
-import { runEnforce } from './cli-enforce.ts';
+import type { ProjectConfig } from './config.ts';
 import { enforceBanner, enforcePanel, type EnforceView } from './dashboard-enforce.ts';
-import { graduationReport } from './enforce/state.ts';
 import { currentMonth, SpendStore } from './cost/spend.ts';
 import { ProofStore } from './proof/store.ts';
 import { costOverview, costProject } from './dashboard-cost.ts';
-import { loadPolicy } from './gate.ts';
 import { buildReport } from './outcomes.ts';
 import type { FactoryService } from './service.ts';
 import { handleWebhook, verifySignature } from './webhook.ts';
+import { Actions } from './api/actions.ts';
+import { enforceViewOf as viewEnforceOf, healthOf as viewHealthOf, type ApiDeps } from './api/views.ts';
 
 const MAX_BODY = 5 * 1024 * 1024; // GitHub caps webhook payloads at 25MB; PR events are far smaller
 const SESSION_TTL_MS = 12 * 3600_000;
@@ -42,6 +41,8 @@ export function createServer(opts: ServerOptions): http.Server {
   const { service } = opts;
   const ledger = service.ledger;
   const spend = new SpendStore(ledger.db);
+  const actions = new Actions({ service, actor: opts.actor ?? null, passwordSet: Boolean(opts.dashboardPassword) });
+  const apiDeps: ApiDeps = { service, spend };
   // Session/CSRF key: derived from the password so every replica of a team deployment agrees;
   // random per process when there is no password (single local instance).
   const key = opts.dashboardPassword
@@ -68,48 +69,8 @@ export function createServer(opts: ServerOptions): http.Server {
     passwordSet: Boolean(opts.dashboardPassword),
   });
 
-  /** What a person must know about a project's plumbing. Token presence only, never values. */
-  const healthOf = async (p: ProjectConfig): Promise<ProjectHealth> => {
-    const jobs = (await ledger.recentJobs(500)).filter((j) => j.project === p.id);
-    return {
-      poll: service.pollStatus.get(p.id),
-      readTokenSet: Boolean(process.env[p.tokenEnv]),
-      writeTokenSet: p.mode === 'advisory' ? Boolean(p.writeTokenEnv && process.env[p.writeTokenEnv]) : null,
-      failedJobs: jobs.filter((j) => j.status === 'failed').length,
-      inFlight: jobs.filter((j) => j.status === 'queued' || j.status === 'running').length,
-    };
-  };
-
-  /** Everything the Enforcement panel shows for one project. GitHub reads are cached by the enforcer. */
-  const enforceViewOf = async (p: ProjectConfig): Promise<EnforceView> => {
-    const st = service.enforce!.state;
-    const host = service.hostOf(p);
-    const view: EnforceView = {
-      p,
-      settings: enforceSettings(p),
-      tiers: (await graduationReport(ledger, st, p.id)).tiers,
-      on: await st.tiersOn(p.id),
-      killed: await st.killed(p.id),
-      policyAuto: null,
-      problems: null,
-      dropBacks: await st.dropBacks(p.id),
-      recent: (await ledger.events({ project: p.id, limit: 200 })).filter((e) => e.type.startsWith('enforce.')).slice(0, 10),
-    };
-    try {
-      const policy = (await loadPolicy(p, host)).policy;
-      view.policyAuto = { low: policy.autoMerge.low, medium: policy.autoMerge.medium };
-    } catch {
-      // the panel then shows tiers without the policy ceiling; switching still checks it
-    }
-    if (p.mode === 'enforce') {
-      try {
-        view.problems = (await service.enforce!.enforcer.rules(p, await host.getDefaultBranch())).problems;
-      } catch (e) {
-        view.rulesError = (e as Error).message;
-      }
-    }
-    return view;
-  };
+  const healthOf = (p: ProjectConfig): Promise<ProjectHealth> => viewHealthOf(apiDeps, p);
+  const enforceViewOf = (p: ProjectConfig): Promise<EnforceView> => viewEnforceOf(service, p);
 
   return http.createServer(async (req, res) => {
     const send = (status: number, body: string, type = 'text/html; charset=utf-8', extra: Record<string, string> = {}) => {
@@ -187,92 +148,45 @@ export function createServer(opts: ServerOptions): http.Server {
           return send(403, 'Forbidden (CSRF check failed)', 'text/plain');
         }
         if (path === '/logout') return redirect('/login', { 'Set-Cookie': 'fs_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0' });
+        // Every action runs through Actions, the same code the JSON API calls.
+        const page = (r: { status: number; title?: string; error?: string }) => send(r.status, messagePage(ctxFor(session), r.title ?? 'Not done', r.error ?? ''));
         if (path === '/poll') {
-          void service.poll().then(() => service.drain());
+          await actions.poll();
           return redirect('/');
         }
         let m = /^\/projects\/([^/]+)\/poll$/.exec(path);
         if (m) {
-          const p = service.project(m[1]);
-          if (!p) return send(404, messagePage(ctxFor(session), 'Not found', 'No such project.'));
-          void service.poll([p.id]).then(() => service.drain());
-          return redirect(`/projects/${p.id}`);
+          const r = await actions.poll(m[1]);
+          return r.ok ? redirect(`/projects/${m[1]}`) : page(r);
         }
         m = /^\/projects\/([^/]+)\/prs\/(\d+)\/rejudge$/.exec(path);
         if (m) {
-          const p = service.project(m[1]);
-          if (!p) return send(404, messagePage(ctxFor(session), 'Not found', 'No such project.'));
-          await ledger.enqueue(p.id, Number(m[2]), 'gate', 'dashboard: re-check');
-          void service.drain();
-          return redirect(`/projects/${p.id}/prs/${m[2]}`);
+          const r = await actions.recheck(m[1], Number(m[2]));
+          return r.ok ? redirect(`/projects/${m[1]}/prs/${m[2]}`) : page(r);
         }
-        // --- Enforcement (phase 3) ---
-        // A team dashboard without a password cannot tell people apart: anyone may stop, nobody may start.
-        const anonymousTeam = service.cfg.deployment === 'team' && !opts.dashboardPassword;
-        const actor = opts.actor ?? 'dashboard';
         if (path === '/kill') {
-          const st = service.enforce?.state;
           const target = form.get('project') ?? '*';
-          const on = form.get('on') === '1';
-          if (!st || (target !== '*' && !service.project(target))) return send(404, messagePage(ctxFor(session), 'Not found', 'No such project, or no project uses enforce mode.'));
-          if (!on && anonymousTeam) return send(403, messagePage(ctxFor(session), 'Not allowed', 'Set FACTORY_DASHBOARD_PASSWORD to resume auto-merging from the team dashboard, or use: factory kill off'));
-          await st.setKill(target, on, actor);
-          void service.poll(target === '*' ? undefined : [target]).then(() => service.drain());
-          return redirect(target === '*' ? '/' : `/projects/${target}`);
+          const r = await actions.kill(target, form.get('on') === '1');
+          return r.ok ? redirect(target === '*' ? '/' : `/projects/${target}`) : page(r);
         }
         m = /^\/projects\/([^/]+)\/enforce$/.exec(path);
         if (m) {
-          const p = service.project(m[1]);
-          const st = service.enforce?.state;
-          const tier = form.get('tier');
-          if (!p || !st) return send(404, messagePage(ctxFor(session), 'Not found', 'No such project, or it does not use enforce mode.'));
-          if (anonymousTeam) return send(403, messagePage(ctxFor(session), 'Not allowed', 'Set FACTORY_DASHBOARD_PASSWORD to switch tiers from the team dashboard, or use: factory enforce'));
-          if (tier !== 'low' && tier !== 'medium') return send(400, messagePage(ctxFor(session), 'Bad request', 'The tier must be low or medium.'));
-          try {
-            const policy = (await loadPolicy(p, service.hostOf(p))).policy;
-            await runEnforce({ project: p.id, tier, on: form.get('on') === '1', force: form.get('force') === '1' }, { state: st, report: await graduationReport(ledger, st, p.id), policy, actor });
-          } catch (e) {
-            return send(409, messagePage(ctxFor(session), 'Not switched', (e as Error).message));
-          }
-          void service.poll([p.id]).then(() => service.drain());
-          return redirect(`/projects/${p.id}`);
+          const r = await actions.tier(m[1], form.get('tier') ?? '', form.get('on') === '1', form.get('force') === '1');
+          return r.ok ? redirect(`/projects/${m[1]}`) : page(r);
         }
-        // --- Tasks (phase 2) ---
         if (path === '/tasks') {
-          const tasks = service.tasks;
           const piped = service.cfg.projects.filter((p) => p.pipeline);
-          const p = piped.find((x) => x.id === form.get('project'));
           const title = (form.get('title') ?? '').trim().slice(0, 200);
           const text = (form.get('body') ?? '').slice(0, 20000);
-          if (!tasks || !p || !title) {
-            return send(400, newTaskPage(ctxFor(session), { piped, selected: form.get('project') ?? undefined, title, body: text, error: !p ? 'Pick a project that has the pipeline on.' : 'Write a title for the task.' }));
-          }
-          const t = await tasks.store.create({ project: p.id, source: 'dashboard', title, body: text });
-          await ledger.enqueue(p.id, t.id, 'task', 'dashboard: new task');
-          void service.drain();
-          return redirect(`/tasks/${t.id}`);
+          const r = await actions.createTask(form.get('project') ?? '', title, text);
+          if (!r.ok) return send(400, newTaskPage(ctxFor(session), { piped, selected: form.get('project') ?? undefined, title, body: text, error: r.error }));
+          return redirect(`/tasks/${r.id}`);
         }
         m = /^\/tasks\/(\d+)\/(approve|revise|retry|cancel)$/.exec(path);
         if (m) {
-          const tasks = service.tasks;
           const id = Number(m[1]);
-          const task = tasks ? await tasks.store.get(id) : null;
-          if (!tasks || !task) return send(404, messagePage(ctxFor(session), 'Not found', 'No such task.'));
-          const action = m[2];
-          if (action === 'approve' || action === 'revise') {
-            if (service.cfg.deployment === 'team') {
-              return send(403, messagePage(ctxFor(session), 'Approve in Linear', 'The team dashboard cannot tell who you are yet, so plans are approved on the Linear issue (/approve or the Approved status).'));
-            }
-            if (!opts.actor) return send(403, messagePage(ctxFor(session), 'Who are you?', 'Set FACTORY_USER to your email (or set git user.email) and restart the factory to approve here.'));
-            const actor = { email: opts.actor };
-            // The form carries the hash of the plan on the page: approving binds to what the person read.
-            const seen = form.get('plan_hash') ?? '';
-            const r = action === 'approve' ? await tasks.pipeline.approve(id, actor, seen) : await tasks.pipeline.revise(id, (form.get('notes') ?? '').trim(), actor, seen);
-            if (!r.ok) return send(403, messagePage(ctxFor(session), 'Not allowed', `${opts.actor} cannot do that: ${r.reason}.`));
-          } else if (action === 'retry') await tasks.pipeline.retry(id, opts.actor ?? 'dashboard');
-          else await tasks.pipeline.cancel(id, opts.actor ?? 'dashboard');
-          void service.drain();
-          return redirect(`/tasks/${id}`);
+          const r = await actions.taskAction(id, m[2] as 'approve' | 'revise' | 'retry' | 'cancel', form.get('plan_hash') ?? '', form.get('notes') ?? '');
+          return r.ok ? redirect(`/tasks/${id}`) : page(r);
         }
         return send(404, 'Not found', 'text/plain');
       }

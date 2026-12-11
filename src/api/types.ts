@@ -178,6 +178,8 @@ export interface ActionResult {
   ok: boolean;
   status: number;
   error?: string;
+  /** Short heading for the HTML message page. */
+  title?: string;
   id?: number;
 }
 

@@ -1,0 +1,121 @@
+// Every action the dashboard can take, in one place. The old HTML form routes and the new
+// JSON API both call these, so a permission rule can never differ between them.
+
+import { runEnforce } from '../cli-enforce.ts';
+import { graduationReport } from '../enforce/state.ts';
+import { loadPolicy } from '../gate.ts';
+import type { FactoryService } from '../service.ts';
+import type { ActionResult, SessionView } from './types.ts';
+
+const ok = (extra: Partial<ActionResult> = {}): ActionResult => ({ ok: true, status: 200, ...extra });
+const fail = (status: number, title: string, error: string): ActionResult & { title: string } => ({ ok: false, status, title, error });
+
+export class Actions {
+  /** Called after every successful action (the live stream nudges its watcher). */
+  onChange?: () => void;
+
+  private readonly d: { service: FactoryService; actor: string | null; passwordSet: boolean };
+
+  constructor(d: { service: FactoryService; actor: string | null; passwordSet: boolean }) {
+    this.d = d;
+  }
+
+  /** A team dashboard without a password cannot tell people apart: anyone may stop, nobody may start. */
+  private get anonymousTeam(): boolean {
+    return this.d.service.cfg.deployment === 'team' && !this.d.passwordSet;
+  }
+
+  can(): SessionView['can'] {
+    const anon = this.anonymousTeam;
+    return {
+      killOn: true,
+      killOff: !anon,
+      tiers: !anon,
+      approve: this.d.service.cfg.deployment !== 'team' && Boolean(this.d.actor),
+      tasks: true,
+      recheck: true,
+    };
+  }
+
+  private done(r: ActionResult): ActionResult {
+    if (r.ok) this.onChange?.();
+    return r;
+  }
+
+  async poll(project?: string): Promise<ActionResult> {
+    const { service } = this.d;
+    if (project !== undefined && !service.project(project)) return fail(404, 'Not found', 'No such project.');
+    void service.poll(project === undefined ? undefined : [project]).then(() => service.drain());
+    return this.done(ok());
+  }
+
+  async recheck(project: string, pr: number): Promise<ActionResult> {
+    const { service } = this.d;
+    const p = service.project(project);
+    if (!p || !Number.isInteger(pr) || pr <= 0) return fail(404, 'Not found', 'No such project.');
+    await service.ledger.enqueue(p.id, pr, 'gate', 'dashboard: re-check');
+    void service.drain();
+    return this.done(ok());
+  }
+
+  async kill(target: string, on: boolean): Promise<ActionResult> {
+    const { service } = this.d;
+    const st = service.enforce?.state;
+    if (!st || (target !== '*' && !service.project(target))) return fail(404, 'Not found', 'No such project, or no project uses enforce mode.');
+    if (!on && this.anonymousTeam) return fail(403, 'Not allowed', 'Set FACTORY_DASHBOARD_PASSWORD to resume auto-merging from the team dashboard, or use: factory kill off');
+    await st.setKill(target, on, this.d.actor ?? 'dashboard');
+    void service.poll(target === '*' ? undefined : [target]).then(() => service.drain());
+    return this.done(ok());
+  }
+
+  async tier(project: string, tier: string, on: boolean, force: boolean): Promise<ActionResult> {
+    const { service } = this.d;
+    const p = service.project(project);
+    const st = service.enforce?.state;
+    if (!p || !st) return fail(404, 'Not found', 'No such project, or it does not use enforce mode.');
+    if (this.anonymousTeam) return fail(403, 'Not allowed', 'Set FACTORY_DASHBOARD_PASSWORD to switch tiers from the team dashboard, or use: factory enforce');
+    if (tier !== 'low' && tier !== 'medium') return fail(400, 'Bad request', 'The tier must be low or medium.');
+    try {
+      const policy = (await loadPolicy(p, service.hostOf(p))).policy;
+      await runEnforce({ project: p.id, tier, on, force }, { state: st, report: await graduationReport(service.ledger, st, p.id), policy, actor: this.d.actor ?? 'dashboard' });
+    } catch (e) {
+      return fail(409, 'Not switched', (e as Error).message);
+    }
+    void service.poll([p.id]).then(() => service.drain());
+    return this.done(ok());
+  }
+
+  async createTask(project: string, title: string, body: string): Promise<ActionResult> {
+    const { service } = this.d;
+    const tasks = service.tasks;
+    const p = service.cfg.projects.filter((x) => x.pipeline).find((x) => x.id === project);
+    const t = title.trim().slice(0, 200);
+    if (!tasks || !p) return fail(400, 'Bad request', 'Pick a project that has the pipeline on.');
+    if (!t) return fail(400, 'Bad request', 'Write a title for the task.');
+    const task = await tasks.store.create({ project: p.id, source: 'dashboard', title: t, body: body.slice(0, 20000) });
+    await service.ledger.enqueue(p.id, task.id, 'task', 'dashboard: new task');
+    void service.drain();
+    return this.done(ok({ id: task.id }));
+  }
+
+  async taskAction(id: number, action: 'approve' | 'revise' | 'retry' | 'cancel', planHash: string, notes: string): Promise<ActionResult> {
+    const { service, actor } = this.d;
+    const tasks = service.tasks;
+    const task = tasks ? await tasks.store.get(id) : null;
+    if (!tasks || !task) return fail(404, 'Not found', 'No such task.');
+    if (action === 'approve' || action === 'revise') {
+      if (service.cfg.deployment === 'team') {
+        return fail(403, 'Approve in Linear', 'The team dashboard cannot tell who you are yet, so plans are approved on the Linear issue (/approve or the Approved status).');
+      }
+      if (!actor) return fail(403, 'Who are you?', 'Set FACTORY_USER to your email (or set git user.email) and restart the factory to approve here.');
+      // Approving binds to the hash of the plan the person read.
+      const r = action === 'approve'
+        ? await tasks.pipeline.approve(id, { email: actor }, planHash)
+        : await tasks.pipeline.revise(id, notes.trim(), { email: actor }, planHash);
+      if (!r.ok) return fail(403, 'Not allowed', `${actor} cannot do that: ${r.reason}.`);
+    } else if (action === 'retry') await tasks.pipeline.retry(id, actor ?? 'dashboard');
+    else await tasks.pipeline.cancel(id, actor ?? 'dashboard');
+    void service.drain();
+    return this.done(ok({ id }));
+  }
+}
