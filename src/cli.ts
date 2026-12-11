@@ -20,6 +20,7 @@ import {
 import { openDb } from './db.ts';
 import { gateSpend, loadPolicy, runGate, type GateDecision } from './gate.ts';
 import { SpendStore } from './cost/spend.ts';
+import { formatCost, parseCostCommand } from './cli-cost.ts';
 import { GitHubHost } from './hosts/github.ts';
 import { LocalGitHost } from './hosts/local.ts';
 import { Ledger } from './ledger.ts';
@@ -73,6 +74,7 @@ Run:
   factory scan <project> [--state open|merged] [--limit N]
   factory sync <project>                 Record what actually happened to judged PRs
   factory report [<project>]             Calibration report and graduation check
+  factory cost [<project>] [--month YYYY-MM]  Model spend this month (or that month), per project, kind and task
   factory ledger verify                  Check the event log hash chain
 
 Tasks (phase 2: a person approves each plan before code is written):
@@ -162,6 +164,7 @@ async function main(): Promise<void> {
       auto: { type: 'string' },
       human: { type: 'string' },
       force: { type: 'boolean', default: false },
+      month: { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
@@ -256,6 +259,7 @@ async function main(): Promise<void> {
         die(`cannot start ${cfg.deployment} deployment:\n  - ${problems.join('\n  - ')}`);
       }
       const ledger = await Ledger.open(db);
+      await new SpendStore(ledger.db).backfill(); // agent runs from before cost tracking
       const publicUrl = process.env.FACTORY_PUBLIC_URL?.replace(/\/+$/, '');
       const service = new FactoryService(cfg, ledger, { dashboardUrl: publicUrl });
       for (const p of cfg.projects) {
@@ -522,6 +526,25 @@ async function main(): Promise<void> {
       }
       const scope = k.project === '*' ? 'every project' : k.project;
       console.log(k.on ? `kill switch ON for ${scope}: nothing auto-merges; every PR needs a person. A running factory takes back queued auto-merges within about 30 seconds.` : `kill switch off for ${scope}.`);
+      return;
+    }
+
+    case 'cost': {
+      let c: ReturnType<typeof parseCostCommand>;
+      try {
+        c = parseCostCommand([sub, ...rest, ...(values.month !== undefined ? ['--month', values.month] : [])].filter((x): x is string => x !== undefined));
+      } catch (e) {
+        return die((e as Error).message);
+      }
+      if (c.project) getProject(cfg, c.project);
+      const ledger = await openLedger(cfg.home);
+      try {
+        const spend = new SpendStore(ledger.db);
+        await spend.backfill();
+        console.log(formatCost(await spend.summary(c.month, c.project)));
+      } finally {
+        await ledger.close();
+      }
       return;
     }
 
