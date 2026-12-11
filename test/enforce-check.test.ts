@@ -125,6 +125,18 @@ describe('computeCheck', () => {
     assert.match(r.title, /needs approval from sara/);
     assert.match(r.summary, /owners/);
   });
+  it('a verified revert passes without its tier, but never with the kill switch on, broken rules, failing CI or missing owners', () => {
+    const rev = { ...base, decision: decision('needs_human'), tierOn: false, verifiedRevert: true };
+    const r = computeCheck(rev);
+    assert.equal(r.state, 'success');
+    assert.equal(r.auto, true);
+    assert.match(r.title, /verified revert/);
+    assert.equal(computeCheck({ ...rev, killed: true }).auto, false);
+    assert.equal(computeCheck({ ...rev, rulesOk: false }).auto, false);
+    assert.equal(computeCheck({ ...rev, ci: { state: 'failure', missing: [], failed: ['test'] } }).state, 'failure');
+    assert.equal(computeCheck({ ...rev, approval: { ...none, missing: [['sara']] } }).state, 'pending');
+    assert.equal(computeCheck({ ...rev, verifiedRevert: false }).auto, false, 'without it the high tier needs a person');
+  });
   it('CI red beats an approval', () => {
     const r = computeCheck({ ...base, ci: { state: 'failure', missing: [], failed: ['test'] }, approval: yes });
     assert.equal(r.state, 'failure');

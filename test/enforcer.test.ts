@@ -17,12 +17,13 @@ function decision(n: number, head: string, verdict: Verdict = 'would_auto_merge'
   return { project: 'web', prNumber: n, headSha: head, baseSha: 'base', policyHash: 'ph', policySource: 's', mode: 'enforce', deterministicTier: 'low', finalTier: verdict === 'needs_human' ? 'high' : 'low', verdict, reasons: ['r'], tripwires: [], facts: pr(files, { number: n, headSha: head, baseRef: 'main', author: 'dev' }) };
 }
 
-async function setup(over: Partial<ProjectConfig> = {}, opts: { tierOn?: boolean } = { tierOn: true }) {
+async function setup(over: Partial<ProjectConfig> = {}, opts: { tierOn?: boolean; verified?: Set<string> } = { tierOn: true }) {
   const ledger = await Ledger.open(new SqliteDb(':memory:'));
   const state = new EnforceState(ledger, {});
   const client = new FakeEnforceClient();
   let clock = Date.now();
-  const enforcer = new Enforcer({ ledger, state, clientFor: () => client, log: () => {}, now: () => clock });
+  const verified = opts.verified ?? new Set<string>();
+  const enforcer = new Enforcer({ ledger, state, clientFor: () => client, log: () => {}, now: () => clock, verifiedRevert: async (_p, n, head) => verified.has(`${n}@${head}`) });
   const p = project('web', { mode: 'enforce', enforce: { ciChecks: ['test'] }, ...over });
   if (opts.tierOn) await state.setTier('web', 'low', true, 'me', { graduates: true });
   const ctx = { policy: POLICY, defaultBranch: 'main' };
@@ -324,5 +325,38 @@ describe('enforcer: review follow-ups', () => {
     s.client.stats.set('abc', [{ context: 'software-factory/gate', state: 'success' }, { context: 'software-factory/gate', state: 'pending' }]);
     await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
     assert.equal(s.client.posted.length, 2, 'a forged success is replaced');
+  });
+});
+
+describe('enforcer: verified reverts', () => {
+  it('a verified revert is merged and not counted as auto-merged', async () => {
+    const s = await setup({}, { tierOn: false, verified: new Set(['12@r7']) });
+    s.client.pr(12, 'r7');
+    const r = await s.enforcer.act(s.p, decision(12, 'r7', 'needs_human'), s.ctx);
+    assert.equal(r.state, 'success');
+    assert.match(r.title, /verified revert/);
+    assert.deepEqual(s.client.merges, [{ pr: 12, sha: 'r7', method: 'squash' }]);
+    assert.equal((await s.state.autoMerged('web')).has(12), false, 'a revert is never itself watched for reverting');
+  });
+
+  it('a revert whose head moved is not verified', async () => {
+    const s = await setup({}, { tierOn: false, verified: new Set(['12@r7']) });
+    s.client.pr(12, 'pushed-by-someone');
+    const r = await s.enforcer.act(s.p, decision(12, 'pushed-by-someone', 'needs_human'), s.ctx);
+    assert.equal(r.state, 'pending');
+    assert.deepEqual(s.client.merges, []);
+  });
+
+  it('a merge group accepts a verified revert even with every tier off', async () => {
+    const s = await setup({}, { tierOn: false, verified: new Set(['12@r7']) });
+    s.client.rules.mergeQueue = true;
+    s.client.pr(12, 'r7');
+    await s.enforcer.act(s.p, decision(12, 'r7', 'needs_human'), s.ctx);
+    assert.deepEqual(s.client.enqueued, ['PR_12']);
+    assert.equal((await s.state.autoMerged('web')).has(12), false);
+    s.client.runs.set('grp', [{ name: 'test', status: 'completed', conclusion: 'success', id: 3 }]);
+    assert.equal((await s.enforcer.group(s.p, 'grp', [{ pr: 12, headSha: 'r7' }], 'main')).state, 'success');
+    await s.state.setKill('web', true, 'me');
+    assert.equal((await s.enforcer.group(s.p, 'grp', [{ pr: 12, headSha: 'r7' }], 'main')).state, 'failure', 'never while killed');
   });
 });

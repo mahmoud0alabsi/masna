@@ -130,6 +130,8 @@ export interface CheckInput {
   intoDefault: boolean;
   /** Branch rules match the enforce style. */
   rulesOk: boolean;
+  /** The PR is a revert the factory opened of its own merge that broke the default branch, at the head it pushed. */
+  verifiedRevert?: boolean;
 }
 
 export interface CheckResult {
@@ -159,6 +161,10 @@ export function computeCheck(i: CheckInput): CheckResult {
   if (d.verdict === 'not_ready' || d.facts.isDraft) return out('pending', 'draft: not ready');
   if (!i.intoDefault) return out('pending', 'not into the default branch: the factory does not act on it');
   if (i.approval.changesRequestedBy.length) return out('pending', `changes requested by ${i.approval.changesRequestedBy.join(', ')}`);
+  // A verified revert puts the branch back where it passed: no tier needed, everything else still applies.
+  if (i.verifiedRevert && !i.killed && i.rulesOk && !i.approval.missing.length) {
+    return out('success', 'auto-merge: verified revert of a merge that broke the default branch', '', true);
+  }
   // An auto tier never skips the owners of a path (policy approval rules, CODEOWNERS).
   if (d.verdict === 'would_auto_merge' && i.tierOn && !i.killed && i.rulesOk && !i.approval.missing.length) {
     return out('success', `auto-merge: ${d.finalTier} risk, tier enabled`, '', true);

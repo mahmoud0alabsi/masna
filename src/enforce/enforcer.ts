@@ -36,11 +36,14 @@ interface Armed {
   tries?: number;
 }
 
+/** Whether a PR is a revert the factory may merge on its own (see RevertWatcher.verifiedRevert). */
+export type VerifiedRevert = (p: ProjectConfig, pr: number, headSha: string, defaultBranch: string) => Promise<boolean>;
+
 export class Enforcer {
-  private o: { ledger: Ledger; state: EnforceState; clientFor: (p: ProjectConfig) => EnforceClient; log: (m: string) => void; now: () => number; dashboardUrl?: string };
+  private o: { ledger: Ledger; state: EnforceState; clientFor: (p: ProjectConfig) => EnforceClient; log: (m: string) => void; now: () => number; dashboardUrl?: string; verifiedRevert?: VerifiedRevert };
   private cache = new Map<string, { at: number; rules: BranchRules; problems: string[]; owners: OwnerRule[] | null }>();
 
-  constructor(o: { ledger: Ledger; state: EnforceState; clientFor: (p: ProjectConfig) => EnforceClient; log: (m: string) => void; now?: () => number; dashboardUrl?: string }) {
+  constructor(o: { ledger: Ledger; state: EnforceState; clientFor: (p: ProjectConfig) => EnforceClient; log: (m: string) => void; now?: () => number; dashboardUrl?: string; verifiedRevert?: VerifiedRevert }) {
     this.o = { ...o, now: o.now ?? Date.now };
   }
 
@@ -116,7 +119,9 @@ export class Enforcer {
     const tiers = await this.o.state.tiersOn(p.id);
     const tierOn = d.finalTier !== 'high' && tiers.has(d.finalTier) && ctx.policy.autoMerge[d.finalTier] === 'auto';
     const acting = p.mode === 'enforce';
+    const verifiedRevert = acting && this.o.verifiedRevert ? await this.o.verifiedRevert(p, d.prNumber, d.headSha, ctx.defaultBranch) : false;
     const result = computeCheck({
+      verifiedRevert,
       decision: d,
       ci,
       approval,
@@ -125,7 +130,10 @@ export class Enforcer {
       intoDefault: d.facts.baseRef === ctx.defaultBranch,
       rulesOk: problems.length === 0,
     });
-    await this.post(p, client, d.prNumber, d.headSha, result, d.finalTier);
+    // A verified revert is not tier-based: its key says so, and it is never marked as auto-merged (never watched for reverting).
+    const autoKind = verifiedRevert && result.auto ? 'revert' : d.finalTier;
+    await this.post(p, client, d.prNumber, d.headSha, result, autoKind);
+    const countsAuto = result.auto && autoKind !== 'revert';
 
     const armedRaw = await this.o.state.cursor(this.armedKey(p, d.prNumber));
     const armed: Armed | null = armedRaw ? JSON.parse(armedRaw) : null;
@@ -150,7 +158,7 @@ export class Enforcer {
       if (armed?.sha !== d.headSha) {
         await client.enqueue(m.nodeId, d.headSha);
         await this.o.state.setCursor(this.armedKey(p, d.prNumber), JSON.stringify({ kind: 'queue', sha: d.headSha, nodeId: m.nodeId }));
-        if (result.auto) await this.o.state.markAuto(p.id, d.prNumber, 'enqueued');
+        if (countsAuto) await this.o.state.markAuto(p.id, d.prNumber, 'enqueued');
         await this.event(p, 'enqueued', base);
       }
       return result;
@@ -166,7 +174,7 @@ export class Enforcer {
     if (m.mergeable === false) return result;
     const merged = await client.merge(d.prNumber, d.headSha, s.mergeMethod);
     if (merged.merged) {
-      if (result.auto) await this.o.state.markAuto(p.id, d.prNumber, 'merged');
+      if (countsAuto) await this.o.state.markAuto(p.id, d.prNumber, 'merged');
       await this.event(p, 'merged', { ...base, method: s.mergeMethod });
       this.o.log(`[${p.id} #${d.prNumber}] merged at ${d.headSha.slice(0, 8)} (${result.title})`);
     } else {
@@ -246,7 +254,9 @@ export class Enforcer {
       const [state, auto] = (r?.verdict ?? '').split('|');
       if (!r || r.headSha !== e.headSha || state !== 'success') bad.push(`#${e.pr} no longer passes at ${e.headSha.slice(0, 8)}`);
       else if (auto?.startsWith('auto') && (kill.on || p.mode !== 'enforce')) bad.push(`#${e.pr} passed without a person, and the kill switch is on`);
-      else if (auto?.startsWith('auto') && !tiers.has(auto.slice('auto:'.length) as AutoTier)) bad.push(`#${e.pr} passed without a person, and its ${auto.slice('auto:'.length)} tier is no longer switched on`);
+      else if (auto === 'auto:revert') {
+        if (!this.o.verifiedRevert || !(await this.o.verifiedRevert(p, e.pr, e.headSha, defaultBranch))) bad.push(`#${e.pr} is no longer a verified revert`);
+      } else if (auto?.startsWith('auto') && !tiers.has(auto.slice('auto:'.length) as AutoTier)) bad.push(`#${e.pr} passed without a person, and its ${auto.slice('auto:'.length)} tier is no longer switched on`);
     }
     const ci = ciState(s.ciChecks, await client.checkRuns(groupSha), await client.statuses(groupSha), pinsOf((await this.rules(p, defaultBranch)).rules));
     const list = prs.map((e) => `#${e.pr}`).join(', ');
