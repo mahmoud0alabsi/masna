@@ -27,6 +27,7 @@ function fixture(): string {
   put('p/_/tasks/new.html', '<p>NEW TASK</p>');
   put('p/_/prs/_.txt', 'PR RSC');
   put('login.html', '<p>LOGIN</p>');
+  put('404.html', '<script>nf()</script><p>NOTHING HERE</p>');
   return out;
 }
 
@@ -90,6 +91,16 @@ describe('serving the dashboard app', () => {
   it('path traversal and unknown paths are 404', async () => {
     for (const p of ['/app/../package.json', '/app/%2e%2e/package.json', '/app/..%2fpackage.json', '/app/a%5c..%5cb', '/app/x%00', '/app/nope/deeper'])
       assert.equal((await fetch(base + p)).status, 404, p);
+  });
+
+  it('an unknown app page gets the app 404 page with status 404 and its CSP', async () => {
+    const r = await fetch(base + '/app/nope/deeper');
+    assert.equal(r.status, 404);
+    assert.match(await r.text(), /NOTHING HERE/);
+    assert.match(r.headers.get('content-security-policy') ?? '', /sha256-/);
+    const asset = await fetch(base + '/app/_next/static/missing.js');
+    assert.equal(asset.status, 404);
+    assert.doesNotMatch(await asset.text(), /NOTHING HERE/);
   });
 
   it('a missing bundle answers 503 with the build command; the API still works', async () => {

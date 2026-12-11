@@ -100,6 +100,19 @@ export function serveApp(urlPath: string, res: http.ServerResponse, outDir: stri
   }
   const file = resolveAppFile(urlPath, outDir);
   if (!file) {
+    // A page path gets the app's own "Nothing here" page; a missing asset gets plain text.
+    const page = path.join(outDir, '404.html');
+    if (!urlPath.startsWith('/_next/') && isFile(page)) {
+      const body = fs.readFileSync(page);
+      res.writeHead(404, {
+        ...BASE_HEADERS,
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-cache',
+        'Content-Security-Policy': cspFor(page, fs.statSync(page).mtimeMs, body.toString('utf8')),
+      });
+      res.end(res.req?.method === 'HEAD' ? undefined : body);
+      return;
+    }
     res.writeHead(404, { ...BASE_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Not found');
     return;

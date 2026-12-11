@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { describe, it } from 'node:test';
 import { BASE } from '../lib/base.ts';
-import { parseRoute } from '../lib/route.ts';
+import { parseRoute, safeNext } from '../lib/route.ts';
 
 describe('routes', () => {
   it('parses every page', () => {
@@ -28,5 +28,16 @@ describe('routes', () => {
   it('BASE matches next.config basePath', () => {
     const cfg = fs.readFileSync(new URL('../next.config.ts', import.meta.url), 'utf8');
     assert.equal(/basePath:\s*'([^']*)'/.exec(cfg)?.[1], BASE);
+  });
+});
+
+describe('safeNext', () => {
+  it('keeps a path inside the app and refuses anything that leaves it', () => {
+    assert.equal(safeNext('/app/p/web'), '/app/p/web');
+    assert.equal(safeNext('https://evil.example'), '/app');
+    assert.equal(safeNext('//evil.example'), '/app');
+    assert.equal(safeNext('/app//evil.example'), '/app');
+    assert.equal(safeNext('/application'), '/app');
+    assert.equal(safeNext(null), '/app');
   });
 });

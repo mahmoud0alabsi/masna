@@ -53,3 +53,9 @@ export function parseRoute(path: string): Route {
   return NOT_FOUND;
 }
 
+
+/** Where to go after signing in: only a path inside the app, never another site. */
+export function safeNext(next: string | null): string {
+  if (!next || !next.startsWith('/app/') || next.includes('//') || next.includes('\\')) return '/app';
+  return next;
+}

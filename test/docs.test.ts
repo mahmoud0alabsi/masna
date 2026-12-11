@@ -85,4 +85,10 @@ describe('dashboard docs and boundaries', () => {
     walk('test');
     assert.deepEqual(offenders, []);
   });
+
+  it('README describes the new dashboard pages and the palette', () => {
+    const r = read('README.md');
+    assert.match(r, /⌘K|Ctrl\+K/);
+    assert.match(r, /Dark, Light or System/i);
+  });
 });

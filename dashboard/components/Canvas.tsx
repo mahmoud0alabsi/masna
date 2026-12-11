@@ -1,7 +1,7 @@
 'use client';
 
 import '@xyflow/react/dist/style.css';
-import { Handle, Position, ReactFlow, type Edge, type Node, type NodeProps, type NodeTypes } from '@xyflow/react';
+import { Handle, Position, ReactFlow, type Edge, type ReactFlowInstance, type Node, type NodeProps, type NodeTypes } from '@xyflow/react';
 import Link from 'next/link';
 import { useMemo } from 'react';
 import type { CanvasItem } from '@api/types.ts';
@@ -71,6 +71,18 @@ function TitleNode({ data }: NodeProps<Node<TitleData>>) {
   );
 }
 
+/** Below this zoom card text gets too small to read; a wider flow pans instead. */
+const MIN_FIT_ZOOM = 0.9;
+
+/** When the floor applies, start the view at the first column (the flow's start), not the middle. */
+const FIT = { padding: 0.06, maxZoom: 1, minZoom: MIN_FIT_ZOOM };
+function fitFromStart(rf: ReactFlowInstance) {
+  void rf.fitView(FIT).then(() => {
+    const v = rf.getViewport();
+    if (v.zoom <= MIN_FIT_ZOOM + 0.001) void rf.setViewport({ x: 16, y: v.y, zoom: v.zoom });
+  });
+}
+
 const nodeTypes = { box: BoxNode, more: MoreNode, title: TitleNode } as unknown as NodeTypes;
 
 export function Canvas({
@@ -127,8 +139,7 @@ export function Canvas({
         nodesDraggable={false}
         nodesConnectable={false}
         elementsSelectable
-        fitView
-        fitViewOptions={{ padding: 0.06, maxZoom: 1 }}
+        onInit={fitFromStart}
         minZoom={0.3}
         maxZoom={1.5}
         proOptions={{ hideAttribution: true }}

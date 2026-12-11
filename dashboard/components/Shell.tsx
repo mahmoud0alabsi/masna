@@ -4,6 +4,10 @@ import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { applyTheme, storedChoice, type ThemeChoice } from '../lib/theme';
 import type { ProjectTab } from '../lib/route';
+import { postAction } from '../lib/api';
+import { BASE } from '../lib/base';
+import { NotFound } from './NotFound';
+import { useProjects, useSession } from './LiveProvider';
 import { Palette } from './Palette';
 import { useRoute } from './useRoute';
 
@@ -56,8 +60,23 @@ function ThemeSwitch() {
   );
 }
 
+function SignOut() {
+  const { session } = useSession();
+  if (!session?.passwordSet || !session.authed) return null;
+  const out = async () => {
+    await postAction('/api/logout', {}, session.csrf);
+    location.href = `${BASE}/login`;
+  };
+  return (
+    <button type="button" onClick={out} className="whitespace-nowrap text-sm text-dim hover:text-ink">
+      Sign out
+    </button>
+  );
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   const route = useRoute();
+  const projects = useProjects();
   const project = route && 'project' in route && route.project ? route.project : null;
   const tab: ProjectTab | null =
     route?.kind === 'project' ? route.tab : route?.kind === 'pr' ? 'prs' : route?.kind === 'task' || (route?.kind === 'newTask' && project) || (route?.kind === 'tasks' && project) ? 'tasks' : null;
@@ -87,19 +106,20 @@ export function Shell({ children }: { children: ReactNode }) {
               </Link>
             </>
           )}
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center gap-2">
             <Link href="/ledger" className={`text-sm ${route?.kind === 'ledger' ? 'text-ink' : 'text-dim hover:text-ink'}`}>
               Ledger
             </Link>
             <button
               type="button"
               onClick={openPalette}
-              className="flex items-center gap-2 rounded-md border border-line px-2.5 py-1 text-sm text-dim hover:text-ink"
+              className="flex items-center gap-2 whitespace-nowrap rounded-md border border-line px-2.5 py-1 text-sm text-dim hover:text-ink"
             >
               Jump or act
               <kbd className="font-mono text-xs">⌘K</kbd>
             </button>
             <ThemeSwitch />
+            <SignOut />
           </div>
         </div>
         {project && (
@@ -117,7 +137,15 @@ export function Shell({ children }: { children: ReactNode }) {
           </nav>
         )}
       </header>
-      <main className="flex-1 px-4 py-5">{children}</main>
+      <main className="flex-1 px-4 py-5">
+        {route?.kind === 'notFound' ? (
+          <NotFound />
+        ) : project && projects && !projects.some((p) => p.id === project) ? (
+          <NotFound what={`No project called ${project}.`} />
+        ) : (
+          children
+        )}
+      </main>
       <Palette />
     </div>
   );

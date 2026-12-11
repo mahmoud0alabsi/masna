@@ -136,6 +136,16 @@ dashboard ──────┘   (dedup, retry with   └─> outcome sync (mer
 
 A new dashboard is being built in `dashboard/` (Next.js, exported to static files). `npm install` builds the dashboard; rebuild by hand with `npm run dashboard:build`, or work on it live with `npm run dashboard:dev` (port 4610, proxying `/api` to the engine at `FACTORY_URL`, default `http://localhost:4600`). Until it replaces the pages below it is served at `/app`. It reads the JSON API (`/api/session`, `/api/projects/<id>/orchestration`, …) and gets live updates from `/api/events` (Server-Sent Events, including changes made from the CLI or other replicas).
 
+The new dashboard (at `/app` until it replaces the pages below):
+
+- **Home:** every project as a card: what broke main, what needs a person, what is running, and which tiers auto-merge.
+- **Orchestration (per project):** a live canvas from task to plan, build, review, PR, gate and after-merge watch. Each card says its state in words as well as colour: teal is running, amber needs a person, coral broke or failed, green is done. Click a card for its details in a side rail; the stage list replaces the canvas on a phone.
+- **Pull requests, Tasks, Settings, Spend (per project):** the PR table and verdict pages, the task board with each task's plan, proof and agent runs, the enforcement settings with the tier switches and kill switch, and the month's model spend.
+- **Ledger:** whether the hash chain is intact, every event, the job queue and its errors.
+- **⌘K (Ctrl+K on Windows and Linux):** jump to any page, PR or task, or act: check now, re-check a PR, retry or cancel a task, the kill switch, a tier switch, the theme. Risky commands ask first, and the palette only offers what your session may do.
+- **Themes:** Dark, Light or System, from the header or ⌘K, remembered per browser.
+- **Sign-in:** with `FACTORY_DASHBOARD_PASSWORD` set, `/app/login` asks for it and **Sign out** sits in the header.
+
 The current pages:
 
 - **Projects:** per project, the open PRs by verdict, plus a progress bar towards graduation for each tier.
