@@ -42,7 +42,10 @@ describe('setup docs', () => {
 
   it('the example policy has a valid proof.screenshots block', async () => {
     const { parsePolicy } = await import('../src/policy.ts');
-    const shots = parsePolicy(read('examples/policy.yml')).proof.screenshots;
+    const text = read('examples/policy.yml');
+    assert.equal(parsePolicy(text).proof.screenshots, undefined, 'shipped turned off');
+    const on = text.replace(/^# (proof:|  )/gm, '$1');
+    const shots = parsePolicy(on).proof.screenshots;
     assert.ok(shots && shots.uiPaths.length && shots.port > 0);
     assert.match(read('README.md'), /## Proof of work/);
   });

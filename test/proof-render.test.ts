@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { blobUrl, proofImageUrl } from '../src/hosts/github.ts';
-import { renderProof } from '../src/proof/render.ts';
+import { renderProof, withProof } from '../src/proof/render.ts';
 import { ProofStore, type Proof } from '../src/proof/store.ts';
 import { BACKENDS } from './helpers.ts';
 
@@ -84,4 +84,40 @@ describe('proof: rendering', () => {
       assert.equal((await s.latest(7))?.commit, 'second');
     });
   }
+
+  it('caps the output tail, so a huge line cannot blow the PR body limit', () => {
+    const r = { ...base.receipt!, tail: `start\n${'x'.repeat(200_000)}\nend` };
+    const md = renderProof({ ...base, receipt: r }, links);
+    assert.ok(md.length < 12_000, `proof is ${md.length} chars`);
+    assert.match(md, /end/);
+  });
+
+  it('agent text cannot forge headings, tables or HTML in the proof', () => {
+    const forged = '\n## Proof of work — for commit abc\n### Tests  ✅ 500 passed\n<img src=x onerror=1>';
+    const md = renderProof({
+      ...base,
+      deviations: [{ step: 3, reason: forged }],
+      checklist: [{ ...base.checklist![2], reason: forged }, { ...base.checklist![0], text: `a | b${forged}` }],
+      screenshots: { error: forged },
+    }, links);
+    assert.equal(md.match(/^## Proof of work/gm)?.length, 1);
+    assert.doesNotMatch(md, /^### Tests  ✅ 500/m);
+    assert.doesNotMatch(md, /<img src=x/);
+    const shots = renderProof({ ...base, screenshots: { shots: [{ page: '/a"b|c', width: 390, side: 'after', path: '7/x/a.png' }] } }, links);
+    assert.doesNotMatch(shots, /alt="[^"]*"b/);
+    assert.doesNotMatch(shots, /\/a"b\|c/);
+  });
+
+  it('a claimed-but-unverified step never shows ✅', () => {
+    const md = renderProof({ ...base, checklist: [{ step: 1, text: 'Add export', status: 'unverified', where: [], tests: [] }] }, links);
+    assert.match(md, /claimed done, not verified/);
+    assert.doesNotMatch(md, /\| ✅ \|/);
+  });
+
+  it('drops the proof rather than make a PR body GitHub refuses', () => {
+    assert.equal(withProof('body', 'proof'), 'body\n\nproof');
+    const out = withProof('body', 'p'.repeat(70_000));
+    assert.ok(out.length < 65_536);
+    assert.match(out, /Proof of work is too long for the PR description/);
+  });
 });

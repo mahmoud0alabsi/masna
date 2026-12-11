@@ -15,8 +15,8 @@ import { agentSettings, projectWorkspace, type FactoryConfig, type ProjectConfig
 import { blobUrl, proofImageUrl, type GitHubWriter } from '../hosts/github.ts';
 import { checklistFindings, testNameIndex, verifyChecklist, type ChecklistRow } from '../proof/checklist.ts';
 import { changedTests, isTestFile, parseTestCounts } from '../proof/receipt.ts';
-import { renderProof } from '../proof/render.ts';
-import { pageSlug, takeScreenshots, uiTouched, type Shot } from '../proof/screenshots.ts';
+import { renderProof, withProof } from '../proof/render.ts';
+import { copyTree, pageSlug, takeScreenshots, uiTouched, type Shot } from '../proof/screenshots.ts';
 import { ProofStore, type Proof, type ProofShot, type Receipt } from '../proof/store.ts';
 import type { Workspace } from '../git/workspace.ts';
 import type { Outcome } from '../ledger.ts';
@@ -207,6 +207,8 @@ export class Pipeline {
     fs.rmSync(repo, { recursive: true, force: true });
     fs.mkdirSync(path.dirname(repo), { recursive: true });
     await this.d.workspace.clone({ apiUrl: p.apiUrl, repo: p.repo, branch: defaultBranch, token: this.env(p.tokenEnv), dir: repo });
+    // The proof diffs against this, so later rounds (adopted commits, a committed draft) still show the whole change.
+    await this.proofStep(p, task, 'base commit', async () => this.d.store.setCursor(`proof_base:${task.id}`, await this.d.workspace.head(repo)), undefined);
     const output = await this.agent(p, task, 'plan', planPrompt(task, task.reviseNotes), true);
     await this.d.workspace.reset(repo);
     let plan: ReturnType<typeof parsePlan>;
@@ -255,6 +257,8 @@ export class Pipeline {
     const testedTree = await this.proofStep(p, task, 'tree hash', () => this.d.workspace.treeHash(repo), null);
     const changedByTests = treeBefore ? await this.proofStep(p, task, 'test changes', () => this.d.workspace.changedSince(repo, treeBefore), []) : [];
     const diff = await this.d.workspace.diff(repo);
+    const baseSha = await this.d.store.getCursor(`proof_base:${task.id}`);
+    const whole = baseSha ? await this.proofStep(p, task, 'whole diff', () => this.d.workspace.diff(repo, baseSha), diff) : diff;
     const extras = await this.d.store.extras(task.id);
     const output = await this.agent(p, task, 'review', reviewPrompt(task, diff.patch, tests, extras.planSteps, extras.deviations), true);
     await this.d.workspace.reset(repo); // the reviewer may not edit; staged build changes survive
@@ -269,13 +273,13 @@ export class Pipeline {
     const hasSteps = extras.planSteps.length > 0;
     const checklist = hasSteps
       ? await this.proofStep(p, task, 'checklist', async () =>
-          verifyChecklist(extras.planSteps, review.checklist, extras.deviations, { patch: diff.patch, testNameExists: testNameIndex(repo, isTestFile) }), null)
+          verifyChecklist(extras.planSteps, review.checklist, extras.deviations, { patch: whole.patch, testNameExists: testNameIndex(repo, isTestFile) }), null)
       : null;
     if (checklist) findings.push(...checklistFindings(checklist));
     const receipt: Receipt | null = testedTree
       ? {
           command: cmd, ok: tests.ok, exitCode: tests.code, seconds, counts: cmd ? parseTestCounts(tests.output) : null,
-          changedTests: changedTests(diff.patch), tail: tests.output.split('\n').slice(-40).join('\n'), testedTree, changedByTests,
+          changedTests: changedTests(whole.patch), tail: tests.output.split('\n').slice(-40).join('\n'), testedTree, changedByTests,
         }
       : null;
     const parts: ProofParts = { receipt, checklist, hasSteps, deviations: extras.deviations, shots: null };
@@ -332,7 +336,7 @@ export class Pipeline {
       for (const d of [before, after, out]) fs.rmSync(d, { recursive: true, force: true });
       const { defaultBranch } = await this.d.loadPolicy(p);
       await this.d.workspace.clone({ apiUrl: p.apiUrl, repo: p.repo, branch: defaultBranch, token: this.env(p.tokenEnv), dir: before });
-      fs.cpSync(repo, after, { recursive: true });
+      copyTree(repo, after);
       return await takeScreenshots({ sandbox: this.d.sandbox, before, after, out, settings, installCommand: policy.pipeline.installCommand, pages });
     } catch (e) {
       return { error: (e as Error).message.slice(0, 300) };
@@ -345,6 +349,17 @@ export class Pipeline {
     return path.join(projectWorkspace(this.d.cfg, p.id), 'proof-branch', tag);
   }
 
+  /** factory/proof is shared by every task of a project: a push that loses the lease is tried again on the new tip. */
+  private async publish(o: Parameters<PipelineDeps['workspace']['publish']>[0]): Promise<void> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.d.workspace.publish(o);
+      } catch (e) {
+        if (attempt >= 3) throw e;
+      }
+    }
+  }
+
   /** Puts the shots on factory/proof and beside the factory for the dashboard; gives what the PR shows. */
   private async publishShots(p: ProjectConfig, task: Task, token: string, commit: string | null, s: ProofParts['shots']): Promise<Proof['screenshots']> {
     if (!s || 'error' in s) return s;
@@ -355,7 +370,7 @@ export class Pipeline {
     fs.mkdirSync(local, { recursive: true });
     s.shots.forEach((x, i) => fs.copyFileSync(x.file, path.join(local, path.basename(shots[i].path))));
     try {
-      await this.d.workspace.publish({
+      await this.publish({
         apiUrl: p.apiUrl, repo: p.repo, dir: this.proofDir(p, `task-${task.id}`), token,
         add: Object.fromEntries(s.shots.map((x, i) => [shots[i].path, x.file])), remove: [`${task.id}/`], squash: false, message: `Proof for task ${task.id}`,
       });
@@ -370,7 +385,7 @@ export class Pipeline {
     const token = this.env(p.pushTokenEnv);
     if (!token) return;
     try {
-      await this.d.workspace.publish({ apiUrl: p.apiUrl, repo: p.repo, dir: this.proofDir(p, `task-${taskId}`), token, add: {}, remove: [`${taskId}/`], squash: false, message: `Remove proof for task ${taskId}` });
+      await this.publish({ apiUrl: p.apiUrl, repo: p.repo, dir: this.proofDir(p, `task-${taskId}`), token, add: {}, remove: [`${taskId}/`], squash: false, message: `Remove proof for task ${taskId}` });
     } catch (e) {
       this.d.log(`[${p.id}] task ${taskId}: could not remove its proof images: ${(e as Error).message}`);
     }
@@ -386,7 +401,7 @@ export class Pipeline {
       const token = this.env(p.pushTokenEnv);
       if (!token) continue;
       try {
-        await this.d.workspace.publish({ apiUrl: p.apiUrl, repo: p.repo, dir: this.proofDir(p, 'compact'), token, add: {}, remove: [], squash: true, message: 'Proof images (compacted)' });
+        await this.publish({ apiUrl: p.apiUrl, repo: p.repo, dir: this.proofDir(p, 'compact'), token, add: {}, remove: [], squash: true, message: 'Proof images (compacted)' });
       } catch (e) {
         this.d.log(`[${p.id}] could not compact factory/proof: ${(e as Error).message}`);
       }
@@ -493,7 +508,7 @@ export class Pipeline {
       await new ProofStore(this.d.store.db).save(record);
       return renderProof(record, { blob: (f, lines) => blobUrl(p.apiUrl, p.repo, head, f, lines), image: (f) => proofImageUrl(p.apiUrl, p.repo, f) }, head);
     }, null);
-    if (proof) body += `\n\n${proof}`;
+    if (proof) body = withProof(body, proof);
     if (task.prNumber) {
       await writer.updatePullRequest(task.prNumber, { body });
       return { branch, prNumber: task.prNumber, prUrl: task.prUrl };
@@ -584,7 +599,10 @@ export class Pipeline {
     if (!task) return null;
     const t = await cancelTask(this.d.store, task, by);
     const p = this.d.cfg.projects.find((x) => x.id === task.project);
-    if (t && p) await this.tellLinear(p, t);
+    if (t && p) {
+      await this.tellLinear(p, t);
+      await this.dropShots(p, t.id);
+    }
     return t;
   }
 

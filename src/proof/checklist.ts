@@ -3,13 +3,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ChecklistClaim, Deviation, Finding } from '../tasks/types.ts';
+import { testNames } from './receipt.ts';
 
 export type Check = { ok: true } | { ok: false; reason: string };
 
 export interface ChecklistRow {
   step: number;
   text: string;
-  status: ChecklistClaim['status'] | 'missing';
+  /** 'unverified': claimed done, but nothing the reviewer cited checked out. */
+  status: ChecklistClaim['status'] | 'missing' | 'unverified';
   reason?: string;
   where: { file: string; lines: [number, number]; check: Check }[];
   tests: { name: string; check: Check }[];
@@ -50,6 +52,8 @@ export function changedLines(patch: string): Map<string, [number, number][]> {
 }
 
 const OK: Check = { ok: true };
+/** A claimed range wider than this says nothing about where the step was done. */
+const MAX_RANGE = 200;
 
 /** Checks every claim; null when the reviewer gave no usable checklist. */
 export function verifyChecklist(
@@ -65,29 +69,37 @@ export function verifyChecklist(
     const c = claims.find((x) => x.step === step);
     if (!c) return { step, text, status: 'missing', where: [], tests: [] };
     const deviation = deviations.find((d) => d.step === step);
-    // "changed" is only believable when the builder said so, with a reason.
-    const status = c.status === 'changed' && !deviation ? 'not_done' : c.status;
+    // "changed" is only believable when the builder said so, with a reason; a step the builder dropped on purpose is "changed".
+    let status: ChecklistRow['status'] = c.status === 'changed' && !deviation ? 'not_done' : c.status === 'not_done' && deviation ? 'changed' : c.status;
     const where = c.where.map((w) => {
       const ranges = lines.get(w.file);
       const lo = Math.min(...w.lines);
       const hi = Math.max(...w.lines);
       const check: Check = !ranges
         ? { ok: false, reason: 'file not changed by this PR' }
-        : ranges.some(([a, b]) => a <= hi && b >= lo)
+        : hi - lo + 1 > MAX_RANGE
+          ? { ok: false, reason: `lines ${lo}-${hi} are too wide a range to check` }
+          : ranges.some(([a, b]) => a <= hi && b >= lo)
           ? OK
           : { ok: false, reason: `lines ${lo}-${hi} are not changed lines` };
       return { file: w.file, lines: [lo, hi] as [number, number], check };
     });
     const tests = c.tests.map((name) => ({ name, check: ctx.testNameExists(name) ? OK : ({ ok: false, reason: `test "${name}" not found` } as Check) }));
+    // Done is shown as done only on evidence: something checked out and nothing failed.
+    const checks = [...where.map((w) => w.check), ...tests.map((t) => t.check)];
+    if (status === 'done' && !(checks.some((x) => x.ok) && checks.every((x) => x.ok))) status = 'unverified';
     return { step, text, status, ...(status === 'changed' && deviation ? { reason: deviation.reason } : c.note ? { reason: c.note } : {}), where, tests };
   });
 }
 
-/** Not done (or not mentioned) blocks; partly done is a minor finding. */
+/** Not done blocks; partly done, not mentioned and unverified are minor findings. */
 export function checklistFindings(rows: ChecklistRow[]): Finding[] {
   const out: Finding[] = [];
   for (const r of rows) {
-    if (r.status === 'not_done' || r.status === 'missing') out.push({ severity: 'blocking', message: `Plan step ${r.step} not done: ${r.text}` });
+    if (r.status === 'not_done') out.push({ severity: 'blocking', message: `Plan step ${r.step} not done: ${r.text}` });
+    // The fix agent cannot fix what the reviewer left out or could not show, so these never block.
+    else if (r.status === 'missing') out.push({ severity: 'minor', message: `Plan step ${r.step} was not mentioned by the reviewer: ${r.text}` });
+    else if (r.status === 'unverified') out.push({ severity: 'minor', message: `Plan step ${r.step} was claimed done but not verified: ${r.text}` });
     else if (r.status === 'partial') out.push({ severity: 'minor', message: `Plan step ${r.step} only partly done: ${r.text}` });
   }
   return out;
@@ -96,9 +108,9 @@ export function checklistFindings(rows: ChecklistRow[]): Finding[] {
 const SKIP_DIRS = new Set(['node_modules', '.git', 'vendor', 'dist', 'build', '.next']);
 const MAX_FILE = 1024 * 1024;
 
-/** A lookup for test names as literal text in the repository's test files. */
+/** A lookup for whole test names written in the repository's test files. */
 export function testNameIndex(repoDir: string, testFiles: (f: string) => boolean): (name: string) => boolean {
-  const texts: string[] = [];
+  const names = new Set<string>();
   const walk = (dir: string) => {
     let entries: fs.Dirent[];
     try {
@@ -112,7 +124,7 @@ export function testNameIndex(repoDir: string, testFiles: (f: string) => boolean
         if (!SKIP_DIRS.has(e.name)) walk(full);
       } else if (e.isFile() && testFiles(path.relative(repoDir, full).split(path.sep).join('/'))) {
         try {
-          if (fs.statSync(full).size <= MAX_FILE) texts.push(fs.readFileSync(full, 'utf8'));
+          if (fs.statSync(full).size <= MAX_FILE) for (const n of testNames(fs.readFileSync(full, 'utf8'))) names.add(n.trim());
         } catch {
           /* unreadable: skip */
         }
@@ -120,5 +132,5 @@ export function testNameIndex(repoDir: string, testFiles: (f: string) => boolean
     }
   };
   walk(repoDir);
-  return (name) => name.trim().length > 0 && texts.some((t) => t.includes(name));
+  return (name) => names.has(name.trim());
 }

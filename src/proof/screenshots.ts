@@ -20,6 +20,11 @@ export interface Shot {
   file: string;
 }
 
+/** Copies a working tree for a container: relative symlinks (node_modules/.bin, pnpm) stay relative. */
+export function copyTree(from: string, to: string): void {
+  fs.cpSync(from, to, { recursive: true, verbatimSymlinks: true });
+}
+
 export const uiTouched = (files: string[], uiPaths: string[]): boolean => files.some((f) => matches(uiPaths, f));
 
 /** Same rule as capture.mjs. */

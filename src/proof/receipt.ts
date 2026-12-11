@@ -68,6 +68,13 @@ export function parseTestCounts(output: string): TestCounts | null {
 
 const NAME_RES = [/\b(?:it|test|describe)(?:\.\w+)?\(\s*(['"`])((?:\\.|(?!\1).)+)\1/g, /\bdef (test_\w+)/g, /\bfunc (Test\w+)/g];
 
+/** Every test name written in a piece of test code. */
+export function testNames(text: string): string[] {
+  const out: string[] = [];
+  for (const re of NAME_RES) for (const m of text.matchAll(re)) out.push(m[2] ?? m[1]);
+  return out;
+}
+
 /** Test files this patch touches, and the test names on its added lines in those files. */
 export function changedTests(patch: string): { files: string[]; names: string[] } {
   const files: string[] = [];
@@ -82,7 +89,7 @@ export function changedTests(patch: string): { files: string[]; names: string[] 
     }
     if (line.startsWith('diff --git ')) current = null;
     if (!current || !line.startsWith('+') || line.startsWith('+++')) continue;
-    for (const re of NAME_RES) for (const m of line.matchAll(re)) names.push(m[2] ?? m[1]);
+    names.push(...testNames(line));
   }
   return { files, names: [...new Set(names)] };
 }

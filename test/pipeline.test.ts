@@ -39,7 +39,7 @@ async function setup(
   opts: {
     dockerUp?: boolean; testsPass?: boolean[]; noChanges?: boolean; linear?: boolean; policyError?: string;
     diffFiles?: string[]; unprotected?: boolean; prState?: 'open' | 'merged' | 'closed'; remote?: { sha: string; ancestor: boolean };
-    screenshots?: boolean; shotsTimeout?: boolean; treeOf?: string; changedByTests?: string[];
+    screenshots?: boolean; shotsTimeout?: boolean; treeOf?: string; changedByTests?: string[]; publishFailures?: number;
   } = {},
 ) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-pipe-'));
@@ -66,6 +66,9 @@ async function setup(
       (opts.screenshots ? 'proof:\n  screenshots:\n    ui_paths: ["src/app/**"]\n    start_command: npm run dev\n    port: 3000\n    image: shots:1\n' : ''),
   );
   const publishes: { add: Record<string, string>; remove: string[]; squash: boolean }[] = [];
+  const diffBases: (string | undefined)[] = [];
+  let publishFailures = opts.publishFailures ?? 0;
+  let headSha = 'base000';
   const sync = opts.linear ? new LinearSync(p, store, api, async () => policy, () => {}) : null;
   const pipe = new Pipeline({
     store,
@@ -90,13 +93,19 @@ async function setup(
     workspace: {
       clone: async (o) => void fs.mkdirSync(o.dir, { recursive: true }),
       reset: async () => {},
-      diff: async () => (opts.noChanges ? { files: [], patch: '' } : { files: opts.diffFiles ?? ['src/export.ts'], patch: 'diff --git a/src/export.ts' }),
-      commitAll: async () => 'abc123',
-      head: async () => 'abc123',
+      diff: async (_dir, base) => (diffBases.push(base), opts.noChanges ? { files: [], patch: '' } : { files: opts.diffFiles ?? ['src/export.ts'], patch: 'diff --git a/src/export.ts b/src/export.ts\n--- a/src/export.ts\n+++ b/src/export.ts\n@@ -0,0 +1,1 @@\n+export const csv = 1;' }),
+      commitAll: async () => ((headSha = 'abc123'), 'abc123'),
+      head: async () => headSha,
       treeHash: async () => 'tree1',
       treeOf: async () => opts.treeOf ?? 'tree1',
       changedSince: async () => opts.changedByTests ?? [],
-      publish: async (o) => void publishes.push({ add: o.add, remove: o.remove, squash: o.squash }),
+      publish: async (o) => {
+        if (publishFailures > 0) {
+          publishFailures--;
+          throw new Error('stale info: the lease on factory/proof failed');
+        }
+        publishes.push({ add: o.add, remove: o.remove, squash: o.squash });
+      },
       push: async (o) => {
         pushes.push(o.branch);
         pushExpect.push(o.expect);
@@ -136,7 +145,7 @@ async function setup(
     }
   };
   const setRemote = (r: { sha: string; ancestor: boolean } | null) => void (remote = r);
-  return { store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home };
+  return { store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
 }
 
 describe('task pipeline', () => {
@@ -504,5 +513,26 @@ describe('task pipeline: proof of work', () => {
     await s.pipe.compactProof(now + 8 * 24 * 3600_000);
     assert.equal(s.publishes.filter((x) => x.squash).length, 2);
   });
-});
 
+  it('the proof diff is taken against the commit the plan started from', async () => {
+    const s = await setup();
+    s.runner.scripts.plan = [STEPS_PLAN];
+    await toPr(s);
+    assert.ok(s.diffBases.includes('base000'), `diff bases: ${s.diffBases.join(',')}`);
+  });
+
+  it('a publish that loses the race to another task is retried', async () => {
+    const s = await setup({ screenshots: true, diffFiles: ['src/app/history.tsx'], publishFailures: 1 });
+    s.runner.scripts.plan = [STEPS_PLAN];
+    await toPr(s);
+    assert.equal(s.publishes.length, 1);
+    assert.doesNotMatch(s.prs[0].body, /could not publish/);
+  });
+
+  it('cancelling a task from the dashboard removes its images', async () => {
+    const s = await setup();
+    const id = await toPr(s);
+    await s.pipe.cancel(id);
+    assert.deepEqual(s.publishes.at(-1), { add: {}, remove: [`${id}/`], squash: false });
+  });
+});

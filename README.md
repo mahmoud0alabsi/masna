@@ -285,7 +285,8 @@ reading all the code. The same section shows on the task's dashboard page.
   a minor finding. Tasks planned before this feature show "This task's plan has no step list".
 - **Screenshots (optional):** for changes to the UI, before and after shots at phone (390px) and
   desktop (1280px) width, taken in a Playwright container. Turn them on with a `proof.screenshots`
-  block in the policy (see [examples/policy.yml](examples/policy.yml)): `ui_paths`, `start_command`,
+  block in the policy (a commented-out example is in [examples/policy.yml](examples/policy.yml); the
+  before side starts from a fresh clone, so set `pipeline.install_command` for apps with dependencies): `ui_paths`, `start_command`,
   `port`, and optionally `ready_path`, `image`, `timeout_seconds` (300 by default, for both sides).
   The images are pushed to a `factory/proof` branch in the same repo (never merged), at most 12 per PR,
   removed when the task's PR is merged or closed; the branch is squashed weekly so old images leave
@@ -303,7 +304,7 @@ Proof never changes the gate's verdict.
 - Each decision is keyed by (project, PR, head SHA, policy hash); a new push or policy re-judges.
 - Event log is SHA-256 hash-chained; `factory ledger verify` detects edits.
 
-`npm test` runs 406 tests (plus a Docker test that runs when Docker is up); `npm run typecheck` type-checks.
+`npm test` runs 418 tests (plus a Docker test that runs when Docker is up); `npm run typecheck` type-checks.
 
 ## Roadmap
 

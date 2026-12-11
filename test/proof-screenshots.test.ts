@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { SandboxRun } from '../src/agents/runner.ts';
-import { takeScreenshots, uiTouched } from '../src/proof/screenshots.ts';
+import { copyTree, takeScreenshots, uiTouched } from '../src/proof/screenshots.ts';
 
 const settings = { uiPaths: ['src/app/**'], startCommand: 'npm run dev', port: 3000, readyPath: '/', image: 'shots:1', timeoutSeconds: 1 };
 
@@ -77,5 +77,15 @@ describe('proof: screenshots', () => {
     assert.ok('shots' in r);
     assert.ok(r.shots.length <= 12);
     assert.ok(!r.shots.some((s) => s.page === '/a' && s.width === 390));
+  });
+
+  it('copies the working tree keeping relative symlinks relative (node_modules/.bin)', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-copy-'));
+    const src = path.join(tmp, 'src');
+    fs.mkdirSync(path.join(src, 'node_modules', '.bin'), { recursive: true });
+    fs.writeFileSync(path.join(src, 'node_modules', 'tool.js'), 'x');
+    fs.symlinkSync('../tool.js', path.join(src, 'node_modules', '.bin', 'tool'));
+    copyTree(src, path.join(tmp, 'dst'));
+    assert.equal(fs.readlinkSync(path.join(tmp, 'dst', 'node_modules', '.bin', 'tool')), '../tool.js');
   });
 });

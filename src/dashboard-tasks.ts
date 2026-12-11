@@ -115,7 +115,7 @@ function eventText(e: LedgerEvent): string {
 }
 
 const STEP_ICON: Record<ChecklistRow['status'], [string, string]> = {
-  done: ['✅', 'done'], changed: ['⚠️', 'changed on purpose'], partial: ['🟡', 'partly done'], not_done: ['❌', 'not done'], missing: ['❌', 'not mentioned by the reviewer'],
+  done: ['✅', 'done'], changed: ['⚠️', 'changed on purpose'], partial: ['🟡', 'partly done'], not_done: ['❌', 'not done'], missing: ['❌', 'not mentioned by the reviewer'], unverified: ['❔', 'claimed done, not verified'],
 };
 const unverified = (c: Check) => (c.ok ? '' : ` <span class="bad">not verified: ${esc(c.reason)}</span>`);
 
