@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { after, before, describe, it } from 'node:test';
+import type { FactoryConfig } from '../src/config.ts';
+import { SqliteDb } from '../src/db.ts';
+import { Ledger } from '../src/ledger.ts';
+import { parsePolicy } from '../src/policy.ts';
+import { createServer } from '../src/server.ts';
+import { FactoryService } from '../src/service.ts';
+import { Pipeline } from '../src/tasks/pipeline.ts';
+import { TaskStore } from '../src/tasks/store.ts';
+import type { TaskSystem } from '../src/tasks/wiring.ts';
+import { FakeEnforceClient } from './fakes.ts';
+import { examplePolicyText, FakeHost, project } from './helpers.ts';
+
+function taskSystem(store: TaskStore, cfg: FactoryConfig): TaskSystem {
+  const policy = parsePolicy('version: 1\n');
+  const pipeline = new Pipeline({
+    store, cfg,
+    runnerFor: () => { throw new Error('no agents here'); },
+    sandbox: { available: async () => false, run: async () => ({ code: 1, stdout: '', stderr: '', timedOut: false }) },
+    workspace: {} as any,
+    writerFor: () => ({}) as any,
+    linearFor: () => null,
+    loadPolicy: async () => ({ policy, defaultBranch: 'main' }),
+    enqueue: async () => {},
+    log: () => {},
+  } as any);
+  return { store, pipeline, linearFor: () => null };
+}
+
+describe('dashboard JSON API', () => {
+  const servers: Server[] = [];
+  let base = '';
+  let teamBase = '';
+  let anonTeamBase = '';
+  let service: FactoryService;
+  let store: TaskStore;
+
+  before(async () => {
+    const ledger = await Ledger.open(new SqliteDb(':memory:'));
+    store = new TaskStore(ledger);
+    const host = new FakeHost();
+    host.files.set('main:.factory/policy.yml', examplePolicyText);
+    const cfg: FactoryConfig = { home: '/tmp', deployment: 'individual', projects: [project('web', { mode: 'enforce', enforce: { ciChecks: ['test'] }, pipeline: true })] };
+    const mk = (c: FactoryConfig) => {
+      const s = new FactoryService(c, ledger, { hostFor: () => host, enforceClientFor: () => new FakeEnforceClient(), log: () => {}, tasks: taskSystem(store, c) });
+      (s as any).drain = async () => {};
+      (s as any).poll = async () => {};
+      return s;
+    };
+    service = mk(cfg);
+    const teamCfg: FactoryConfig = { ...cfg, deployment: 'team' };
+    const listen = async (s: Server) => {
+      await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
+      servers.push(s);
+      return `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
+    };
+    base = await listen(createServer({ host: '127.0.0.1', port: 0, pollSeconds: 0, service, dbKind: 'sqlite', actor: 'me@example.com' }));
+    teamBase = await listen(createServer({ host: '127.0.0.1', port: 0, pollSeconds: 0, service: mk(teamCfg), dbKind: 'sqlite', dashboardPassword: 'pw' }));
+    anonTeamBase = await listen(createServer({ host: '127.0.0.1', port: 0, pollSeconds: 0, service: mk(teamCfg), dbKind: 'sqlite' }));
+  });
+  after(() => servers.forEach((s) => s.close()));
+
+  const session = async (b: string, cookie = '') => (await fetch(b + '/api/session', { headers: cookie ? { cookie } : {} })).json();
+  const post = (b: string, path: string, body: unknown, headers: Record<string, string>) =>
+    fetch(b + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+
+  it('with a password, every /api route is 401 without a session', async () => {
+    for (const p of ['/api/session', '/api/projects', '/api/projects/web/orchestration', '/api/ledger', '/api/tasks'])
+      assert.equal((await fetch(teamBase + p)).status, 401, p);
+  });
+
+  it('session tells the app what this viewer may do', async () => {
+    const s = await session(base);
+    assert.equal(s.actor, 'me@example.com');
+    assert.equal(s.deployment, 'individual');
+    assert.equal(s.can.approve, true);
+    assert.equal(typeof s.csrf, 'string');
+    const anon = await session(anonTeamBase);
+    assert.deepEqual(anon.can, { killOn: true, killOff: false, tiers: false, approve: false, tasks: true, recheck: true });
+  });
+
+  it('read routes answer JSON', async () => {
+    const projects = await (await fetch(base + '/api/projects')).json();
+    assert.equal(projects[0].id, 'web');
+    assert.equal(projects[0].repo, 'acme/web');
+    assert.ok('advisoryChannel' in projects[0] && 'policyPath' in projects[0]);
+    const o = await (await fetch(base + '/api/projects/web/orchestration')).json();
+    assert.ok(o.strip && Array.isArray(o.items));
+    assert.equal((await fetch(base + '/api/projects/nope/orchestration')).status, 404);
+    assert.equal((await fetch(base + '/api/projects/web/prs/12345')).status, 404);
+    const prs = await (await fetch(base + '/api/projects/web/prs?filter=all')).json();
+    assert.equal(prs.filter, 'all');
+    for (const p of ['/api/tasks', '/api/projects/web/tasks', '/api/projects/web/settings', '/api/projects/web/spend', '/api/spend', '/api/ledger?project=web'])
+      assert.equal((await fetch(base + p)).status, 200, p);
+  });
+
+  it('POST without the CSRF header, with a wrong one, cross-origin, or without Origin is 403 and changes nothing', async () => {
+    const { csrf } = await session(base);
+    const body = { project: 'web', on: true };
+    assert.equal((await post(base, '/api/kill', body, { origin: base })).status, 403);
+    assert.equal((await post(base, '/api/kill', body, { origin: base, 'x-csrf-token': 'nope' })).status, 403);
+    assert.equal((await post(base, '/api/kill', body, { origin: 'https://evil.example', 'x-csrf-token': csrf })).status, 403);
+    assert.equal((await post(base, '/api/kill', body, { 'x-csrf-token': csrf })).status, 403);
+    assert.equal((await service.enforce!.state.killed('web')).on, false);
+  });
+
+  it('POST with a form body is refused (JSON only)', async () => {
+    const { csrf } = await session(base);
+    const r = await fetch(base + '/api/kill', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: base, 'x-csrf-token': csrf }, body: 'project=web&on=1' });
+    assert.equal(r.status, 415);
+  });
+
+  it('a valid JSON action runs and returns ActionResult', async () => {
+    const { csrf } = await session(base);
+    const r = await post(base, '/api/tasks', { project: 'web', title: 'From the API', body: 'b' }, { origin: base, 'x-csrf-token': csrf });
+    assert.equal(r.status, 200);
+    const res = await r.json();
+    assert.equal(res.ok, true);
+    const t = await (await fetch(base + `/api/tasks/${res.id}`)).json();
+    assert.equal(t.task.title, 'From the API');
+    const bad = await post(base, '/api/tasks', { project: 'web', title: '  ' }, { origin: base, 'x-csrf-token': csrf });
+    assert.equal(bad.status, 400);
+    assert.match((await bad.json()).error, /title/);
+  });
+
+  it('the anonymous team API may stop but not start', async () => {
+    const { csrf } = await session(anonTeamBase);
+    const h = { origin: anonTeamBase, 'x-csrf-token': csrf };
+    assert.equal((await post(anonTeamBase, '/api/kill', { project: 'web', on: false }, h)).status, 403);
+    assert.equal((await post(anonTeamBase, '/api/projects/web/tier', { tier: 'low', on: true, force: false }, h)).status, 403);
+  });
+
+  it('a body over 128 KB is 413', async () => {
+    const { csrf } = await session(base);
+    const r = await post(base, '/api/tasks', { project: 'web', title: 'x', body: 'y'.repeat(200 * 1024) }, { origin: base, 'x-csrf-token': csrf });
+    assert.equal(r.status, 413);
+  });
+
+  it('a body that is not JSON is 400', async () => {
+    const { csrf } = await session(base);
+    const r = await fetch(base + '/api/kill', { method: 'POST', headers: { 'content-type': 'application/json', origin: base, 'x-csrf-token': csrf }, body: '{nope' });
+    assert.equal(r.status, 400);
+  });
+
+  it('api/login sets a session cookie; wrong password is 401; logout clears it', async () => {
+    const wrong = await post(teamBase, '/api/login', { password: 'no' }, { origin: teamBase });
+    assert.equal(wrong.status, 401);
+    const r = await post(teamBase, '/api/login', { password: 'pw' }, { origin: teamBase });
+    assert.equal(r.status, 200);
+    const cookie = r.headers.get('set-cookie')!.split(';')[0];
+    const s = await session(teamBase, cookie);
+    assert.equal(s.authed, true);
+    const out = await post(teamBase, '/api/logout', {}, { origin: teamBase, cookie, 'x-csrf-token': s.csrf });
+    assert.equal(out.status, 200);
+    assert.match(out.headers.get('set-cookie')!, /Max-Age=0/);
+    assert.equal((await post(teamBase, '/api/login', { password: 'pw' }, {})).status, 403);
+  });
+
+  it('unknown api path is 404 JSON', async () => {
+    const r = await fetch(base + '/api/nope');
+    assert.equal(r.status, 404);
+    assert.ok((await r.json()).error);
+  });
+});

@@ -1,0 +1,106 @@
+// The dashboard's JSON API. Reads are GETs; every action is a JSON POST that must carry the
+// session's CSRF token in X-CSRF-Token and come from the same origin. Sign-in is checked by
+// the server before this runs.
+
+import type http from 'node:http';
+import type { Actions } from './actions.ts';
+import { header, readBody, sameOrigin } from './http.ts';
+import type { ActionResult, SessionView } from './types.ts';
+import { ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, spendView, taskDetail, type ApiDeps } from './views.ts';
+
+const JSON_LIMIT = 128 * 1024;
+
+export interface ApiContext {
+  deps: ApiDeps;
+  actions: Actions;
+  session: SessionView;
+  json: (status: number, v: unknown, extra?: Record<string, string>) => void;
+  csrfOk: (token: string) => boolean;
+  /** Clears the session cookie (POST /api/logout). */
+  logoutCookie: string;
+}
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/** Returns true when it answered the request. */
+export async function handleApi(req: http.IncomingMessage, path: string, url: URL, c: ApiContext): Promise<boolean> {
+  if (!path.startsWith('/api/')) return false;
+  const method = req.method ?? 'GET';
+  const { deps, actions, json } = c;
+  const notFound = () => json(404, { error: 'not found' });
+
+  if (method === 'POST') {
+    const token = header(req, 'x-csrf-token') ?? '';
+    if (!sameOrigin(req) || !c.csrfOk(token)) {
+      json(403, { error: 'CSRF check failed' });
+      return true;
+    }
+    if (!/^application\/json\b/i.test(header(req, 'content-type') ?? '')) {
+      json(415, { error: 'send JSON' });
+      return true;
+    }
+    let body: Record<string, unknown>;
+    try {
+      const raw = (await readBody(req, JSON_LIMIT)).toString('utf8');
+      const v = raw.trim() ? JSON.parse(raw) : {};
+      body = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+    } catch (e) {
+      if ((e as Error).message === 'body too large') throw e;
+      json(400, { error: 'invalid JSON' });
+      return true;
+    }
+    const answer = (r: ActionResult) => {
+      const { title: _title, ...rest } = r;
+      json(r.status, rest);
+      return true;
+    };
+    if (path === '/api/logout') {
+      json(200, { ok: true }, { 'Set-Cookie': c.logoutCookie });
+      return true;
+    }
+    if (path === '/api/poll') return answer(await actions.poll(typeof body.project === 'string' ? body.project : undefined));
+    if (path === '/api/kill') return answer(await actions.kill(str(body.project) || '*', body.on === true));
+    if (path === '/api/tasks') return answer(await actions.createTask(str(body.project), str(body.title), str(body.body)));
+    let m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)\/recheck$/.exec(path);
+    if (m) return answer(await actions.recheck(m[1], Number(m[2])));
+    m = /^\/api\/projects\/([^/]+)\/tier$/.exec(path);
+    if (m) return answer(await actions.tier(m[1], str(body.tier), body.on === true, body.force === true));
+    m = /^\/api\/tasks\/(\d+)\/(approve|revise|retry|cancel)$/.exec(path);
+    if (m) return answer(await actions.taskAction(Number(m[1]), m[2] as 'approve' | 'revise' | 'retry' | 'cancel', str(body.planHash), str(body.notes)));
+    notFound();
+    return true;
+  }
+
+  if (method !== 'GET' && method !== 'HEAD') {
+    json(405, { error: 'method not allowed' });
+    return true;
+  }
+  const send = (v: unknown) => (v === null ? notFound() : json(200, v));
+  if (path === '/api/session') return send(c.session), true;
+  if (path === '/api/projects') {
+    const summaries = await projectSummaries(deps);
+    const cfg = new Map(deps.service.cfg.projects.map((p) => [p.id, p]));
+    // advisoryChannel and policyPath were in this answer before the redesign; keep them.
+    send(summaries.map((s) => ({ ...s, advisoryChannel: cfg.get(s.id)!.advisoryChannel, policyPath: cfg.get(s.id)!.policyPath })));
+    return true;
+  }
+  if (path === '/api/tasks') return send(await (deps.service.tasks?.store.list() ?? Promise.resolve([]))), true;
+  if (path === '/api/spend') return send(await spendView(deps)), true;
+  if (path === '/api/ledger') return send(await ledgerView(deps, url.searchParams.get('project') || undefined)), true;
+  let m = /^\/api\/tasks\/(\d+)$/.exec(path);
+  if (m) return send(await taskDetail(deps, Number(m[1]), c.session.actor)), true;
+  m = /^\/api\/projects\/([^/]+)\/(orchestration|prs|tasks|settings|spend)$/.exec(path);
+  if (m) {
+    const [, id, what] = m;
+    if (!deps.service.project(id)) return notFound(), true;
+    if (what === 'orchestration') send(await orchestration(deps, id));
+    else if (what === 'prs') send(await prList(deps, id, url.searchParams.get('filter') ?? 'open'));
+    else if (what === 'tasks') send(await (deps.service.tasks?.store.list(id) ?? Promise.resolve([])));
+    else if (what === 'settings') send(await settingsView(deps, id));
+    else send(await spendView(deps, id));
+    return true;
+  }
+  m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)$/.exec(path);
+  if (m) return send(await prDetail(deps, m[1], Number(m[2]))), true;
+  return false; // the server's older /api routes (decisions, report) answer next
+}

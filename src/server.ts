@@ -23,10 +23,13 @@ import { buildReport } from './outcomes.ts';
 import type { FactoryService } from './service.ts';
 import { handleWebhook, verifySignature } from './webhook.ts';
 import { Actions } from './api/actions.ts';
+import { header, readBody, sameOrigin } from './api/http.ts';
+import { handleApi } from './api/routes.ts';
+import type { SessionView } from './api/types.ts';
 import { enforceViewOf as viewEnforceOf, healthOf as viewHealthOf, type ApiDeps } from './api/views.ts';
 
-const MAX_BODY = 5 * 1024 * 1024; // GitHub caps webhook payloads at 25MB; PR events are far smaller
 const SESSION_TTL_MS = 12 * 3600_000;
+const LOGOUT_COOKIE = 'fs_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0';
 const LOOPBACK_HOSTS = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
 export interface ServerOptions extends ServeSettings {
@@ -60,6 +63,17 @@ export function createServer(opts: ServerOptions): http.Server {
     return good.length === got.length && crypto.timingSafeEqual(good, got) ? m[1] : null;
   };
   const csrfFor = (session: string | null) => sign(`csrf:${session ?? 'anon'}`);
+  const passwordOk = async (given: string): Promise<boolean> => {
+    const a = crypto.createHash('sha256').update(given).digest();
+    const b = crypto.createHash('sha256').update(opts.dashboardPassword ?? '').digest();
+    if (crypto.timingSafeEqual(a, b)) return true;
+    await new Promise((r) => setTimeout(r, 700)); // slow down guessing
+    return false;
+  };
+  const newSessionCookie = (): string => {
+    const exp = String(Date.now() + SESSION_TTL_MS);
+    return `fs_session=${exp}.${sign(`s:${exp}`)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_TTL_MS / 1000}${opts.secureCookies ? '; Secure' : ''}`;
+  };
 
   const ctxFor = (session: string | null): PageCtx => ({
     cfg: service.cfg,
@@ -123,20 +137,41 @@ export function createServer(opts: ServerOptions): http.Server {
         if (method === 'GET') return send(200, loginPage());
         if (method !== 'POST' || !sameOrigin(req)) return send(403, 'Forbidden', 'text/plain');
         const form = new URLSearchParams((await readBody(req, 4096)).toString('utf8'));
-        const given = crypto.createHash('sha256').update(form.get('password') ?? '').digest();
-        const want = crypto.createHash('sha256').update(opts.dashboardPassword).digest();
-        if (!crypto.timingSafeEqual(given, want)) {
-          await new Promise((r) => setTimeout(r, 700)); // slow down guessing
-          return send(401, loginPage('Wrong password.'));
+        if (!(await passwordOk(form.get('password') ?? ''))) return send(401, loginPage('Wrong password.'));
+        return redirect('/', { 'Set-Cookie': newSessionCookie() });
+      }
+      if (path === '/api/login') {
+        if (method !== 'POST' || !sameOrigin(req)) return json(403, { error: 'forbidden' });
+        if (!opts.dashboardPassword) return json(200, { ok: true });
+        let password = '';
+        try {
+          const v = JSON.parse((await readBody(req, 4096)).toString('utf8'));
+          password = typeof v?.password === 'string' ? v.password : '';
+        } catch {
+          return json(400, { error: 'invalid JSON' });
         }
-        const exp = String(Date.now() + SESSION_TTL_MS);
-        const cookie = `fs_session=${exp}.${sign(`s:${exp}`)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_TTL_MS / 1000}${opts.secureCookies ? '; Secure' : ''}`;
-        return redirect('/', { 'Set-Cookie': cookie });
+        if (!(await passwordOk(password))) return json(401, { error: 'wrong password' });
+        return send(200, JSON.stringify({ ok: true }), 'application/json', { 'Set-Cookie': newSessionCookie() });
       }
 
       if (opts.dashboardPassword && !session) {
         if (path.startsWith('/api/')) return json(401, { error: 'sign in required' });
         return redirect('/login');
+      }
+
+      // --- JSON API (dashboard app) ------------------------------------------------------
+      if (path.startsWith('/api/')) {
+        const csrf = csrfFor(session);
+        const view: SessionView = {
+          authed: Boolean(session), passwordSet: Boolean(opts.dashboardPassword), deployment: service.cfg.deployment,
+          actor: opts.actor ?? null, csrf, can: actions.can(),
+        };
+        const handled = await handleApi(req, path, url, {
+          deps: apiDeps, actions, session: view, logoutCookie: LOGOUT_COOKIE,
+          json: (status, v, extra = {}) => send(status, JSON.stringify(v, null, 2), 'application/json', extra),
+          csrfOk: (token) => token.length === csrf.length && crypto.timingSafeEqual(Buffer.from(token), Buffer.from(csrf)),
+        });
+        if (handled) return;
       }
 
       // --- Actions (POST + CSRF + same origin) -----------------------------------------
@@ -147,7 +182,7 @@ export function createServer(opts: ServerOptions): http.Server {
         if (!sameOrigin(req) || token.length !== want.length || !crypto.timingSafeEqual(Buffer.from(token), Buffer.from(want))) {
           return send(403, 'Forbidden (CSRF check failed)', 'text/plain');
         }
-        if (path === '/logout') return redirect('/login', { 'Set-Cookie': 'fs_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0' });
+        if (path === '/logout') return redirect('/login', { 'Set-Cookie': LOGOUT_COOKIE });
         // Every action runs through Actions, the same code the JSON API calls.
         const page = (r: { status: number; title?: string; error?: string }) => send(r.status, messagePage(ctxFor(session), r.title ?? 'Not done', r.error ?? ''));
         if (path === '/poll') {
@@ -195,9 +230,6 @@ export function createServer(opts: ServerOptions): http.Server {
       const ctx = ctxFor(session);
 
       // --- JSON API -------------------------------------------------------------------
-      if (path === '/api/projects') {
-        return json(200, service.cfg.projects.map(({ id, repo, mode, advisoryChannel, policyPath }) => ({ id, repo, mode, advisoryChannel, policyPath })));
-      }
       let m = /^\/api\/projects\/([^/]+)\/(decisions|report)$/.exec(path);
       if (m) {
         const p = service.project(m[1]);
@@ -206,6 +238,8 @@ export function createServer(opts: ServerOptions): http.Server {
         if (m[2] === 'decisions') return json(200, decisions);
         return json(200, buildReport(p.id, decisions, await ledger.outcomes(p.id)));
       }
+
+      if (path.startsWith('/api/')) return json(404, { error: 'not found' });
 
       // --- Pages ----------------------------------------------------------------------
       if (path === '/') {
@@ -303,41 +337,12 @@ export function createServer(opts: ServerOptions): http.Server {
       }
       return send(404, messagePage(ctx, 'Not found', 'There is nothing at this address.'));
     } catch (e) {
-      if ((e as Error).message === 'body too large') return send(413, 'Payload too large', 'text/plain');
+      if ((e as Error).message === 'body too large') {
+        res.on('finish', () => req.destroy());
+        return send(413, 'Payload too large', 'text/plain', { Connection: 'close' });
+      }
       console.error(e);
       return send(500, 'Internal error', 'text/plain');
     }
-  });
-}
-
-function header(req: http.IncomingMessage, name: string): string | undefined {
-  const v = req.headers[name];
-  return Array.isArray(v) ? v[0] : v;
-}
-
-/** Browsers send Origin on POST; it must match the Host we were reached on. */
-function sameOrigin(req: http.IncomingMessage): boolean {
-  const origin = header(req, 'origin');
-  if (!origin) return false;
-  try {
-    return new URL(origin).host === req.headers.host;
-  } catch {
-    return false;
-  }
-}
-
-function readBody(req: http.IncomingMessage, limit = MAX_BODY): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    req.on('data', (c: Buffer) => {
-      size += c.length;
-      if (size > limit) {
-        reject(new Error('body too large'));
-        req.destroy();
-      } else chunks.push(c);
-    });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
   });
 }
