@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { agentSettings, checkDeployment, loadConfig, saveConfig, validateProject, DEFAULT_LINEAR_STATES, type FactoryConfig } from '../src/config.ts';
+import { agentSettings, checkDeployment, loadConfig, pricesOf, saveConfig, validateProject, DEFAULT_LINEAR_STATES, type FactoryConfig } from '../src/config.ts';
 import { parsePolicy, PolicyError } from '../src/policy.ts';
 import { project } from './helpers.ts';
 
@@ -72,5 +72,18 @@ describe('policy: people, approvals, pipeline commands', () => {
   it('defaults to no people, no approvals, no commands', () => {
     const p = parsePolicy(base);
     assert.deepEqual([p.people, p.approvals, p.pipeline], [{}, [], {}]);
+  });
+
+  it('prices: saved, loaded, validated, and layered over the defaults', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-'));
+    saveConfig({ home, deployment: 'individual', projects: [], prices: { 'my-model': { input: 1, output: 2 } } });
+    const cfg = loadConfig(home);
+    assert.deepEqual(cfg.prices, { 'my-model': { input: 1, output: 2 } });
+    const all = pricesOf({ ...cfg, prices: { ...cfg.prices, 'claude-sonnet-5-5': { input: 9, output: 9 } } });
+    assert.deepEqual(all['my-model'], { input: 1, output: 2 });
+    assert.deepEqual(all['claude-sonnet-5-5'], { input: 9, output: 9 });
+    assert.ok(all['claude-opus-5-5'], 'defaults stay');
+    fs.writeFileSync(path.join(home, 'factory.yml'), 'prices:\n  m:\n    input: -1\n    output: 2\n');
+    assert.throws(() => loadConfig(home), /prices\.m/);
   });
 });

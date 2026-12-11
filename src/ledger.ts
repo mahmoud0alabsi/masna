@@ -129,6 +129,14 @@ function schema(kind: Db['kind']): string {
       exit_code INTEGER, ok INTEGER NOT NULL DEFAULT 0, summary TEXT NOT NULL DEFAULT '', usage TEXT, transcript_path TEXT
     );
     CREATE INDEX IF NOT EXISTS agent_runs_task ON agent_runs (task_id);
+    CREATE TABLE IF NOT EXISTS spend (
+      id ${id},
+      project TEXT NOT NULL, task_id INTEGER, pr_number INTEGER, source TEXT NOT NULL, runner TEXT NOT NULL, model TEXT,
+      input_tokens INTEGER, output_tokens INTEGER, usd ${kind === 'postgres' ? 'DOUBLE PRECISION' : 'REAL'}, priced TEXT NOT NULL,
+      run_id INTEGER, at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS spend_run ON spend (run_id);
+    CREATE INDEX IF NOT EXISTS spend_project_at ON spend (project, at);
     CREATE TABLE IF NOT EXISTS cursors (key TEXT PRIMARY KEY, value TEXT NOT NULL);`;
 }
 

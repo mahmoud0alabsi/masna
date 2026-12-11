@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
+import { DEFAULT_PRICES, type Price } from './cost/spend.ts';
 import { TASK_STATES, type TaskState } from './tasks/types.ts';
 
 /**
@@ -146,6 +147,25 @@ export interface FactoryConfig {
   home: string; // directory holding factory.yml, ledger.db and workspaces/
   deployment: Deployment;
   projects: ProjectConfig[];
+  /** Model prices in USD per million tokens, over the shipped defaults (see pricesOf). */
+  prices?: Record<string, Price>;
+}
+
+/** Shipped default prices, overridden by the config's `prices:`. */
+export function pricesOf(cfg: Pick<FactoryConfig, 'prices'>): Record<string, Price> {
+  return { ...DEFAULT_PRICES, ...(cfg.prices ?? {}) };
+}
+
+function parsePrices(raw: any): Record<string, Price> | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('prices must map a model name to { input, output } (USD per million tokens)');
+  const ok = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+  const out: Record<string, Price> = {};
+  for (const [model, v] of Object.entries<any>(raw)) {
+    if (!v || !ok(v.input) || !ok(v.output)) throw new Error(`prices.${model} needs input and output: USD per million tokens, 0 or more`);
+    out[model] = { input: v.input, output: v.output };
+  }
+  return out;
 }
 
 const CONFIG_FILE = 'factory.yml';
@@ -163,7 +183,8 @@ export function loadConfig(home = factoryHome()): FactoryConfig {
   const deployment = (process.env.FACTORY_DEPLOYMENT ?? raw.deployment ?? 'individual') as Deployment;
   if (deployment !== 'individual' && deployment !== 'team') throw new Error(`deployment must be individual or team, got "${deployment}"`);
   const projects: ProjectConfig[] = (raw.projects ?? []).map((p: any) => normalizeProject(p));
-  return { home, deployment, projects };
+  const prices = parsePrices(raw.prices);
+  return { home, deployment, projects, ...(prices ? { prices } : {}) };
 }
 
 export function saveConfig(cfg: FactoryConfig): void {
@@ -219,6 +240,7 @@ export function saveConfig(cfg: FactoryConfig): void {
           }
         : {}),
     })),
+    ...(cfg.prices && Object.keys(cfg.prices).length ? { prices: cfg.prices } : {}),
   };
   fs.writeFileSync(
     path.join(cfg.home, CONFIG_FILE),
