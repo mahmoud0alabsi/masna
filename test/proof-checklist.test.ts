@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { changedLines, checklistFindings, testNameIndex, verifyChecklist } from '../src/proof/checklist.ts';
+import { isTestFile } from '../src/proof/receipt.ts';
+import type { ChecklistClaim } from '../src/tasks/types.ts';
+
+const patch = [
+  'diff --git a/src/a.ts b/src/a.ts',
+  '--- a/src/a.ts',
+  '+++ b/src/a.ts',
+  '@@ -1,3 +1,5 @@',
+  ' one',
+  '+two',
+  ' three',
+  '+four',
+  '+five',
+  ' six',
+].join('\n');
+const steps = ['Add export', 'Escape notes', 'Update docs'];
+const ctx = { patch, testNameExists: (n: string) => n === 'exports CSV' };
+const claim = (c: Partial<ChecklistClaim> & { step: number }): ChecklistClaim => ({ status: 'done', where: [], tests: [], ...c });
+
+describe('proof: checklist', () => {
+  it('reads changed line ranges from hunks, merging adjacent lines', () => {
+    assert.deepEqual(changedLines(patch).get('src/a.ts'), [[2, 2], [4, 5]]);
+  });
+
+  it('a claim backed by changed lines and a real test is verified', () => {
+    const rows = verifyChecklist(steps, [claim({ step: 1, where: [{ file: 'src/a.ts', lines: [1, 2] }], tests: ['exports CSV'] })], [], ctx)!;
+    assert.equal(rows[0].status, 'done');
+    assert.deepEqual(rows[0].where[0].check, { ok: true });
+    assert.deepEqual(rows[0].tests[0].check, { ok: true });
+  });
+
+  it('says why a claim could not be verified', () => {
+    const rows = verifyChecklist(steps, [
+      claim({ step: 1, where: [{ file: 'src/b.ts', lines: [1, 2] }, { file: 'src/a.ts', lines: [200, 210] }], tests: ['escapes tabs'] }),
+    ], [], ctx)!;
+    assert.deepEqual(rows[0].where.map((w) => w.check), [
+      { ok: false, reason: 'file not changed by this PR' },
+      { ok: false, reason: 'lines 200-210 are not changed lines' },
+    ]);
+    assert.deepEqual(rows[0].tests[0].check, { ok: false, reason: 'test "escapes tabs" not found' });
+  });
+
+  it('"changed" needs a deviation with a reason; a step with no claim is missing', () => {
+    const rows = verifyChecklist(steps, [claim({ step: 1, status: 'changed' }), claim({ step: 2, status: 'changed' })], [{ step: 1, reason: 'merged into step 2' }], ctx)!;
+    assert.equal(rows[0].status, 'changed');
+    assert.equal(rows[0].reason, 'merged into step 2');
+    assert.equal(rows[1].status, 'not_done');
+    assert.equal(rows[2].status, 'missing');
+    assert.equal(rows[2].text, 'Update docs');
+  });
+
+  it('no checklist at all is null (the proof says "Checklist missing")', () => {
+    assert.equal(verifyChecklist(steps, null, [], ctx), null);
+  });
+
+  it('not done and missing block; partial is minor; done and changed say nothing', () => {
+    const rows = verifyChecklist(steps, [claim({ step: 1, status: 'not_done' }), claim({ step: 2, status: 'partial' })], [], ctx)!;
+    const f = checklistFindings(rows);
+    assert.deepEqual(f, [
+      { severity: 'blocking', message: 'Plan step 1 not done: Add export' },
+      { severity: 'minor', message: 'Plan step 2 only partly done: Escape notes' },
+      { severity: 'blocking', message: 'Plan step 3 not done: Update docs' },
+    ]);
+    assert.deepEqual(checklistFindings(verifyChecklist(['a'], [claim({ step: 1 })], [], ctx)!), []);
+  });
+
+  it('finds test names in the repository test files only', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-names-'));
+    fs.mkdirSync(path.join(dir, 'test'));
+    fs.mkdirSync(path.join(dir, 'node_modules', 'x', 'test'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'test', 'a.test.ts'), "it('exports CSV', () => {});");
+    fs.writeFileSync(path.join(dir, 'src.ts'), "it('only in source', () => {});");
+    fs.writeFileSync(path.join(dir, 'node_modules', 'x', 'test', 'b.test.js'), "it('in a dependency', () => {});");
+    const has = testNameIndex(dir, isTestFile);
+    assert.ok(has('exports CSV'));
+    assert.ok(!has('only in source'));
+    assert.ok(!has('in a dependency'));
+  });
+});
