@@ -307,7 +307,7 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
     task,
     project: project ? { id: project.id, repo: project.repo } : null,
     runs,
-    events: events.filter((e) => e.payload?.task === task.id),
+    events: events.filter((e) => e.payload?.task === task.id).map(feedEntry),
     decision: decisions.find((x) => x.prNumber === task.prNumber) ?? null,
     need,
     canApproveHere: !team && Boolean(actor),

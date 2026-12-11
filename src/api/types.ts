@@ -121,7 +121,8 @@ export interface TaskDetail {
   task: Task;
   project: { id: string; repo: string } | null;
   runs: AgentRun[];
-  events: LedgerEvent[];
+  /** This task's events, newest first, worded like the feed. */
+  events: FeedEntry[];
   decision: StoredDecision | null;
   need: string[] | null | { error: string };
   canApproveHere: boolean;

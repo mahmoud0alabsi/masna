@@ -149,6 +149,10 @@ describe('api views', () => {
     const d = (await taskDetail(deps, t, 'me@example.com'))!;
     assert.equal(d.task.id, t);
     assert.equal(d.canApproveHere, true);
+    await deps.service.ledger.recordEvent('web', 'task.cancelled', { task: t });
+    const worded = (await taskDetail(deps, t, null))!.events.find((e) => e.type === 'task.cancelled');
+    assert.equal(typeof worded?.text, 'string', 'task events carry their worded text');
+    assert.equal(worded?.task, t);
     assert.equal(await taskDetail(deps, 9999, null), null);
     const l = await ledgerView(deps);
     assert.equal(l.verify.ok, true);
