@@ -1,5 +1,5 @@
 // `factory cost [project] [--month YYYY-MM]`: model spend per project and month. Show only.
-import { currentMonth, formatUsd, type SpendSummary, type SpendTotal } from './cost/spend.ts';
+import { currentMonth, SOURCE_LABEL, spendText, type SpendSummary, type SpendTotal } from './cost/spend.ts';
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -15,21 +15,6 @@ export function parseCostCommand(args: string[]): { project?: string; month: str
   }
   return { ...(project ? { project } : {}), month };
 }
-
-/** "$4.00", "$4.00 + 1,500 tokens, price unknown", or "1,500 tokens, price unknown". */
-export function spendText(t: SpendTotal): string {
-  const unknown = t.unknownCalls ? `${t.unknownTokens.toLocaleString('en-US')} tokens, price unknown` : '';
-  if (!unknown) return formatUsd(t.usd);
-  return t.calls > t.unknownCalls ? `${formatUsd(t.usd)} + ${unknown}` : unknown;
-}
-
-export const SOURCE_LABEL: Record<string, string> = {
-  risk_check: 'risk check',
-  plan: 'planning agent',
-  build: 'coding agent',
-  review: 'review agent',
-  fix: 'fixing agent',
-};
 
 const sourceLabel = (s: string) => SOURCE_LABEL[s] ?? s;
 

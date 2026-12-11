@@ -18,3 +18,9 @@ projects:
       ci_checks:                         # CI that must pass; a listed check that has not reported yet counts as pending
         - test
         - lint
+
+# Model prices for the spend view, in USD per million tokens. Optional: Anthropic list prices for the
+# factory's default models ship built in; entries here add models or override those.
+# prices:
+#   claude-sonnet-5-5: { input: 2, output: 10 }
+#   my-team-model: { input: 1.5, output: 6 }

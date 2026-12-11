@@ -254,6 +254,21 @@ evidence says it is safe.
   [docs/github-app.md](docs/github-app.md). `factory doctor` checks the identity, branch rules and CI.
 - **Never merges a commit it did not judge:** every merge names the head SHA that was checked.
 
+## Spend
+
+The factory records every model call it pays for: each agent run in the pipeline (failed runs too) and
+each AI risk check the gate makes, including a re-check of a PR it has already judged. It only shows
+spend; nothing is ever limited or skipped because of cost.
+
+- **Dashboard:** "Spend this month" on the overview (per project) and on each project page (by kind, by
+  task, and the last 6 months).
+- **CLI:** `factory cost [<project>] [--month YYYY-MM]`.
+- **Dollars:** Claude Code reports its own cost. The risk check is priced from a table of Anthropic list
+  prices that ships with the factory; add or override models under `prices:` in `factory.yml` (USD per
+  million tokens). A call with no known price (for example Codex, which does not say which model it
+  used) shows its tokens and "price unknown", never a made-up figure.
+- Agent runs from before cost tracking are counted from the cost they already saved.
+
 ## Safety properties (tested)
 
 - `observe` writes nothing to GitHub; `advisory` only comments or posts a neutral check; only
@@ -264,7 +279,7 @@ evidence says it is safe.
 - Each decision is keyed by (project, PR, head SHA, policy hash); a new push or policy re-judges.
 - Event log is SHA-256 hash-chained; `factory ledger verify` detects edits.
 
-`npm test` runs 320 tests (plus a Docker test that runs when Docker is up); `npm run typecheck` type-checks.
+`npm test` runs 343 tests (plus a Docker test that runs when Docker is up); `npm run typecheck` type-checks.
 
 ## Roadmap
 
@@ -274,4 +289,4 @@ evidence says it is safe.
 | 1 ✅ | Individual + team deployments; SQLite or shared Postgres; webhook + poller + durable job queue; `advisory` mode (PR comment or neutral check run); dashboard |
 | 2 (built, live trial pending) | Factory pipeline: tasks from the dashboard or Linear → approved plan → Claude Code / Codex in Docker → review → capped fix loop → PR |
 | 3 ✅ (live trial pending) | `enforce` for graduated tiers: required check, gate or reviews style, GitHub App or token, merge-queue group checks, kill switch, drop-back |
-| 4 | Proof-of-work artifacts, post-merge watch + auto-revert, cost tracking, more git hosts |
+| 4 | Cost tracking ✅; next: proof-of-work artifacts, post-merge watch + auto-revert, more git hosts |

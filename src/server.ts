@@ -15,6 +15,8 @@ import { enforceSettings, type ProjectConfig } from './config.ts';
 import { runEnforce } from './cli-enforce.ts';
 import { enforceBanner, enforcePanel, type EnforceView } from './dashboard-enforce.ts';
 import { graduationReport } from './enforce/state.ts';
+import { currentMonth, SpendStore } from './cost/spend.ts';
+import { costOverview, costProject } from './dashboard-cost.ts';
 import { loadPolicy } from './gate.ts';
 import { buildReport } from './outcomes.ts';
 import type { FactoryService } from './service.ts';
@@ -35,6 +37,7 @@ export interface ServerOptions extends ServeSettings {
 export function createServer(opts: ServerOptions): http.Server {
   const { service } = opts;
   const ledger = service.ledger;
+  const spend = new SpendStore(ledger.db);
   // Session/CSRF key: derived from the password so every replica of a team deployment agrees;
   // random per process when there is no password (single local instance).
   const key = opts.dashboardPassword
@@ -297,7 +300,7 @@ export function createServer(opts: ServerOptions): http.Server {
         );
         const views = [];
         for (const p of service.cfg.projects.filter((x) => x.mode === 'enforce')) views.push(await enforceViewOf(p));
-        return send(200, overviewPage(ctx, { projects, jobs: await ledger.jobCounts(), pollSeconds: opts.pollSeconds, enforceHtml: enforceBanner(ctx, views) }));
+        return send(200, overviewPage(ctx, { projects, jobs: await ledger.jobCounts(), pollSeconds: opts.pollSeconds, enforceHtml: enforceBanner(ctx, views), costHtml: costOverview(await spend.summary(currentMonth())) }));
       }
       m = /^\/projects\/([^/]+)$/.exec(path);
       if (m) {
@@ -309,7 +312,7 @@ export function createServer(opts: ServerOptions): http.Server {
           ? url.searchParams.get('filter')!
           : 'open';
         const enforceHtml = service.enforce && (p.mode === 'enforce' || p.enforce) ? enforcePanel(ctx, await enforceViewOf(p)) : undefined;
-        return send(200, projectPage(ctx, { p, decisions, outcomes, report: buildReport(p.id, decisions, outcomes), filter, health: await healthOf(p), enforceHtml }));
+        return send(200, projectPage(ctx, { p, decisions, outcomes, report: buildReport(p.id, decisions, outcomes), filter, health: await healthOf(p), enforceHtml, costHtml: costProject(await spend.summary(currentMonth(), p.id)) }));
       }
       m = /^\/projects\/([^/]+)\/prs\/(\d+)$/.exec(path);
       if (m) {

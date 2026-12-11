@@ -12,6 +12,7 @@ import type { ProjectReport } from './outcomes.ts';
 import type { ActivityEntry, PollStatus } from './service.ts';
 import type { ChangedFile } from './types.ts';
 import { ENFORCE_CSS } from './dashboard-enforce.ts';
+import { COST_CSS } from './dashboard-cost.ts';
 
 export const esc = (v: unknown): string =>
   String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -122,7 +123,7 @@ export function layout(ctx: PageCtx, title: string, body: string, opts: { refres
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>${esc(title)} · Software Factory</title>${opts.refresh ? `<meta http-equiv="refresh" content="${opts.refresh}">` : ''}
-<style>${CSS}${TASK_CSS}${ENFORCE_CSS}</style></head><body>
+<style>${CSS}${TASK_CSS}${ENFORCE_CSS}${COST_CSS}</style></head><body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top"><div class="wrap bar">
 <a class="brand" href="/">Software Factory</a>
@@ -198,6 +199,8 @@ export function overviewPage(
     pollSeconds: number;
     /** Phase 3: the enforcement banner (already rendered). */
     enforceHtml?: string;
+    /** Phase 4a: this month's spend (already rendered). */
+    costHtml?: string;
   },
 ): string {
   const inFlight = (data.jobs.queued ?? 0) + (data.jobs.running ?? 0);
@@ -241,13 +244,13 @@ export function overviewPage(
   const status = inFlight
     ? `Checking ${esc(plural(inFlight, 'PR'))}. This page refreshes until done.`
     : `Idle. ${data.pollSeconds ? `Polls GitHub every ${data.pollSeconds}s.` : 'Polling is off; webhooks only.'}${data.jobs.failed ? ` <a href="/activity#failed" class="bad">${esc(plural(data.jobs.failed, 'failed job'))}</a>` : ''}`;
-  const body = `<div class="page-h"><h1>Projects</h1><div class="act"><p class="dim">${status}</p>${post(ctx, '/poll', 'Check all now')}</div></div>${data.enforceHtml ?? ''}${sections}`;
+  const body = `<div class="page-h"><h1>Projects</h1><div class="act"><p class="dim">${status}</p>${post(ctx, '/poll', 'Check all now')}</div></div>${data.enforceHtml ?? ''}${sections}${data.costHtml ?? ''}`;
   return layout(ctx, 'Projects', body, { refresh: inFlight ? 5 : undefined, active: 'projects' });
 }
 
 export function projectPage(
   ctx: PageCtx,
-  data: { p: ProjectConfig; decisions: StoredDecision[]; outcomes: Map<string, Outcome>; report: ProjectReport; filter: string; health: ProjectHealth; enforceHtml?: string },
+  data: { p: ProjectConfig; decisions: StoredDecision[]; outcomes: Map<string, Outcome>; report: ProjectReport; filter: string; health: ProjectHealth; enforceHtml?: string; costHtml?: string },
 ): string {
   const { p, outcomes, report, health } = data;
   const open = data.decisions.filter((d) => isOpen(outcomes.get(`${p.id}#${d.prNumber}`)));
@@ -281,6 +284,7 @@ export function projectPage(
         .map(([k, label]) => `<a href="?filter=${k}"${data.filter === k ? ' aria-current="true"' : ''}>${label} <span class="n">${count(k)}</span></a>`)
         .join('')}</nav></div>${table}</section>
     ${data.enforceHtml ?? ''}
+    ${data.costHtml ?? ''}
     <section aria-labelledby="grad-h"><h2 id="grad-h">Towards real auto-merge</h2>
       <p class="dim">The gate only decides in shadow until a tier has 30 settled PRs it would have merged, with no reverts and at most 1.5% of them drawing a change request. ${
         report.missedAutomation ? `${esc(plural(report.missedAutomation, 'PR'))} went to review and merged untouched: candidates for a looser rule.` : ''

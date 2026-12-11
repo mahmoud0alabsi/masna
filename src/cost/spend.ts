@@ -75,6 +75,21 @@ export function formatUsd(n: number): string {
   return `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+/** "$4.00", "$4.00 + 1,500 tokens, price unknown", or "1,500 tokens, price unknown". */
+export function spendText(t: SpendTotal): string {
+  const unknown = t.unknownCalls ? `${t.unknownTokens.toLocaleString('en-US')} tokens, price unknown` : '';
+  if (!unknown) return formatUsd(t.usd);
+  return t.calls > t.unknownCalls ? `${formatUsd(t.usd)} + ${unknown}` : unknown;
+}
+
+export const SOURCE_LABEL: Record<string, string> = {
+  risk_check: 'risk check',
+  plan: 'planning agent',
+  build: 'coding agent',
+  review: 'review agent',
+  fix: 'fixing agent',
+};
+
 /** `YYYY-MM` shifted by `delta` months. */
 export function shiftMonth(month: string, delta: number): string {
   const [y, m] = month.split('-').map(Number);
