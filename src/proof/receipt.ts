@@ -1,0 +1,88 @@
+// Proof of work, part 1: what the test run proves. Pure parsing; no I/O.
+
+export type TestCounts = { passed: number; failed: number; skipped: number };
+
+const TEST_FILE = /(^|\/)(test|tests|__tests__|spec)\/|\.(test|spec)\.[a-z]+$|_test\.go$|(^|\/)test_[^/]+\.py$|_spec\.rb$/;
+
+/** Whether a repository path is a test file (by the usual naming conventions). */
+export const isTestFile = (path: string): boolean => TEST_FILE.test(path);
+
+const num = (s: string | undefined) => (s ? Number(s) : 0);
+
+/** Each matcher finds summaries in the output; the last summary in the output wins. */
+const MATCHERS: { re: RegExp; read: (m: RegExpMatchArray) => TestCounts }[] = [
+  // node:test
+  { re: /ℹ pass (\d+)\s*\nℹ fail (\d+)(?:[\s\S]*?ℹ skipped (\d+))?/g, read: (m) => ({ passed: num(m[1]), failed: num(m[2]), skipped: num(m[3]) }) },
+  // Jest: "Tests:  3 failed, 2 skipped, 40 passed, 43 total"
+  {
+    re: /^Tests:\s+((?:\d+ \w+,\s*)*\d+ total)/gm,
+    read: (m) => ({ passed: num(/(\d+) passed/.exec(m[1])?.[1]), failed: num(/(\d+) failed/.exec(m[1])?.[1]), skipped: num(/(\d+) (?:skipped|todo|pending)/.exec(m[1])?.[1]) }),
+  },
+  // Vitest: "Tests  1 failed | 12 passed (13)"
+  {
+    re: /^\s*Tests\s+((?:\d+ \w+(?: \| )?)+) \(\d+\)/gm,
+    read: (m) => ({ passed: num(/(\d+) passed/.exec(m[1])?.[1]), failed: num(/(\d+) failed/.exec(m[1])?.[1]), skipped: num(/(\d+) skipped/.exec(m[1])?.[1]) }),
+  },
+  // pytest: "==== 5 passed, 1 failed, 2 skipped in 0.3s ===="
+  {
+    re: /^=+ ((?:\d+ \w+(?:, )?)+) in [\d.]+s/gm,
+    read: (m) => ({ passed: num(/(\d+) passed/.exec(m[1])?.[1]), failed: num(/(\d+) (?:failed|error)/.exec(m[1])?.[1]), skipped: num(/(\d+) skipped/.exec(m[1])?.[1]) }),
+  },
+  // Mocha: "12 passing" / "1 failing" / "2 pending"
+  {
+    re: /^\s*(\d+) passing \([^)]*\)(?:\s*\n\s*(\d+) pending)?(?:\s*\n\s*(\d+) failing)?/gm,
+    read: (m) => ({ passed: num(m[1]), failed: num(m[3]), skipped: num(m[2]) }),
+  },
+  // RSpec: "20 examples, 2 failures, 1 pending"
+  {
+    re: /^(\d+) examples?, (\d+) failures?(?:, (\d+) pending)?/gm,
+    read: (m) => ({ passed: num(m[1]) - num(m[2]) - num(m[3]), failed: num(m[2]), skipped: num(m[3]) }),
+  },
+  // PHPUnit
+  { re: /^OK \((\d+) tests?/gm, read: (m) => ({ passed: num(m[1]), failed: 0, skipped: 0 }) },
+  {
+    re: /^Tests: (\d+), Assertions: \d+(?:, Failures: (\d+))?(?:, Errors: (\d+))?(?:, Skipped: (\d+))?/gm,
+    read: (m) => ({ passed: num(m[1]) - num(m[2]) - num(m[3]) - num(m[4]), failed: num(m[2]) + num(m[3]), skipped: num(m[4]) }),
+  },
+];
+
+function goCounts(output: string): TestCounts | null {
+  const count = (re: RegExp) => (output.match(re) ?? []).length;
+  const pass = count(/^\s*--- PASS:/gm);
+  const fail = count(/^\s*--- FAIL:/gm);
+  const skip = count(/^\s*--- SKIP:/gm);
+  if (pass + fail + skip) return { passed: pass, failed: fail, skipped: skip };
+  const okPkgs = count(/^ok \s+\S+\s/gm);
+  const failPkgs = count(/^FAIL\t\S+/gm);
+  return okPkgs + failPkgs ? { passed: okPkgs, failed: failPkgs, skipped: 0 } : null;
+}
+
+/** Pass/fail/skip counts from common test runners' output, or null when no format is recognised. */
+export function parseTestCounts(output: string): TestCounts | null {
+  let best: { at: number; counts: TestCounts } | null = null;
+  for (const { re, read } of MATCHERS) {
+    for (const m of output.matchAll(re)) if (!best || m.index! >= best.at) best = { at: m.index!, counts: read(m) };
+  }
+  return best?.counts ?? goCounts(output);
+}
+
+const NAME_RES = [/\b(?:it|test|describe)(?:\.\w+)?\(\s*(['"`])((?:\\.|(?!\1).)+)\1/g, /\bdef (test_\w+)/g, /\bfunc (Test\w+)/g];
+
+/** Test files this patch touches, and the test names on its added lines in those files. */
+export function changedTests(patch: string): { files: string[]; names: string[] } {
+  const files: string[] = [];
+  const names: string[] = [];
+  let current: string | null = null;
+  for (const line of patch.split('\n')) {
+    const head = /^\+\+\+ b\/(.+)$/.exec(line);
+    if (head) {
+      current = isTestFile(head[1]) ? head[1] : null;
+      if (current && !files.includes(current)) files.push(current);
+      continue;
+    }
+    if (line.startsWith('diff --git ')) current = null;
+    if (!current || !line.startsWith('+') || line.startsWith('+++')) continue;
+    for (const re of NAME_RES) for (const m of line.matchAll(re)) names.push(m[2] ?? m[1]);
+  }
+  return { files, names: [...new Set(names)] };
+}

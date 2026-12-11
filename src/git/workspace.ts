@@ -91,6 +91,23 @@ export class Workspace {
     return this.head(dir);
   }
 
+  /** The tree of the working copy as it is now (everything not ignored), without committing. */
+  async treeHash(dir: string): Promise<string> {
+    await this.git(dir, ['add', '-A']);
+    return (await this.git(dir, ['write-tree'])).trim();
+  }
+
+  /** The tree a commit points at. */
+  async treeOf(dir: string, rev = 'HEAD'): Promise<string> {
+    return (await this.git(dir, ['rev-parse', `${rev}^{tree}`])).trim();
+  }
+
+  /** Files whose content differs between `tree` and the working copy now. */
+  async changedSince(dir: string, tree: string): Promise<string[]> {
+    await this.git(dir, ['add', '-A']);
+    return (await this.git(dir, ['diff', '--no-ext-diff', '--cached', '--name-only', tree])).split('\n').filter(Boolean);
+  }
+
   async head(dir: string): Promise<string> {
     return (await this.git(dir, ['rev-parse', 'HEAD'])).trim();
   }

@@ -36,6 +36,20 @@ describe('git workspace (real git)', () => {
     assert.ok(!fs.existsSync(path.join(dir, '.git')), 'no .git inside the mounted working copy');
   });
 
+  it('hashes the working tree the same as the commit made from it, and lists files changed since', async () => {
+    const { bare, tmp } = origin();
+    const dir = path.join(tmp, 'repo');
+    const ws = new Workspace(realExec);
+    await ws.clone({ ...base, url: bare, branch: 'main', dir });
+    fs.writeFileSync(path.join(dir, 'b.txt'), 'two\n');
+    const before = await ws.treeHash(dir);
+    fs.writeFileSync(path.join(dir, 'snap.txt'), 'written by tests\n');
+    assert.deepEqual(await ws.changedSince(dir, before), ['snap.txt']);
+    const tested = await ws.treeHash(dir);
+    await ws.commitAll(dir, 'c');
+    assert.equal(await ws.treeOf(dir), tested);
+  });
+
   it('clones again into the same task folder when a plan is redone', async () => {
     const { bare, tmp } = origin();
     const dir = path.join(tmp, 'repo');
