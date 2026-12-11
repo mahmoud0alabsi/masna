@@ -66,4 +66,18 @@ describe('palette commands', () => {
     assert.ok(cs.find((c) => c.label === 'Cancel task #4')?.confirm);
     assert.ok(labels(cs).includes('Theme: light'));
   });
+
+  it('kill switch off follows where the kill came from, and asks first', () => {
+    const off = (killScope: 'project' | 'global' | 'env') =>
+      buildCommands({ projects: [project({ killed: true, killScope }), project({ id: 'api', killed: true, killScope })], session: session(), current, tasks }).filter((c) =>
+        c.label.startsWith('Kill switch off'),
+      );
+    const proj = off('project');
+    assert.deepEqual(proj.map((c) => c.post?.body), [{ project: 'web', on: false }, { project: 'api', on: false }]);
+    for (const c of proj) assert.ok(c.confirm, c.label);
+    const all = off('global');
+    assert.deepEqual(all.map((c) => [c.label, c.post?.body]), [['Kill switch off: all projects', { project: '*', on: false }]]);
+    assert.ok(all[0].confirm);
+    assert.deepEqual(off('env'), []);
+  });
 });

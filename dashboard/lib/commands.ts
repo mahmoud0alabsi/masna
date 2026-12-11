@@ -88,8 +88,16 @@ export function buildCommands(ctx: { projects: ProjectSummary[]; session: Sessio
     if (!p.killed && can.killOn) {
       out.push({ id: `act:kill:${p.id}`, group: 'Act', label: `Kill switch on: ${p.id}`, keywords: ['stop', 'auto-merge'], post: { path: '/api/kill', body: { project: p.id, on: true } }, confirm: `Stop auto-merging in ${p.id}? Every PR there then needs a person.` });
     }
-    if (p.killed && can.killOff) {
-      out.push({ id: `act:resume:${p.id}`, group: 'Act', label: `Kill switch off: ${p.id}`, keywords: ['resume', 'auto-merge'], post: { path: '/api/kill', body: { project: p.id, on: false } } });
+    // Only a project's own kill is lifted here; the global one below; FACTORY_KILL_SWITCH only by unsetting it.
+    if (p.killed && can.killOff && (p.killScope ?? 'project') === 'project') {
+      out.push({
+        id: `act:resume:${p.id}`,
+        group: 'Act',
+        label: `Kill switch off: ${p.id}`,
+        keywords: ['resume', 'auto-merge'],
+        post: { path: '/api/kill', body: { project: p.id, on: false } },
+        confirm: `Let switched-on tiers in ${p.id} auto-merge again?`,
+      });
     }
     if (can.tiers) {
       for (const tier of ['low', 'medium'] as const) {
@@ -104,6 +112,16 @@ export function buildCommands(ctx: { projects: ProjectSummary[]; session: Sessio
         });
       }
     }
+  }
+  if (can.killOff && enforcing.some((p) => p.killed && p.killScope === 'global')) {
+    out.push({
+      id: 'act:resume:*',
+      group: 'Act',
+      label: 'Kill switch off: all projects',
+      keywords: ['resume', 'auto-merge', 'everything'],
+      post: { path: '/api/kill', body: { project: '*', on: false } },
+      confirm: 'Lift the kill switch for every project? Switched-on tiers auto-merge again.',
+    });
   }
   if (can.killOn && enforcing.length) {
     out.push({ id: 'act:kill:*', group: 'Act', label: 'Kill switch on: all projects', keywords: ['stop', 'everything'], post: { path: '/api/kill', body: { project: '*', on: true } }, confirm: 'Stop auto-merging in every project? Every PR then needs a person.' });

@@ -5,6 +5,7 @@ import { affects, LiveHub, type SourceLike } from '../lib/live.ts';
 class FakeSource implements SourceLike {
   handlers: Record<string, ((e: { data?: string }) => void)[]> = {};
   closed = false;
+  readyState = 1;
   addEventListener(type: string, fn: (e: { data?: string }) => void) {
     (this.handlers[type] ??= []).push(fn);
   }
@@ -47,5 +48,38 @@ describe('live events', () => {
     assert.equal(got.length, 2);
     hub.stop();
     assert.equal(src.closed, true);
+  });
+
+  it('LiveHub reopens a stream the server closed for good (502, 401), with backoff, then refetches', () => {
+    const made: FakeSource[] = [];
+    const timers: { ms: number; fn: () => void }[] = [];
+    const hub = new LiveHub(
+      () => {
+        const s = new FakeSource();
+        made.push(s);
+        return s;
+      },
+      (fn, ms) => timers.push({ fn, ms }),
+    );
+    const got: unknown[] = [];
+    hub.subscribe((e) => got.push(e));
+    hub.start('/api/events');
+    made[0].fire('open');
+    made[0].readyState = 2; // a non-200 answer: EventSource gives up
+    made[0].fire('error');
+    assert.equal(made[0].closed, true);
+    assert.deepEqual(timers.map((t) => t.ms), [3000]);
+    // Views refetch at once: after a 401 that is what sends the person to sign in.
+    assert.deepEqual(got, ['reconnected']);
+    timers[0].fn();
+    assert.equal(made.length, 2);
+    made[1].readyState = 2;
+    made[1].fire('error');
+    assert.deepEqual(timers.map((t) => t.ms), [3000, 6000]);
+    timers[1].fn();
+    made[2].fire('open');
+    assert.deepEqual(got, ['reconnected', 'reconnected']); // once when it died, once when it came back
+    hub.stop();
+    assert.equal(made[2].closed, true);
   });
 });
