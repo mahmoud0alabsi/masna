@@ -25,6 +25,7 @@ import { handleWebhook, verifySignature } from './webhook.ts';
 import { Actions } from './api/actions.ts';
 import { header, readBody, sameOrigin } from './api/http.ts';
 import { handleApi } from './api/routes.ts';
+import { ChangeWatcher, serveEvents } from './api/events.ts';
 import type { SessionView } from './api/types.ts';
 import { enforceViewOf as viewEnforceOf, healthOf as viewHealthOf, type ApiDeps } from './api/views.ts';
 
@@ -46,6 +47,8 @@ export function createServer(opts: ServerOptions): http.Server {
   const spend = new SpendStore(ledger.db);
   const actions = new Actions({ service, actor: opts.actor ?? null, passwordSet: Boolean(opts.dashboardPassword) });
   const apiDeps: ApiDeps = { service, spend };
+  const watcher = new ChangeWatcher({ db: ledger.db });
+  actions.onChange = () => void watcher.nudge();
   // Session/CSRF key: derived from the password so every replica of a team deployment agrees;
   // random per process when there is no password (single local instance).
   const key = opts.dashboardPassword
@@ -86,7 +89,7 @@ export function createServer(opts: ServerOptions): http.Server {
   const healthOf = (p: ProjectConfig): Promise<ProjectHealth> => viewHealthOf(apiDeps, p);
   const enforceViewOf = (p: ProjectConfig): Promise<EnforceView> => viewEnforceOf(service, p);
 
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     const send = (status: number, body: string, type = 'text/html; charset=utf-8', extra: Record<string, string> = {}) => {
       res.writeHead(status, {
         'Content-Type': type,
@@ -160,6 +163,7 @@ export function createServer(opts: ServerOptions): http.Server {
       }
 
       // --- JSON API (dashboard app) ------------------------------------------------------
+      if (path === '/api/events' && method === 'GET') return serveEvents(req, res, watcher);
       if (path.startsWith('/api/')) {
         const csrf = csrfFor(session);
         const view: SessionView = {
@@ -345,4 +349,9 @@ export function createServer(opts: ServerOptions): http.Server {
       return send(500, 'Internal error', 'text/plain');
     }
   });
+  server.on('listening', () => watcher.start());
+  server.on('close', () => watcher.stop());
+  // Tests reach the watcher through the server object.
+  (server as http.Server & { changeWatcher?: ChangeWatcher }).changeWatcher = watcher;
+  return server;
 }
