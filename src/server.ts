@@ -26,6 +26,7 @@ import { Actions } from './api/actions.ts';
 import { header, readBody, sameOrigin } from './api/http.ts';
 import { handleApi } from './api/routes.ts';
 import { ChangeWatcher, serveEvents } from './api/events.ts';
+import { APP_BASE, appOutDir, serveApp } from './api/static.ts';
 import type { SessionView } from './api/types.ts';
 import { enforceViewOf as viewEnforceOf, healthOf as viewHealthOf, type ApiDeps } from './api/views.ts';
 
@@ -39,6 +40,8 @@ export interface ServerOptions extends ServeSettings {
   secureCookies?: boolean;
   /** Individual mode: the email the dashboard approves plans as (FACTORY_USER, else git user.email). */
   actor?: string;
+  /** Where the built dashboard app lives (default dashboard/out, or FACTORY_DASHBOARD_OUT). */
+  dashboardOut?: string;
 }
 
 export function createServer(opts: ServerOptions): http.Server {
@@ -160,6 +163,11 @@ export function createServer(opts: ServerOptions): http.Server {
       if (opts.dashboardPassword && !session) {
         if (path.startsWith('/api/')) return json(401, { error: 'sign in required' });
         return redirect('/login');
+      }
+
+      // --- Dashboard app (static Next.js export) ----------------------------------------
+      if ((method === 'GET' || method === 'HEAD') && (path === APP_BASE || path.startsWith(APP_BASE + '/'))) {
+        return serveApp(path.slice(APP_BASE.length) || '/', res, opts.dashboardOut ?? appOutDir());
       }
 
       // --- JSON API (dashboard app) ------------------------------------------------------

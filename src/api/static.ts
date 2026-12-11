@@ -1,0 +1,116 @@
+// Serves the dashboard app: Next.js exported to static files in dashboard/out. Dynamic routes
+// are exported once with the placeholder segment `_`, so a reload of /app/p/web/prs/9 gets the
+// shell at out/p/_/prs/_.html and the app reads the real ids from the URL.
+
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import type http from 'node:http';
+import path from 'node:path';
+
+export const APP_BASE = '/app';
+
+export function appOutDir(): string {
+  return process.env.FACTORY_DASHBOARD_OUT || path.join(import.meta.dirname, '..', '..', 'dashboard', 'out');
+}
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+const BASE_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin' };
+
+/** The sha256 source of every inline <script> (one without src), for the page's CSP. */
+export function inlineScriptHashes(html: string): string[] {
+  const out: string[] = [];
+  for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+    if (/\bsrc\s*=/i.test(m[1])) continue;
+    out.push(`'sha256-${crypto.createHash('sha256').update(m[2]).digest('base64')}'`);
+  }
+  return out;
+}
+
+const cspCache = new Map<string, { mtime: number; csp: string }>();
+
+function cspFor(file: string, mtime: number, html: string): string {
+  const hit = cspCache.get(file);
+  if (hit && hit.mtime === mtime) return hit.csp;
+  const scripts = ["'self'", ...new Set(inlineScriptHashes(html))].join(' ');
+  const csp = `default-src 'self'; script-src ${scripts}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`;
+  cspCache.set(file, { mtime, csp });
+  return csp;
+}
+
+const isFile = (p: string) => fs.statSync(p, { throwIfNoEntry: false })?.isFile() ?? false;
+const exists = (p: string) => fs.statSync(p, { throwIfNoEntry: false }) !== undefined;
+
+/** Finds the file for a path under the app, or null. Each segment is the exact name when it exists, else `_`. */
+export function resolveAppFile(urlPath: string, outDir: string): string | null {
+  const raw = urlPath.split('/').filter(Boolean);
+  const segs: string[] = [];
+  for (const r of raw) {
+    let s: string;
+    try {
+      s = decodeURIComponent(r);
+    } catch {
+      return null;
+    }
+    if (s === '.' || s === '..' || /[\\/\0]/.test(s) || /%2e/i.test(r) && s.startsWith('.')) return null;
+    segs.push(s);
+  }
+  let dir = outDir;
+  for (let i = 0; i < segs.length; i++) {
+    const last = i === segs.length - 1;
+    const exact = path.join(dir, segs[i]);
+    const holder = path.join(dir, '_');
+    if (last) {
+      for (const base of [exact, holder]) {
+        for (const c of [`${base}.html`, path.join(base, 'index.html'), base]) if (isFile(c)) return inside(c, outDir);
+      }
+      return null;
+    }
+    if (exists(exact) && !isFile(exact)) dir = exact;
+    else if (exists(holder)) dir = holder;
+    else return null;
+  }
+  return isFile(path.join(dir, 'index.html')) ? inside(path.join(dir, 'index.html'), outDir) : null;
+}
+
+function inside(file: string, outDir: string): string | null {
+  const rel = path.relative(path.resolve(outDir), path.resolve(file));
+  return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? file : null;
+}
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+export function serveApp(urlPath: string, res: http.ServerResponse, outDir: string): void {
+  if (!isFile(path.join(outDir, 'index.html'))) {
+    res.writeHead(503, { ...BASE_HEADERS, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(`<!doctype html><meta charset="utf-8"><title>Dashboard not built</title><p>${esc('The new dashboard is not built yet. Run: npm run dashboard:build')}</p>`);
+    return;
+  }
+  const file = resolveAppFile(urlPath, outDir);
+  if (!file) {
+    res.writeHead(404, { ...BASE_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not found');
+    return;
+  }
+  const ext = path.extname(file).toLowerCase();
+  const type = TYPES[ext] ?? 'application/octet-stream';
+  const body = fs.readFileSync(file);
+  const headers: Record<string, string> = { ...BASE_HEADERS, 'Content-Type': type };
+  if (ext === '.html') {
+    headers['Cache-Control'] = 'no-cache';
+    headers['Content-Security-Policy'] = cspFor(file, fs.statSync(file).mtimeMs, body.toString('utf8'));
+  } else if (urlPath.startsWith('/_next/static/')) headers['Cache-Control'] = 'public, max-age=31536000, immutable';
+  else headers['Cache-Control'] = 'no-cache';
+  res.writeHead(200, headers);
+  res.end(res.req?.method === 'HEAD' ? undefined : body);
+}

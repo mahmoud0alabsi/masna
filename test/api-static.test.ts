@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { inlineScriptHashes } from '../src/api/static.ts';
+import type { FactoryConfig } from '../src/config.ts';
+import { SqliteDb } from '../src/db.ts';
+import { Ledger } from '../src/ledger.ts';
+import { createServer } from '../src/server.ts';
+import { FactoryService } from '../src/service.ts';
+import { project } from './helpers.ts';
+
+function fixture(): string {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-out-'));
+  const put = (rel: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(out, rel)), { recursive: true });
+    fs.writeFileSync(path.join(out, rel), text);
+  };
+  put('index.html', '<script>a()</script><script src="/x.js"></script><script>b()</script>');
+  put('_next/static/a.js', 'console.log(1)');
+  put('p/_/prs/_.html', '<p>PR SHELL</p>');
+  put('p/_/tasks/_.html', '<p>TASK SHELL</p>');
+  put('p/_/tasks/new.html', '<p>NEW TASK</p>');
+  return out;
+}
+
+describe('serving the dashboard app', () => {
+  const servers: Server[] = [];
+  let base = '';
+  let noBundle = '';
+  let locked = '';
+
+  before(async () => {
+    const ledger = await Ledger.open(new SqliteDb(':memory:'));
+    const cfg: FactoryConfig = { home: '/tmp', deployment: 'individual', projects: [project('web')] };
+    const service = new FactoryService(cfg, ledger, { log: () => {}, tasks: null });
+    const out = fixture();
+    const listen = async (s: Server) => {
+      await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
+      servers.push(s);
+      return `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
+    };
+    const common = { host: '127.0.0.1', port: 0, pollSeconds: 0, service, dbKind: 'sqlite' as const };
+    base = await listen(createServer({ ...common, dashboardOut: out }));
+    noBundle = await listen(createServer({ ...common, dashboardOut: path.join(out, 'missing') }));
+    locked = await listen(createServer({ ...common, dashboardOut: out, dashboardPassword: 'pw' }));
+  });
+  after(() => servers.forEach((s) => s.close()));
+
+  it('serves index, assets with long cache, and HTML with no-cache', async () => {
+    const page = await fetch(base + '/app');
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get('content-type')!, /text\/html/);
+    assert.equal(page.headers.get('cache-control'), 'no-cache');
+    assert.equal(page.headers.get('x-frame-options'), 'DENY');
+    assert.equal((await fetch(base + '/app/')).status, 200);
+    const js = await fetch(base + '/app/_next/static/a.js');
+    assert.equal(js.status, 200);
+    assert.match(js.headers.get('content-type')!, /javascript/);
+    assert.equal(js.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    assert.equal(js.headers.get('x-content-type-options'), 'nosniff');
+  });
+
+  it('a reload on a dynamic route gets its placeholder shell', async () => {
+    const r = await fetch(base + '/app/p/web/prs/9');
+    assert.equal(r.status, 200);
+    assert.match(await r.text(), /PR SHELL/);
+  });
+
+  it('HTML CSP lists the sha256 of each inline script and no unsafe-inline for scripts', async () => {
+    const csp = (await fetch(base + '/app')).headers.get('content-security-policy')!;
+    const h = (t: string) => `'sha256-${crypto.createHash('sha256').update(t).digest('base64')}'`;
+    assert.ok(csp.includes(h('a()')) && csp.includes(h('b()')), csp);
+    assert.doesNotMatch(/script-src[^;]*/.exec(csp)![0], /unsafe-inline/);
+    assert.match(csp, /frame-ancestors 'none'/);
+    assert.deepEqual(inlineScriptHashes('<script type="module" src="x"></script>'), []);
+  });
+
+  it('an exact file beats the placeholder', async () => {
+    assert.match(await (await fetch(base + '/app/p/web/tasks/new')).text(), /NEW TASK/);
+    assert.match(await (await fetch(base + '/app/p/web/tasks/12')).text(), /TASK SHELL/);
+  });
+
+  it('path traversal and unknown paths are 404', async () => {
+    for (const p of ['/app/../package.json', '/app/%2e%2e/package.json', '/app/..%2fpackage.json', '/app/a%5c..%5cb', '/app/x%00', '/app/nope/deeper'])
+      assert.equal((await fetch(base + p)).status, 404, p);
+  });
+
+  it('a missing bundle answers 503 with the build command; the API still works', async () => {
+    const missing = await fetch(noBundle + '/app/p/web');
+    assert.equal(missing.status, 503);
+    const text = await missing.text();
+    assert.match(text, /npm run dashboard:build/);
+    assert.doesNotMatch(text, /<script/);
+    assert.equal((await fetch(noBundle + '/api/session')).status, 200);
+  });
+
+  it('with a password and no session, /app redirects to /login', async () => {
+    const r = await fetch(locked + '/app/p/web', { redirect: 'manual' });
+    assert.equal(r.status, 303);
+    assert.equal(r.headers.get('location'), '/login');
+  });
+});
