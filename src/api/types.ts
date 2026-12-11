@@ -80,6 +80,8 @@ export interface ProjectSummary {
   pipeline: boolean;
   tiersOn: AutoTier[];
   killed: boolean;
+  /** Why it is stopped: this project, all projects, or the FACTORY_KILL_SWITCH env var. */
+  killScope?: 'project' | 'global' | 'env';
   signals: { running: number; needsYou: number; brokeMain: number };
 }
 

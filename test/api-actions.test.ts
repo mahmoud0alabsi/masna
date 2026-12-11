@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
 import { Actions } from '../src/api/actions.ts';
+import { projectSummaries, type ApiDeps } from '../src/api/views.ts';
 import type { FactoryConfig } from '../src/config.ts';
 import { SqliteDb } from '../src/db.ts';
 import { Ledger } from '../src/ledger.ts';
@@ -106,6 +107,20 @@ describe('actions', () => {
     const r = await me.tier('web', 'medium', true, false);
     assert.equal(r.status, 409);
     assert.ok(r.error);
+  });
+
+  it('project summaries say when the kill switch for all projects is on', async () => {
+    const me = new Actions({ service: individual, actor: 'me@example.com', passwordSet: false });
+    const deps = { service: individual, spend: null } as unknown as ApiDeps;
+    await me.kill('*', true);
+    let s = await projectSummaries(deps);
+    assert.ok(s.every((p) => p.killed && p.killScope === 'global'));
+    await me.kill('*', false);
+    await me.kill('web', true);
+    s = await projectSummaries(deps);
+    assert.equal(s.find((p) => p.id === 'web')!.killScope, 'project');
+    assert.equal(s.find((p) => p.id === 'nopipe')!.killScope, undefined);
+    await me.kill('web', false);
   });
 
   it('onChange fires after a successful action only', async () => {

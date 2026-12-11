@@ -193,10 +193,12 @@ export async function projectSummaries(d: ApiDeps): Promise<ProjectSummary[]> {
   const out: ProjectSummary[] = [];
   for (const p of d.service.cfg.projects) {
     const v = (await orchestration(d, p.id))!;
+    const kill = st ? await st.killed(p.id) : { on: false as const };
     out.push({
       id: p.id, repo: p.repo, mode: p.mode, pipeline: Boolean(p.pipeline),
       tiersOn: st ? [...(await st.tiersOn(p.id))] : [],
-      killed: st ? (await st.killed(p.id)).on : false,
+      killed: kill.on,
+      ...(kill.on && kill.scope ? { killScope: kill.scope } : {}),
       signals: { running: v.items.filter((i) => i.signal === 'running').length, needsYou: v.strip.needsYou, brokeMain: v.strip.brokeMain },
     });
   }
