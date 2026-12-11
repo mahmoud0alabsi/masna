@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { applyTheme, storedChoice, type ThemeChoice } from '../lib/theme';
 import type { ProjectTab } from '../lib/route';
+import { Palette } from './Palette';
 import { useRoute } from './useRoute';
 
 const TABS: { tab: ProjectTab; label: string; path: string }[] = [
@@ -14,9 +15,15 @@ const TABS: { tab: ProjectTab; label: string; path: string }[] = [
   { tab: 'spend', label: 'Spend', path: '/spend' },
 ];
 
-/** Opens the ⌘K palette (Task 9 fills it in). */
+/** Opens the ⌘K palette. */
 export const PALETTE_EVENT = 'sf:palette';
 export const openPalette = () => window.dispatchEvent(new Event(PALETTE_EVENT));
+/** Tells the theme switch that something else (the palette) changed the theme. */
+export const THEME_EVENT = 'sf:theme';
+export const setTheme = (c: ThemeChoice) => {
+  applyTheme(c);
+  window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: c }));
+};
 
 function ThemeSwitch() {
   const [choice, setChoice] = useState<ThemeChoice>('system');
@@ -24,6 +31,9 @@ function ThemeSwitch() {
     const c = storedChoice();
     setChoice(c);
     applyTheme(c); // re-attaches the OS listener for "system"
+    const sync = (e: Event) => setChoice((e as CustomEvent<ThemeChoice>).detail);
+    window.addEventListener(THEME_EVENT, sync);
+    return () => window.removeEventListener(THEME_EVENT, sync);
   }, []);
   const pick = (c: ThemeChoice) => {
     setChoice(c);
@@ -108,6 +118,7 @@ export function Shell({ children }: { children: ReactNode }) {
         )}
       </header>
       <main className="flex-1 px-4 py-5">{children}</main>
+      <Palette />
     </div>
   );
 }
