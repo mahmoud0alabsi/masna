@@ -11,12 +11,23 @@ describe('enforce settings', () => {
   it('fills enforce defaults', () => {
     assert.deepEqual(enforceSettings({}), {
       style: 'gate', identity: 'app', appIdEnv: 'FACTORY_APP_ID', appKeyEnv: 'FACTORY_APP_PRIVATE_KEY', mergeMethod: 'squash', ciChecks: [],
+      revert: 'auto', revertWatchHours: 24,
     });
+  });
+
+  it('revert settings default to auto and 24 hours; bad values name the key', () => {
+    assert.throws(() => validateProject(project('web', { enforce: { revert: 'sometimes' as any } })), /enforce.revert/);
+    assert.throws(() => validateProject(project('web', { enforce: { revertWatchHours: 0 } })), /revert_watch_hours/);
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-rev-'));
+    saveConfig({ home, deployment: 'individual', projects: [project('web', { enforce: { revert: 'ask', revertWatchHours: 6 } })] });
+    const back = enforceSettings(loadConfig(home).projects[0]);
+    assert.equal(back.revert, 'ask');
+    assert.equal(back.revertWatchHours, 6);
   });
 
   it('loads and saves enforce settings round-trip', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-enf-'));
-    const enforce = { style: 'reviews' as const, identity: 'token' as const, appIdEnv: 'A_ID', appKeyEnv: 'A_KEY', tokenEnv: 'WEB_ENFORCE', mergeMethod: 'rebase' as const, ciChecks: ['test', 'lint'] };
+    const enforce = { style: 'reviews' as const, identity: 'token' as const, appIdEnv: 'A_ID', appKeyEnv: 'A_KEY', tokenEnv: 'WEB_ENFORCE', mergeMethod: 'rebase' as const, ciChecks: ['test', 'lint'], revert: 'auto' as const, revertWatchHours: 24 };
     const cfg: FactoryConfig = { home, deployment: 'individual', projects: [project('web', { mode: 'enforce', enforce })] };
     saveConfig(cfg);
     const back = loadConfig(home).projects[0];
@@ -69,6 +80,6 @@ describe('factory project set: enforce flags', () => {
     const p = applyEnforceFlags(project('web', { enforce: { ciChecks: ['old'] } }), {
       'enforce-style': 'reviews', identity: 'token', 'enforce-token-env': 'WEB_T', 'merge-method': 'merge', 'ci-check': ['test', 'lint'],
     }, {});
-    assert.deepEqual(enforceSettings(p), { style: 'reviews', identity: 'token', appIdEnv: 'FACTORY_APP_ID', appKeyEnv: 'FACTORY_APP_PRIVATE_KEY', tokenEnv: 'WEB_T', mergeMethod: 'merge', ciChecks: ['test', 'lint'] });
+    assert.deepEqual(enforceSettings(p), { style: 'reviews', identity: 'token', appIdEnv: 'FACTORY_APP_ID', appKeyEnv: 'FACTORY_APP_PRIVATE_KEY', tokenEnv: 'WEB_T', mergeMethod: 'merge', ciChecks: ['test', 'lint'], revert: 'auto', revertWatchHours: 24 });
   });
 });

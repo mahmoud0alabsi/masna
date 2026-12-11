@@ -55,7 +55,7 @@ export interface Job {
   prNumber: number;
   /** gate/outcome: prNumber is a PR. task: prNumber is a task id. linear: prNumber is 0.
    *  enforce: prNumber 0 = sweep after a kill-switch/tier change; otherwise a merge-queue group (reason "group:<sha>"). */
-  kind: 'gate' | 'outcome' | 'task' | 'linear' | 'enforce';
+  kind: 'gate' | 'outcome' | 'task' | 'linear' | 'enforce' | 'revert';
   reason: string;
   status: 'queued' | 'running' | 'done' | 'failed';
   attempts: number;
@@ -145,6 +145,13 @@ function schema(kind: Db['kind']): string {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS spend_run ON spend (run_id);
     CREATE INDEX IF NOT EXISTS spend_project_at ON spend (project, at);
+    CREATE TABLE IF NOT EXISTS merge_watch (
+      project TEXT NOT NULL, pr INTEGER NOT NULL, title TEXT NOT NULL, merge_sha TEXT NOT NULL, before_sha TEXT NOT NULL,
+      merged_at TEXT NOT NULL, auto INTEGER NOT NULL, status TEXT NOT NULL, check_name TEXT, run_url TEXT, revert_pr INTEGER,
+      revert_sha TEXT, auto_merge INTEGER NOT NULL DEFAULT 0, revert_opened_at TEXT, reason TEXT, updated_at TEXT NOT NULL,
+      PRIMARY KEY (project, pr)
+    );
+    CREATE INDEX IF NOT EXISTS merge_watch_status ON merge_watch (status);
     CREATE TABLE IF NOT EXISTS cursors (key TEXT PRIMARY KEY, value TEXT NOT NULL);`;
 }
 

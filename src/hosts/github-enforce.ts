@@ -129,7 +129,7 @@ class GitHubEnforceClient implements EnforceClient {
 
   async checkRuns(sha: string): Promise<CheckRunInfo[]> {
     const b = await this.ok('GET', this.r(`/commits/${sha}/check-runs?per_page=100`));
-    return (b.check_runs ?? []).map((c: any) => ({ name: c.name, status: c.status, conclusion: c.conclusion, id: c.id, appId: c.app?.id }));
+    return (b.check_runs ?? []).map((c: any) => ({ name: c.name, status: c.status, conclusion: c.conclusion, id: c.id, appId: c.app?.id, ...(c.details_url ? { detailsUrl: c.details_url } : {}) }));
   }
 
   async statuses(sha: string): Promise<StatusInfo[]> {

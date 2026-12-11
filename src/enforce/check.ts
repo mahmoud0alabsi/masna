@@ -13,6 +13,7 @@ export interface CheckRunInfo {
   conclusion?: string | null;
   id?: number;
   appId?: number;
+  detailsUrl?: string;
 }
 
 export interface StatusInfo {

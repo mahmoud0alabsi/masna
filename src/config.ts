@@ -76,7 +76,13 @@ export interface EnforceSettings {
   mergeMethod: MergeMethod;
   /** CI that must be green, by the name GitHub shows. */
   ciChecks: string[];
+  /** After a merge breaks the default branch: auto (revert the factory's own clear-cut merges), ask (always hand people a revert), off. */
+  revert: RevertMode;
+  /** How long after a merge its checks are watched. */
+  revertWatchHours: number;
 }
+
+export type RevertMode = 'auto' | 'ask' | 'off';
 
 export function enforceSettings(p: Pick<ProjectConfig, 'enforce'>): EnforceSettings {
   const e = p.enforce ?? {};
@@ -88,6 +94,8 @@ export function enforceSettings(p: Pick<ProjectConfig, 'enforce'>): EnforceSetti
     ...(e.tokenEnv ? { tokenEnv: e.tokenEnv } : {}),
     mergeMethod: e.mergeMethod ?? 'squash',
     ciChecks: e.ciChecks ?? [],
+    revert: e.revert ?? 'auto',
+    revertWatchHours: e.revertWatchHours ?? 24,
   };
 }
 
@@ -236,6 +244,8 @@ export function saveConfig(cfg: FactoryConfig): void {
               ...(p.enforce.tokenEnv ? { token_env: p.enforce.tokenEnv } : {}),
               ...(p.enforce.mergeMethod ? { merge_method: p.enforce.mergeMethod } : {}),
               ...(p.enforce.ciChecks?.length ? { ci_checks: p.enforce.ciChecks } : {}),
+              ...(p.enforce.revert ? { revert: p.enforce.revert } : {}),
+              ...(p.enforce.revertWatchHours !== undefined ? { revert_watch_hours: p.enforce.revertWatchHours } : {}),
             },
           }
         : {}),
@@ -291,6 +301,8 @@ function normalizeProject(p: any): ProjectConfig {
           tokenEnv: p.enforce.token_env,
           mergeMethod: p.enforce.merge_method,
           ciChecks: p.enforce.ci_checks === undefined ? undefined : [].concat(p.enforce.ci_checks).map(String),
+          revert: p.enforce.revert,
+          revertWatchHours: p.enforce.revert_watch_hours === undefined ? undefined : Number(p.enforce.revert_watch_hours),
         }
       : undefined,
   };
@@ -317,6 +329,8 @@ export function validateProject(p: ProjectConfig): void {
     for (const v of [e.appIdEnv, e.appKeyEnv, e.tokenEnv]) if (v && !ENV_RE.test(v)) throw new Error(`project ${p.id}: enforce credentials must be env var names, got "${v.slice(0, 12)}…"`);
     if (e.identity === 'token' && !e.tokenEnv) throw new Error(`project ${p.id}: enforce.identity token needs enforce.token_env`);
     if (e.ciChecks && !e.ciChecks.every((c) => typeof c === 'string' && c.trim())) throw new Error(`project ${p.id}: enforce.ci_checks must be check names`);
+    if (e.revert && !['auto', 'ask', 'off'].includes(e.revert)) throw new Error(`project ${p.id}: enforce.revert must be auto|ask|off`);
+    if (e.revertWatchHours !== undefined && !(Number.isFinite(e.revertWatchHours) && e.revertWatchHours > 0)) throw new Error(`project ${p.id}: enforce.revert_watch_hours must be a positive number of hours`);
     if (e.ciChecks?.includes(GATE_CHECK)) throw new Error(`project ${p.id}: enforce.ci_checks cannot list ${GATE_CHECK}: it is the factory's own check, and it would wait for itself`);
   }
   if (p.pipeline && !p.pushTokenEnv) {
