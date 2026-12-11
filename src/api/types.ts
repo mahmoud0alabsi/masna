@@ -1,0 +1,190 @@
+// JSON shapes of the dashboard API. The Next.js app imports these through a path alias,
+// so a change here breaks the build on both sides. Type-only imports keep this file free of runtime code.
+
+import type { ProjectConfig } from '../config.ts';
+import type { SpendSummary } from '../cost/spend.ts';
+import type { DropBack, KillState, AutoTier } from '../enforce/state.ts';
+import type { Job, LedgerEvent, Outcome, Report, StoredDecision } from '../ledger.ts';
+import type { ProjectReport, TierStats } from '../outcomes.ts';
+import type { Proof } from '../proof/store.ts';
+import type { MergeWatch } from '../revert/store.ts';
+import type { ActivityEntry, PollStatus } from '../service.ts';
+import type { AgentRole, AgentRun, Task } from '../tasks/types.ts';
+import type { ChangedFile } from '../types.ts';
+
+export type { AgentRole, AutoTier, MergeWatch, Task };
+
+/** What a box on the canvas means: teal, amber, coral, green, or plain. */
+export type Signal = 'running' | 'needs_person' | 'broke_main' | 'done' | 'idle';
+export type Stage = 'tasks' | 'building' | 'gate' | 'after_merge';
+
+export interface CanvasItem {
+  /** `task:<id>`, `pr:<n>` or `watch:<n>`. */
+  id: string;
+  kind: 'task' | 'pr' | 'watch';
+  stage: Stage;
+  signal: Signal;
+  title: string;
+  subtitle: string;
+  pr?: number;
+  task?: number;
+  updatedAt: string;
+}
+
+export interface CanvasEdge {
+  from: string;
+  to: string;
+}
+
+export interface StripCounts {
+  planned: number;
+  building: number;
+  atGate: number;
+  needsYou: number;
+  merged7d: number;
+  brokeMain: number;
+}
+
+export interface FeedEntry {
+  seq: number;
+  ts: string;
+  project: string;
+  type: string;
+  text: string;
+  pr?: number;
+  task?: number;
+  signal: Signal;
+}
+
+export interface AgentNow {
+  task: number;
+  title: string;
+  role: AgentRole;
+  runner: string;
+  startedAt: string;
+  steps: { role: AgentRole; ok: boolean | null }[];
+}
+
+export interface OrchestrationView {
+  project: string;
+  strip: StripCounts;
+  items: CanvasItem[];
+  edges: CanvasEdge[];
+  agents: AgentNow[];
+  feed: FeedEntry[];
+}
+
+export interface ProjectSummary {
+  id: string;
+  repo: string;
+  mode: ProjectConfig['mode'];
+  pipeline: boolean;
+  tiersOn: AutoTier[];
+  killed: boolean;
+  signals: { running: number; needsYou: number; brokeMain: number };
+}
+
+export interface ProjectHealthView {
+  poll?: PollStatus;
+  readTokenSet: boolean;
+  writeTokenSet: boolean | null;
+  failedJobs: number;
+  inFlight: number;
+}
+
+export interface PrRow {
+  decision: StoredDecision;
+  outcome: Outcome | null;
+}
+
+export interface PrListView {
+  project: string;
+  filter: string;
+  rows: PrRow[];
+  report: ProjectReport;
+  health: ProjectHealthView;
+}
+
+export interface PrDetail {
+  project: string;
+  repo: string;
+  history: StoredDecision[];
+  files: ChangedFile[];
+  outcome: Outcome | null;
+  report: Report | null;
+  inFlight: boolean;
+  watch: MergeWatch | null;
+}
+
+export interface TaskDetail {
+  task: Task;
+  project: { id: string; repo: string } | null;
+  runs: AgentRun[];
+  events: LedgerEvent[];
+  decision: StoredDecision | null;
+  need: string[] | null | { error: string };
+  canApproveHere: boolean;
+  approveNote: string;
+  proof: Proof | null;
+}
+
+export interface EnforceViewJson {
+  settings: unknown;
+  tiers: TierStats[];
+  on: string[];
+  killed: KillState;
+  policyAuto: Record<'low' | 'medium', 'auto' | 'human'> | null;
+  problems: string[] | null;
+  rulesError?: string;
+  dropBacks: DropBack[];
+  recent: LedgerEvent[];
+}
+
+export interface SettingsView {
+  project: string;
+  repo: string;
+  mode: ProjectConfig['mode'];
+  health: ProjectHealthView;
+  enforce: EnforceViewJson | null;
+  graduation: ProjectReport | null;
+  reverts: MergeWatch[];
+}
+
+export interface SpendView {
+  project: string | null;
+  month: string;
+  summary: SpendSummary;
+}
+
+export interface LedgerView {
+  project: string | null;
+  events: LedgerEvent[];
+  jobs: Job[];
+  jobCounts: Record<string, number>;
+  activity: ActivityEntry[];
+  verify: { ok: boolean; events: number; brokenAt?: number };
+}
+
+export interface SessionView {
+  authed: boolean;
+  passwordSet: boolean;
+  deployment: 'individual' | 'team';
+  actor: string | null;
+  csrf: string;
+  can: { killOn: boolean; killOff: boolean; tiers: boolean; approve: boolean; tasks: boolean; recheck: boolean };
+}
+
+export interface ActionResult {
+  ok: boolean;
+  status: number;
+  error?: string;
+  id?: number;
+}
+
+/** A "something changed" nudge on the live stream; the app refetches what it shows. */
+export interface LiveEvent {
+  type: string;
+  project: string | null;
+  pr?: number;
+  task?: number;
+}

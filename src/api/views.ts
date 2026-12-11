@@ -1,0 +1,355 @@
+// Read views for the dashboard API. Each one gathers what a screen shows from the engine's
+// own stores; nothing here writes. The old HTML pages use the same functions until they go.
+
+import { enforceSettings, type ProjectConfig } from '../config.ts';
+import { currentMonth, type SpendStore } from '../cost/spend.ts';
+import { graduationReport } from '../enforce/state.ts';
+import { loadPolicy } from '../gate.ts';
+import type { LedgerEvent, Outcome, StoredDecision } from '../ledger.ts';
+import { buildReport } from '../outcomes.ts';
+import { ProofStore } from '../proof/store.ts';
+import { RevertStore, type MergeWatch, type WatchStatus } from '../revert/store.ts';
+import type { FactoryService } from '../service.ts';
+import { TaskStore } from '../tasks/store.ts';
+import type { Task, TaskState } from '../tasks/types.ts';
+import type { EnforceView } from '../dashboard-enforce.ts';
+import type {
+  AgentNow, CanvasEdge, CanvasItem, EnforceViewJson, FeedEntry, LedgerView, OrchestrationView, PrDetail, PrListView,
+  ProjectHealthView, ProjectSummary, SettingsView, Signal, SpendView, Stage, TaskDetail,
+} from './types.ts';
+
+export interface ApiDeps {
+  service: FactoryService;
+  spend: SpendStore;
+  now?: () => number;
+}
+
+const MIN = 60_000;
+const MERGED_STAYS_MS = 15 * MIN;
+const REVERTED_STAYS_MS = 24 * 60 * MIN;
+const FEED_SIZE = 30;
+
+const tasksOf = (d: ApiDeps) => d.service.tasks?.store ?? new TaskStore(d.service.ledger);
+const revertsOf = (d: ApiDeps) => d.service.reverts?.store ?? new RevertStore(d.service.ledger.db);
+const nowOf = (d: ApiDeps) => (d.now ?? Date.now)();
+
+/** Where a merge watch sits: null means it is finished and leaves the canvas. */
+export function signalOfWatch(status: WatchStatus, updatedAt: string, now: number): Signal | null {
+  switch (status) {
+    case 'watching':
+    case 'rerun_requested':
+      return 'running';
+    case 'reverting':
+    case 'revert_open':
+    case 'reported':
+      return 'broke_main';
+    case 'unconfirmed':
+      return 'needs_person';
+    case 'reverted':
+      return now - Date.parse(updatedAt) < REVERTED_STAYS_MS ? 'broke_main' : null;
+    default:
+      return null;
+  }
+}
+
+function stageOfTaskState(s: TaskState | null): Stage {
+  if (s === 'building' || s === 'reviewing' || s === 'fixing') return 'building';
+  if (s === 'pr_open') return 'gate';
+  return 'tasks';
+}
+
+function taskItem(t: Task): CanvasItem {
+  const stage = t.state === 'stuck' ? stageOfTaskState(t.resumeState) : stageOfTaskState(t.state);
+  const signal: Signal = t.state === 'plan_review' || t.state === 'stuck' ? 'needs_person' : t.state === 'pr_open' ? 'idle' : 'running';
+  const subtitle = t.state === 'stuck' ? `stuck: ${t.stuckReason ?? ''}`.slice(0, 120) : t.state.replaceAll('_', ' ');
+  return { id: `task:${t.id}`, kind: 'task', stage, signal, title: t.title, subtitle, task: t.id, pr: t.prNumber ?? undefined, updatedAt: t.updatedAt };
+}
+
+const WATCH_WORDS: Record<WatchStatus, string> = {
+  watching: 'watching CI after the merge', rerun_requested: 're-running CI', reverting: 'opening a revert', revert_open: 'revert open',
+  reverted: 'reverted', reported: 'broke main, reported', skipped: 'skipped', unconfirmed: 'CI result unclear', clean: 'clean',
+};
+
+/** One plain sentence per ledger event, for the feed. */
+export function eventText(e: LedgerEvent): string {
+  const pl = e.payload ?? {};
+  const map: Record<string, () => string> = {
+    'gate.decision': () => `PR #${pl.pr}: ${String(pl.verdict ?? '').replaceAll('_', ' ')} (${pl.final_tier} risk)`,
+    'pr.outcome': () => `PR #${pl.prNumber} ${pl.state}${pl.reverted ? ', reverted' : ''}`,
+    'report.posted': () => `PR #${pl.pr}: posted the decision`,
+    'task.created': () => `Task created from ${pl.source}`,
+    'task.planning': () => 'Planning started',
+    'task.planned': () => `Plan written (${pl.files} files)`,
+    'task.approved': () => `Plan approved by ${pl.by ?? pl.approved_by ?? 'someone'}`,
+    'task.revise_requested': () => 'Changes to the plan requested',
+    'task.building': () => 'Build started',
+    'task.built': () => `Built (${pl.files} files changed)`,
+    'task.review_blocked': () => `Review found ${pl.blocking ?? 0} blocking problems`,
+    'task.fixed': () => `Fix round ${pl.round} done`,
+    'task.pr_opened': () => `PR #${pl.pr} opened`,
+    'task.step_failed': () => `Step failed: ${String(pl.error ?? '').slice(0, 120)}`,
+    'task.stuck': () => `Stuck: ${String(pl.reason ?? '').slice(0, 120)}`,
+    'task.retried': () => `Retried by ${pl.by}`,
+    'task.cancelled': () => 'Cancelled',
+    'task.done': () => 'Task done',
+    'enforce.kill_on': () => `Kill switch on (${pl.by})`,
+    'enforce.kill_off': () => `Kill switch off (${pl.by})`,
+    'enforce.tier_on': () => `${pl.tier} tier on (${pl.by})`,
+    'enforce.tier_off': () => `${pl.tier} tier off (${pl.by})`,
+  };
+  if (map[e.type]) return map[e.type]();
+  if (e.type.startsWith('revert.')) {
+    const status = e.type.slice(7) as WatchStatus;
+    return `PR #${pl.pr}: ${WATCH_WORDS[status] ?? status.replaceAll('_', ' ')}`;
+  }
+  return e.type.replaceAll(/[._]/g, ' ');
+}
+
+function eventSignal(e: LedgerEvent): Signal {
+  const pl = e.payload ?? {};
+  if (e.type.startsWith('revert.')) return signalOfWatch(e.type.slice(7) as WatchStatus, e.ts, Date.parse(e.ts)) ?? 'idle';
+  if (e.type === 'task.stuck' || e.type === 'task.planned' || e.type === 'enforce.kill_on') return 'needs_person';
+  if (e.type === 'gate.decision' && (pl.verdict === 'needs_human' || pl.verdict === 'blocked')) return 'needs_person';
+  if ((e.type === 'pr.outcome' && pl.state === 'merged') || e.type === 'task.done') return 'done';
+  return 'idle';
+}
+
+function feedEntry(e: LedgerEvent): FeedEntry {
+  const pl = e.payload ?? {};
+  const pr = typeof pl.pr === 'number' ? pl.pr : typeof pl.prNumber === 'number' ? pl.prNumber : undefined;
+  return { seq: e.seq, ts: e.ts, project: e.project, type: e.type, text: eventText(e), pr, task: typeof pl.task === 'number' ? pl.task : undefined, signal: eventSignal(e) };
+}
+
+export async function orchestration(d: ApiDeps, project: string): Promise<OrchestrationView | null> {
+  const p = d.service.project(project);
+  if (!p) return null;
+  const now = nowOf(d);
+  const ledger = d.service.ledger;
+  const store = tasksOf(d);
+  const [tasks, decisions, outcomes, watches, jobs, events] = await Promise.all([
+    store.list(p.id), ledger.latestDecisions(p.id), ledger.outcomes(p.id), revertsOf(d).recent(p.id, 200),
+    ledger.recentJobs(500), ledger.events({ project: p.id, limit: FEED_SIZE }),
+  ]);
+  const items: CanvasItem[] = [];
+  const edges: CanvasEdge[] = [];
+
+  const moving = tasks.filter((t) => t.state !== 'done' && t.state !== 'cancelled');
+  for (const t of moving) items.push(taskItem(t));
+
+  const busy = new Set(jobs.filter((j) => j.project === p.id && j.kind === 'gate' && (j.status === 'queued' || j.status === 'running')).map((j) => j.prNumber));
+  let merged7d = 0;
+  for (const o of outcomes.values()) if (o.state === 'merged' && o.mergedAt && now - Date.parse(o.mergedAt) < 7 * 24 * 60 * MIN) merged7d++;
+  for (const dec of decisions) {
+    const o = outcomes.get(`${p.id}#${dec.prNumber}`);
+    const base = { id: `pr:${dec.prNumber}`, kind: 'pr' as const, stage: 'gate' as const, title: dec.title || `PR #${dec.prNumber}`, pr: dec.prNumber };
+    if (o?.state === 'merged') {
+      if (o.mergedAt && now - Date.parse(o.mergedAt) < MERGED_STAYS_MS) items.push({ ...base, signal: 'done', subtitle: 'merged', updatedAt: o.mergedAt });
+      continue;
+    }
+    if (o?.state === 'closed' || dec.verdict === 'not_ready') continue;
+    const signal: Signal = dec.verdict === 'needs_human' || dec.verdict === 'blocked' ? 'needs_person' : busy.has(dec.prNumber) || dec.verdict === 'pending' ? 'running' : 'idle';
+    items.push({ ...base, signal, subtitle: `${dec.verdict.replaceAll('_', ' ')} · ${dec.finalTier} risk`, updatedAt: dec.createdAt });
+  }
+
+  for (const w of watches) {
+    const signal = signalOfWatch(w.status, w.updatedAt, now);
+    if (!signal) continue;
+    items.push({ id: `watch:${w.pr}`, kind: 'watch', stage: 'after_merge', signal, title: w.title || `PR #${w.pr}`, subtitle: WATCH_WORDS[w.status] + (w.revertPr ? ` · revert #${w.revertPr}` : ''), pr: w.pr, updatedAt: w.updatedAt });
+  }
+
+  const ids = new Set(items.map((i) => i.id));
+  for (const t of moving) if (t.prNumber && ids.has(`pr:${t.prNumber}`)) edges.push({ from: `task:${t.id}`, to: `pr:${t.prNumber}` });
+  for (const w of watches) if (ids.has(`watch:${w.pr}`) && ids.has(`pr:${w.pr}`)) edges.push({ from: `pr:${w.pr}`, to: `watch:${w.pr}` });
+
+  const agents: AgentNow[] = [];
+  for (const t of moving) {
+    const runs = await store.runs(t.id);
+    const last = runs[runs.length - 1];
+    if (!last || last.endedAt) continue;
+    agents.push({
+      task: t.id, title: t.title, role: last.role, runner: last.runner, startedAt: last.startedAt,
+      steps: runs.slice(-8).map((r) => ({ role: r.role, ok: r.endedAt ? r.ok : null })),
+    });
+  }
+
+  const count = (f: (i: CanvasItem) => boolean) => items.filter(f).length;
+  return {
+    project: p.id,
+    strip: {
+      planned: count((i) => i.kind === 'task' && i.stage === 'tasks'),
+      building: count((i) => i.kind === 'task' && i.stage === 'building'),
+      atGate: count((i) => i.kind === 'pr' && i.signal !== 'done'),
+      needsYou: count((i) => i.signal === 'needs_person'),
+      merged7d,
+      brokeMain: count((i) => i.signal === 'broke_main'),
+    },
+    items, edges, agents,
+    feed: events.map(feedEntry),
+  };
+}
+
+export async function projectSummaries(d: ApiDeps): Promise<ProjectSummary[]> {
+  const st = d.service.enforce?.state;
+  const out: ProjectSummary[] = [];
+  for (const p of d.service.cfg.projects) {
+    const v = (await orchestration(d, p.id))!;
+    out.push({
+      id: p.id, repo: p.repo, mode: p.mode, pipeline: Boolean(p.pipeline),
+      tiersOn: st ? [...(await st.tiersOn(p.id))] : [],
+      killed: st ? (await st.killed(p.id)).on : false,
+      signals: { running: v.items.filter((i) => i.signal === 'running').length, needsYou: v.strip.needsYou, brokeMain: v.strip.brokeMain },
+    });
+  }
+  const urgent = (s: ProjectSummary) => (s.signals.brokeMain ? 0 : s.signals.needsYou ? 1 : 2);
+  return out.sort((a, b) => urgent(a) - urgent(b) || a.id.localeCompare(b.id));
+}
+
+/** What a person must know about a project's plumbing. Token presence only, never values. */
+export async function healthOf(d: ApiDeps, p: ProjectConfig): Promise<ProjectHealthView> {
+  const jobs = (await d.service.ledger.recentJobs(500)).filter((j) => j.project === p.id);
+  return {
+    poll: d.service.pollStatus.get(p.id),
+    readTokenSet: Boolean(process.env[p.tokenEnv]),
+    writeTokenSet: p.mode === 'advisory' ? Boolean(p.writeTokenEnv && process.env[p.writeTokenEnv]) : null,
+    failedJobs: jobs.filter((j) => j.status === 'failed').length,
+    inFlight: jobs.filter((j) => j.status === 'queued' || j.status === 'running').length,
+  };
+}
+
+/** Everything the Enforcement panel shows for one project. GitHub reads are cached by the enforcer. */
+export async function enforceViewOf(service: FactoryService, p: ProjectConfig): Promise<EnforceView> {
+  const ledger = service.ledger;
+  const st = service.enforce!.state;
+  const host = service.hostOf(p);
+  const view: EnforceView = {
+    p,
+    settings: enforceSettings(p),
+    tiers: (await graduationReport(ledger, st, p.id)).tiers,
+    on: await st.tiersOn(p.id),
+    killed: await st.killed(p.id),
+    policyAuto: null,
+    problems: null,
+    dropBacks: await st.dropBacks(p.id),
+    recent: (await ledger.events({ project: p.id, limit: 200 })).filter((e) => e.type.startsWith('enforce.')).slice(0, 10),
+  };
+  try {
+    const policy = (await loadPolicy(p, host)).policy;
+    view.policyAuto = { low: policy.autoMerge.low, medium: policy.autoMerge.medium };
+  } catch {
+    // the panel then shows tiers without the policy ceiling; switching still checks it
+  }
+  if (p.mode === 'enforce') {
+    try {
+      view.problems = (await service.enforce!.enforcer.rules(p, await host.getDefaultBranch())).problems;
+    } catch (e) {
+      view.rulesError = (e as Error).message;
+    }
+  }
+  return view;
+}
+
+const PR_FILTERS = ['open', 'would_auto_merge', 'needs_human', 'blocked', 'pending', 'all'];
+
+export async function prList(d: ApiDeps, project: string, filter: string): Promise<PrListView | null> {
+  const p = d.service.project(project);
+  if (!p) return null;
+  const f = PR_FILTERS.includes(filter) ? filter : 'open';
+  const decisions = await d.service.ledger.latestDecisions(p.id);
+  const outcomes = await d.service.ledger.outcomes(p.id);
+  const outcomeOf = (dec: StoredDecision): Outcome | null => outcomes.get(`${p.id}#${dec.prNumber}`) ?? null;
+  const rows = decisions
+    .map((dec) => ({ decision: dec, outcome: outcomeOf(dec) }))
+    .filter((r) => f === 'all' || (f === 'open' ? !r.outcome || r.outcome.state === 'open' : r.decision.verdict === f));
+  return { project: p.id, filter: f, rows, report: buildReport(p.id, decisions, outcomes), health: await healthOf(d, p) };
+}
+
+export async function prDetail(d: ApiDeps, project: string, pr: number): Promise<PrDetail | null> {
+  const p = d.service.project(project);
+  if (!p) return null;
+  const ledger = d.service.ledger;
+  const history = await ledger.decisionHistory(p.id, pr);
+  if (!history.length) return null;
+  const facts = await ledger.decisionFacts(history[0].id);
+  return {
+    project: p.id,
+    repo: p.repo,
+    history,
+    files: facts?.files ?? [],
+    outcome: (await ledger.outcomes(p.id)).get(`${p.id}#${pr}`) ?? null,
+    report: await ledger.getReport(p.id, pr, p.advisoryChannel),
+    inFlight: (await ledger.recentJobs(500)).some((j) => j.project === p.id && j.prNumber === pr && (j.status === 'queued' || j.status === 'running')),
+    watch: await revertsOf(d).get(p.id, pr),
+  };
+}
+
+export async function taskDetail(d: ApiDeps, id: number, actor: string | null): Promise<TaskDetail | null> {
+  const store = tasksOf(d);
+  const task = await store.get(id);
+  if (!task) return null;
+  const ledger = d.service.ledger;
+  const project = d.service.project(task.project);
+  const [runs, events, need, decisions, proof] = await Promise.all([
+    store.runs(task.id),
+    ledger.events({ project: task.project, limit: 1000 }),
+    task.state === 'plan_review' && d.service.tasks ? d.service.tasks.pipeline.approversFor(task) : Promise.resolve(null),
+    task.prNumber ? ledger.latestDecisions(task.project) : Promise.resolve([] as StoredDecision[]),
+    new ProofStore(ledger.db).latest(task.id),
+  ]);
+  const team = d.service.cfg.deployment === 'team';
+  const approveNote = team
+    ? 'Approve on the Linear issue: the team dashboard cannot tell who you are yet.'
+    : actor
+      ? `You are signed in to this factory as ${actor}.`
+      : 'Set FACTORY_USER to your email to approve here.';
+  return {
+    task,
+    project: project ? { id: project.id, repo: project.repo } : null,
+    runs,
+    events: events.filter((e) => e.payload?.task === task.id),
+    decision: decisions.find((x) => x.prNumber === task.prNumber) ?? null,
+    need,
+    canApproveHere: !team && Boolean(actor),
+    approveNote,
+    proof,
+  };
+}
+
+export function enforceJson(v: EnforceView): EnforceViewJson {
+  const { p: _p, on, ...rest } = v;
+  return { ...rest, on: [...on] };
+}
+
+export async function settingsView(d: ApiDeps, project: string): Promise<SettingsView | null> {
+  const p = d.service.project(project);
+  if (!p) return null;
+  const enforced = Boolean(d.service.enforce && (p.mode === 'enforce' || p.enforce));
+  return {
+    project: p.id,
+    repo: p.repo,
+    mode: p.mode,
+    health: await healthOf(d, p),
+    enforce: enforced ? enforceJson(await enforceViewOf(d.service, p)) : null,
+    graduation: d.service.enforce ? await graduationReport(d.service.ledger, d.service.enforce.state, p.id) : null,
+    reverts: await revertsOf(d).recent(p.id, 10),
+  };
+}
+
+export async function spendView(d: ApiDeps, project?: string): Promise<SpendView> {
+  const month = currentMonth(new Date(nowOf(d)));
+  return { project: project ?? null, month, summary: await d.spend.summary(month, project) };
+}
+
+export async function ledgerView(d: ApiDeps, project?: string): Promise<LedgerView> {
+  const ledger = d.service.ledger;
+  const [events, jobs, jobCounts, verify] = await Promise.all([ledger.events({ project, limit: 100 }), ledger.recentJobs(50), ledger.jobCounts(), ledger.verify()]);
+  return {
+    project: project ?? null,
+    events,
+    jobs: project ? jobs.filter((j) => j.project === project) : jobs,
+    jobCounts,
+    activity: project ? d.service.activity.filter((a) => a.project === project) : d.service.activity,
+    verify,
+  };
+}
+
+export type { MergeWatch };
