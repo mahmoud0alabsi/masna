@@ -39,6 +39,15 @@ describe('pipeline config', () => {
     assert.equal(back.linear?.states.done, 'Done');
   });
 
+  it('round-trips the unprotected-branch allowance, and leaves it out when off', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-'));
+    saveConfig({ home, deployment: 'individual', projects: [project('web', { pipeline: true, pushTokenEnv: 'P', allowUnprotectedBranch: true }), project('api')] });
+    assert.match(fs.readFileSync(path.join(home, 'factory.yml'), 'utf8'), /allow_unprotected_branch: on/);
+    const [web, api] = loadConfig(home).projects;
+    assert.equal(web.allowUnprotectedBranch, true);
+    assert.equal(api.allowUnprotectedBranch, undefined);
+  });
+
   it('defaults agent settings to Claude Code with a subscription token', () => {
     const a = agentSettings(project('web'));
     assert.deepEqual([a.runner, a.reviewer, a.credentialEnv, a.reviewerCredentialEnv, a.timeoutMinutes], [

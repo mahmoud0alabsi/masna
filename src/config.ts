@@ -217,6 +217,7 @@ export function saveConfig(cfg: FactoryConfig): void {
       mode: p.mode,
       ...(p.pipeline ? { pipeline: 'on' } : {}),
       ...(p.pushTokenEnv ? { push_token_env: p.pushTokenEnv } : {}),
+      ...(p.allowUnprotectedBranch ? { allow_unprotected_branch: 'on' } : {}),
       ...(p.agent && Object.keys(p.agent).length
         ? {
             agent: {
@@ -279,6 +280,7 @@ function normalizeProject(p: any): ProjectConfig {
     mode: p.mode ?? 'observe',
     pipeline: p.pipeline === true || p.pipeline === 'on',
     pushTokenEnv: p.push_token_env,
+    ...(p.allow_unprotected_branch === true || p.allow_unprotected_branch === 'on' ? { allowUnprotectedBranch: true } : {}),
     agent: p.agent
       ? {
           runner: p.agent.runner,
