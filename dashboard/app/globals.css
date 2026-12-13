@@ -132,6 +132,10 @@ a {
   outline: 2px solid var(--teal);
   outline-offset: 2px;
 }
+/* The palette's search box is the whole dialog's focus; no second ring around it. */
+[cmdk-input]:focus-visible {
+  outline: none;
+}
 
 /* A running item's dot breathes; still for people who ask for less motion. */
 @keyframes sf-pulse {

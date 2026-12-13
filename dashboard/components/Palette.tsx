@@ -112,7 +112,7 @@ export function Palette() {
         </div>
       ) : (
         <>
-          <CommandInput placeholder="Jump to a page, a PR or a task, or act…" />
+          <CommandInput placeholder="Jump to a page, a PR or a task, or act…"/>
           <CommandList className="max-h-[50vh] p-1">
             <CommandEmpty className="py-6 text-center text-sm text-dim">Nothing matches.</CommandEmpty>
             {groups.map((g) => (

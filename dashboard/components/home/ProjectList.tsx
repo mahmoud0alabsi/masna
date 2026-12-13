@@ -24,42 +24,44 @@ export function SevenDays({ p }: { p: ProjectSummary }) {
 /** Every project as one row: who it is, how it is, what it is doing, what it did this week. */
 export function ProjectList({ projects, nowMs }: { projects: ProjectSummary[]; nowMs: number }) {
   return (
-    <div role="table" aria-label="Projects" className="overflow-hidden rounded-lg border border-line bg-panel">
-      <div role="row" className={`${COLS} mono hidden border-b border-line px-4 py-2 text-[11px] uppercase tracking-wide text-dim md:grid`}>
-        <span role="columnheader">Project</span>
-        <span role="columnheader">Status</span>
-        <span role="columnheader">Now</span>
-        <span role="columnheader">7 days</span>
+    <div className="overflow-hidden rounded-lg border border-line bg-panel">
+      <div aria-hidden className={`${COLS} mono hidden border-b border-line px-4 py-2 text-[11px] uppercase tracking-wide text-dim md:grid`}>
+        <span>Project</span>
+        <span>Status</span>
+        <span>Now</span>
+        <span>7 days</span>
       </div>
+      <ul aria-label="Projects">
       {projects.map((p) => {
         const st = statusOf(p);
         return (
+          <li key={p.id} className="border-b border-line last:border-b-0">
           <Link
-            key={p.id}
-            role="row"
             href={pHref(p.id)}
-            className={`${COLS} relative border-b border-line px-4 py-3 last:border-b-0 hover:bg-raise before:absolute before:inset-y-0 before:left-0 before:w-[3px] ${st.rank === 0 ? RULE[st.tone] : ''}`}
+            className={`${COLS} relative px-4 py-3 hover:bg-raise before:absolute before:inset-y-0 before:left-0 before:w-[3px] ${st.rank === 0 ? RULE[st.tone] : ''}`}
           >
-            <div role="cell" className="flex min-w-0 flex-col">
+            <div className="flex min-w-0 flex-col">
               <span className="mono truncate text-sm font-semibold">{p.id}</span>
-              <span className="truncate text-xs text-dim">
+              <span className="truncate text-xs text-dim" title={`${p.repo}${p.linearTeam ? ` · Linear ${p.linearTeam}` : ''}`}>
                 {p.repo}
                 {p.linearTeam ? ` · Linear ${p.linearTeam}` : ''}
               </span>
             </div>
-            <div role="cell" className="flex min-w-0 flex-col gap-0.5">
+            <div className="flex min-w-0 flex-col gap-0.5">
               <StatusLight tone={st.tone} label={st.label} pulse={st.tone === 'working'} className="text-sm" />
               <span className="pl-4 text-xs text-dim">{runsText(p)}</span>
             </div>
-            <div role="cell" className="min-w-0 self-center text-sm text-dim">
+            <div className="min-w-0 self-center text-sm text-dim">
               {nowText(p, nowMs)}
             </div>
-            <div role="cell" className="self-center">
+            <div className="self-center">
               <SevenDays p={p} />
             </div>
           </Link>
+          </li>
         );
       })}
+      </ul>
     </div>
   );
 }
