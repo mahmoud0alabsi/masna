@@ -62,11 +62,13 @@ function Row({ t, showProject, now }: { t: TaskRow; showProject: boolean; now: n
           <span>updated {ago(t.updatedAt, now)}</span>
         </span>
       </div>
-      <span className="relative z-10 col-start-2 md:col-start-auto">
-        <PipelineBar stages={stages} size="mini" />
-      </span>
-      <span className={`col-start-2 truncate text-sm md:col-start-auto ${t.state === 'stuck' ? 'text-st-stuck' : 'text-ink'}`} title={taskOutcome(t)}>
-        {taskOutcome(t)}
+      <span className="col-start-2 flex min-w-0 items-center gap-3 md:contents">
+        <span className="relative z-10">
+          <PipelineBar stages={stages} size="mini" />
+        </span>
+        <span className={`truncate text-sm ${t.state === 'stuck' ? 'text-st-stuck' : 'text-ink'}`} title={taskOutcome(t)}>
+          {taskOutcome(t)}
+        </span>
       </span>
       <span className="mono col-start-2 flex gap-3 text-xs text-dim md:col-start-auto md:flex-col md:gap-0 md:text-right">
         <span>{durationText(took)}</span>

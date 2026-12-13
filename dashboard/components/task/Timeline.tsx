@@ -62,7 +62,7 @@ export function Timeline({ history, now }: { history: HistoryStep[]; now: number
     <ol className="relative flex flex-col before:absolute before:top-2 before:bottom-2 before:left-[5px] before:border-l before:border-line">
       {groups.map((g, gi) => (
         <li key={`${g.stage}-${gi}`} className="relative pb-4 pl-6 last:pb-0">
-          <h3 className="mono mb-1.5 text-[11px] uppercase tracking-wide text-dim">{g.title}</h3>
+          <h3 className="mb-1.5 text-xs font-medium text-dim">{g.title}</h3>
           <ol className="flex flex-col gap-2.5">
             {g.steps.map((s, si) => {
               const tone = TONE[s.kind];
