@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { HistoryStep, TaskRow } from '@api/types.ts';
+import { groupHistory, matchesFilter, STAGE_TITLES, stagesFor, stageTone, taskOutcome, type StageInput } from '../lib/pipeline.ts';
+
+const base: StageInput = { state: 'new', resumeState: null, fixRounds: 0, fixGrant: 2, prNumber: null, linearKey: null, approvedBy: null };
+const states = (o: Partial<StageInput>) => stagesFor({ ...base, ...o }).map((s) => s.state);
+const facts = (o: Partial<StageInput>) => stagesFor({ ...base, ...o }).map((s) => s.fact);
+const step = (stage: HistoryStep['stage'], at: string, kind: HistoryStep['kind'] = 'done'): HistoryStep => ({ at, stage, kind, actor: 'Factory', text: stage, links: [] });
+const t = (h: string) => `2026-12-13T${h}:00Z`;
+
+describe('pipeline stages', () => {
+  it('has eight stages in order with plain titles', () => {
+    const s = stagesFor(base);
+    assert.deepEqual(s.map((x) => x.id), ['request', 'plan', 'approve', 'build', 'review', 'pr', 'merge', 'watch']);
+    assert.deepEqual(s.map((x) => x.title), ['Request', 'Plan', 'Approve', 'Build', 'Review', 'PR', 'Merge', 'Watch']);
+    assert.equal(STAGE_TITLES.pr, 'PR');
+  });
+  it('follows the task through the pipeline', () => {
+    assert.deepEqual(states({ state: 'new' }), ['now', 'todo', 'todo', 'todo', 'todo', 'todo', 'todo', 'todo']);
+    assert.deepEqual(states({ state: 'planning' }), ['done', 'now', 'todo', 'todo', 'todo', 'todo', 'todo', 'todo']);
+    assert.deepEqual(states({ state: 'plan_review' }), ['done', 'done', 'needs', 'todo', 'todo', 'todo', 'todo', 'todo']);
+    assert.equal(facts({ state: 'plan_review' })[2], 'you');
+    assert.deepEqual(states({ state: 'building', approvedBy: 'sam@x.com' }), ['done', 'done', 'done', 'now', 'todo', 'todo', 'todo', 'todo']);
+    assert.equal(facts({ state: 'building', approvedBy: 'sam@x.com' })[2], 'sam');
+    assert.deepEqual(states({ state: 'fixing' }), ['done', 'done', 'done', 'done', 'now', 'todo', 'todo', 'todo']);
+    assert.equal(facts({ state: 'fixing' })[4], 'fix 1/2');
+    assert.deepEqual(states({ state: 'pr_open', prNumber: 12 }), ['done', 'done', 'done', 'done', 'done', 'now', 'todo', 'todo']);
+    assert.equal(facts({ state: 'pr_open', prNumber: 12 })[5], '#12');
+  });
+  it('shows the merge and the watch after it', () => {
+    const merged = { state: 'done' as const, prNumber: 12, mergedBy: 'factory' as const };
+    assert.deepEqual(states({ ...merged, watch: { status: 'watching' } }), ['done', 'done', 'done', 'done', 'done', 'done', 'done', 'now']);
+    assert.deepEqual(facts({ ...merged, watch: { status: 'watching' } }).slice(6), ['factory', 'watching']);
+    assert.deepEqual(stagesFor({ ...base, ...merged, watch: { status: 'clean' } })[7], { id: 'watch', title: 'Watch', state: 'done', fact: 'clear' });
+    assert.deepEqual(stagesFor({ ...base, ...merged, watch: { status: 'reverted' } })[7], { id: 'watch', title: 'Watch', state: 'stuck', fact: 'reverted' });
+    assert.equal(stagesFor({ ...base, ...merged, watch: null })[7].state, 'done');
+    assert.equal(facts({ ...merged, mergedBy: 'person' })[6], 'you');
+  });
+  it('skips the stages a finished task never reached', () => {
+    const toBuild = [step('build', t('10:30')), step('approve', t('10:20')), step('plan', t('10:10')), step('request', t('10:00'))];
+    assert.deepEqual(states({ state: 'done', history: [step('merge', t('11:00')), ...toBuild] }), ['done', 'done', 'done', 'done', 'skipped', 'skipped', 'skipped', 'skipped']);
+    const cancelled = [step('build', t('10:40'), 'info'), step('build', t('10:31'), 'info'), ...toBuild.slice(1)];
+    assert.deepEqual(states({ state: 'cancelled', history: cancelled }), ['done', 'done', 'done', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped']);
+    assert.deepEqual(states({ state: 'cancelled' }), ['done', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped']);
+  });
+  it('marks where a stuck task stopped', () => {
+    assert.deepEqual(states({ state: 'stuck', resumeState: 'fixing' }), ['done', 'done', 'done', 'done', 'stuck', 'todo', 'todo', 'todo']);
+    assert.equal(facts({ state: 'stuck', resumeState: 'fixing' })[4], 'stuck');
+    const h = [step('build', t('10:30'), 'info'), step('plan', t('10:10'))];
+    assert.equal(stagesFor({ ...base, state: 'stuck', history: h })[3].state, 'stuck');
+    assert.equal(stagesFor({ ...base, state: 'stuck' })[1].state, 'stuck');
+  });
+  it('names where the request came from', () => {
+    assert.equal(facts({})[0], 'dashboard');
+    assert.equal(facts({ linearKey: 'PER-4' })[0], 'PER-4');
+  });
+  it('maps each state to a light', () => {
+    assert.deepEqual((['done', 'now', 'needs', 'stuck', 'skipped', 'todo'] as const).map(stageTone), ['done', 'working', 'needs', 'stuck', 'idle', 'idle']);
+  });
+});
+
+describe('timeline groups', () => {
+  it('groups neighbouring steps of a stage, keeping time order', () => {
+    const g = groupHistory([step('build', t('12:05')), step('build', t('12:01')), step('plan', t('11:50')), step('request', t('11:40'))]);
+    assert.deepEqual(g.map((x) => [x.stage, x.title, x.steps.length]), [['build', 'Build', 2], ['plan', 'Plan', 1], ['request', 'Request', 1]]);
+    const again = groupHistory([step('review', t('12:30')), step('build', t('12:20')), step('review', t('12:10'))]);
+    assert.deepEqual(again.map((x) => x.stage), ['review', 'build', 'review']);
+  });
+});
+
+const row = (o: Partial<TaskRow>): TaskRow => ({ ...base, id: 1, project: 'p', title: 'T', state: 'new', updatedAt: t('11:00'), createdAt: t('10:00'), elapsedMs: 0, ...o }) as TaskRow;
+
+describe('task outcome', () => {
+  it('says how the task ended or where it is', () => {
+    assert.equal(taskOutcome(row({ state: 'done', prNumber: 3, mergedBy: 'factory' })), 'Merged by factory');
+    assert.equal(taskOutcome(row({ state: 'done', prNumber: 3, mergedBy: 'person' })), 'Merged by you');
+    assert.equal(taskOutcome(row({ state: 'done' })), 'Marked done');
+    assert.equal(taskOutcome(row({ state: 'cancelled' })), 'Cancelled');
+    assert.equal(taskOutcome(row({ state: 'stuck', stuckReason: 'tests failed' })), 'Stuck: tests failed');
+    assert.equal(taskOutcome(row({ state: 'plan_review' })), 'Waiting for approval');
+    assert.equal(taskOutcome(row({ state: 'pr_open' })), 'PR open');
+    assert.equal(taskOutcome(row({ state: 'building' })), 'Building');
+  });
+});
+
+describe('task filters', () => {
+  const NOW = Date.parse(t('12:00'));
+  const old = new Date(NOW - 8 * 86_400_000).toISOString();
+  it('picks tasks for each filter', () => {
+    assert.equal(matchesFilter(row({ state: 'plan_review' }), 'needs', NOW), true);
+    assert.equal(matchesFilter(row({ state: 'building' }), 'needs', NOW), false);
+    for (const s of ['new', 'planning', 'approved', 'building', 'reviewing', 'fixing', 'pr_open'] as const) assert.equal(matchesFilter(row({ state: s }), 'running', NOW), true, s);
+    assert.equal(matchesFilter(row({ state: 'stuck' }), 'stuck', NOW), true);
+    assert.equal(matchesFilter(row({ state: 'done' }), 'done', NOW), true);
+    assert.equal(matchesFilter(row({ state: 'cancelled' }), 'cancelled', NOW), true);
+  });
+  it('by default hides finished tasks older than 7 days, and all shows everything', () => {
+    assert.equal(matchesFilter(row({ state: 'done', updatedAt: old }), 'default', NOW), false);
+    assert.equal(matchesFilter(row({ state: 'cancelled', updatedAt: old }), 'default', NOW), false);
+    assert.equal(matchesFilter(row({ state: 'done' }), 'default', NOW), true);
+    assert.equal(matchesFilter(row({ state: 'stuck', updatedAt: old }), 'default', NOW), true);
+    assert.equal(matchesFilter(row({ state: 'done', updatedAt: old }), 'all', NOW), true);
+  });
+});

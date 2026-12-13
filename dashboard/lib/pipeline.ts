@@ -1,0 +1,134 @@
+// Where a task is in the factory's eight stages, how its timeline groups, what to call its outcome,
+// and which list filter it falls under. Pure, so every rule is unit-tested.
+
+import type { HistoryStep, StageId, Task, TaskRow, TaskState, WatchStatus } from '@api/types.ts';
+import type { Tone } from './projects.ts';
+
+export type StageState = 'done' | 'now' | 'needs' | 'stuck' | 'skipped' | 'todo';
+export interface Stage {
+  id: StageId;
+  title: string;
+  state: StageState;
+  fact: string;
+}
+export type StageInput = Pick<Task, 'state' | 'resumeState' | 'fixRounds' | 'fixGrant' | 'prNumber' | 'linearKey' | 'approvedBy'> & {
+  mergedBy?: 'factory' | 'person';
+  watch?: { status: WatchStatus } | null;
+  history?: HistoryStep[];
+};
+
+const ORDER: StageId[] = ['request', 'plan', 'approve', 'build', 'review', 'pr', 'merge', 'watch'];
+export const STAGE_TITLES: Record<StageId, string> = {
+  request: 'Request', plan: 'Plan', approve: 'Approve', build: 'Build', review: 'Review', pr: 'PR', merge: 'Merge', watch: 'Watch',
+};
+
+/** The stage a live (or resumable) state sits on. */
+const AT: Partial<Record<TaskState, StageId>> = {
+  new: 'request', planning: 'plan', plan_review: 'approve', approved: 'build', building: 'build', reviewing: 'review', fixing: 'review', pr_open: 'pr',
+};
+const RESUME_AT: Partial<Record<TaskState, StageId>> = { ...AT, new: 'plan' };
+
+const WATCH: Record<WatchStatus, [StageState, string]> = {
+  watching: ['now', 'watching'], rerun_requested: ['now', 'rerunning'], clean: ['done', 'clear'], skipped: ['skipped', ''],
+  unconfirmed: ['needs', 'check'], reverting: ['stuck', 'reverting'], revert_open: ['stuck', 'revert open'], reverted: ['stuck', 'reverted'],
+  reported: ['stuck', 'reported'],
+};
+
+function factOf(id: StageId, t: StageInput, state: StageState): string {
+  if (state === 'stuck') return 'stuck';
+  switch (id) {
+    case 'request':
+      return t.linearKey ?? 'dashboard';
+    case 'approve':
+      return state === 'needs' ? 'you' : state === 'done' && t.approvedBy ? t.approvedBy.split('@')[0] : '';
+    case 'review':
+      return t.state === 'fixing' ? `fix ${t.fixRounds + 1}/${t.fixGrant}` : '';
+    case 'pr':
+      return t.prNumber ? `#${t.prNumber}` : '';
+    case 'merge':
+      return state === 'done' ? (t.mergedBy === 'factory' ? 'factory' : t.mergedBy === 'person' ? 'you' : '') : '';
+    default:
+      return '';
+  }
+}
+
+/** The eight stages for a task, in order. */
+export function stagesFor(t: StageInput): Stage[] {
+  const make = (states: StageState[]) =>
+    ORDER.map((id, i) => ({ id, title: STAGE_TITLES[id], state: states[i], fact: id === 'watch' && t.watch ? WATCH[t.watch.status][1] : factOf(id, t, states[i]) }));
+  const upTo = (at: StageId, here: StageState) => ORDER.map((id, i): StageState => (i < ORDER.indexOf(at) ? 'done' : id === at ? here : 'todo'));
+
+  const live = AT[t.state];
+  if (live) return make(upTo(live, t.state === 'plan_review' ? 'needs' : 'now'));
+
+  if (t.state === 'stuck') {
+    const at = (t.resumeState && RESUME_AT[t.resumeState]) || t.history?.[0]?.stage || 'plan';
+    return make(upTo(at === 'request' ? 'plan' : at, 'stuck'));
+  }
+
+  if (t.state === 'done' && t.prNumber) {
+    const states = ORDER.map((): StageState => 'done');
+    if (t.watch) states[7] = WATCH[t.watch.status][0];
+    return make(states);
+  }
+
+  // Finished without a merge: a stage counts as done when the timeline shows it finished there.
+  const reached = new Set((t.history ?? []).filter((s) => s.kind === 'done').map((s) => s.stage));
+  const noHistory = !t.history;
+  return make(
+    ORDER.map((id, i): StageState => {
+      if (id === 'request') return 'done';
+      if (t.state === 'done' && i >= ORDER.indexOf('pr')) return 'skipped';
+      if (noHistory) return t.state === 'done' ? 'done' : 'skipped';
+      return reached.has(id) ? 'done' : 'skipped';
+    }),
+  );
+}
+
+export function stageTone(s: StageState): Tone {
+  return s === 'now' ? 'working' : s === 'skipped' || s === 'todo' ? 'idle' : s;
+}
+
+/** Neighbouring steps of one stage, under that stage's title; time order is kept. */
+export function groupHistory(h: HistoryStep[]): { stage: StageId; title: string; steps: HistoryStep[] }[] {
+  const out: { stage: StageId; title: string; steps: HistoryStep[] }[] = [];
+  for (const s of h) {
+    const last = out[out.length - 1];
+    if (last && last.stage === s.stage) last.steps.push(s);
+    else out.push({ stage: s.stage, title: STAGE_TITLES[s.stage], steps: [s] });
+  }
+  return out;
+}
+
+const NOW_TEXT: Partial<Record<TaskState, string>> = {
+  new: 'Waiting to start', planning: 'Planning', plan_review: 'Waiting for approval', approved: 'Approved', building: 'Building',
+  reviewing: 'Reviewing', fixing: 'Fixing', pr_open: 'PR open', cancelled: 'Cancelled',
+};
+
+/** How the task ended, or where it is now, in a few words. */
+export function taskOutcome(t: Pick<TaskRow, 'state' | 'prNumber' | 'mergedBy' | 'stuckReason'>): string {
+  if (t.state === 'done') return !t.prNumber ? 'Marked done' : t.mergedBy === 'factory' ? 'Merged by factory' : t.mergedBy === 'person' ? 'Merged by you' : 'Merged';
+  if (t.state === 'stuck') return `Stuck: ${t.stuckReason ?? 'unknown reason'}`;
+  return NOW_TEXT[t.state] ?? t.state;
+}
+
+export type TaskFilter = 'needs' | 'running' | 'stuck' | 'done' | 'cancelled' | 'all' | 'default';
+const RUNNING: TaskState[] = ['new', 'planning', 'approved', 'building', 'reviewing', 'fixing', 'pr_open'];
+const WEEK_MS = 7 * 86_400_000;
+
+export function matchesFilter(t: Pick<TaskRow, 'state' | 'updatedAt'>, f: TaskFilter, nowMs: number): boolean {
+  switch (f) {
+    case 'needs':
+      return t.state === 'plan_review';
+    case 'running':
+      return RUNNING.includes(t.state);
+    case 'stuck':
+    case 'done':
+    case 'cancelled':
+      return t.state === f;
+    case 'all':
+      return true;
+    default:
+      return !((t.state === 'done' || t.state === 'cancelled') && nowMs - Date.parse(t.updatedAt) > WEEK_MS);
+  }
+}

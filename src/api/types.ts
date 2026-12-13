@@ -8,10 +8,10 @@ import type { Job, LedgerEvent, Outcome, Report, StoredDecision } from '../ledge
 import type { ProjectReport, TierStats } from '../outcomes.ts';
 import type { Proof } from '../proof/store.ts';
 import type { MergeWatch, WatchStatus } from '../revert/store.ts';
-import type { AgentRole, AgentRun, Task } from '../tasks/types.ts';
+import type { AgentRole, AgentRun, Task, TaskState } from '../tasks/types.ts';
 import type { ActivityEntry, ChangedFile, ChecksState, PollStatus } from '../types.ts';
 
-export type { AgentRole, AutoTier, MergeWatch, Task };
+export type { AgentRole, AutoTier, MergeWatch, Task, TaskState };
 
 /** What a box on the canvas means: teal, amber, coral, green, or plain. */
 export type Signal = 'running' | 'needs_person' | 'broke_main' | 'done' | 'idle';
@@ -131,6 +131,8 @@ export interface PrDetail {
   inFlight: boolean;
   watch: MergeWatch | null;
 }
+
+export type { WatchStatus };
 
 /** The eight stages every task moves through. */
 export type StageId = 'request' | 'plan' | 'approve' | 'build' | 'review' | 'pr' | 'merge' | 'watch';
