@@ -31,4 +31,24 @@ describe('PR reasons in plain words', () => {
     assert.equal(whyItWaits(row('needs_human', [{ id: 'policy-medium' }, { id: 'start', detail: 'money' }])), 'Medium risk always needs a person');
     assert.equal(whyItWaits({ decision: { verdict: 'needs_human' }, reasons: [], outcome: null }), 'Needs a person');
   });
+  it('words every reason the gate writes', () => {
+    assert.equal(reasonText({ id: 'policy-high' }), 'High risk always needs a person');
+    assert.equal(reasonText({ id: 'policy-human', detail: 'low' }), 'The policy sends low risk to a person');
+    assert.equal(reasonText({ id: 'auto', detail: 'low' }), 'Low risk with green CI merges on its own');
+    assert.equal(reasonText({ id: 'draft' }), 'Still a draft');
+    assert.equal(reasonText({ id: 'closed' }), 'Closed without merging');
+    assert.equal(reasonText({ id: 'author', detail: 'dependabot[bot]' }), 'dependabot[bot] always needs a person');
+    assert.equal(reasonText({ id: 'ci-failing' }), 'CI is failing');
+    assert.equal(reasonText({ id: 'ci-running' }), 'Waiting for CI');
+    assert.equal(reasonText({ id: 'no-ci' }), 'No CI checks reported, and the policy requires them');
+    assert.equal(reasonText({ id: 'ai-failed' }), 'The AI check failed, so it counts as high risk');
+    assert.equal(reasonText({ id: 'ai-concern', detail: 'touches money' }), 'AI concern: touches money');
+    assert.equal(reasonText({ id: 'no-files' }), 'No changed files, so it uses the default risk');
+    assert.equal(reasonText({ id: 'truncated' }), 'Diff too large to check in full');
+  });
+  it('picks the tier-setting reason over the policy rule for why it waits', () => {
+    const row = { decision: { verdict: 'needs_human' }, reasons: [{ id: 'policy-high' }, { id: 'start', detail: 'dependencies-and-build' }], outcome: null };
+    assert.equal(whyItWaits(row), 'Starts at the risk of rule “dependencies-and-build”');
+    assert.equal(whyItWaits({ ...row, decision: { verdict: 'not_ready' }, reasons: [{ id: 'draft' }] }), 'Still a draft');
+  });
 });

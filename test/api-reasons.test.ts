@@ -33,4 +33,21 @@ describe('parseReasons', () => {
     assert.deepEqual(parseReasons({ reasons: ['something new'], tripwires: [] }, {}), [{ id: 'raw', text: 'something new' }]);
     assert.deepEqual(parseReasons({ reasons: [], tripwires: [] }, {}), []);
   });
+  it('reads every reason the gate writes', () => {
+    const ids = (r: string) => parseReasons({ reasons: [r], tripwires: [] }, {}).map((x) => [x.id, x.detail ?? '']);
+    assert.deepEqual(ids('high tier always needs a human'), [['policy-high', '']]);
+    assert.deepEqual(ids('policy: low tier → human'), [['policy-human', 'low']]);
+    assert.deepEqual(ids('policy: low tier → auto, CI green'), [['auto', 'low']]);
+    assert.deepEqual(ids('PR is a draft'), [['draft', '']]);
+    assert.deepEqual(ids('PR closed without merge'), [['closed', '']]);
+    assert.deepEqual(ids('author dependabot[bot] is in always_human_authors'), [['author', 'dependabot[bot]']]);
+    assert.deepEqual(ids('CI checks failing'), [['ci-failing', '']]);
+    assert.deepEqual(ids('CI checks still running'), [['ci-running', '']]);
+    assert.deepEqual(ids('no CI checks reported and require_checks is on'), [['no-ci', '']]);
+    assert.deepEqual(ids('LLM raised tier low→medium'), [['ai', 'medium']]);
+    assert.deepEqual(ids('LLM classifier failed (fail closed → high): timeout'), [['ai-failed', '']]);
+    assert.deepEqual(ids('LLM concern: touches money'), [['ai-concern', 'touches money']]);
+    assert.deepEqual(ids('PR has no changed files; using default tier'), [['no-files', '']]);
+    assert.deepEqual(ids('diff truncated; content checks saw only the first part'), [['truncated', '']]);
+  });
 });

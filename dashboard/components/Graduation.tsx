@@ -19,12 +19,12 @@ export function Graduation({ tiers, missedAutomation }: { tiers: TierStats[]; mi
             <li key={t.tier} className="grid grid-cols-[5.5rem_1fr] items-center gap-x-3 gap-y-1 text-sm sm:grid-cols-[5.5rem_minmax(8rem,16rem)_auto_1fr]">
               <span className="font-medium capitalize">{t.tier} tier</span>
               <span role="img" aria-label={`${t.settled} of 30 settled`} className="h-1.5 overflow-hidden rounded-full bg-line">
-                <span className={`block h-full ${trouble ? 'bg-coral' : t.graduates ? 'bg-green' : 'bg-teal'}`} style={{ width: `${pct}%` }} />
+                <span className={`block h-full ${trouble ? 'bg-st-stuck' : t.graduates ? 'bg-st-done' : 'bg-st-working'}`} style={{ width: `${pct}%` }} />
               </span>
               <span className="font-mono text-xs text-dim">
                 {t.settled}/30 · {plural(t.objections, 'objection')}, {plural(t.reverts, 'revert')}
               </span>
-              <span className={`text-xs ${t.graduates ? 'font-medium text-green' : trouble ? 'text-coral' : 'text-dim'}`}>{t.graduates ? 'Ready to auto-merge' : /settled PRs/.test(t.why) ? 'Not yet' : t.why}</span>
+              <span className={`text-xs ${t.graduates ? 'font-medium text-st-done' : trouble ? 'text-st-stuck' : 'text-dim'}`}>{t.graduates ? 'Ready to auto-merge' : /settled PRs/.test(t.why) ? 'Not yet' : t.why}</span>
             </li>
           );
         })}
