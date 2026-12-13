@@ -90,7 +90,14 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
   }
   if (path === '/api/tasks') return send(await taskRows(deps)), true;
   if (path === '/api/spend') return send(await spendView(deps)), true;
-  if (path === '/api/ledger') return send(await ledgerView(deps, url.searchParams.get('project') || undefined)), true;
+  if (path === '/api/ledger') {
+    const num = (k: string) => {
+      const v = url.searchParams.get(k);
+      return v && /^\d+$/.test(v) ? Number(v) : undefined;
+    };
+    send(await ledgerView(deps, url.searchParams.get('project') || undefined, { task: num('task'), pr: num('pr') }));
+    return true;
+  }
   let m = /^\/api\/tasks\/(\d+)$/.exec(path);
   if (m) return send(await taskDetail(deps, Number(m[1]), c.session.actor)), true;
   m = /^\/api\/projects\/([^/]+)\/(orchestration|prs|tasks|settings|spend)$/.exec(path);

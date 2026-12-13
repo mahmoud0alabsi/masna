@@ -108,14 +108,34 @@ export interface ProjectHealthView {
   inFlight: number;
 }
 
+/** One reason behind a PR's tier, ready for plain wording. */
+export interface ReasonItem {
+  /** A tripwire name, or 'size', 'policy-medium', 'author', 'ai', 'start', 'raw'. */
+  id: string;
+  /** The number, path, rule or tier the reason is about. */
+  detail?: string;
+  /** The project policy's own reason for a project tripwire, or the stored text for 'raw'. */
+  text?: string;
+}
+
+export type CiState = 'passing' | 'failing' | 'running' | null;
+
+export type PrFilter = 'needs_you' | 'auto_merging' | 'ci_failing' | 'merged_7d' | 'all';
+
 export interface PrRow {
   decision: StoredDecision;
   outcome: Outcome | null;
+  reasons: ReasonItem[];
+  taskId: number | null;
+  /** Read live from GitHub for open PRs; otherwise from the recorded verdict, or null when unknown. */
+  ci: CiState;
+  ciLive: boolean;
 }
 
 export interface PrListView {
   project: string;
-  filter: string;
+  filter: PrFilter;
+  counts: Record<PrFilter, number>;
   rows: PrRow[];
   report: ProjectReport;
   health: ProjectHealthView;
@@ -125,6 +145,8 @@ export interface PrDetail {
   project: string;
   repo: string;
   history: StoredDecision[];
+  reasons: ReasonItem[];
+  taskId: number | null;
   files: ChangedFile[];
   outcome: Outcome | null;
   report: Report | null;
@@ -221,6 +243,9 @@ export interface SpendView {
 
 export interface LedgerView {
   project: string | null;
+  /** One story: a task's or a PR's events, oldest first. */
+  filter: { task?: number; pr?: number } | null;
+  filterError?: string;
   events: LedgerEvent[];
   jobs: Job[];
   jobCounts: Record<string, number>;

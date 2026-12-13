@@ -9,7 +9,7 @@ import { FactoryService } from '../src/service.ts';
 import { EnforceState } from '../src/enforce/state.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import type { TaskState } from '../src/tasks/types.ts';
-import { healthOf, ledgerView, orchestration, prDetail, projectSummaries, settingsView, signalOfWatch, spendView, taskDetail, taskRows, type ApiDeps } from '../src/api/views.ts';
+import { healthOf, ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, signalOfWatch, spendView, taskDetail, taskRows, type ApiDeps } from '../src/api/views.ts';
 import { pr as prFacts, file, FakeHost, examplePolicyText, project } from './helpers.ts';
 
 const NOW = Date.parse('2026-12-12T12:00:00Z');
@@ -30,10 +30,10 @@ describe('api views', () => {
     }
     return t.id;
   };
-  const decide = async (n: number, verdict: string, title = `PR ${n}`) => {
+  const decide = async (n: number, verdict: string, title = `PR ${n}`, reasons: string[] = [], tripwires: string[] = []) => {
     await ledger.recordDecision({
       project: 'web', prNumber: n, headSha: `h${n}`, baseSha: 'b', policyHash: 'p', policySource: 's', mode: 'observe',
-      deterministicTier: 'low', finalTier: 'low', verdict: verdict as any, reasons: [], tripwires: [], llm: null,
+      deterministicTier: 'low', finalTier: 'low', verdict: verdict as any, reasons, tripwires, llm: null,
       facts: prFacts([file('a.ts')], { number: n, title }),
     } as any);
   };
@@ -371,5 +371,78 @@ describe('api views', () => {
     const d = (await taskDetail({ ...deps, service: team }, t, 'me@example.com'))!;
     assert.equal(d.canApproveHere, false);
     assert.match(d.approveNote, /Linear/);
+  });
+
+  it('PR list rows carry reasons, task and CI', async () => {
+    await decide(4, 'needs_human', 'PR 4', ['tier high from db/m.sql (no rule matched → default)', 'tripwire: database'], ['database:db/m.sql']);
+    const id = await taskIn('t', ['planning'], { prNumber: 4 });
+    (deps.service as any).checkRunsFor = async () => [{ name: 'ci', state: 'failure' }];
+    (deps.service as any).tripwireReasons = async () => ({ database: 'schema changes' });
+    const v = (await prList(deps, 'web', 'all'))!;
+    const row = v.rows.find((r) => r.decision.prNumber === 4)!;
+    assert.equal(row.taskId, id);
+    assert.equal(row.ci, 'failing');
+    assert.equal(row.ciLive, true);
+    assert.deepEqual(row.reasons[0], { id: 'database', detail: 'db/m.sql', text: 'schema changes' });
+    const detail = (await prDetail(deps, 'web', 4))!;
+    assert.equal(detail.taskId, id);
+    assert.equal(detail.reasons[0].id, 'database');
+  });
+
+  it('PR list falls back to the recorded verdict when checks are unavailable', async () => {
+    await decide(1, 'blocked');
+    await decide(2, 'pending');
+    await decide(3, 'needs_human');
+    (deps.service as any).checkRunsFor = async () => null;
+    const v = (await prList(deps, 'web', 'all'))!;
+    const ci = (n: number) => v.rows.find((r) => r.decision.prNumber === n)!;
+    assert.deepEqual([ci(1).ci, ci(1).ciLive], ['failing', false]);
+    assert.equal(ci(2).ci, 'running');
+    assert.equal(ci(3).ci, null);
+  });
+
+  it('PR list still loads when the policy cannot be read', async () => {
+    await decide(4, 'needs_human', 'PR 4', [], ['database:db/m.sql']);
+    (deps.service as any).checkRunsFor = async () => null;
+    const v = (await prList(deps, 'web', 'all'))!;
+    assert.deepEqual(v.rows[0].reasons, [{ id: 'database', detail: 'db/m.sql' }]);
+  });
+
+  it('PR list filters, counts, and old filter names', async () => {
+    await decide(1, 'needs_human');
+    await decide(2, 'would_auto_merge');
+    await decide(3, 'blocked');
+    await decide(4, 'needs_human');
+    await decide(5, 'needs_human');
+    await ledger.recordOutcome({ project: 'web', prNumber: 4, state: 'merged', mergedAt: ago(2 * 24 * 60), approvals: 1, changesRequested: 0, reverted: false });
+    await ledger.recordOutcome({ project: 'web', prNumber: 5, state: 'merged', mergedAt: ago(10 * 24 * 60), approvals: 1, changesRequested: 0, reverted: false });
+    (deps.service as any).checkRunsFor = async () => null;
+    const v = (await prList(deps, 'web', 'needs_you'))!;
+    assert.deepEqual(v.counts, { needs_you: 1, auto_merging: 1, ci_failing: 1, merged_7d: 1, all: 5 });
+    assert.deepEqual(v.rows.map((r) => r.decision.prNumber), [1]);
+    assert.equal((await prList(deps, 'web', 'bogus'))!.filter, 'needs_you');
+    assert.equal((await prList(deps, 'web', 'needs_human'))!.filter, 'needs_you');
+    assert.equal((await prList(deps, 'web', 'would_auto_merge'))!.filter, 'auto_merging');
+    assert.equal((await prList(deps, 'web', 'blocked'))!.filter, 'ci_failing');
+    assert.equal((await prList(deps, 'web', 'open'))!.filter, 'all');
+    assert.deepEqual((await prList(deps, 'web', 'merged_7d'))!.rows.map((r) => r.decision.prNumber), [4]);
+  });
+
+  it('ledger view filters one story, oldest first, and refuses a PR filter without a project', async () => {
+    await ledger.recordEvent('web', 'task.created', { task: 3 });
+    await ledger.recordEvent('web', 'task.created', { task: 4 });
+    await ledger.recordEvent('web', 'task.planning', { task: 3 });
+    await ledger.recordEvent('web', 'gate.decision', { pr: 9 });
+    await ledger.recordEvent('web', 'pr.outcome', { prNumber: 9 });
+    await ledger.recordEvent('web', 'gate.decision', { pr: 90 });
+    const t = await ledgerView(deps, 'web', { task: 3 });
+    assert.deepEqual(t.events.map((e) => e.type), ['task.created', 'task.planning']);
+    assert.deepEqual(t.filter, { task: 3 });
+    const p = await ledgerView(deps, 'web', { pr: 9 });
+    assert.deepEqual(p.events.map((e) => e.type), ['gate.decision', 'pr.outcome']);
+    const bad = await ledgerView(deps, undefined, { pr: 9 });
+    assert.equal(bad.filter, null);
+    assert.equal(bad.filterError, 'Pick a project to filter by PR.');
+    assert.equal(bad.events.length, 6);
   });
 });

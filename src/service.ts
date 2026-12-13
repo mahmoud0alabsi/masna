@@ -19,7 +19,7 @@ import { SpendStore } from './cost/spend.ts';
 import { GitHubHost } from './hosts/github.ts';
 import type { GitHost, PullRequestSummary } from './hosts/host.ts';
 import type { Job, Ledger, Outcome } from './ledger.ts';
-import type { Policy } from './policy.ts';
+import { BUILTIN_CONTENT_TRIPWIRES, BUILTIN_TRIPWIRES, type Policy } from './policy.ts';
 import { syncOne } from './outcomes.ts';
 import { GitHubReporter, reportDecision } from './reporter.ts';
 import { AUTOMATIC_STATES } from './tasks/types.ts';
@@ -418,25 +418,46 @@ export class FactoryService {
     }
   }
 
-  private checkCache = new Map<string, { at: number; runs: { name: string; state: CheckState }[] }>();
+  private checkCache = new Map<string, { at: number; runs: { name: string; state: CheckState }[] | null }>();
+  private reasonCache = new Map<string, { at: number; value: Record<string, string> }>();
 
-  /** A commit's check runs, read live from GitHub and kept for 60 s; null when they cannot be read. */
+  /** Tripwire name → the reason its policy gives, kept for 5 minutes; built-ins only when the policy cannot be read. */
+  async tripwireReasons(projectId: string): Promise<Record<string, string>> {
+    const hit = this.reasonCache.get(projectId);
+    if (hit && Date.now() - hit.at < 300_000) return hit.value;
+    const value: Record<string, string> = {};
+    for (const t of [...BUILTIN_TRIPWIRES, ...BUILTIN_CONTENT_TRIPWIRES]) if (t.reason) value[t.name] = t.reason;
+    const project = this.project(projectId);
+    if (project) {
+      try {
+        const { policy } = await loadPolicy(project, this.hostOf(project));
+        for (const t of [...policy.tripwires, ...policy.contentTripwires]) if (t.reason) value[t.name] = t.reason;
+      } catch {
+        /* unreadable policy: the dashboard falls back to tripwire names */
+      }
+    }
+    this.reasonCache.set(projectId, { at: Date.now(), value });
+    return value;
+  }
+
+  /** A commit's check runs, read live from GitHub and kept for 60 s; null when they cannot be read (also kept, so a failing GitHub is not asked again on every refresh). */
   async checkRunsFor(projectId: string, sha: string): Promise<{ name: string; state: CheckState }[] | null> {
     const project = this.project(projectId);
     if (!project) return null;
     const key = `${projectId}:${sha}`;
     const hit = this.checkCache.get(key);
     if (hit && Date.now() - hit.at < 60_000) return hit.runs;
+    let runs: { name: string; state: CheckState }[] | null = null;
     try {
       const host = this.hostOf(project);
       if (!host.listChecks) return null;
-      const runs = await host.listChecks(sha);
-      for (const [k, v] of this.checkCache) if (Date.now() - v.at >= 60_000) this.checkCache.delete(k);
-      this.checkCache.set(key, { at: Date.now(), runs });
-      return runs;
+      runs = await host.listChecks(sha);
     } catch {
-      return null;
+      runs = null;
     }
+    for (const [k, v] of this.checkCache) if (Date.now() - v.at >= 60_000) this.checkCache.delete(k);
+    this.checkCache.set(key, { at: Date.now(), runs });
+    return runs;
   }
 
   start(opts: { pollSeconds: number; concurrency?: number }): void {

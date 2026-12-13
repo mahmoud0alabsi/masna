@@ -12,9 +12,10 @@ import { RevertStore, type MergeWatch, type WatchStatus } from '../revert/store.
 import type { FactoryService } from '../service.ts';
 import { TaskStore } from '../tasks/store.ts';
 import { buildHistory } from './history.ts';
+import { parseReasons } from './reasons.ts';
 import type { Task, TaskState } from '../tasks/types.ts';
 import type {
-  NowKind,
+  NowKind, CiState, PrFilter, PrRow,
   AgentNow, CanvasEdge, CanvasItem, EnforceViewJson, FeedEntry, LedgerView, OrchestrationView, PrDetail, PrListView,
   ProjectHealthView, ProjectSummary, SettingsView, Signal, SpendView, Stage, TaskDetail, TaskPr, TaskRow,
 } from './types.ts';
@@ -313,19 +314,63 @@ export async function enforceViewOf(service: FactoryService, p: ProjectConfig): 
   return view;
 }
 
-const PR_FILTERS = ['open', 'would_auto_merge', 'needs_human', 'blocked', 'pending', 'all'];
+const PR_FILTERS: PrFilter[] = ['needs_you', 'auto_merging', 'ci_failing', 'merged_7d', 'all'];
+/** Filter names from before the redesign, so old links still open the matching view. */
+const OLD_FILTERS: Record<string, PrFilter> = { needs_human: 'needs_you', would_auto_merge: 'auto_merging', blocked: 'ci_failing', pending: 'all', open: 'all' };
+const LIVE_CI_ROWS = 30;
+const WEEK_MS = 7 * 24 * 3600_000;
+
+async function reasonsOf(d: ApiDeps, project: string) {
+  try {
+    return await d.service.tripwireReasons(project);
+  } catch {
+    return {};
+  }
+}
+
+const isOpen = (o: Outcome | null) => !o || o.state === 'open';
+
+/** The CI light for a PR: live checks for open PRs, else what the recorded verdict says, else unknown. */
+function ciFrom(runs: { state: string }[] | null, verdict: string): { ci: CiState; ciLive: boolean } {
+  if (runs && runs.length) {
+    if (runs.some((r) => r.state === 'failure')) return { ci: 'failing', ciLive: true };
+    if (runs.some((r) => r.state === 'pending')) return { ci: 'running', ciLive: true };
+    return { ci: 'passing', ciLive: true };
+  }
+  if (verdict === 'blocked') return { ci: 'failing', ciLive: false };
+  if (verdict === 'pending') return { ci: 'running', ciLive: false };
+  return { ci: null, ciLive: false };
+}
 
 export async function prList(d: ApiDeps, project: string, filter: string): Promise<PrListView | null> {
   const p = d.service.project(project);
   if (!p) return null;
-  const f = PR_FILTERS.includes(filter) ? filter : 'open';
+  const f: PrFilter = (PR_FILTERS as string[]).includes(filter) ? (filter as PrFilter) : (OLD_FILTERS[filter] ?? 'needs_you');
   const decisions = await d.service.ledger.latestDecisions(p.id);
   const outcomes = await d.service.ledger.outcomes(p.id);
   const outcomeOf = (dec: StoredDecision): Outcome | null => outcomes.get(`${p.id}#${dec.prNumber}`) ?? null;
-  const rows = decisions
-    .map((dec) => ({ decision: dec, outcome: outcomeOf(dec) }))
-    .filter((r) => f === 'all' || (f === 'open' ? !r.outcome || r.outcome.state === 'open' : r.decision.verdict === f));
-  return { project: p.id, filter: f, rows, report: buildReport(p.id, decisions, outcomes), health: await healthOf(d, p) };
+  const now = nowOf(d);
+  const matches = (dec: StoredDecision, o: Outcome | null, key: PrFilter): boolean => {
+    if (key === 'all') return true;
+    if (key === 'merged_7d') return o?.state === 'merged' && Boolean(o.mergedAt) && now - Date.parse(o.mergedAt!) <= WEEK_MS;
+    if (!isOpen(o)) return false;
+    return dec.verdict === (key === 'needs_you' ? 'needs_human' : key === 'auto_merging' ? 'would_auto_merge' : 'blocked');
+  };
+  const counts = Object.fromEntries(PR_FILTERS.map((k) => [k, decisions.filter((dec) => matches(dec, outcomeOf(dec), k)).length])) as Record<PrFilter, number>;
+  const policy = await reasonsOf(d, p.id);
+  const taskOfPr = new Map<number, number>();
+  for (const t of await tasksOf(d).list(p.id)) if (t.prNumber && !taskOfPr.has(t.prNumber)) taskOfPr.set(t.prNumber, t.id);
+  const picked = decisions.filter((dec) => matches(dec, outcomeOf(dec), f));
+  let live = 0;
+  const rows: PrRow[] = await Promise.all(
+    picked.map(async (dec) => {
+      const outcome = outcomeOf(dec);
+      const readLive = isOpen(outcome) && live++ < LIVE_CI_ROWS;
+      const runs = readLive ? await d.service.checkRunsFor(p.id, dec.headSha) : null;
+      return { decision: dec, outcome, reasons: parseReasons(dec, policy), taskId: taskOfPr.get(dec.prNumber) ?? null, ...ciFrom(runs, dec.verdict) };
+    }),
+  );
+  return { project: p.id, filter: f, counts, rows, report: buildReport(p.id, decisions, outcomes), health: await healthOf(d, p) };
 }
 
 export async function prDetail(d: ApiDeps, project: string, pr: number): Promise<PrDetail | null> {
@@ -335,10 +380,13 @@ export async function prDetail(d: ApiDeps, project: string, pr: number): Promise
   const history = await ledger.decisionHistory(p.id, pr);
   if (!history.length) return null;
   const facts = await ledger.decisionFacts(history[0].id);
+  const task = (await tasksOf(d).list(p.id)).find((t) => t.prNumber === pr);
   return {
     project: p.id,
     repo: p.repo,
     history,
+    reasons: parseReasons(history[0], await reasonsOf(d, p.id)),
+    taskId: task?.id ?? null,
     files: facts?.files ?? [],
     outcome: (await ledger.outcomes(p.id)).get(`${p.id}#${pr}`) ?? null,
     report: await ledger.getReport(p.id, pr, p.advisoryChannel),
@@ -485,11 +533,25 @@ export async function spendView(d: ApiDeps, project?: string): Promise<SpendView
   return { project: project ?? null, month, summary: await d.spend.summary(month, project) };
 }
 
-export async function ledgerView(d: ApiDeps, project?: string): Promise<LedgerView> {
+export async function ledgerView(d: ApiDeps, project?: string, want: { task?: number; pr?: number } = {}): Promise<LedgerView> {
   const ledger = d.service.ledger;
-  const [events, jobs, jobCounts, verify] = await Promise.all([ledger.events({ project, limit: 100 }), ledger.recentJobs(50), ledger.jobCounts(), ledger.verify()]);
+  let filter: LedgerView['filter'] = null;
+  let filterError: string | undefined;
+  if (want.task !== undefined) filter = { task: want.task };
+  else if (want.pr !== undefined) {
+    if (project) filter = { pr: want.pr };
+    else filterError = 'Pick a project to filter by PR.';
+  }
+  const [events, jobs, jobCounts, verify] = await Promise.all([
+    ledger.events({ project, limit: filter ? 500 : 100, ...(filter ?? {}) }),
+    ledger.recentJobs(50),
+    ledger.jobCounts(),
+    ledger.verify(),
+  ]);
   return {
     project: project ?? null,
+    filter,
+    ...(filterError ? { filterError } : {}),
     events,
     jobs: project ? jobs.filter((j) => j.project === project) : jobs,
     jobCounts,
