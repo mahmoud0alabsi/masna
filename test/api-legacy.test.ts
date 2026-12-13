@@ -28,6 +28,15 @@ describe('old dashboard addresses', () => {
       assert.equal(await go(path), null, path);
   });
 
+  it('an /app address never redirects off the site', async () => {
+    assert.equal(await go('/app//evil.com'), '/evil.com');
+    assert.equal(await go('/app///evil.com/x'), '/evil.com/x');
+    for (const p of ['/app//evil.com', '/app///evil.com', '/app/%2F%2Fevil.com']) {
+      const to = (await go(p))!;
+      assert.ok(to.startsWith('/') && !to.startsWith('//'), `${p} -> ${to}`);
+    }
+  });
+
   it('an id that needs encoding comes back encoded', async () => {
     assert.equal(await go('/projects/a%20b/prs/2'), '/p/a%20b/prs/2');
     assert.equal(await go('/projects/a%2Fb'), '/p/a%2Fb/prs');

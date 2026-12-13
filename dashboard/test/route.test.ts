@@ -34,7 +34,7 @@ describe('safeNext', () => {
   it('keeps a path inside the app and refuses anything that leaves it', () => {
     assert.equal(safeNext('/p/web/prs/9'), '/p/web/prs/9');
     assert.equal(safeNext('/projects/web/prs/9?x=1'), '/projects/web/prs/9?x=1'); // an old link; the engine redirects it on
-    for (const bad of [null, '', '//evil.com', '/\\evil.com', 'https://evil.com', 'p/web', '/p//evil.com', '/api/projects', '/api'])
+    for (const bad of [null, '', '//evil.com', '/\\evil.com', 'https://evil.com', 'p/web', '/p//evil.com', '/api/projects', '/api', '/\t/evil.com', '/\n/evil.com', '/\r/evil.com', '/\napi/tasks', '/ /evil.com', '/p/web\u007f'])
       assert.equal(safeNext(bad), '/', String(bad));
   });
 

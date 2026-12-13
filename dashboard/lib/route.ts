@@ -56,7 +56,10 @@ export function parseRoute(path: string): Route {
 
 /** Where to go after signing in: only a page on this site (never another site, never the API). */
 export function safeNext(next: string | null): string {
-  if (!next || !next.startsWith('/') || next.includes('//') || next.includes('\\') || next === '/api' || next.startsWith('/api/')) return '/';
+  // Control characters and spaces are refused outright: the URL parser strips tabs and new lines,
+  // so `/\t/evil.com` would become `//evil.com` (another site) once assigned to location.
+  if (!next || /[\u0000-\u0020\u007f]/.test(next)) return '/';
+  if (!next.startsWith('/') || next.includes('//') || next.includes('\\') || next === '/api' || next.startsWith('/api/')) return '/';
   return next;
 }
 

@@ -177,4 +177,13 @@ describe('serving the dashboard app', () => {
     assert.equal(r.status, 404);
     assert.match(await r.text(), /NOTHING HERE/);
   });
+
+  it('an /app link with extra slashes or a backslash stays on the site', async () => {
+    for (const p of ['/app//evil.com', '/app/%5Cevil.com']) {
+      const r = await fetch(base + p, { redirect: 'manual' });
+      assert.equal(r.status, 301, p);
+      const loc = r.headers.get('location')!;
+      assert.ok(loc.startsWith('/') && !loc.startsWith('//') && !loc.includes('\\'), `${p} -> ${loc}`);
+    }
+  });
 });

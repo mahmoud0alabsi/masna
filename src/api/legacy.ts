@@ -12,7 +12,8 @@ const RULES: Rule[] = [
   [/^\/tasks\/(\d+)\/proof\/([^/]+)$/, (m) => `/api/tasks/${m[1]}/proof/${m[2]}`],
   [/^\/activity$/, (_m, q) => `/ledger${q}`],
   [/^\/app$/, (_m, q) => `/${q}`],
-  [/^\/app(\/.*)$/, (m, q) => `${m[1]}${q}`],
+  // Leading slashes collapse to one: `//host` in a Location would leave the site.
+  [/^\/app(\/.*)$/, (m, q) => `/${m[1].replace(/^[/\\]+/, '')}${q}`],
 ];
 
 /**
