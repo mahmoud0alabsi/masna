@@ -184,6 +184,58 @@ describe('dashboard JSON API', () => {
     for (const f of ['..%2Fx.png', 'A.PNG', 'missing.png']) assert.equal((await fetch(base + `/api/tasks/3/proof/${f}`)).status, 404, f);
   });
 
+  it('a non-loopback Host without a password is refused for /api and for app pages', async () => {
+    const u = new URL(base);
+    const http = await import('node:http');
+    for (const path of ['/api/projects', '/app']) {
+      const status = await new Promise<number>((resolve, reject) => {
+        http.get({ host: u.hostname, port: u.port, path, headers: { Host: 'evil.example' } }, (r) => {
+          r.resume();
+          resolve(r.statusCode!);
+        }).on('error', reject);
+      });
+      assert.equal(status, 403, path);
+    }
+  });
+
+  it('with a password and no session, an app page redirects to sign-in and /api is 401', async () => {
+    const page = await fetch(teamBase + '/app/p/web', { redirect: 'manual' });
+    assert.equal(page.status, 303);
+    assert.equal(page.headers.get('location'), '/app/login?next=%2Fapp%2Fp%2Fweb');
+    const api = await fetch(teamBase + '/api/projects');
+    assert.equal(api.status, 401);
+    assert.match(api.headers.get('content-type') ?? '', /json/);
+  });
+
+  it('POST /api/tasks creates a task and needs CSRF', async () => {
+    const before = (await store.list()).length;
+    const refused = await post(base, '/api/tasks', { project: 'web', title: 'No token', body: 'b' }, { origin: base });
+    assert.equal(refused.status, 403);
+    assert.equal((await store.list()).length, before);
+    const { csrf } = await session(base);
+    const r = await post(base, '/api/tasks', { project: 'web', title: 'With token', body: 'b' }, { origin: base, 'x-csrf-token': csrf });
+    assert.equal(r.status, 200);
+    const res = await r.json();
+    assert.equal(res.ok, true);
+    assert.equal(typeof res.id, 'number');
+  });
+
+  it('settings carry kill state, drop-backs, the repo policy ceiling and each tier', async () => {
+    const st = service.enforce!.state;
+    await st.setKill('web', true, 'test');
+    await st.setTier('web', 'low', true, 'test', { force: true }); // only a tier that is on drops back
+    assert.equal(await st.dropBack('web', 'low', 'a revert', 7), true);
+    try {
+      const v = await (await fetch(base + '/api/projects/web/settings')).json();
+      assert.equal(v.enforce.killed.on, true);
+      assert.equal(v.enforce.dropBacks.length, 1);
+      assert.equal(v.enforce.policyAuto.medium, 'human');
+      assert.deepEqual(v.enforce.tiers.map((t: { tier: string }) => t.tier).sort(), ['low', 'medium']);
+    } finally {
+      await st.setKill('web', false, 'test');
+    }
+  });
+
   it('unknown api path is 404 JSON', async () => {
     const r = await fetch(base + '/api/nope');
     assert.equal(r.status, 404);

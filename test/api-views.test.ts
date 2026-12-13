@@ -8,8 +8,8 @@ import { RevertStore } from '../src/revert/store.ts';
 import { FactoryService } from '../src/service.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import type { TaskState } from '../src/tasks/types.ts';
-import { ledgerView, orchestration, prDetail, projectSummaries, settingsView, signalOfWatch, taskDetail, type ApiDeps } from '../src/api/views.ts';
-import { pr as prFacts, file, project } from './helpers.ts';
+import { healthOf, ledgerView, orchestration, prDetail, projectSummaries, settingsView, signalOfWatch, spendView, taskDetail, type ApiDeps } from '../src/api/views.ts';
+import { pr as prFacts, file, FakeHost, examplePolicyText, project } from './helpers.ts';
 
 const NOW = Date.parse('2026-12-12T12:00:00Z');
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
@@ -164,5 +164,60 @@ describe('api views', () => {
     const l = await ledgerView(deps);
     assert.equal(l.verify.ok, true);
     assert.ok(l.events.length > 0);
+  });
+
+  it('a failed poll shows in health instead of a stale checked time', async () => {
+    const host = new FakeHost();
+    host.files.set('main:.factory/policy.yml', examplePolicyText);
+    host.listPullRequests = async () => {
+      throw new Error('GitHub 401 GET /repos/acme/web/pulls: Bad credentials');
+    };
+    const cfg: FactoryConfig = { home: '/tmp', deployment: 'individual', projects: [project('web')] };
+    const service = new FactoryService(cfg, ledger, { hostFor: () => host, classifier: () => null, log: () => {} });
+    await service.poll();
+    const h = await healthOf({ service, spend: new SpendStore(ledger.db) }, cfg.projects[0]);
+    assert.equal(h.poll?.ok, false);
+    assert.match(h.poll?.error ?? '', /Bad credentials/);
+  });
+
+  it('spendView totals the month by project, kind and task; an empty month has no rows', async () => {
+    const empty = (await spendView(deps, 'web')).summary;
+    assert.equal(empty.total.calls, 0);
+    assert.equal(empty.total.usd, 0);
+    assert.deepEqual(empty.byTask, []);
+    assert.deepEqual(Object.keys(empty.bySource), []);
+    const t = await taskIn('spent on', ['planning']);
+    const at = new Date(NOW - 60_000).toISOString();
+    await deps.spend.record({ project: 'web', source: 'risk_check', runner: 'anthropic-api', costUsd: 0.02, at } as any);
+    await deps.spend.record({ project: 'web', taskId: t, source: 'build', runner: 'claude', costUsd: 1.5, at, runId: 1 } as any);
+    const v = await spendView(deps, 'web');
+    assert.equal(v.project, 'web');
+    assert.deepEqual(Object.keys(v.summary.bySource).sort(), ['build', 'risk_check']);
+    assert.equal(v.summary.byTask.length, 1);
+    assert.equal(v.summary.byTask[0].taskId, t);
+    assert.equal(v.summary.months.length, 6);
+    assert.ok(Math.abs(v.summary.total.usd - 1.52) < 1e-9);
+  });
+
+  it('prDetail carries the after-merge watch; settingsView lists the reverts', async () => {
+    await decide(9, 'would_auto_merge');
+    await watch(9, 'revert_open', ago(5));
+    const d = (await prDetail(deps, 'web', 9))!;
+    assert.equal(d.watch?.status, 'revert_open');
+    const v = (await settingsView(deps, 'web'))!;
+    assert.ok(v.reverts.some((w) => w.pr === 9 && w.status === 'revert_open'));
+  });
+
+  it('taskDetail says who may approve, and why approving here is not possible', async () => {
+    const t = await taskIn('approve me', ['planning', 'plan_review'], { plan: 'p', planHash: 'h' });
+    const solo = (await taskDetail(deps, t, null))!;
+    assert.equal(solo.canApproveHere, false);
+    assert.match(solo.approveNote, /FACTORY_USER/);
+    assert.equal((await taskDetail(deps, t, 'me@example.com'))!.canApproveHere, true);
+    const teamCfg: FactoryConfig = { ...deps.service.cfg, deployment: 'team' };
+    const team = new FactoryService(teamCfg, ledger, { log: () => {}, tasks: { store, pipeline: { approversFor: async () => null } as any, linearFor: () => null } });
+    const d = (await taskDetail({ ...deps, service: team }, t, 'me@example.com'))!;
+    assert.equal(d.canApproveHere, false);
+    assert.match(d.approveNote, /Linear/);
   });
 });
