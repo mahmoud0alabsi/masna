@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { planStartsOpen, taskActions, whoMayApprove } from '../lib/tasks.ts';
+import { defaultTaskTab, taskActions, TASK_TABS, whoMayApprove } from '../lib/tasks.ts';
 
 const all = { killOn: true, killOff: true, tiers: true, approve: true, tasks: true, recheck: true };
 
@@ -26,9 +26,11 @@ describe('approval and plan', () => {
     assert.equal(whoMayApprove(['a@x.com', 'b@x.com']), 'Needs approval from: a@x.com, b@x.com.');
     assert.equal(whoMayApprove({ error: 'bad yaml: {"x":1}' }), 'Could not read the policy, so nobody can approve yet: bad yaml');
   });
-  it('opens the plan when it waits for approval', () => {
-    assert.equal(planStartsOpen('plan_review'), true);
-    assert.equal(planStartsOpen('done'), false);
+  it('opens the plan tab when the plan waits for approval, else the timeline', () => {
+    assert.equal(defaultTaskTab('plan_review'), 'plan');
+    assert.equal(defaultTaskTab('done'), 'timeline');
+    assert.equal(defaultTaskTab('building'), 'timeline');
+    assert.deepEqual(TASK_TABS, ['timeline', 'plan', 'request', 'proof', 'runs']);
   });
 });
 
