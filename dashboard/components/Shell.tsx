@@ -9,6 +9,10 @@ import { postAction } from '../lib/api';
 import { NotFound } from './NotFound';
 import { useProjects, useSession } from './LiveProvider';
 import { Palette } from './Palette';
+import { StatusLight } from './StatusLight';
+import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group';
+import { useNow } from './useNow';
+import { liveText } from '../lib/projects';
 import { useRoute } from './useRoute';
 
 const TABS: { tab: ProjectTab; label: string; path: string }[] = [
@@ -44,20 +48,30 @@ function ThemeSwitch() {
     applyTheme(c);
   };
   return (
-    <div role="group" aria-label="Theme" className="flex rounded-md border border-line p-0.5 text-xs">
+    <ToggleGroup
+      type="single"
+      value={choice}
+      onValueChange={(v) => v && pick(v as ThemeChoice)}
+      aria-label="Theme"
+      className="rounded-md border border-line p-0.5"
+    >
       {(['dark', 'light', 'system'] as const).map((c) => (
-        <button
-          key={c}
-          type="button"
-          aria-pressed={choice === c}
-          onClick={() => pick(c)}
-          className={`rounded px-2 py-1 capitalize ${choice === c ? 'bg-raise text-ink' : 'text-dim hover:text-ink'}`}
-        >
+        <ToggleGroupItem key={c} value={c} className="h-6 rounded px-2 text-xs capitalize text-dim hover:bg-transparent hover:text-ink data-[state=on]:bg-raise data-[state=on]:text-ink">
           {c}
-        </button>
+        </ToggleGroupItem>
       ))}
-    </div>
+    </ToggleGroup>
   );
+}
+
+/** When the factory last heard from GitHub, across all projects. Breathes while checks are fresh. */
+function LiveLight() {
+  const projects = useProjects();
+  const now = useNow(15_000);
+  if (!projects?.length) return null;
+  const latest = projects.map((p) => p.lastPollAt).filter((x): x is string => Boolean(x)).sort().pop();
+  const fresh = latest !== undefined && now - Date.parse(latest) < 120_000;
+  return <StatusLight tone={fresh ? 'working' : 'idle'} pulse={fresh} label={liveText(latest, now)} className="mono text-xs text-dim" />;
 }
 
 function SignOut() {
@@ -107,7 +121,8 @@ export function Shell({ children }: { children: ReactNode }) {
               </Link>
             </>
           )}
-          <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center gap-3">
+            <LiveLight />
             <Link href="/ledger" className={`text-sm ${route?.kind === 'ledger' ? 'text-ink' : 'text-dim hover:text-ink'}`}>
               Ledger
             </Link>

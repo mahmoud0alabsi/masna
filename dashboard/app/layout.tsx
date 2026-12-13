@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { LiveProvider } from '../components/LiveProvider';
 import { Shell } from '../components/Shell';
+import { TooltipProvider } from '../components/ui/tooltip';
 import { themeBootstrap } from '../lib/theme';
 import './globals.css';
 
@@ -15,7 +16,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body className="min-h-screen">
         <LiveProvider>
-          <Shell>{children}</Shell>
+          <TooltipProvider delayDuration={300}>
+            <Shell>{children}</Shell>
+          </TooltipProvider>
         </LiveProvider>
       </body>
     </html>

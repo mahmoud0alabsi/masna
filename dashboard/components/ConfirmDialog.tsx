@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
+import { Button } from './ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog';
 
-/** A native <dialog>: focus is trapped, Esc cancels, and the confirm button says exactly what happens. */
+/** Asks before an action: focus is trapped, Esc cancels, focus returns, and the confirm button says exactly what happens. */
 export function ConfirmDialog({
   open,
   title,
@@ -20,37 +22,33 @@ export function ConfirmDialog({
   onConfirm(): void;
   onCancel(): void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    if (open && !d.open) d.showModal();
-    if (!open && d.open) d.close();
-  }, [open]);
+  // There is no trigger element, so remember what had focus and give it back on close.
+  // Read during render, before the dialog's own effects move focus inside it.
+  const back = useRef<HTMLElement | null>(null);
+  const wasOpen = useRef(false);
+  if (open && !wasOpen.current && typeof document !== 'undefined') back.current = document.activeElement as HTMLElement | null;
+  wasOpen.current = open;
   return (
-    <dialog
-      ref={ref}
-      onCancel={(e) => {
-        e.preventDefault();
-        onCancel();
-      }}
-      className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-lg border border-line bg-panel p-5 text-ink backdrop:bg-black/50"
-    >
-      <h2 className="text-base font-semibold">{title}</h2>
-      {body && <div className="mt-2 text-sm text-dim">{body}</div>}
-      <div className="mt-5 flex justify-end gap-2">
-        <button type="button" onClick={onCancel} className="rounded-md border border-line px-3 py-1.5 text-sm hover:bg-raise">
-          Keep as is
-        </button>
-        <button
-          type="button"
-          autoFocus
-          onClick={onConfirm}
-          className={`rounded-md px-3 py-1.5 text-sm font-medium ${danger ? 'bg-coral text-bg' : 'bg-teal text-bg'}`}
-        >
-          {confirmLabel}
-        </button>
-      </div>
-    </dialog>
+    <Dialog open={open} onOpenChange={(o) => !o && onCancel()}>
+      <DialogContent
+        showCloseButton={false}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          back.current?.focus();
+        }} className="w-[min(28rem,calc(100vw-2rem))] gap-0 border-line bg-panel p-5 text-ink">
+        <DialogHeader>
+          <DialogTitle className="text-base font-semibold">{title}</DialogTitle>
+          {body ? <DialogDescription asChild><div className="mt-1 text-sm text-dim">{body}</div></DialogDescription> : <DialogDescription className="sr-only">{confirmLabel}</DialogDescription>}
+        </DialogHeader>
+        <DialogFooter className="mt-5 gap-2">
+          <Button variant="outline" onClick={onCancel} className="border-line bg-transparent hover:bg-raise">
+            Keep as is
+          </Button>
+          <Button autoFocus onClick={onConfirm} className={danger ? 'bg-coral text-bg hover:bg-coral/90' : 'bg-teal text-bg hover:bg-teal/90'}>
+            {confirmLabel}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

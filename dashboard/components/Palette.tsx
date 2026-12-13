@@ -1,6 +1,5 @@
 'use client';
 
-import { Command as Cmdk } from 'cmdk';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import type { OrchestrationView, Task } from '@api/types.ts';
@@ -8,6 +7,7 @@ import { postAction } from '../lib/api';
 import { buildCommands, type Command } from '../lib/commands';
 import { useProjects, useSession } from './LiveProvider';
 import { PALETTE_EVENT, setTheme } from './Shell';
+import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from './ui/command';
 import { useApi } from './useApi';
 import { useRoute } from './useRoute';
 
@@ -19,7 +19,7 @@ const onEnter = (f: () => void) => (e: React.KeyboardEvent) => {
   f();
 };
 
-const ITEM = 'flex cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 text-sm aria-selected:bg-raise data-[disabled=true]:opacity-50';
+const ITEM = 'flex cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 text-sm data-[selected=true]:bg-raise data-[disabled=true]:opacity-50';
 
 /** ⌘K: jump anywhere, or act, within what this session may do. */
 export function Palette() {
@@ -89,12 +89,13 @@ export function Palette() {
 
   const groups: Command['group'][] = ['Jump', 'Act'];
   return (
-    <Cmdk.Dialog
+    <CommandDialog
       open={open}
       onOpenChange={setOpen}
-      label="Jump or act"
-      overlayClassName="fixed inset-0 z-40 bg-black/40"
-      contentClassName="fixed left-1/2 top-[12vh] z-50 w-[min(640px,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-xl border border-line bg-panel text-ink shadow-2xl"
+      title="Jump or act"
+      description="Jump to a page, a PR or a task, or act within what you may do."
+      showCloseButton={false}
+      className="top-[12vh] translate-y-0 border-line bg-panel text-ink sm:max-w-[640px]"
     >
       {confirm ? (
         <div className="flex flex-col gap-3 p-4">
@@ -111,27 +112,27 @@ export function Palette() {
         </div>
       ) : (
         <>
-          <Cmdk.Input placeholder="Jump to a page, a PR or a task, or act…" className="w-full border-b border-line bg-transparent px-4 py-3 text-sm outline-none placeholder:text-dim" />
-          <Cmdk.List className="max-h-[50vh] overflow-y-auto p-2">
-            <Cmdk.Empty className="px-3 py-6 text-center text-sm text-dim">Nothing matches.</Cmdk.Empty>
+          <CommandInput placeholder="Jump to a page, a PR or a task, or act…" />
+          <CommandList className="max-h-[50vh] p-1">
+            <CommandEmpty className="py-6 text-center text-sm text-dim">Nothing matches.</CommandEmpty>
             {groups.map((g) => (
-              <Cmdk.Group key={g} heading={g} className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-dim">
+              <CommandGroup key={g} heading={g} className="[&_[cmdk-group-heading]]:mono [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wide">
                 {commands
                   .filter((c) => c.group === g)
                   .map((c) => (
-                    <Cmdk.Item key={c.id} value={c.id} keywords={[c.label, ...(c.keywords ?? [])]} disabled={busy} onSelect={() => run(c)} className={ITEM}>
+                    <CommandItem key={c.id} value={c.id} keywords={[c.label, ...(c.keywords ?? [])]} disabled={busy} onSelect={() => run(c)} className={ITEM}>
                       <span>{c.label}</span>
                       {c.confirm && <span className="text-xs text-dim">asks first</span>}
-                    </Cmdk.Item>
+                    </CommandItem>
                   ))}
-              </Cmdk.Group>
+              </CommandGroup>
             ))}
-          </Cmdk.List>
+          </CommandList>
         </>
       )}
       <div role="status" className={`border-t border-line px-4 py-2 text-xs ${result ? (result.ok ? 'text-dim' : 'text-coral') : 'text-dim'}`}>
         {busy ? 'Working…' : (result?.text ?? '↑↓ to move · Enter to run · Esc to close')}
       </div>
-    </Cmdk.Dialog>
+    </CommandDialog>
   );
 }
