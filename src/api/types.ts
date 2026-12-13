@@ -7,9 +7,9 @@ import type { DropBack, KillState, AutoTier } from '../enforce/state.ts';
 import type { Job, LedgerEvent, Outcome, Report, StoredDecision } from '../ledger.ts';
 import type { ProjectReport, TierStats } from '../outcomes.ts';
 import type { Proof } from '../proof/store.ts';
-import type { MergeWatch } from '../revert/store.ts';
+import type { MergeWatch, WatchStatus } from '../revert/store.ts';
 import type { AgentRole, AgentRun, Task } from '../tasks/types.ts';
-import type { ActivityEntry, ChangedFile, PollStatus } from '../types.ts';
+import type { ActivityEntry, ChangedFile, ChecksState, PollStatus } from '../types.ts';
 
 export type { AgentRole, AutoTier, MergeWatch, Task };
 
@@ -132,8 +132,49 @@ export interface PrDetail {
   watch: MergeWatch | null;
 }
 
+/** The eight stages every task moves through. */
+export type StageId = 'request' | 'plan' | 'approve' | 'build' | 'review' | 'pr' | 'merge' | 'watch';
+
+/** One line of a task's timeline. */
+export interface HistoryStep {
+  at: string;
+  stage: StageId;
+  kind: 'done' | 'now' | 'needs' | 'stuck' | 'info';
+  actor: string;
+  text: string;
+  links: { label: string; href: string }[];
+  /** Where the agent's log is kept on the factory machine (no endpoint serves it). */
+  logPath?: string;
+}
+
+export type CheckState = 'success' | 'failure' | 'pending' | 'neutral';
+
+/** The task's pull request as the side panel shows it. */
+export interface TaskPr {
+  number: number;
+  url: string | null;
+  state: 'open' | 'merged' | 'closed';
+  mergedBy?: 'factory' | 'person';
+  checks: { name: string; state: CheckState }[];
+  /** False when GitHub could not be read: `checks` is empty and `combined` is the last stored result. */
+  checksLive: boolean;
+  combined: ChecksState;
+  gate: { tier: string; verdict: string } | null;
+  files: { path: string; additions: number; deletions: number }[];
+}
+
+/** A task as the tasks list shows it. */
+export type TaskRow = Task & { mergedBy?: 'factory' | 'person'; costUsd?: number; elapsedMs: number };
+
 export interface TaskDetail {
   task: Task;
+  /** Newest first. */
+  history: HistoryStep[];
+  pr: TaskPr | null;
+  /** Sum of priced agent runs; absent when no run was priced. */
+  costUsd?: number;
+  elapsedMs: number;
+  watch: { status: WatchStatus; revertPr?: number } | null;
   project: { id: string; repo: string } | null;
   runs: AgentRun[];
   /** This task's events, newest first, worded like the feed. */

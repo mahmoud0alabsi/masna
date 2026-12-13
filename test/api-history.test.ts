@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { buildHistory } from '../src/api/history.ts';
+import type { LedgerEvent } from '../src/ledger.ts';
+import type { AgentRun, Task } from '../src/tasks/types.ts';
+
+const T0 = Date.parse('2026-12-12T10:00:00Z');
+const at = (min: number) => new Date(T0 + min * 60_000).toISOString();
+let seq = 0;
+const ev = (min: number, type: string, payload: Record<string, unknown> = {}, task = 5): LedgerEvent => ({
+  seq: ++seq, ts: at(min), project: 'web', type, payload: { task, ...payload }, hash: 'h',
+});
+const task = (o: Partial<Task> = {}): Task =>
+  ({
+    id: 5, project: 'web', source: 'dashboard', linearId: null, linearKey: null, linearUrl: null, title: 'T', body: 'b', bodyHash: 'x',
+    state: 'done', resumeState: null, stuckReason: null, plan: null, planHash: null, planFiles: [], planBodyHash: null, approvedBy: null,
+    approvedVia: null, reviseNotes: null, fixRounds: 0, fixGrant: 2, findings: [], branch: null, prNumber: null, prUrl: null, attempts: 0,
+    createdAt: at(0), updatedAt: at(60), ...o,
+  }) as Task;
+const run = (o: Partial<AgentRun>): AgentRun =>
+  ({ id: 1, taskId: 5, role: 'build', runner: 'claude', startedAt: at(10), endedAt: at(12), exitCode: 0, ok: true, summary: '', usage: null, transcriptPath: null, ...o }) as AgentRun;
+const one = (e: LedgerEvent, t = task(), viewer: string | null = null) => buildHistory(t, [e], [], viewer)[0];
+
+describe('task history', () => {
+  it('names each step, its stage and who did it', () => {
+    assert.deepEqual(one(ev(0, 'task.created', { source: 'dashboard' })), {
+      at: at(0), stage: 'request', kind: 'done', actor: 'Factory', text: 'Request received from the dashboard', links: [],
+    });
+    const lin = one(ev(0, 'task.created', { source: 'linear' }), task({ source: 'linear', linearKey: 'PER-4', linearUrl: 'https://linear.app/x/PER-4' }));
+    assert.equal(lin.actor, 'Linear');
+    assert.equal(lin.text, 'Request received from PER-4');
+    assert.deepEqual(lin.links, [{ label: 'PER-4', href: 'https://linear.app/x/PER-4' }]);
+    assert.deepEqual(one(ev(0, 'task.created'), task({ source: 'linear', linearKey: 'PER-4', linearUrl: 'javascript:alert(1)' })).links, []);
+
+    const planned = one(ev(5, 'task.planned', { files: 3 }));
+    assert.equal(planned.stage, 'plan');
+    assert.equal(planned.kind, 'done');
+    assert.equal(planned.text, 'Plan written, touching 3 files');
+    assert.deepEqual(planned.links, [{ label: 'Show plan', href: '#plan' }]);
+
+    const approved = ev(6, 'task.approved', { by: 'me@x.com' });
+    assert.equal(one(approved, task(), 'me@x.com').actor, 'You');
+    assert.equal(one(approved).actor, 'me@x.com');
+    assert.equal(one(approved).stage, 'approve');
+    assert.equal(one(approved).text, 'Plan approved');
+
+    const blocked = one(ev(20, 'task.review_blocked', { blocking: 2 }));
+    assert.deepEqual([blocked.stage, blocked.kind, blocked.actor, blocked.text], ['review', 'info', 'Reviewer', 'Reviewer found 2 blocking issues']);
+    assert.deepEqual(blocked.links, [{ label: 'See findings', href: '#findings' }]);
+
+    assert.deepEqual([one(ev(25, 'task.fixed', { round: 1 })).stage, one(ev(25, 'task.fixed', { round: 1 })).text], ['review', 'Fix round 1 done']);
+
+    const pr = one(ev(30, 'task.pr_opened', { pr: 12 }));
+    assert.deepEqual([pr.stage, pr.text], ['pr', 'Pull request #12 opened']);
+    assert.deepEqual(pr.links, [{ label: 'PR #12', href: '/p/web/prs/12' }]);
+
+    const merged = one(ev(40, 'task.done', { by: 'github', pr: 12 }));
+    assert.deepEqual([merged.stage, merged.actor, merged.text], ['merge', 'GitHub', 'Merged']);
+    assert.equal(one(ev(40, 'task.done', { by: 'me@x.com' })).text, 'Marked done');
+
+    const stuck = one(ev(15, 'task.stuck', { from: 'building', reason: 'tests failed' }));
+    assert.deepEqual([stuck.stage, stuck.kind, stuck.text], ['build', 'stuck', 'Stuck: tests failed']);
+
+    const failed = one(ev(15, 'task.step_failed', { state: 'reviewing', attempt: 2, error: 'timeout' }));
+    assert.deepEqual([failed.stage, failed.kind, failed.text], ['review', 'info', 'Attempt 2 failed: timeout. Trying again.']);
+
+    const h = buildHistory(task({ state: 'cancelled' }), [ev(1, 'task.building'), ev(2, 'task.cancelled', { by: 'me@x.com' })], [], null);
+    assert.deepEqual([h[0].stage, h[0].text], ['build', 'Cancelled']);
+  });
+
+  it('includes agent runs with their runner and log path', () => {
+    const [s] = buildHistory(task(), [], [run({ transcriptPath: '/f/t.jsonl' })], null);
+    assert.deepEqual(s, { at: at(12), stage: 'build', kind: 'done', actor: 'Claude Code', text: 'Build agent finished in 2m', links: [], logPath: '/f/t.jsonl' });
+    assert.equal(buildHistory(task(), [], [run({ runner: 'codex' })], null)[0].actor, 'Codex');
+    assert.equal(buildHistory(task(), [], [run({ role: 'review' })], null)[0].actor, 'Reviewer');
+    assert.equal(buildHistory(task(), [], [run({ ok: false, exitCode: 1 })], null)[0].text, 'Build agent failed after 2m');
+    const live = buildHistory(task({ state: 'done' }), [], [run({ endedAt: null })], null)[0];
+    assert.deepEqual([live.kind, live.text, live.at], ['now', 'Build agent running', at(10)]);
+  });
+
+  it('is newest first and ignores other tasks’ events', () => {
+    const h = buildHistory(task(), [ev(0, 'task.created'), ev(5, 'task.planned', { files: 1 }), ev(7, 'task.planned', { files: 9 }, 6)], [], null);
+    assert.deepEqual(h.map((s) => s.stage), ['plan', 'request']);
+    assert.equal(h[0].text, 'Plan written, touching 1 file');
+  });
+
+  it('adds a now or needs step on top for the current state', () => {
+    const review = buildHistory(task({ state: 'plan_review', updatedAt: at(9) }), [ev(0, 'task.created')], [], null)[0];
+    assert.deepEqual([review.stage, review.kind, review.text], ['approve', 'needs', 'Waiting for a person to approve the plan']);
+    const building = buildHistory(task({ state: 'building' }), [], [], null)[0];
+    assert.deepEqual([building.stage, building.kind, building.text], ['build', 'now', 'Building']);
+    assert.equal(buildHistory(task({ state: 'cancelled' }), [], [], null).length, 0);
+  });
+});

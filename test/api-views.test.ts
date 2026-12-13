@@ -9,7 +9,7 @@ import { FactoryService } from '../src/service.ts';
 import { EnforceState } from '../src/enforce/state.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import type { TaskState } from '../src/tasks/types.ts';
-import { healthOf, ledgerView, orchestration, prDetail, projectSummaries, settingsView, signalOfWatch, spendView, taskDetail, type ApiDeps } from '../src/api/views.ts';
+import { healthOf, ledgerView, orchestration, prDetail, projectSummaries, settingsView, signalOfWatch, spendView, taskDetail, taskRows, type ApiDeps } from '../src/api/views.ts';
 import { pr as prFacts, file, FakeHost, examplePolicyText, project } from './helpers.ts';
 
 const NOW = Date.parse('2026-12-12T12:00:00Z');
@@ -208,6 +208,66 @@ describe('api views', () => {
     web = (await projectSummaries(deps)).find((p) => p.id === 'web')!;
     assert.equal(web.lastPollOk, false);
     assert.equal(web.pollEverySec, 300);
+  });
+
+  it('task detail carries its full history even past the project newest 1000 events', async () => {
+    const early = await store.create({ project: 'web', source: 'dashboard', title: 'early', body: 'b' });
+    const busy = await store.create({ project: 'web', source: 'dashboard', title: 'busy', body: 'b' });
+    for (let i = 0; i < 1200; i++) await ledger.recordEvent('web', 'task.step_failed', { task: busy.id, state: 'building', attempt: i, error: 'x' });
+    const d = (await taskDetail(deps, early.id, null))!;
+    assert.ok(d.history.some((h) => h.stage === 'request'));
+    assert.ok(d.history.every((h) => !h.text.startsWith('Attempt')));
+  });
+
+  it('task detail reports cost only when a run was priced', async () => {
+    const id = await taskIn('cost', ['planning']);
+    const r1 = await store.startRun({ taskId: id, role: 'plan', runner: 'claude', startedAt: ago(10) });
+    await store.finishRun(r1, { exitCode: 0, ok: true, summary: '', usage: null, transcriptPath: null });
+    assert.equal('costUsd' in (await taskDetail(deps, id, null))!, false);
+    const r2 = await store.startRun({ taskId: id, role: 'build', runner: 'claude', startedAt: ago(5) });
+    await store.finishRun(r2, { exitCode: 0, ok: true, summary: '', usage: { costUsd: 0.4 }, transcriptPath: null });
+    assert.equal((await taskDetail(deps, id, null))!.costUsd, 0.4);
+  });
+
+  it('task detail falls back to the stored checks when GitHub cannot be read', async () => {
+    const id = await taskIn('pr', ['planning']);
+    await store.update(id, { prNumber: 7, prUrl: 'https://github.com/o/web/pull/7' });
+    await ledger.recordDecision({
+      project: 'web', prNumber: 7, headSha: 'h7', baseSha: 'b', policyHash: 'p', policySource: 's', mode: 'observe',
+      deterministicTier: 'low', finalTier: 'low', verdict: 'needs_human', reasons: [], tripwires: [], llm: null,
+      facts: { ...prFacts([file('a.ts')], { number: 7, title: 'PR 7' }), checks: 'failure' },
+    } as any);
+    (deps.service as any).checkRunsFor = async () => null;
+    let pr = (await taskDetail(deps, id, null))!.pr!;
+    assert.equal(pr.number, 7);
+    assert.equal(pr.checksLive, false);
+    assert.deepEqual(pr.checks, []);
+    assert.equal(pr.combined, 'failure');
+    assert.deepEqual(pr.files.map((f) => f.path), ['a.ts']);
+    assert.deepEqual(pr.gate, { tier: 'low', verdict: 'needs_human' });
+    (deps.service as any).checkRunsFor = async (_p: string, sha: string) => (sha === 'h7' ? [{ name: 'test', state: 'success' }] : null);
+    pr = (await taskDetail(deps, id, null))!.pr!;
+    assert.equal(pr.checksLive, true);
+    assert.deepEqual(pr.checks, [{ name: 'test', state: 'success' }]);
+  });
+
+  it('task list rows carry how long they took and who merged them', async () => {
+    const a = await taskIn('a', ['planning']);
+    const b = await taskIn('b', ['planning']);
+    const c = await taskIn('c', ['planning']);
+    await store.transition(a, ['planning'], 'done', { prNumber: 1 }, { type: 't' });
+    await store.transition(b, ['planning'], 'done', { prNumber: 2 }, { type: 't' });
+    await new EnforceState(ledger, {}).markAuto('web', 1, 'merged');
+    await ledger.db.query('UPDATE tasks SET created_at = $1, updated_at = $2 WHERE id IN ($3, $4)', [ago(60), ago(20), a, b]);
+    await ledger.db.query('UPDATE tasks SET created_at = $1 WHERE id = $2', [ago(30), c]);
+    const rows = await taskRows(deps, 'web');
+    const by = (id: number) => rows.find((r) => r.id === id)!;
+    assert.equal(by(a).mergedBy, 'factory');
+    assert.equal(by(b).mergedBy, 'person');
+    assert.equal(by(c).mergedBy, undefined);
+    assert.equal(by(a).elapsedMs, 40 * 60_000);
+    assert.equal(by(c).elapsedMs, 30 * 60_000);
+    assert.equal((await taskRows(deps)).length, 3);
   });
 
   it('orchestration and prDetail return null for an unknown project or PR', async () => {

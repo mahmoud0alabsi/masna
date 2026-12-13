@@ -314,6 +314,14 @@ export class Ledger {
     return rows.map((r) => ({ seq: Number(r.seq), ts: r.ts, project: r.project, type: r.type, payload: JSON.parse(r.payload), hash: r.hash }));
   }
 
+  /** Every event about one task, newest first, however old. */
+  async taskEvents(project: string, taskId: number): Promise<LedgerEvent[]> {
+    const rows = await this.db.query('SELECT * FROM events WHERE project = $1 AND payload LIKE $2 ORDER BY seq DESC', [project, `%"task":${taskId}%`]);
+    return rows
+      .map((r) => ({ seq: Number(r.seq), ts: r.ts, project: r.project, type: r.type, payload: JSON.parse(r.payload), hash: r.hash }))
+      .filter((e) => e.payload?.task === taskId);
+  }
+
   /** Re-computes the hash chain. Returns the first broken seq, or ok. */
   async verify(): Promise<{ ok: boolean; events: number; brokenAt?: number }> {
     const rows = await this.db.query('SELECT * FROM events ORDER BY seq');

@@ -2,6 +2,7 @@
 // GitHub webhooks and/or a poller. Same code for individual and team
 // deployments; only the database and the front door differ.
 
+import type { CheckState } from './api/types.ts';
 import type { ActivityEntry, PollStatus } from './types.ts';
 import path from 'node:path';
 import { realExec } from './agents/runner.ts';
@@ -417,6 +418,24 @@ export class FactoryService {
     }
   }
 
+  private checkCache = new Map<string, { at: number; runs: { name: string; state: CheckState }[] }>();
+
+  /** A commit's check runs, read live from GitHub and kept for 60 s; null when they cannot be read. */
+  async checkRunsFor(projectId: string, sha: string): Promise<{ name: string; state: CheckState }[] | null> {
+    const project = this.project(projectId);
+    if (!project) return null;
+    const key = `${projectId}:${sha}`;
+    const hit = this.checkCache.get(key);
+    if (hit && Date.now() - hit.at < 60_000) return hit.runs;
+    try {
+      const runs = (await this.enforceClient(project).checkRuns(sha)).map((c) => ({ name: c.name, state: checkState(c.conclusion) }));
+      this.checkCache.set(key, { at: Date.now(), runs });
+      return runs;
+    } catch {
+      return null;
+    }
+  }
+
   start(opts: { pollSeconds: number; concurrency?: number }): void {
     this.pollSeconds = opts.pollSeconds;
     void this.ledger.requeueStale();
@@ -443,4 +462,11 @@ function defaultHost(p: ProjectConfig): GitHost {
 function defaultReporter(p: ProjectConfig): GitHubReporter | null {
   const token = p.writeTokenEnv ? process.env[p.writeTokenEnv] : undefined;
   return token ? new GitHubReporter({ apiUrl: p.apiUrl, repo: p.repo, token }) : null;
+}
+
+function checkState(conclusion: string | null | undefined): CheckState {
+  if (!conclusion) return 'pending';
+  if (conclusion === 'success') return 'success';
+  if (conclusion === 'neutral' || conclusion === 'skipped') return 'neutral';
+  return 'failure';
 }
