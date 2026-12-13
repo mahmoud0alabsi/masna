@@ -144,6 +144,20 @@ describe('Linear sync', () => {
     assert.ok(api.factoryComments(b.id).some((c) => /sara/.test(c.body)));
   });
 
+  it('a move to Approved that Linear does not attribute to anyone asks for /approve instead', async () => {
+    const { store, api, sync } = await setup();
+    const a = api.addIssue();
+    await sync.pull();
+    const [t] = await store.list('web');
+    await inReview(store, sync, t.id, ['src/x.ts']);
+    api.move(a.id, 'Approved', 'someone@example.com');
+    api.history.delete(a.id); // Linear returned no history for the move
+    await sync.pull();
+    assert.equal((await store.get(t.id))!.state, 'plan_review');
+    assert.equal(api.issues.get(a.id)!.state, 'Plan review');
+    assert.ok(api.factoryComments(a.id).some((c) => /did not say who moved it/.test(c.body) && /\/approve/.test(c.body)));
+  });
+
   it('moves back any other status change that contradicts the factory, with a reason', async () => {
     const { store, api, sync } = await setup();
     const issue = api.addIssue();

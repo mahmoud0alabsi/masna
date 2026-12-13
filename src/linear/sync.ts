@@ -134,6 +134,14 @@ export class LinearSync {
       return t ?? task;
     }
     if (issue.state === this.cfg.states.approved && task.state === 'plan_review') {
+      // Linear's history can leave out who moved an issue (some workspaces return none through the API).
+      // Without a name the move cannot count, so point people at /approve, which carries the author.
+      if (!move?.actorEmail || move.toState !== issue.state) {
+        const why = `Linear did not say who moved it to ${issue.state}, so it cannot count as an approval. Comment /approve on this issue instead`;
+        if (!(await this.hasStatus(expected))) return this.noteOnce(task, issue.state, `Not approved: ${why}.`);
+        await this.push(task, { force: true, comment: `Moved back to ${expected}: ${why}.` });
+        return task;
+      }
       const r = await approveTask(this.store, await this.loadPolicy(), task, { linearEmail: move?.actorEmail ?? undefined }, 'linear');
       if (r.ok) {
         await this.store.setCursor(this.stateKey(task.id), issue.state);
