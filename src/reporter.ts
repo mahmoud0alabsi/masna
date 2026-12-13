@@ -34,7 +34,7 @@ export function renderComment(d: GateDecision, dashboardUrl?: string): string {
   lines.push(
     '',
     `<sub>Advisory only: this does not block or merge. Commit \`${d.headSha.slice(0, 8)}\` · policy \`${d.policyHash}\` from \`${d.policySource}\`` +
-      (dashboardUrl ? ` · [details](${dashboardUrl}/projects/${d.project}/prs/${d.prNumber})` : '') +
+      (dashboardUrl ? ` · [details](${dashboardUrl}/p/${d.project}/prs/${d.prNumber})` : '') +
       '</sub>',
   );
   return lines.join('\n');

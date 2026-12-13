@@ -18,7 +18,9 @@ import { Actions } from './api/actions.ts';
 import { header, readBody, sameOrigin } from './api/http.ts';
 import { handleApi } from './api/routes.ts';
 import { ChangeWatcher, serveEvents } from './api/events.ts';
+import { legacyRedirect } from './api/legacy.ts';
 import { appOutDir, serveApp, serveProof } from './api/static.ts';
+import { TaskStore } from './tasks/store.ts';
 import type { SessionView } from './api/types.ts';
 import type { ApiDeps } from './api/views.ts';
 
@@ -174,6 +176,13 @@ export function createServer(opts: ServerOptions): http.Server {
 
       // --- Dashboard app (static Next.js export) at the root -------------------------------
       if (!getOrHead) return send(405, 'Method not allowed', 'text/plain');
+      // Old addresses (posted links, bookmarks) move permanently. After the gate, so a signed-out
+      // visitor learns nothing, not even which project a task belongs to.
+      const moved = await legacyRedirect(path, url.search, async (id) => {
+        const t = await (service.tasks?.store ?? new TaskStore(ledger)).get(id);
+        return t?.project ?? null;
+      });
+      if (moved) return send(301, '', 'text/plain', { Location: moved });
       return serveApp(path, res, opts.dashboardOut ?? appOutDir());
     } catch (e) {
       if ((e as Error).message === 'body too large') {

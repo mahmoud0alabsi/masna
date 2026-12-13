@@ -159,4 +159,22 @@ describe('serving the dashboard app', () => {
     assert.equal(login.status, 405);
     assert.equal(login.headers.get('set-cookie'), null);
   });
+
+  it('an old PR link is a 301 to the new page; signed out it goes to sign-in first', async () => {
+    const r = await fetch(base + '/projects/web/prs/9', { redirect: 'manual' });
+    assert.equal(r.status, 301);
+    assert.equal(r.headers.get('location'), '/p/web/prs/9');
+    const locked1 = await fetch(locked + '/projects/web/prs/9', { redirect: 'manual' });
+    assert.equal(locked1.status, 303);
+    assert.equal(locked1.headers.get('location'), '/login?next=%2Fprojects%2Fweb%2Fprs%2F9');
+    const task = await fetch(locked + '/tasks/3', { redirect: 'manual' });
+    assert.equal(task.status, 303);
+    assert.equal(task.headers.get('location'), '/login?next=%2Ftasks%2F3');
+  });
+
+  it('an unknown old task gets the app 404 page', async () => {
+    const r = await fetch(base + '/tasks/99', { redirect: 'manual' });
+    assert.equal(r.status, 404);
+    assert.match(await r.text(), /NOTHING HERE/);
+  });
 });

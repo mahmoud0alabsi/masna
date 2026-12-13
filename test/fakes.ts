@@ -107,7 +107,7 @@ export class FakeEnforceClient implements EnforceClient {
   files = new Map<string, string>();
   prs = new Map<number, PrMergeState>();
   queue: { pr: number; headSha: string; groupSha: string | null }[] = [];
-  posted: { sha: string; result: CheckResult }[] = [];
+  posted: { sha: string; result: CheckResult; detailsUrl?: string }[] = [];
   merges: { pr: number; sha: string; method: string }[] = [];
   updates: number[] = [];
   enqueued: string[] = [];
@@ -126,7 +126,7 @@ export class FakeEnforceClient implements EnforceClient {
   async appId() { return 42; }
   actions: boolean | null = true;
   async actionsWrite() { return this.actions; }
-  async postCheck(sha: string, result: CheckResult) { this.posted.push({ sha, result }); return String(this.posted.length); }
+  async postCheck(sha: string, result: CheckResult, detailsUrl?: string) { this.posted.push({ sha, result, detailsUrl }); return String(this.posted.length); }
   async checkRuns(sha: string) { return this.runs.get(sha) ?? []; }
   async statuses(sha: string) { return this.stats.get(sha) ?? []; }
   async reviews(pr: number) { return this.reviewList.get(pr) ?? []; }

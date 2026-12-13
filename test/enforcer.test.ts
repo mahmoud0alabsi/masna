@@ -17,13 +17,13 @@ function decision(n: number, head: string, verdict: Verdict = 'would_auto_merge'
   return { project: 'web', prNumber: n, headSha: head, baseSha: 'base', policyHash: 'ph', policySource: 's', mode: 'enforce', deterministicTier: 'low', finalTier: verdict === 'needs_human' ? 'high' : 'low', verdict, reasons: ['r'], tripwires: [], facts: pr(files, { number: n, headSha: head, baseRef: 'main', author: 'dev' }) };
 }
 
-async function setup(over: Partial<ProjectConfig> = {}, opts: { tierOn?: boolean; verified?: Set<string>; held?: Set<number> } = { tierOn: true }) {
+async function setup(over: Partial<ProjectConfig> = {}, opts: { tierOn?: boolean; verified?: Set<string>; held?: Set<number>; dashboardUrl?: string } = { tierOn: true }) {
   const ledger = await Ledger.open(new SqliteDb(':memory:'));
   const state = new EnforceState(ledger, {});
   const client = new FakeEnforceClient();
   let clock = Date.now();
   const verified = opts.verified ?? new Set<string>();
-  const enforcer = new Enforcer({ ledger, state, clientFor: () => client, log: () => {}, now: () => clock, verifiedRevert: async (_p, n, head) => verified.has(`${n}@${head}`), heldRevert: async (_p, n) => (opts.held ?? new Set<number>()).has(n) });
+  const enforcer = new Enforcer({ ledger, state, clientFor: () => client, log: () => {}, now: () => clock, dashboardUrl: opts.dashboardUrl, verifiedRevert: async (_p, n, head) => verified.has(`${n}@${head}`), heldRevert: async (_p, n) => (opts.held ?? new Set<number>()).has(n) });
   const p = project('web', { mode: 'enforce', enforce: { ciChecks: ['test'] }, ...over });
   if (opts.tierOn) await state.setTier('web', 'low', true, 'me', { graduates: true });
   const ctx = { policy: POLICY, defaultBranch: 'main' };
@@ -32,6 +32,14 @@ async function setup(over: Partial<ProjectConfig> = {}, opts: { tierOn?: boolean
 }
 
 describe('enforcer: gate style', () => {
+  it('the check run links to the PR page in the dashboard', async () => {
+    const s = await setup({}, { tierOn: true, dashboardUrl: 'https://f.example' });
+    s.client.pr(7, 'abc');
+    await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    assert.ok(s.client.posted.length > 0);
+    assert.equal(s.client.posted.at(-1)!.detailsUrl, 'https://f.example/p/web/prs/7');
+  });
+
   it('merges an auto-eligible PR with the judged sha', async () => {
     const s = await setup();
     s.client.pr(7, 'abc');

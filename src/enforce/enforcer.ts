@@ -197,7 +197,7 @@ export class Enforcer {
       if (!latest || latest.state === result.state) return;
       this.o.log(`[${p.id} #${pr}] ${GATE_CHECK} was overwritten (${latest.state}); posting ours again`);
     }
-    const id = await client.postCheck(sha, result, this.o.dashboardUrl ? `${this.o.dashboardUrl}/projects/${p.id}/prs/${pr}` : undefined);
+    const id = await client.postCheck(sha, result, this.o.dashboardUrl ? `${this.o.dashboardUrl}/p/${p.id}/prs/${pr}` : undefined);
     await this.o.ledger.saveReport({ project: p.id, prNumber: pr, channel: 'enforce', headSha: sha, externalId: id, verdict: key });
   }
 

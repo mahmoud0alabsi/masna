@@ -124,7 +124,7 @@ describe('advisory reporter', () => {
     assert.match(body, /Would auto-merge/);
     assert.doesNotMatch(body, /<script>/);
     assert.doesNotMatch(body, /@team/);
-    assert.match(body, /https:\/\/factory\.example\/projects\/web\/prs\/5/);
+    assert.match(body, /\(https:\/\/factory\.example\/p\/web\/prs\/5\)/);
     assert.match(body, /does not block or merge/);
   });
 
