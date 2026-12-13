@@ -105,7 +105,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     const [, id, what] = m;
     if (!deps.service.project(id)) return notFound(), true;
     if (what === 'orchestration') send(await orchestration(deps, id));
-    else if (what === 'prs') send(await prList(deps, id, url.searchParams.get('filter') ?? 'open'));
+    else if (what === 'prs') send(await prList(deps, id, url.searchParams.get('filter') ?? 'needs_you'));
     else if (what === 'tasks') send(await taskRows(deps, id));
     else if (what === 'settings') send(await settingsView(deps, id));
     else send(await spendView(deps, id));

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { MergeWatch } from '@api/types.ts';
-import { BROKE_STATUSES, enforceEventText, headline, orderedReasons, outcomeText, plural, prUrl, VERDICT_LABELS, verdictSignal, watchSentence, WATCH_WORDS } from '../lib/words.ts';
+import { BROKE_STATUSES, enforceEventText, headline, outcomeText, plural, prUrl, VERDICT_LABELS, verdictSignal, watchSentence, WATCH_WORDS } from '../lib/words.ts';
 
 const w = (p: Partial<MergeWatch>): MergeWatch =>
   ({ project: 'web', pr: 39, title: 't', mergeSha: 'm', beforeSha: 'b', mergedAt: '', auto: true, status: 'watching', check: null, runUrl: null, revertPr: null, revertSha: null, autoMerge: false, ...p }) as MergeWatch;
@@ -40,11 +40,6 @@ describe('words', () => {
     assert.equal(headline(d), 'size escalation: 900 lines');
     assert.equal(headline({ tripwires: ['secrets: .env'], reasons: [] }), 'Tripwire: secrets');
     assert.equal(headline({ tripwires: [], reasons: ['tier low from docs (rule docs-only)'] }), 'docs — rule “docs-only”');
-    assert.deepEqual(orderedReasons({ reasons: ['ci green', 'tier low from docs', 'tripwire migrations touched'] }), [
-      { kind: 'tripwire', label: 'Tripwire: migrations', text: ' touched' },
-      { kind: 'plain', text: 'ci green' },
-      { kind: 'start', text: 'Starting point: low risk from docs' },
-    ]);
   });
 
   it('word enforcement events like the old panel', () => {

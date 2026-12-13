@@ -29,7 +29,7 @@ function StepDots({ agent }: { agent: AgentNow }) {
         const has = byRole.has(r);
         const ok = byRole.get(r);
         const current = r === agent.role;
-        const cls = current ? 'bg-teal sf-pulse' : !has ? 'bg-line' : ok === false ? 'bg-coral' : ok ? 'bg-green' : 'bg-teal';
+        const cls = current ? 'bg-st-working sf-pulse' : !has ? 'bg-line' : ok === false ? 'bg-st-stuck' : ok ? 'bg-st-done' : 'bg-st-working';
         const state = current ? 'in progress' : !has ? 'not reached' : ok === false ? 'failed' : ok ? 'done' : 'in progress';
         return (
           <li key={r} title={`${r}: ${state}`} className="flex items-center gap-1">
@@ -58,8 +58,8 @@ function Agents({ agents, project, onSelect }: { agents: AgentNow[]; project: st
           {agents.map((a) => (
             <li key={`${a.task}-${a.startedAt}`} className="rounded-md border border-line bg-bg/50 px-3 py-2">
               <div className="flex items-center justify-between gap-2 text-xs text-dim">
-                <span className="font-mono">{a.runner}</span>
-                <span className="font-mono text-teal">{elapsed(a.startedAt, now)}</span>
+                <span className="mono">{a.runner}</span>
+                <span className="mono text-st-working">{elapsed(a.startedAt, now)}</span>
               </div>
               <button type="button" onClick={() => onSelect(`task:${a.task}`)} className="mt-0.5 block text-left text-sm font-medium hover:underline">
                 {a.title}
@@ -169,16 +169,16 @@ function TaskSelected({ project, task }: { project: string; task: number }) {
         <span className="text-dim">State: </span>
         <span className="font-medium">{t.state.replace('_', ' ')}</span>
       </p>
-      {t.stuckReason && <p className="rounded-md border border-coral/40 bg-coral/10 px-3 py-2 text-xs">{t.stuckReason}</p>}
+      {t.stuckReason && <p className="rounded-md border border-st-stuck/40 bg-st-stuck/10 px-3 py-2 text-xs">{t.stuckReason}</p>}
       {t.plan && (
         <details open={t.state === 'plan_review'} className="rounded-md border border-line">
           <summary className="cursor-pointer px-3 py-1.5 text-xs text-dim">Plan{t.planFiles.length ? ` · ${t.planFiles.length} files` : ''}</summary>
-          <pre className="max-h-72 overflow-auto whitespace-pre-wrap border-t border-line px-3 py-2 font-mono text-[11px] leading-relaxed">
+          <pre className="max-h-72 overflow-auto whitespace-pre-wrap border-t border-line px-3 py-2 mono text-[11px] leading-relaxed">
             {planLines.slice(0, 40).join('\n')}
             {planLines.length > 40 ? `\n… ${planLines.length - 40} more lines on the task page` : ''}
           </pre>
           {t.planFiles.length > 0 && (
-            <ul className="border-t border-line px-3 py-2 font-mono text-[11px] text-dim">
+            <ul className="border-t border-line px-3 py-2 mono text-[11px] text-dim">
               {t.planFiles.map((f) => (
                 <li key={f}>{f}</li>
               ))}
@@ -187,7 +187,7 @@ function TaskSelected({ project, task }: { project: string; task: number }) {
         </details>
       )}
       <TaskActions detail={data} />
-      <Link href={`${p(project)}/tasks/${task}`} className="text-sm text-teal underline underline-offset-2">
+      <Link href={`${p(project)}/tasks/${task}`} className="text-sm underline underline-offset-2 hover:text-ink">
         Open task page
       </Link>
     </div>
@@ -242,8 +242,8 @@ function PrSelected({ project, pr, watchOnly }: { project: string; pr: number; w
           </a>
         )}
       </div>
-      {note && <p className={`text-xs ${note.ok ? 'text-dim' : 'text-coral'}`}>{note.text}</p>}
-      <Link href={`${p(project)}/prs/${pr}`} className="text-sm text-teal underline underline-offset-2">
+      {note && <p className={`text-xs ${note.ok ? 'text-dim' : 'text-st-stuck'}`}>{note.text}</p>}
+      <Link href={`${p(project)}/prs/${pr}`} className="text-sm underline underline-offset-2 hover:text-ink">
         Open PR page
       </Link>
     </div>
@@ -257,7 +257,7 @@ export function Rail({ view, selected, onSelect, onClose }: { view: Orchestratio
       <div className="flex flex-col gap-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <p className="font-mono text-xs text-dim">{kindLabel(selected)}</p>
+            <p className="mono text-xs text-dim">{kindLabel(selected)}</p>
             <h2 className="text-base font-semibold leading-snug">{selected.title}</h2>
             <p className={`mt-0.5 text-xs ${SIGNAL_TEXT[selected.signal]}`}>{selected.subtitle}</p>
           </div>

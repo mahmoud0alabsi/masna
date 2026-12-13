@@ -29,7 +29,7 @@ export function BoxCard({ item, fromTask, dim, selected, onSelect }: { item: Can
       className={`flex h-full w-full flex-col gap-1 rounded-md border border-line border-l-[3px] ${SIGNAL_BORDER[item.signal]} bg-panel px-3 py-2 text-left transition-[opacity,background-color] hover:bg-raise ${dim ? 'opacity-35' : ''} ${selected ? 'ring-2 ring-teal' : ''}`}
     >
       <span className="flex items-center justify-between gap-2 text-[11px] text-dim">
-        <span className="font-mono">{kindLabel(item)}</span>
+        <span className="mono">{kindLabel(item)}</span>
         <SignalBadge signal={item.signal} />
       </span>
       <span className="line-clamp-1 text-sm font-medium text-ink">{item.title}</span>
@@ -67,7 +67,7 @@ function TitleNode({ data }: NodeProps<Node<TitleData>>) {
   return (
     <div style={{ width: LAYOUT.colWidth }} className="flex items-baseline gap-2 text-xs text-dim">
       <span className="font-medium text-ink">{data.title}</span>
-      <span className="font-mono">{data.count}</span>
+      <span className="mono">{data.count}</span>
     </div>
   );
 }

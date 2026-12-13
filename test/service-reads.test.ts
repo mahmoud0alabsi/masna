@@ -67,4 +67,20 @@ describe('service reads for the dashboard', () => {
     assert.ok(r['review-controls']);
     assert.equal(calls, 1);
   });
+  it('tries an unreadable policy again after a minute', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+    const host = new FakeHost();
+    let broken = true;
+    const read = host.readFile.bind(host);
+    host.readFile = async (ref: string, p: string) => {
+      if (broken) throw new Error('GitHub is down');
+      return read(ref, p);
+    };
+    host.files.set('main:.factory/policy.yml', examplePolicyText);
+    const service = await make(host);
+    assert.equal((await service.tripwireReasons('web')).database, undefined);
+    broken = false;
+    t.mock.timers.tick(61_000);
+    assert.equal((await service.tripwireReasons('web')).database, 'schema and data changes');
+  });
 });

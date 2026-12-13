@@ -102,7 +102,7 @@ export function Palette() {
           <p className="text-sm font-semibold">{confirm.label}</p>
           <p className="text-sm text-dim">{confirm.confirm}</p>
           <div className="flex gap-2">
-            <button type="button" autoFocus onClick={() => run(confirm)} onKeyDown={onEnter(() => run(confirm))} className="rounded-md border border-coral px-3 py-1.5 text-sm text-coral hover:bg-coral/10">
+            <button type="button" autoFocus onClick={() => run(confirm)} onKeyDown={onEnter(() => run(confirm))} className="rounded-md border border-st-stuck px-3 py-1.5 text-sm text-st-stuck hover:bg-st-stuck/10">
               {confirm.label}
             </button>
             <button type="button" onClick={() => setConfirm(null)} onKeyDown={onEnter(() => setConfirm(null))} className="rounded-md border border-line px-3 py-1.5 text-sm hover:bg-raise">
@@ -130,7 +130,7 @@ export function Palette() {
           </CommandList>
         </>
       )}
-      <div role="status" className={`border-t border-line px-4 py-2 text-xs ${result ? (result.ok ? 'text-dim' : 'text-coral') : 'text-dim'}`}>
+      <div role="status" className={`border-t border-line px-4 py-2 text-xs ${result ? (result.ok ? 'text-dim' : 'text-st-stuck') : 'text-dim'}`}>
         {busy ? 'Working…' : (result?.text ?? '↑↓ to move · Enter to run · Esc to close')}
       </div>
     </CommandDialog>

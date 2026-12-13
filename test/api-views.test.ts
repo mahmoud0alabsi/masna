@@ -9,7 +9,7 @@ import { FactoryService } from '../src/service.ts';
 import { EnforceState } from '../src/enforce/state.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import type { TaskState } from '../src/tasks/types.ts';
-import { healthOf, ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, signalOfWatch, spendView, taskDetail, taskRows, type ApiDeps } from '../src/api/views.ts';
+import { eventText, healthOf, ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, signalOfWatch, spendView, taskDetail, taskRows, type ApiDeps } from '../src/api/views.ts';
 import { pr as prFacts, file, FakeHost, examplePolicyText, project } from './helpers.ts';
 
 const NOW = Date.parse('2026-12-12T12:00:00Z');
@@ -426,6 +426,37 @@ describe('api views', () => {
     assert.equal((await prList(deps, 'web', 'blocked'))!.filter, 'ci_failing');
     assert.equal((await prList(deps, 'web', 'open'))!.filter, 'all');
     assert.deepEqual((await prList(deps, 'web', 'merged_7d'))!.rows.map((r) => r.decision.prNumber), [4]);
+  });
+
+  it('PR list says a commit has no checks when GitHub lists none', async () => {
+    await decide(1, 'blocked');
+    (deps.service as any).checkRunsFor = async () => [];
+    const v = (await prList(deps, 'web', 'all'))!;
+    assert.deepEqual([v.rows[0].ci, v.rows[0].ciLive], [null, true]);
+  });
+
+  it('words every event the engine writes, never the raw type', () => {
+    const t = (type: string, payload: Record<string, unknown> = {}) => eventText({ seq: 1, ts: '', project: 'web', type, payload, hash: '' } as any);
+    assert.equal(t('enforce.merged', { pr: 4 }), 'PR #4 merged by the factory');
+    assert.equal(t('enforce.merge_refused', { pr: 4 }), 'PR #4: GitHub refused the merge');
+    assert.equal(t('enforce.enqueued', { pr: 4 }), 'PR #4 added to the merge queue');
+    assert.equal(t('enforce.auto_merge_enabled', { pr: 4 }), 'PR #4: GitHub auto-merge turned on');
+    assert.equal(t('enforce.disarmed', { pr: 4 }), 'PR #4 taken out of auto-merge');
+    assert.equal(t('enforce.branch_updated', { pr: 4 }), 'PR #4: branch updated');
+    assert.equal(t('enforce.drop_back', { tier: 'low', pr: 4 }), 'low tier dropped back after PR #4');
+    assert.equal(t('task.unprotected_push'), 'Pushed without branch protection');
+    assert.equal(t('task.adopted'), 'Existing branch adopted');
+    assert.equal(t('task.linked'), 'Linked to Linear');
+    assert.equal(t('task.synced'), 'Synced from Linear');
+    assert.equal(t('task.plan_stale'), 'Plan out of date');
+    assert.equal(t('task.pr_after_cancel', { pr: 9 }), 'PR #9 opened after cancel');
+  });
+
+  it('a PR story finds its events behind many unrelated ones, keeping the newest', async () => {
+    for (let i = 0; i < 5100; i++) await ledger.recordEvent('web', 'gate.decision', { pr: 100, sha: 'f7f7' });
+    for (let i = 0; i < 3; i++) await ledger.recordEvent('web', 'gate.decision', { pr: 7, n: i });
+    const v = await ledgerView(deps, 'web', { pr: 7 });
+    assert.deepEqual(v.events.map((e) => (e.payload as { n: number }).n), [0, 1, 2]);
   });
 
   it('ledger view filters one story, oldest first, and refuses a PR filter without a project', async () => {

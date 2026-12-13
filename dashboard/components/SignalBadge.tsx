@@ -2,24 +2,24 @@ import type { Signal } from '@api/types.ts';
 import { signalLabel } from '../lib/format';
 
 export const SIGNAL_TEXT: Record<Signal, string> = {
-  running: 'text-teal',
-  needs_person: 'text-amber',
-  broke_main: 'text-coral',
-  done: 'text-green',
+  running: 'text-st-working',
+  needs_person: 'text-st-needs',
+  broke_main: 'text-st-stuck',
+  done: 'text-st-done',
   idle: 'text-dim',
 };
 export const SIGNAL_BG: Record<Signal, string> = {
-  running: 'bg-teal',
-  needs_person: 'bg-amber',
-  broke_main: 'bg-coral',
-  done: 'bg-green',
+  running: 'bg-st-working',
+  needs_person: 'bg-st-needs',
+  broke_main: 'bg-st-stuck',
+  done: 'bg-st-done',
   idle: 'bg-dim',
 };
 export const SIGNAL_BORDER: Record<Signal, string> = {
-  running: 'border-l-teal',
-  needs_person: 'border-l-amber',
-  broke_main: 'border-l-coral',
-  done: 'border-l-green',
+  running: 'border-l-st-working',
+  needs_person: 'border-l-st-needs',
+  broke_main: 'border-l-st-stuck',
+  done: 'border-l-st-done',
   idle: 'border-l-line',
 };
 

@@ -419,7 +419,7 @@ export class FactoryService {
   }
 
   private checkCache = new Map<string, { at: number; runs: Promise<{ name: string; state: CheckState }[] | null> }>();
-  private reasonCache = new Map<string, { at: number; value: Promise<Record<string, string>> }>();
+  private reasonCache = new Map<string, { at: number; ttl: number; value: Promise<Record<string, string>> }>();
   /** How long a dashboard read waits on GitHub before showing what it has without it. */
   readTimeoutMs = 3_000;
 
@@ -445,13 +445,16 @@ export class FactoryService {
    */
   async tripwireReasons(projectId: string): Promise<Record<string, string>> {
     const hit = this.reasonCache.get(projectId);
-    if (!hit || Date.now() - hit.at >= 300_000) {
-      this.reasonCache.set(projectId, { at: Date.now(), value: this.readReasons(projectId) });
+    if (!hit || Date.now() - hit.at >= hit.ttl) {
+      const entry = { at: Date.now(), ttl: 300_000, value: Promise.resolve({} as Record<string, string>) };
+      // A failed read is tried again after a minute, not five.
+      entry.value = this.readReasons(projectId, () => (entry.ttl = 60_000));
+      this.reasonCache.set(projectId, entry);
     }
     return this.withTimeout(this.reasonCache.get(projectId)!.value, this.builtinReasons());
   }
 
-  private async readReasons(projectId: string): Promise<Record<string, string>> {
+  private async readReasons(projectId: string, onFail: () => void): Promise<Record<string, string>> {
     const value = this.builtinReasons();
     const project = this.project(projectId);
     if (project) {
@@ -459,7 +462,7 @@ export class FactoryService {
         const { policy } = await loadPolicy(project, this.hostOf(project));
         for (const t of [...policy.tripwires, ...policy.contentTripwires]) if (t.reason) value[t.name] = t.reason;
       } catch {
-        /* unreadable policy: the dashboard falls back to tripwire names */
+        onFail(); // unreadable policy: the dashboard falls back to tripwire names
       }
     }
     return value;

@@ -112,7 +112,7 @@ export function Home() {
               >
                 Check all projects now
               </button>
-              {note?.where === 'poll' && <span className={`text-xs ${note.ok ? 'text-dim' : 'text-coral'}`}>{note.text}</span>}
+              {note?.where === 'poll' && <span className={`text-xs ${note.ok ? 'text-dim' : 'text-st-stuck'}`}>{note.text}</span>}
             </div>
             <div className="flex flex-col items-end gap-1">
               {!enforcing ? null : globalOn ? (
@@ -127,12 +127,12 @@ export function Home() {
                 <span className="max-w-xs text-right text-xs text-dim">Stopped by the FACTORY_KILL_SWITCH env var.</span>
               ) : (
                 can?.killOn && (
-                  <button type="button" disabled={busy} onClick={() => setConfirm(true)} className="h-8 rounded-md border border-coral/60 px-3 text-sm font-medium text-coral hover:bg-coral/10 disabled:opacity-50">
+                  <button type="button" disabled={busy} onClick={() => setConfirm(true)} className="h-8 rounded-md border border-st-stuck/60 px-3 text-sm font-medium text-st-stuck hover:bg-st-stuck/10 disabled:opacity-50">
                     Stop all auto-merging
                   </button>
                 )
               )}
-              {note?.where === 'kill' && <span className={`text-xs ${note.ok ? 'text-dim' : 'text-coral'}`}>{note.text}</span>}
+              {note?.where === 'kill' && <span className={`text-xs ${note.ok ? 'text-dim' : 'text-st-stuck'}`}>{note.text}</span>}
             </div>
             {projects.length > 0 && <ViewSwitch view={view} onChange={pickView} />}
           </div>

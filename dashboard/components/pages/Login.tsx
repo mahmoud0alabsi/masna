@@ -81,7 +81,7 @@ export function Login() {
             className="rounded-md border border-line bg-bg px-3 py-2 text-sm"
           />
           {error && (
-            <p id="pw-error" role="alert" className="text-sm text-coral">
+            <p id="pw-error" role="alert" className="text-sm text-st-stuck">
               {error}
             </p>
           )}

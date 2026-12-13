@@ -36,7 +36,7 @@ export function TaskActions({ detail }: { detail: TaskDetail }) {
 
   return (
     <div className="flex flex-col gap-2">
-      {approvalBlocked && detail.approveNote && <p className="rounded-md border border-amber/40 bg-amber/10 px-3 py-2 text-xs text-ink">{detail.approveNote}</p>}
+      {approvalBlocked && detail.approveNote && <p className="rounded-md border border-st-needs/40 bg-st-needs/10 px-3 py-2 text-xs text-ink">{detail.approveNote}</p>}
       {actions.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {actions.map((a) => (
@@ -47,7 +47,7 @@ export function TaskActions({ detail }: { detail: TaskDetail }) {
               onClick={() => (a === 'revise' ? setRevising((v) => !v) : a === 'cancel' ? setConfirmCancel(true) : run(a))}
               aria-expanded={a === 'revise' ? revising : undefined}
               className={`rounded-md px-3 py-1.5 text-sm disabled:opacity-50 ${
-                a === 'approve' ? 'bg-teal font-medium text-bg' : a === 'cancel' ? 'border border-line text-dim hover:text-coral' : 'border border-line hover:bg-raise'
+                a === 'approve' ? 'bg-teal font-medium text-bg' : a === 'cancel' ? 'border border-line text-dim hover:text-st-stuck' : 'border border-line hover:bg-raise'
               }`}
             >
               {ACTION_LABELS[a]}
@@ -73,7 +73,7 @@ export function TaskActions({ detail }: { detail: TaskDetail }) {
         </form>
       )}
       {result && (
-        <p role="status" className={`break-words text-xs ${result.ok ? 'text-dim' : 'text-coral'}`}>
+        <p role="status" className={`break-words text-xs ${result.ok ? 'text-dim' : 'text-st-stuck'}`}>
           {result.text}
         </p>
       )}

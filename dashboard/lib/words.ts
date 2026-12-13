@@ -84,23 +84,6 @@ export function headline(d: { tripwires: string[]; reasons: string[] }): string 
   return r.replace(/^tier (\w+) from /, '').replace(/\(rule ([^)]+)\)/, '— rule “$1”');
 }
 
-export type ReasonLine = { kind: 'tripwire'; label: string; text: string } | { kind: 'plain'; text: string } | { kind: 'start'; text: string };
-
-/** Tripwires first, then escalations, then the rest, then the starting tier. */
-export function orderedReasons(d: { reasons: string[] }): ReasonLine[] {
-  const rank = (r: string) => (/tripwire/i.test(r) ? 0 : /^size escalation|classifier|^llm/i.test(r) ? 1 : /^tier \w+ from/i.test(r) ? 3 : 2);
-  return [...d.reasons]
-    .sort((a, b) => rank(a) - rank(b))
-    .map((r): ReasonLine => {
-      if (/tripwire/i.test(r)) {
-        const m = /^(content tripwire|tripwire) ([\w-]+)(.*)$/i.exec(r);
-        return { kind: 'tripwire', label: m ? `Tripwire: ${m[2]}` : 'Tripwire', text: m ? m[3] : ` ${r}` };
-      }
-      if (/^tier \w+ from/i.test(r)) return { kind: 'start', text: `Starting point: ${r.replace(/^tier (\w+) from /, '$1 risk from ')}` };
-      return { kind: 'plain', text: r };
-    });
-}
-
 type WatchStatusKey = keyof typeof WATCH_WORDS;
 /** Merges that broke, or may have broken, the default branch. */
 export const BROKE_STATUSES: WatchStatusKey[] = ['rerun_requested', 'reverting', 'revert_open', 'reverted', 'reported', 'unconfirmed'];

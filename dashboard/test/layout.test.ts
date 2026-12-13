@@ -35,7 +35,7 @@ describe('canvas layout', () => {
     const more = col[11];
     assert.ok(isMore(more));
     assert.equal(more.count, 9);
-    assert.equal(more.href, '/p/web/prs?filter=open');
+    assert.equal(more.href, '/p/web/prs?filter=needs_you');
     assert.deepEqual(col.slice(0, 2).map((b) => b.id), ['pr:100', 'pr:101']);
     assert.equal(col.filter((b) => !isMore(b)).length, 11);
   });

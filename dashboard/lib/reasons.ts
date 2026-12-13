@@ -9,8 +9,6 @@ const WORDS: Record<string, (detail?: string) => string> = {
   'agent-instructions': () => 'Changes instructions for agents',
   'test-weakening': () => 'Weakens or removes tests',
   'prompt-injection': () => 'Has text aimed at AI reviewers',
-  auth: () => 'Touches login and PIN code',
-  database: () => 'Changes the database schema',
   size: (n) => `${n ?? 'Many'} lines, over the small-change limit`,
   'policy-medium': () => 'Medium risk always needs a person',
   'policy-high': () => 'High risk always needs a person',
@@ -43,9 +41,16 @@ export function reasonText(r: ReasonItem): string {
 export const RISK_LABEL: Record<'low' | 'medium' | 'high', string> = { low: 'Low', medium: 'Med', high: 'High' };
 
 /** Why an open PR is waiting, in one line: the reason that set its tier, or what it waits on. */
-export function whyItWaits(row: { decision: { verdict: string }; reasons: ReasonItem[]; outcome: { state: string } | null }): string {
+export function whyItWaits(row: {
+  decision: { verdict: string };
+  reasons: ReasonItem[];
+  outcome: { state: string } | null;
+  ci?: 'passing' | 'failing' | 'running' | null;
+  ciLive?: boolean;
+}): string {
   if (row.outcome && row.outcome.state !== 'open') return '—';
   const v = row.decision.verdict;
+  if ((v === 'blocked' || v === 'pending') && row.ciLive && row.ci === 'passing') return 'CI passes now; waiting for the gate to check again';
   if (v === 'blocked') return 'CI is failing';
   if (v === 'pending') return 'Waiting for CI';
   if (v === 'would_auto_merge') return 'Not waiting: low risk';

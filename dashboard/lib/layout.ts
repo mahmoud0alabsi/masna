@@ -14,7 +14,7 @@ const URGENCY: Record<Signal, number> = { broke_main: 0, needs_person: 1, runnin
 
 function moreHref(project: string, stage: Stage): string {
   const p = `/p/${encodeURIComponent(project)}`;
-  if (stage === 'gate') return `${p}/prs?filter=open`; // open PRs are the ones at the gate
+  if (stage === 'gate') return `${p}/prs?filter=needs_you`; // the gate's overflow is mostly PRs waiting on a person
   if (stage === 'after_merge') return `${p}/settings`;
   return `${p}/tasks`;
 }
