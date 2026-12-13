@@ -5,6 +5,7 @@ import { useState } from 'react';
 import type { AgentNow, AgentRole, CanvasItem, OrchestrationView, PrDetail, TaskDetail } from '@api/types.ts';
 import { postAction } from '../lib/api';
 import { ago, elapsed } from '../lib/format';
+import { groupFeed } from '../lib/feed';
 import { prUrl, safeHttp, VERDICT_LABELS, verdictSignal } from '../lib/words';
 import { kindLabel } from './Canvas';
 import { useSession } from './LiveProvider';
@@ -89,20 +90,30 @@ function Feed({ view, onSelect }: { view: OrchestrationView; onSelect(id: string
         <p className="text-sm text-dim">Nothing has happened yet.</p>
       ) : (
         <ol className="flex flex-col">
-          {view.feed.map((e) => {
-            const target = e.pr ? `pr:${e.pr}` : e.task ? `task:${e.task}` : null;
+          {groupFeed(view.feed, 10 * 60_000).map((e) => {
+            const prs = e.prs;
+            const pr = prs[0];
+            const target = e.count === 1 ? (pr ? `pr:${pr}` : e.task ? `task:${e.task}` : null) : null;
             const onCanvas = target && view.items.some((i) => i.id === target);
             return (
-              <li key={e.seq} className="flex gap-2 border-t border-line py-1.5 text-xs first:border-t-0">
+              <li key={e.key} className="flex gap-2 border-t border-line py-1.5 text-xs first:border-t-0">
                 <span className={`mt-1.5 inline-block h-1.5 w-1.5 shrink-0 rounded-full ${SIGNAL_BG[e.signal]}`} aria-hidden />
                 <div className="min-w-0 flex-1">
                   <p className="text-ink">
-                    {onCanvas ? (
+                    {e.count > 1 ? (
+                      e.link ? (
+                        <Link href={`${p(view.project)}/prs?filter=${e.link}`} className="hover:underline">
+                          {e.text}
+                        </Link>
+                      ) : (
+                        e.text
+                      )
+                    ) : onCanvas ? (
                       <button type="button" onClick={() => onSelect(target)} className="text-left hover:underline">
                         {e.text}
                       </button>
-                    ) : e.pr ? (
-                      <Link href={`${p(view.project)}/prs/${e.pr}`} className="hover:underline">
+                    ) : pr ? (
+                      <Link href={`${p(view.project)}/prs/${pr}`} className="hover:underline">
                         {e.text}
                       </Link>
                     ) : e.task ? (
@@ -114,8 +125,27 @@ function Feed({ view, onSelect }: { view: OrchestrationView; onSelect(id: string
                     )}
                   </p>
                   <p className="text-dim">
-                    {ago(e.ts, now)}
-                    {e.pr ? ` · PR #${e.pr}` : e.task ? ` · task #${e.task}` : ''}
+                    <span className="mono">{ago(e.ts, now)}</span>
+                    {e.count > 1 ? (
+                      <>
+                        {' · '}
+                        {prs.slice(0, 3).map((n, i) => (
+                          <span key={n}>
+                            {i > 0 && ', '}
+                            <Link href={`${p(view.project)}/prs/${n}`} className="mono underline underline-offset-2 hover:text-ink">
+                              #{n}
+                            </Link>
+                          </span>
+                        ))}
+                        {prs.length > 3 && <span className="mono">{` +${prs.length - 3}`}</span>}
+                      </>
+                    ) : pr ? (
+                      <span className="mono">{` · PR #${pr}`}</span>
+                    ) : e.task ? (
+                      <span className="mono">{` · task #${e.task}`}</span>
+                    ) : (
+                      ''
+                    )}
                   </p>
                 </div>
               </li>

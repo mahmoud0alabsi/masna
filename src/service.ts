@@ -19,7 +19,7 @@ import { SpendStore } from './cost/spend.ts';
 import { GitHubHost } from './hosts/github.ts';
 import type { GitHost, PullRequestSummary } from './hosts/host.ts';
 import type { Job, Ledger, Outcome } from './ledger.ts';
-import type { Policy } from './policy.ts';
+import { BUILTIN_CONTENT_TRIPWIRES, BUILTIN_TRIPWIRES, type Policy } from './policy.ts';
 import { syncOne } from './outcomes.ts';
 import { GitHubReporter, reportDecision } from './reporter.ts';
 import { AUTOMATIC_STATES } from './tasks/types.ts';
@@ -418,25 +418,72 @@ export class FactoryService {
     }
   }
 
-  private checkCache = new Map<string, { at: number; runs: { name: string; state: CheckState }[] }>();
+  private checkCache = new Map<string, { at: number; runs: Promise<{ name: string; state: CheckState }[] | null> }>();
+  private reasonCache = new Map<string, { at: number; value: Promise<Record<string, string>> }>();
+  /** How long a dashboard read waits on GitHub before showing what it has without it. */
+  readTimeoutMs = 3_000;
 
-  /** A commit's check runs, read live from GitHub and kept for 60 s; null when they cannot be read. */
+  /** Waits for `p` at most readTimeoutMs; on timeout gives `fallback` (the read carries on and fills the cache). */
+  private withTimeout<T>(p: Promise<T>, fallback: T): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<T>((resolve) => {
+      timer = setTimeout(() => resolve(fallback), this.readTimeoutMs);
+      timer.unref?.();
+    });
+    return Promise.race([p, late]).finally(() => clearTimeout(timer));
+  }
+
+  private builtinReasons(): Record<string, string> {
+    const value: Record<string, string> = {};
+    for (const t of [...BUILTIN_TRIPWIRES, ...BUILTIN_CONTENT_TRIPWIRES]) if (t.reason) value[t.name] = t.reason;
+    return value;
+  }
+
+  /**
+   * Tripwire name → the reason its policy gives, kept for 5 minutes; built-ins only when the policy cannot be
+   * read or GitHub is slow. Callers share a read already in flight.
+   */
+  async tripwireReasons(projectId: string): Promise<Record<string, string>> {
+    const hit = this.reasonCache.get(projectId);
+    if (!hit || Date.now() - hit.at >= 300_000) {
+      this.reasonCache.set(projectId, { at: Date.now(), value: this.readReasons(projectId) });
+    }
+    return this.withTimeout(this.reasonCache.get(projectId)!.value, this.builtinReasons());
+  }
+
+  private async readReasons(projectId: string): Promise<Record<string, string>> {
+    const value = this.builtinReasons();
+    const project = this.project(projectId);
+    if (project) {
+      try {
+        const { policy } = await loadPolicy(project, this.hostOf(project));
+        for (const t of [...policy.tripwires, ...policy.contentTripwires]) if (t.reason) value[t.name] = t.reason;
+      } catch {
+        /* unreadable policy: the dashboard falls back to tripwire names */
+      }
+    }
+    return value;
+  }
+
+  /** A commit's check runs, read live from GitHub and kept for 60 s; null when they cannot be read (also kept, so a failing GitHub is not asked again on every refresh). */
   async checkRunsFor(projectId: string, sha: string): Promise<{ name: string; state: CheckState }[] | null> {
     const project = this.project(projectId);
     if (!project) return null;
     const key = `${projectId}:${sha}`;
     const hit = this.checkCache.get(key);
-    if (hit && Date.now() - hit.at < 60_000) return hit.runs;
-    try {
-      const host = this.hostOf(project);
-      if (!host.listChecks) return null;
-      const runs = await host.listChecks(sha);
+    if (!hit || Date.now() - hit.at >= 60_000) {
       for (const [k, v] of this.checkCache) if (Date.now() - v.at >= 60_000) this.checkCache.delete(k);
-      this.checkCache.set(key, { at: Date.now(), runs });
-      return runs;
-    } catch {
-      return null;
+      const read = (async () => {
+        try {
+          const host = this.hostOf(project);
+          return host.listChecks ? await host.listChecks(sha) : null;
+        } catch {
+          return null;
+        }
+      })();
+      this.checkCache.set(key, { at: Date.now(), runs: read });
     }
+    return this.withTimeout(this.checkCache.get(key)!.runs, null);
   }
 
   start(opts: { pollSeconds: number; concurrency?: number }): void {

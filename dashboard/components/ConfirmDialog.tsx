@@ -44,7 +44,7 @@ export function ConfirmDialog({
           <Button variant="outline" onClick={onCancel} className="border-line bg-transparent hover:bg-raise">
             Keep as is
           </Button>
-          <Button autoFocus onClick={onConfirm} className={danger ? 'bg-coral text-bg hover:bg-coral/90' : 'bg-teal text-bg hover:bg-teal/90'}>
+          <Button autoFocus onClick={onConfirm} className={danger ? 'bg-st-stuck text-bg hover:bg-st-stuck/90' : 'bg-teal text-bg hover:bg-teal/90'}>
             {confirmLabel}
           </Button>
         </DialogFooter>

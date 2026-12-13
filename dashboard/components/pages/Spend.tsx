@@ -25,8 +25,8 @@ function Rows({ head, rows }: { head: string; rows: { key: string; name: React.R
         {rows.map((r) => (
           <tr key={r.key} className="border-t border-line">
             <td className="py-1.5 pr-3">{r.name}</td>
-            <td className={`py-1.5 text-right font-mono text-xs ${r.total.unknownCalls ? 'text-amber' : ''}`}>{spendText(r.total)}</td>
-            <td className="hidden py-1.5 text-right font-mono text-xs text-dim sm:table-cell">{r.total.calls}</td>
+            <td className={`py-1.5 text-right mono text-xs ${r.total.unknownCalls ? 'text-st-needs' : ''}`}>{spendText(r.total)}</td>
+            <td className="hidden py-1.5 text-right mono text-xs text-dim sm:table-cell">{r.total.calls}</td>
           </tr>
         ))}
       </tbody>
@@ -55,13 +55,13 @@ export function Spend() {
 
       <section aria-labelledby="month-h" className={CARD}>
         <h2 id="month-h" className={H2}>
-          This month <span className="font-mono text-xs font-normal text-dim">{s.month}</span>
+          This month <span className="mono text-xs font-normal text-dim">{s.month}</span>
         </h2>
         {s.total.calls === 0 ? (
           <p className="text-sm text-dim">No model spend recorded this month.</p>
         ) : (
           <>
-            <p className="font-mono text-2xl">{spendText(s.total)}</p>
+            <p className="mono text-2xl">{spendText(s.total)}</p>
             <p className="text-xs text-dim">{s.total.calls} calls</p>
           </>
         )}
@@ -93,7 +93,7 @@ export function Spend() {
                   key: String(t.taskId),
                   name: (
                     <Link href={`/p/${encodeURIComponent(t.project)}/tasks/${t.taskId}`} className="hover:underline">
-                      <span className="font-mono text-dim">#{t.taskId}</span> {t.title}
+                      <span className="mono text-dim">#{t.taskId}</span> {t.title}
                     </Link>
                   ),
                   total: t.total,
@@ -111,11 +111,11 @@ export function Spend() {
         <ul className="flex flex-col gap-1.5">
           {s.months.map((m) => (
             <li key={m.month} className="grid grid-cols-[4.5rem_1fr_auto] items-center gap-3 text-sm">
-              <span className="font-mono text-xs text-dim">{m.month}</span>
+              <span className="mono text-xs text-dim">{m.month}</span>
               <span className="h-2 overflow-hidden rounded-full bg-line" aria-hidden="true">
-                <span className="block h-full rounded-full bg-teal" style={{ width: `${max ? Math.max(m.total.usd > 0 ? 2 : 0, (m.total.usd / max) * 100) : 0}%` }} />
+                <span className="block h-full rounded-full bg-st-working" style={{ width: `${max ? Math.max(m.total.usd > 0 ? 2 : 0, (m.total.usd / max) * 100) : 0}%` }} />
               </span>
-              <span className={`text-right font-mono text-xs ${m.total.unknownCalls ? 'text-amber' : ''}`}>{m.total.calls ? spendText(m.total) : <span className="text-dim">none</span>}</span>
+              <span className={`text-right mono text-xs ${m.total.unknownCalls ? 'text-st-needs' : ''}`}>{m.total.calls ? spendText(m.total) : <span className="text-dim">none</span>}</span>
             </li>
           ))}
         </ul>
