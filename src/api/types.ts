@@ -90,6 +90,10 @@ export interface ProjectSummary {
   /** Merges per UTC day for the last 14 days, oldest first; null before the factory judged a PR here. */
   daily: (number | null)[];
   lastPollAt?: string;
+  /** False when the last GitHub check failed. */
+  lastPollOk?: boolean;
+  /** How often GitHub is polled, when polling is on. */
+  pollEverySec?: number;
   linearTeam?: string;
   killedAt?: string;
 }

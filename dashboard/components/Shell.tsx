@@ -12,7 +12,7 @@ import { Palette } from './Palette';
 import { StatusLight } from './StatusLight';
 import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group';
 import { useNow } from './useNow';
-import { liveText } from '../lib/projects';
+import { factoryLive } from '../lib/projects';
 import { useRoute } from './useRoute';
 
 const TABS: { tab: ProjectTab; label: string; path: string }[] = [
@@ -68,10 +68,9 @@ function ThemeSwitch() {
 function LiveLight() {
   const projects = useProjects();
   const now = useNow(15_000);
-  if (!projects?.length) return null;
-  const latest = projects.map((p) => p.lastPollAt).filter((x): x is string => Boolean(x)).sort().pop();
-  const fresh = latest !== undefined && now - Date.parse(latest) < 120_000;
-  return <StatusLight tone={fresh ? 'working' : 'idle'} pulse={fresh} label={liveText(latest, now)} className="mono text-xs text-dim" />;
+  const live = projects ? factoryLive(projects, now) : null;
+  if (!live) return null;
+  return <StatusLight tone={live.tone} pulse={live.pulse} label={live.label} className={`mono text-xs ${live.tone === 'stuck' ? 'text-st-stuck' : 'text-dim'}`} />;
 }
 
 function SignOut() {

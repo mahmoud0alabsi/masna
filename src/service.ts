@@ -68,6 +68,8 @@ export class FactoryService {
   lastPoll: string | null = null;
   /** Result of the latest poll per project, so the dashboard can show a failure instead of a stale "ok". */
   readonly pollStatus = new Map<string, PollStatus>();
+  /** How often GitHub is polled, in seconds; 0 when polling is off. */
+  pollSeconds = 0;
 
   constructor(cfg: FactoryConfig, ledger: Ledger, deps: ServiceDeps = {}) {
     this.cfg = cfg;
@@ -416,6 +418,7 @@ export class FactoryService {
   }
 
   start(opts: { pollSeconds: number; concurrency?: number }): void {
+    this.pollSeconds = opts.pollSeconds;
     void this.ledger.requeueStale();
     const tick = () => void this.drain(opts.concurrency ?? 2);
     this.timers.push(setInterval(tick, 2_000));

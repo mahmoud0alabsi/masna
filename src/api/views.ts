@@ -3,7 +3,7 @@
 
 import { enforceSettings, type EnforceSettings, type ProjectConfig } from '../config.ts';
 import { currentMonth, type SpendStore } from '../cost/spend.ts';
-import { graduationReport, type DropBack, type KillState } from '../enforce/state.ts';
+import { EnforceState, graduationReport, type DropBack, type KillState } from '../enforce/state.ts';
 import { loadPolicy } from '../gate.ts';
 import type { LedgerEvent, Outcome, StoredDecision } from '../ledger.ts';
 import { buildReport, type TierStats } from '../outcomes.ts';
@@ -219,16 +219,13 @@ async function recentOf(d: ApiDeps, p: ProjectConfig, tasks: Task[]): Promise<Pi
   const at = nowOf(d);
   const ledger = d.service.ledger;
   const merged = [...(await ledger.outcomes(p.id)).values()].filter((o) => o.state === 'merged' && o.mergedAt);
-  const byFactory = new Set(
-    (await ledger.events({ project: p.id, limit: 2000 }))
-      .filter((e) => e.type === 'enforce.merged')
-      .map((e) => Number((e.payload as { pr?: number }).pr)),
-  );
+  // The factory's own record of PRs it landed, merged directly or through the merge queue.
+  const byFactory = await (d.service.enforce?.state ?? new EnforceState(ledger, {})).autoMerged(p.id);
   const weekAgo = at - 7 * DAY;
   const thisWeek = merged.filter((o) => Date.parse(o.mergedAt!) >= weekAgo);
   const today = Math.floor(at / DAY);
-  const decisions = await ledger.latestDecisions(p.id);
-  const firstDay = decisions.length ? Math.min(...decisions.map((x) => Math.floor(Date.parse(x.createdAt) / DAY))) : Infinity;
+  const first = await ledger.firstDecisionAt(p.id);
+  const firstDay = first ? Math.floor(Date.parse(first) / DAY) : Infinity;
   const daily: (number | null)[] = Array.from({ length: 14 }, (_, i) => (today - 13 + i < firstDay ? null : 0));
   for (const o of merged) {
     const i = Math.floor(Date.parse(o.mergedAt!) / DAY) - (today - 13);
@@ -256,7 +253,8 @@ export async function projectSummaries(d: ApiDeps): Promise<ProjectSummary[]> {
     const poll = d.service.pollStatus.get(p.id);
     out.push({
       ...(await recentOf(d, p, tasks)),
-      ...(poll ? { lastPollAt: poll.at } : {}),
+      ...(poll ? { lastPollAt: poll.at, lastPollOk: poll.ok } : {}),
+      ...(d.service.pollSeconds > 0 ? { pollEverySec: d.service.pollSeconds } : {}),
       ...(p.linear?.team ? { linearTeam: p.linear.team } : {}),
       ...(kill.on && kill.at ? { killedAt: kill.at } : {}),
       id: p.id, repo: p.repo, mode: p.mode, pipeline: Boolean(p.pipeline),

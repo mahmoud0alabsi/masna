@@ -34,8 +34,8 @@ export function ProjectCards({ projects, nowMs }: { projects: ProjectSummary[]; 
                   <ActivityStrip daily={p.daily} nowMs={nowMs} />
                 </div>
               </div>
-              <span className="mono text-[11px] text-dim">
-                {liveText(p.lastPollAt, nowMs)}
+              <span className={`mono text-[11px] ${p.lastPollOk === false ? 'text-st-stuck' : 'text-dim'}`}>
+                {liveText(p.lastPollAt, nowMs, p.lastPollOk !== false)}
                 {p.linearTeam ? ` · Linear ${p.linearTeam}` : ''}
               </span>
             </Link>

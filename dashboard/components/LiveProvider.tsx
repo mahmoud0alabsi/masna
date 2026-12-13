@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ProjectSummary, SessionView } from '@api/types.ts';
 import { getJson } from '../lib/api';
+import { coalesce } from '../lib/coalesce';
 import { LiveHub, type LiveMessage } from '../lib/live';
 
 interface Live {
@@ -25,15 +26,20 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const reloadSession = useCallback(() => {
     getJson<SessionView>('/api/session').then(setSession, () => {});
   }, []);
-  const reloadProjects = useCallback(() => {
-    getJson<ProjectSummary[]>('/api/projects').then(
+  // One request in flight at a time: a burst of live events folds into one trailing reload.
+  const reloadProjects = useMemo(
+    () =>
+      coalesce(() =>
+        getJson<ProjectSummary[]>('/api/projects').then(
       (p) => {
         setProjects(p);
         setProjectsError(null);
       },
       (e: Error) => setProjectsError(e.message),
-    );
-  }, []);
+        ),
+      ),
+    [],
+  );
 
   useEffect(() => {
     // The login page has no session to stream with.
@@ -47,9 +53,12 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       if (m === 'reconnected' || (m.type !== 'runs' && m.type !== 'jobs')) reloadProjects();
     });
     setHub(h);
+    // A poll that changes nothing sends no live event; refresh anyway so check times stay true.
+    const tick = setInterval(reloadProjects, 60_000);
     return () => {
       off();
       h.stop();
+      clearInterval(tick);
     };
   }, [reloadSession, reloadProjects]);
 

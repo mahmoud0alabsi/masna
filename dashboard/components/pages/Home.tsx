@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import type { LedgerView, SpendView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
 import { usd } from '../../lib/format';
-import { liveText, sortProjects } from '../../lib/projects';
+import { factoryLive, sortProjects } from '../../lib/projects';
 import { readView, VIEW_KEY } from '../../lib/viewPref';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { useLive, useSession } from '../LiveProvider';
@@ -82,7 +82,7 @@ export function Home() {
   const jc = ledger.data?.jobCounts ?? {};
   const s = spend.data?.summary;
   const sorted = sortProjects(projects);
-  const latest = projects.map((p) => p.lastPollAt).filter((x): x is string => Boolean(x)).sort().pop();
+  const live = factoryLive(projects, nowMs);
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6">
@@ -92,7 +92,7 @@ export function Home() {
             <h1 id="projects-h" className="text-lg font-semibold">
               Projects <span className="mono text-dim">{projects.length}</span>
             </h1>
-            <span className="mono text-xs text-dim">{liveText(latest, nowMs)}</span>
+            {live && <span className={`mono text-xs ${live.tone === 'stuck' ? 'text-st-stuck' : 'text-dim'}`}>{live.label}</span>}
             <span className="mono text-xs text-dim">
               {spend.error ? '—' : s ? usd(s.total.usd) : '…'} spent in {s?.month ?? 'this month'}
             </span>

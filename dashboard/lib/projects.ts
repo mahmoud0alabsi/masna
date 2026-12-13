@@ -8,7 +8,8 @@ const utcTime = (iso: string) => new Date(iso).toISOString().slice(11, 16);
 
 /** One line for a project: what it needs, and where it sorts (0 needs a person … 3 stopped). */
 export function projectStatus(p: ProjectSummary, time: (iso: string) => string = utcTime): { tone: Tone; label: string; rank: 0 | 1 | 2 | 3 } {
-  if (p.killed) {
+  // The kill switch stops auto-merging only; advisory and observe projects keep judging.
+  if (p.killed && p.mode === 'enforce') {
     const label =
       p.killScope === 'global' ? 'Stopped for all projects'
       : p.killScope === 'env' ? 'Stopped by FACTORY_KILL_SWITCH'
@@ -17,12 +18,14 @@ export function projectStatus(p: ProjectSummary, time: (iso: string) => string =
     return { tone: 'stuck', label, rank: 3 };
   }
   if (p.signals.brokeMain) return { tone: 'stuck', label: 'Main is broken', rank: 0 };
+  if (p.lastPollOk === false) return { tone: 'stuck', label: 'GitHub check failed', rank: 0 };
   const n = p.signals.needsYou;
   if (n) return { tone: 'needs', label: n === 1 ? '1 PR needs you' : `${n} PRs need you`, rank: 0 };
   const first = p.now[0];
   if (first?.kind === 'awaiting_approval') return { tone: 'needs', label: `Task #${first.taskId} waits for your approval`, rank: 0 };
   if (first?.kind === 'stuck') return { tone: 'stuck', label: `Task #${first.taskId} is stuck`, rank: 0 };
   if (first || p.signals.running) return { tone: 'working', label: 'Working', rank: 1 };
+  if (!p.lastPollAt) return { tone: 'idle', label: 'Not checked yet', rank: 2 };
   return { tone: 'done', label: 'All clear', rank: 2 };
 }
 
@@ -55,6 +58,23 @@ export function sortProjects(ps: ProjectSummary[]): ProjectSummary[] {
   return [...ps].sort((a, b) => projectStatus(a).rank - projectStatus(b).rank || a.id.localeCompare(b.id));
 }
 
-export function liveText(lastPollAt: string | undefined, nowMs: number): string {
-  return lastPollAt ? `GitHub checked ${ago(lastPollAt, nowMs)}` : 'Not checked yet';
+export function liveText(lastPollAt: string | undefined, nowMs: number, ok = true): string {
+  if (!lastPollAt) return 'Not checked yet';
+  return ok ? `GitHub checked ${ago(lastPollAt, nowMs)}` : `GitHub check failed ${ago(lastPollAt, nowMs)}`;
+}
+
+/** A check is fresh within two and a half poll intervals, and never under two minutes. */
+export function isFresh(lastPollAt: string | undefined, nowMs: number, everySec: number | undefined): boolean {
+  if (!lastPollAt) return false;
+  return nowMs - Date.parse(lastPollAt) < Math.max(120, 2.5 * (everySec ?? 0)) * 1000;
+}
+
+/** The header's one-line summary of GitHub checks across projects: a failure wins, then the newest check. */
+export function factoryLive(ps: ProjectSummary[], nowMs: number): { tone: Tone; pulse: boolean; label: string } | null {
+  if (!ps.length) return null;
+  const failed = ps.filter((p) => p.lastPollOk === false);
+  if (failed.length) return { tone: 'stuck', pulse: false, label: `GitHub check failed for ${failed.length === 1 ? failed[0].id : `${failed.length} projects`}` };
+  const newest = ps.filter((p) => p.lastPollAt).sort((a, b) => b.lastPollAt!.localeCompare(a.lastPollAt!))[0];
+  const fresh = newest ? isFresh(newest.lastPollAt, nowMs, newest.pollEverySec) : false;
+  return { tone: fresh ? 'working' : 'idle', pulse: fresh, label: liveText(newest?.lastPollAt, nowMs) };
 }

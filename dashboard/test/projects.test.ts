@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ProjectSummary } from '@api/types.ts';
-import { liveText, nowText, projectStatus, runsText, sortProjects } from '../lib/projects.ts';
+import { factoryLive, isFresh, liveText, nowText, projectStatus, runsText, sortProjects } from '../lib/projects.ts';
 
 const NOW = Date.parse('2026-12-13T12:00:00Z');
 const base: ProjectSummary = {
-  id: 'p', repo: 'o/p', mode: 'enforce', pipeline: true, tiersOn: [], killed: false,
+  id: 'p', repo: 'o/p', mode: 'enforce', pipeline: true, tiersOn: [], killed: false, lastPollAt: '2026-12-13T11:59:00Z', lastPollOk: true,
   signals: { running: 0, needsYou: 0, brokeMain: 0 }, now: [], week: { merged: 0, mergedByFactory: 0, spendUsd: 0 }, daily: [],
 };
 const mk = (o: Partial<ProjectSummary>): ProjectSummary => ({ ...base, ...o });
@@ -31,6 +31,16 @@ describe('project status', () => {
     assert.equal(projectStatus(mk({ killed: true, killScope: 'global' })).label, 'Stopped for all projects');
     assert.equal(projectStatus(mk({ killed: true, killScope: 'env' })).label, 'Stopped by FACTORY_KILL_SWITCH');
     assert.equal(projectStatus(mk({ killed: true, killScope: 'project' })).label, 'Stopped, kill switch on');
+  });
+  it('only an enforce project is stopped by the kill switch; advisory and observe keep judging', () => {
+    const adv = mk({ mode: 'advisory', killed: true, killScope: 'env', signals: sig({ brokeMain: 1 }) });
+    assert.deepEqual(projectStatus(adv), { tone: 'stuck', label: 'Main is broken', rank: 0 });
+    assert.equal(projectStatus(mk({ mode: 'observe', killed: true, killScope: 'global' })).label, 'All clear');
+  });
+  it('a project GitHub was never checked for is not all clear, and a failed check needs a person', () => {
+    assert.deepEqual(projectStatus(mk({ lastPollAt: undefined, lastPollOk: undefined })), { tone: 'idle', label: 'Not checked yet', rank: 2 });
+    assert.deepEqual(projectStatus(mk({ lastPollOk: false })), { tone: 'stuck', label: 'GitHub check failed', rank: 0 });
+    assert.equal(projectStatus(mk({ lastPollOk: false, signals: sig({ brokeMain: 1 }) })).label, 'Main is broken');
   });
   it('says how a project runs', () => {
     assert.equal(runsText(mk({ tiersOn: ['low'] })), 'Enforce · auto-merges low risk');
@@ -60,5 +70,24 @@ describe('project status', () => {
     assert.equal(liveText(undefined, NOW), 'Not checked yet');
     assert.equal(liveText(new Date(NOW - 40_000).toISOString(), NOW), 'GitHub checked just now');
     assert.equal(liveText(new Date(NOW - 4 * 60_000).toISOString(), NOW), 'GitHub checked 4 min ago');
+    assert.equal(liveText(new Date(NOW - 4 * 60_000).toISOString(), NOW, false), 'GitHub check failed 4 min ago');
+  });
+  it('a check is fresh within two and a half poll intervals, and never under two minutes', () => {
+    const at = (s: number) => new Date(NOW - s * 1000).toISOString();
+    assert.equal(isFresh(undefined, NOW, 60), false);
+    assert.equal(isFresh(at(100), NOW, undefined), true);
+    assert.equal(isFresh(at(130), NOW, 60), true);
+    assert.equal(isFresh(at(160), NOW, 60), false);
+    assert.equal(isFresh(at(600), NOW, 300), true);
+    assert.equal(isFresh(at(800), NOW, 300), false);
+  });
+  it('sums up GitHub checks for the header: a failure wins, then the newest check', () => {
+    const at = (m: number) => new Date(NOW - m * 60_000).toISOString();
+    assert.equal(factoryLive([], NOW), null);
+    assert.deepEqual(factoryLive([mk({ lastPollAt: undefined, lastPollOk: undefined })], NOW), { tone: 'idle', pulse: false, label: 'Not checked yet' });
+    assert.deepEqual(factoryLive([mk({ lastPollAt: at(5) }), mk({ lastPollAt: at(1) })], NOW), { tone: 'working', pulse: true, label: 'GitHub checked 1 min ago' });
+    assert.deepEqual(factoryLive([mk({ lastPollAt: at(10), pollEverySec: 60 })], NOW), { tone: 'idle', pulse: false, label: 'GitHub checked 10 min ago' });
+    assert.deepEqual(factoryLive([mk({ id: 'a', lastPollAt: at(1) }), mk({ id: 'b', lastPollAt: at(1), lastPollOk: false })], NOW), { tone: 'stuck', pulse: false, label: 'GitHub check failed for b' });
+    assert.equal(factoryLive([mk({ id: 'a', lastPollOk: false }), mk({ id: 'b', lastPollOk: false })], NOW)!.label, 'GitHub check failed for 2 projects');
   });
 });

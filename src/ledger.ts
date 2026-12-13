@@ -255,6 +255,12 @@ export class Ledger {
     };
   }
 
+  /** When the factory first judged a PR in this project, or null if it never has. */
+  async firstDecisionAt(project: string): Promise<string | null> {
+    const [row] = await this.db.query<{ at: string | null }>('SELECT MIN(created_at) AS at FROM decisions WHERE project = $1', [project]);
+    return row?.at ?? null;
+  }
+
   /** Latest decision per PR for a project (or all projects), newest first. */
   async latestDecisions(project?: string): Promise<StoredDecision[]> {
     const rows = await this.db.query(

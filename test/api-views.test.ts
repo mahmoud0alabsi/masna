@@ -6,6 +6,7 @@ import { SqliteDb } from '../src/db.ts';
 import { Ledger } from '../src/ledger.ts';
 import { RevertStore } from '../src/revert/store.ts';
 import { FactoryService } from '../src/service.ts';
+import { EnforceState } from '../src/enforce/state.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import type { TaskState } from '../src/tasks/types.ts';
 import { healthOf, ledgerView, orchestration, prDetail, projectSummaries, settingsView, signalOfWatch, spendView, taskDetail, type ApiDeps } from '../src/api/views.ts';
@@ -156,10 +157,12 @@ describe('api views', () => {
     await ledger.recordOutcome({ project: 'web', prNumber: 1, state: 'merged', mergedAt: ago(60), approvals: 0, changesRequested: 0, reverted: false });
     await ledger.recordOutcome({ project: 'web', prNumber: 2, state: 'merged', mergedAt: ago(3 * 24 * 60), approvals: 1, changesRequested: 0, reverted: false });
     await ledger.recordOutcome({ project: 'web', prNumber: 3, state: 'merged', mergedAt: ago(9 * 24 * 60), approvals: 1, changesRequested: 0, reverted: false });
-    await ledger.recordEvent('web', 'enforce.merged', { pr: 1, auto: true });
+    // The factory's own record of what it landed: merged directly (1) or through the merge queue (2).
+    await new EnforceState(ledger, {}).markAuto('web', 1, 'merged');
+    await new EnforceState(ledger, {}).markAuto('web', 2, 'enqueued');
     const web = (await projectSummaries(deps)).find((p) => p.id === 'web')!;
     assert.equal(web.week.merged, 2);
-    assert.equal(web.week.mergedByFactory, 1);
+    assert.equal(web.week.mergedByFactory, 2);
     assert.equal(web.daily.length, 14);
     assert.equal(web.daily[13], 1);
     assert.equal(web.daily[10], 1);
@@ -168,6 +171,16 @@ describe('api views', () => {
     assert.equal(web.daily[2], null);
     const api = (await projectSummaries(deps)).find((p) => p.id === 'api')!;
     assert.ok(api.daily.every((d) => d === null));
+  });
+
+  it('project summaries start the watched days at the first decision, not the latest one', async () => {
+    await decide(4, 'needs_human');
+    await ledger.db.query("UPDATE decisions SET created_at = $1, head_sha = 'h4-old'", [new Date(NOW - 12 * 86400_000).toISOString()]);
+    await decide(4, 'needs_human'); // a new commit, judged today
+    assert.equal((await ledger.decisionHistory('web', 4)).length, 2);
+    const web = (await projectSummaries(deps)).find((p) => p.id === 'web')!;
+    assert.equal(web.daily[0], null);
+    assert.equal(web.daily[1], 0);
   });
 
   it('project summaries total spend for the week, and say when it is unknown', async () => {
@@ -188,6 +201,13 @@ describe('api views', () => {
     deps.service.pollStatus.set('web', { at: ago(1), ok: true });
     web = (await projectSummaries(deps)).find((p) => p.id === 'web')!;
     assert.equal(web.lastPollAt, ago(1));
+    assert.equal(web.lastPollOk, true);
+    assert.equal(web.pollEverySec, undefined);
+    deps.service.pollStatus.set('web', { at: ago(1), ok: false, error: 'Bad credentials' });
+    deps.service.pollSeconds = 300;
+    web = (await projectSummaries(deps)).find((p) => p.id === 'web')!;
+    assert.equal(web.lastPollOk, false);
+    assert.equal(web.pollEverySec, 300);
   });
 
   it('orchestration and prDetail return null for an unknown project or PR', async () => {

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { ProjectSummary } from '@api/types.ts';
 import { usd } from '../../lib/format';
-import { nowText, runsText } from '../../lib/projects';
+import { liveText, nowText, runsText } from '../../lib/projects';
 import { StatusLight } from '../StatusLight';
 import { pHref } from './shared';
 import { RULE, statusOf } from './shared';
@@ -46,6 +46,7 @@ export function ProjectList({ projects, nowMs }: { projects: ProjectSummary[]; n
                 {p.repo}
                 {p.linearTeam ? ` · Linear ${p.linearTeam}` : ''}
               </span>
+              <span className={`mono text-[11px] ${p.lastPollOk === false ? 'text-st-stuck' : 'text-dim'}`}>{liveText(p.lastPollAt, nowMs, p.lastPollOk !== false)}</span>
             </div>
             <div className="flex min-w-0 flex-col gap-0.5">
               <StatusLight tone={st.tone} label={st.label} pulse={st.tone === 'working'} className="text-sm" />
