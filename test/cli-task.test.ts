@@ -66,7 +66,8 @@ describe('factory doctor', () => {
     deployment: 'individual',
     projects: [project('web', { pipeline: true, pushTokenEnv: 'WEB_PUSH', linear: { apiKeyEnv: 'LIN', team: 'ENG', label: 'factory', states: { ...DEFAULT_LINEAR_STATES } } })],
   };
-  const probe = (o: { docker?: boolean; image?: boolean; protectedBranch?: boolean; states?: string[] } = {}) => ({
+  const probe = (o: { docker?: boolean; image?: boolean; protectedBranch?: boolean; states?: string[]; testCommand?: string | null } = {}) => ({
+    testCommand: async () => (o.testCommand === undefined ? 'npm test' : o.testCommand),
     dockerUp: async () => o.docker ?? true,
     imagePresent: async () => o.image ?? true,
     branchProtected: async () => o.protectedBranch ?? true,
@@ -94,6 +95,16 @@ describe('factory doctor', () => {
     const r = await pipelineDoctor(allowed, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', FACTORY_USER: 'me@x' }, probe({ protectedBranch: false }));
     assert.deepEqual(r.filter((c) => !c.ok), []);
     assert.ok(r.some((c) => /not protected/.test(c.line) && /testing/.test(c.line) && /--allow-unprotected-branch off/.test(c.line)));
+  });
+
+  it('flags a repo policy with no pipeline test command, since the factory then runs no tests', async () => {
+    const r = await pipelineDoctor(cfg, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', FACTORY_USER: 'me@x' }, probe({ testCommand: null }));
+    const bad = r.filter((c) => !c.ok);
+    assert.equal(bad.length, 1);
+    assert.match(bad[0].line, /test_command/);
+    assert.ok(r.some((c) => c.ok) && !r.some((c) => c.ok && /test_command/.test(c.line)));
+    const good = await pipelineDoctor(cfg, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', FACTORY_USER: 'me@x' }, probe());
+    assert.ok(good.some((c) => c.ok && /Tests run with: npm test/.test(c.line)));
   });
 
   it('lists Linear statuses the team is missing', async () => {

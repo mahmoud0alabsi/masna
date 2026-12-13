@@ -127,6 +127,8 @@ export interface DoctorProbe {
   imagePresent(image: string): Promise<boolean>;
   branchProtected(p: ProjectConfig, token: string): Promise<boolean>;
   linearStates(p: ProjectConfig, apiKey: string): Promise<string[]>;
+  /** The repo policy's pipeline.test_command, or null when it has none. */
+  testCommand(p: ProjectConfig): Promise<string | null>;
 }
 
 export interface DoctorCheck {
@@ -177,6 +179,10 @@ export async function pipelineDoctor(
         add(p.id, true, `WARNING: the default branch of ${p.repo} is not protected, allowed for testing only. The push token could push there. Protect it, then run factory project set ${p.id} --allow-unprotected-branch off.`);
       } else add(p.id, false, `The default branch of ${p.repo} is not protected. Protect it (require a PR) before turning the pipeline on: the push token could otherwise push there. For a test repo that cannot be protected: factory project set ${p.id} --allow-unprotected-branch on.`);
     }
+    const tc = await safe(() => probe.testCommand(p));
+    if (tc instanceof Error) add(p.id, false, `Could not read the policy of ${p.repo}: ${tc.message.slice(0, 160)}`);
+    else if (tc) add(p.id, true, `Tests run with: ${tc}`);
+    else add(p.id, false, `The policy of ${p.repo} has no pipeline.test_command, so the factory runs no tests and the reviewer cannot see results. Add one, e.g. pipeline: { test_command: "npm test" }.`);
     if (p.linear) {
       const key = env[p.linear.apiKeyEnv];
       add(p.id, Boolean(key), key ? `${p.linear.apiKeyEnv} is set (Linear).` : `${p.linear.apiKeyEnv} is not set: Linear sync is off for ${p.id}.`);

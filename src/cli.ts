@@ -483,6 +483,7 @@ async function main(): Promise<void> {
             const branch = await hostFor(p).getDefaultBranch();
             return new GitHubWriter({ apiUrl: p.apiUrl, repo: p.repo, token }).branchProtected(branch);
           },
+          testCommand: async (p) => (await loadPolicy(p, hostFor(p))).policy.pipeline.testCommand ?? null,
           linearStates: async (p, key) => (await new LinearClient({ apiKey: key }).teamStates(p.linear!.team)).map((s) => s.name),
         },
         localActor(),
