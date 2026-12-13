@@ -6,6 +6,7 @@ import { formatReverts } from './revert/render.ts';
 import { RevertStore } from './revert/store.ts';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { classifierFromEnv } from './classifiers/llm.ts';
 import {
@@ -460,7 +461,7 @@ async function main(): Promise<void> {
       if (sub !== 'build-image') die('usage: factory agent build-image');
       const images = [...new Set(cfg.projects.filter((p) => p.pipeline).map((p) => agentSettings(p).image))];
       const image = images[0] ?? agentSettings({}).image;
-      const dockerfile = new URL('../docker/agent.Dockerfile', import.meta.url).pathname;
+      const dockerfile = fileURLToPath(new URL('../docker/agent.Dockerfile', import.meta.url));
       console.log(`building ${image} from ${dockerfile} (a few minutes the first time)…`);
       const r = await realExec('docker', ['build', '-t', image, '-f', dockerfile, path.dirname(dockerfile)], { timeoutMs: 30 * 60_000 });
       if (r.code !== 0) die(`docker build failed:\n${(r.stderr || r.stdout).slice(-2000)}`);

@@ -80,6 +80,19 @@ describe('dashboard docs and boundaries', () => {
     assert.match(pkg.scripts.postinstall, /npm run dashboard:build\s*\|\|/);
   });
 
+  it('no file path is taken from a URL pathname (it stays percent-encoded, so a space breaks it)', () => {
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(new URL(`../${dir}`, import.meta.url), { withFileTypes: true })) {
+        const rel = `${dir}/${e.name}`;
+        if (e.isDirectory()) walk(rel);
+        else if (rel.endsWith('.ts') && /import\.meta\.url\)\.pathname/.test(read(rel))) offenders.push(rel);
+      }
+    };
+    walk('src');
+    assert.deepEqual(offenders, []);
+  });
+
   it('the engine never imports from dashboard/', () => {
     const offenders: string[] = [];
     const walk = (dir: string) => {
