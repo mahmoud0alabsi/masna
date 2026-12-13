@@ -125,7 +125,7 @@ export function PrPage() {
             {data.reasons.map((r, i) => (
               <li key={i} className={`flex flex-wrap items-baseline gap-x-2 ${r.id === 'start' ? 'text-dim' : ''}`}>
                 <span>{reasonText(r)}</span>
-                {r.detail && r.id !== 'size' && r.id !== 'author' && r.id !== 'ai-concern' && !(r.id === 'start' && r.detail === 'default') && <span className="mono break-all text-xs text-dim">{r.detail}</span>}
+                {r.detail && r.id !== 'size' && r.id !== 'author' && r.id !== 'ai-concern' && r.id !== 'start' && <span className="mono break-all text-xs text-dim">{r.detail}</span>}
               </li>
             ))}
           </ul>

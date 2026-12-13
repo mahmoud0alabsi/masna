@@ -85,14 +85,14 @@ export function Settings() {
       </div>
 
       {warnings.length > 0 && (
-        <ul role="alert" className="flex flex-col gap-1 rounded-lg border border-coral/40 bg-coral/10 p-3 text-sm">
+        <ul role="alert" className="flex flex-col gap-1 rounded-lg border border-st-stuck/40 bg-st-stuck/10 p-3 text-sm">
           {warnings.map((w) => (
             <li key={w}>{w}</li>
           ))}
         </ul>
       )}
       {note && (
-        <p role="status" className={`text-sm ${note.ok ? 'text-dim' : 'text-coral'}`}>
+        <p role="status" className={`text-sm ${note.ok ? 'text-dim' : 'text-st-stuck'}`}>
           {note.text}
         </p>
       )}
@@ -104,7 +104,7 @@ export function Settings() {
           </h2>
           <p className="text-sm">This project does not use enforce mode, so the factory merges nothing. The gate’s graduation report below shows how close each tier is.</p>
           <p className="text-xs text-dim">To let graduated tiers merge on their own:</p>
-          <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 font-mono text-xs">factory project set {data.project} --mode enforce</pre>
+          <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 mono text-xs">factory project set {data.project} --mode enforce</pre>
         </section>
       ) : (
         <section aria-labelledby="enf-h" className={CARD}>
@@ -125,7 +125,7 @@ export function Settings() {
           {data.mode !== 'enforce' ? (
             <p className="text-sm text-dim">This project is in {data.mode} mode, so the factory merges nothing. Tier switches take effect once it is in enforce mode.</p>
           ) : k?.on ? (
-            <div className="flex flex-wrap items-center gap-3 rounded-md border border-coral/40 bg-coral/10 p-3 text-sm">
+            <div className="flex flex-wrap items-center gap-3 rounded-md border border-st-stuck/40 bg-st-stuck/10 p-3 text-sm">
               <p className="flex-1">
                 {k.scope === 'env'
                   ? 'Auto-merging is stopped by FACTORY_KILL_SWITCH on the server. Every PR needs a person until it is unset.'
@@ -154,7 +154,7 @@ export function Settings() {
                 <button
                   type="button"
                   disabled={busy}
-                  className="rounded-md border border-coral px-3 py-1.5 text-sm text-coral hover:bg-coral/10"
+                  className="rounded-md border border-st-stuck px-3 py-1.5 text-sm text-st-stuck hover:bg-st-stuck/10"
                   onClick={() =>
                     setPending({
                       title: `Stop auto-merging in ${data.project}?`,
@@ -172,11 +172,11 @@ export function Settings() {
           )}
 
           {e.rulesError ? (
-            <p role="alert" className="text-sm text-coral">
+            <p role="alert" className="text-sm text-st-stuck">
               Could not read the branch rules: {shortError(e.rulesError)}. Nothing merges until they can be read.
             </p>
           ) : e.problems?.length ? (
-            <div role="alert" className="text-sm text-coral">
+            <div role="alert" className="text-sm text-st-stuck">
               <p>The branch rules do not match the {s.style ?? 'gate'} style, so nothing merges:</p>
               <ul className="list-disc pl-5">
                 {e.problems.map((x) => (
@@ -208,7 +208,7 @@ export function Settings() {
                               ? 'Graduated. Still needs a person until you switch it on.'
                               : `Needs a person. Not graduated: ${t.why}.`}
                       </span>
-                      <span className="font-mono text-xs text-dim">
+                      <span className="mono text-xs text-dim">
                         {t.wouldAutoMerge} would auto-merge · {t.settled}/30 settled · {plural(t.objections, 'objection')} ({(t.objectionRate * 100).toFixed(1)}%) · {plural(t.reverts, 'revert')}
                       </span>
                     </span>
@@ -224,7 +224,7 @@ export function Settings() {
                               Let it auto-merge
                             </button>
                             {!t.graduates && (
-                              <button type="button" disabled={busy} className={`${BTN} text-amber`} onClick={() => tierSwitch(tier, true, true)}>
+                              <button type="button" disabled={busy} className={`${BTN} text-st-needs`} onClick={() => tierSwitch(tier, true, true)}>
                                 Force anyway (recorded)
                               </button>
                             )}
@@ -290,15 +290,15 @@ export function Settings() {
             {reverts.map((w) => (
               <li key={`${w.pr}-${w.mergeSha}`} className="flex flex-wrap items-baseline gap-x-3 py-1.5">
                 <Link href={`/p/${enc}/prs/${w.pr}`} className="hover:underline">
-                  <span className="font-mono text-dim">#{w.pr}</span> {w.title}
+                  <span className="mono text-dim">#{w.pr}</span> {w.title}
                 </Link>
-                <span className="text-xs text-coral">{WATCH_WORDS[w.status]}</span>
+                <span className="text-xs text-st-stuck">{WATCH_WORDS[w.status]}</span>
                 {w.revertPr && (
                   <Link href={`/p/${enc}/prs/${w.revertPr}`} className="text-xs underline underline-offset-2">
                     revert #{w.revertPr}
                   </Link>
                 )}
-                {w.check && <code className="font-mono text-xs text-dim">{w.check}</code>}
+                {w.check && <code className="mono text-xs text-dim">{w.check}</code>}
                 <span className="ml-auto text-xs text-dim">{ago(w.updatedAt, now)}</span>
               </li>
             ))}
