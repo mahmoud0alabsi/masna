@@ -1,10 +1,9 @@
 'use client';
 import type { Stage, StageState } from '../lib/pipeline';
-import { stageTone } from '../lib/pipeline';
+import { stageLabel, stageTone, STATE_WORDS as WORD } from '../lib/pipeline';
 import { StatusLight } from './StatusLight';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 
-const WORD: Record<StageState, string> = { done: 'done', now: 'now', needs: 'needs you', stuck: 'stuck', skipped: 'skipped', todo: 'not yet' };
 const SEG: Record<StageState, string> = {
   done: 'bg-st-done',
   now: 'bg-st-working',
@@ -40,10 +39,10 @@ function Full({ stages }: { stages: Stage[] }) {
             </div>
             <span className={`pr-2 text-xs font-medium ${s.state === 'todo' || s.state === 'skipped' ? 'text-dim' : 'text-ink'}`}>
               {s.title}
-              <span className="sr-only">: {WORD[s.state]}</span>
+              {s.fact ? <span className="sr-only">: {WORD[s.state]}</span> : null}
             </span>
-            <span className="mono truncate pr-2 text-[11px] text-dim" title={s.fact || undefined}>
-              {s.fact || (s.state === 'skipped' ? 'skipped' : ' ')}
+            <span className="mono truncate pr-2 text-[11px] text-dim" title={stageLabel(s)}>
+              {stageLabel(s)}
             </span>
           </li>
         );

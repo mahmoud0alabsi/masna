@@ -6,6 +6,7 @@ import type { TaskDetail } from '@api/types.ts';
 import { ago, durationText, usd } from '../../lib/format';
 import { stagesFor, stageTone, taskOutcome } from '../../lib/pipeline';
 import { safeHttp } from '../../lib/words';
+import { planStartsOpen } from '../../lib/tasks';
 import { Markdown } from '../Markdown';
 import { PipelineBar, PipelineLegend } from '../PipelineBar';
 import { State } from '../State';
@@ -158,7 +159,7 @@ function ProofSection({ taskId, p }: { taskId: number; p: Proof }) {
 }
 
 function PlanSection({ t }: { t: TaskDetail['task'] }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(planStartsOpen(t.state));
   useEffect(() => {
     const check = () => {
       if (window.location.hash === '#plan') setOpen(true);

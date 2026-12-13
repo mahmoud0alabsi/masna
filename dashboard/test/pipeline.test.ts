@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { HistoryStep, TaskRow } from '@api/types.ts';
-import { groupHistory, matchesFilter, STAGE_TITLES, stagesFor, stageTone, taskOutcome, type StageInput } from '../lib/pipeline.ts';
+import { groupHistory, matchesFilter, STAGE_TITLES, stageLabel, stagesFor, stageTone, taskOutcome, type StageInput } from '../lib/pipeline.ts';
 
 const base: StageInput = { state: 'new', resumeState: null, fixRounds: 0, fixGrant: 2, prNumber: null, linearKey: null, approvedBy: null };
 const states = (o: Partial<StageInput>) => stagesFor({ ...base, ...o }).map((s) => s.state);
@@ -34,7 +34,7 @@ describe('pipeline stages', () => {
     assert.deepEqual(facts({ ...merged, watch: { status: 'watching' } }).slice(6), ['factory', 'watching']);
     assert.deepEqual(stagesFor({ ...base, ...merged, watch: { status: 'clean' } })[7], { id: 'watch', title: 'Watch', state: 'done', fact: 'clear' });
     assert.deepEqual(stagesFor({ ...base, ...merged, watch: { status: 'reverted' } })[7], { id: 'watch', title: 'Watch', state: 'stuck', fact: 'reverted' });
-    assert.equal(stagesFor({ ...base, ...merged, watch: null })[7].state, 'done');
+    assert.equal(stagesFor({ ...base, ...merged, watch: null })[7].state, 'skipped');
     assert.equal(facts({ ...merged, mergedBy: 'person' })[6], 'you');
   });
   it('skips the stages a finished task never reached', () => {
@@ -43,6 +43,16 @@ describe('pipeline stages', () => {
     const cancelled = [step('build', t('10:40'), 'info'), step('build', t('10:31'), 'info'), ...toBuild.slice(1)];
     assert.deepEqual(states({ state: 'cancelled', history: cancelled }), ['done', 'done', 'done', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped']);
     assert.deepEqual(states({ state: 'cancelled' }), ['done', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped']);
+  });
+  it('does not show a merge for a task marked done with its PR unmerged', () => {
+    assert.deepEqual(states({ state: 'done', prNumber: 9 }), ['done', 'done', 'done', 'done', 'done', 'done', 'skipped', 'skipped']);
+    assert.equal(taskOutcome({ state: 'done', prNumber: 9, stuckReason: null }), 'Marked done');
+  });
+  it('labels every stage in words, not only by colour', () => {
+    const s = stagesFor({ ...base, state: 'building', approvedBy: 'sam@x.com' });
+    assert.deepEqual(s.map(stageLabel), ['dashboard', 'done', 'sam', 'now', 'not yet', 'not yet', 'not yet', 'not yet']);
+    assert.equal(stageLabel(stagesFor({ ...base, state: 'done' })[6]), 'skipped');
+    assert.equal(stageLabel(stagesFor({ ...base, state: 'plan_review' })[2]), 'you');
   });
   it('marks where a stuck task stopped', () => {
     assert.deepEqual(states({ state: 'stuck', resumeState: 'fixing' }), ['done', 'done', 'done', 'done', 'stuck', 'todo', 'todo', 'todo']);

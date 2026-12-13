@@ -4,7 +4,7 @@ import Link from 'next/link';
 import type { CheckState, TaskDetail } from '@api/types.ts';
 import type { Tone } from '../../lib/projects';
 import { plural, VERDICT_LABELS } from '../../lib/words';
-import { taskActions } from '../../lib/tasks';
+import { taskActions, whoMayApprove } from '../../lib/tasks';
 import { useSession } from '../LiveProvider';
 import { StatusLight } from '../StatusLight';
 import { TaskActions } from '../TaskActions';
@@ -33,8 +33,8 @@ function NextForYou({ d }: { d: TaskDetail }) {
   const t = d.task;
   const blocked = t.state === 'plan_review' && !d.canApproveHere;
   const actions = session ? taskActions(t, session.can) : [];
-  if (!session || (actions.length === 0 && !(blocked && d.approveNote))) return null;
-  const need = d.need;
+  // Who may approve is shown to every viewer while the plan waits, even one who cannot act.
+  if (t.state !== 'plan_review' && (!session || actions.length === 0)) return null;
   const reason =
     t.state === 'plan_review'
       ? 'The plan waits for approval.'
@@ -48,17 +48,12 @@ function NextForYou({ d }: { d: TaskDetail }) {
       </h2>
       {reason && <p className="text-sm">{reason}</p>}
       {t.state === 'plan_review' && (
-        <p className="text-xs text-dim">
-          {need === null ? (
-            'Anyone may approve: no approval rule in the policy matches these files.'
-          ) : Array.isArray(need) ? (
-            `Needs approval from: ${need.join(', ')}.`
-          ) : (
-            <span className="text-st-stuck">Could not read the policy, so nobody can approve yet: {need.error.replace(/:\s*\{.*$/s, '').slice(0, 200)}</span>
-          )}
-        </p>
+        <p className={`text-xs ${d.need !== null && !Array.isArray(d.need) ? 'text-st-stuck' : 'text-dim'}`}>{whoMayApprove(d.need)}</p>
       )}
-      <TaskActions detail={d} />
+      {session && actions.length === 0 && blocked && d.approveNote && (
+        <p className="rounded-md border border-amber/40 bg-amber/10 px-3 py-2 text-xs text-ink">{d.approveNote}</p>
+      )}
+      {session && actions.length > 0 && <TaskActions detail={d} />}
     </section>
   );
 }
@@ -96,7 +91,9 @@ function PullRequest({ d }: { d: TaskDetail }) {
         )}
       </p>
       <h3 className="mt-1 text-xs font-semibold">Checks</h3>
-      {pr.checksLive ? (
+      {!pr.gate && !pr.checksLive ? (
+        <p className="text-sm text-dim">No checks read yet.</p>
+      ) : pr.checksLive ? (
         pr.checks.length ? (
           <ul className="flex flex-col gap-1 text-sm">
             {pr.checks.map((c) => (

@@ -18,6 +18,12 @@ describe('plan markdown', () => {
     assert.doesNotMatch(out, /<b>/);
     assert.doesNotMatch(out, /<img/i);
   });
+  it('never loads remote images', () => {
+    const out = render('![a chart](https://tracker.example/p.png)');
+    assert.doesNotMatch(out, /<img/i);
+    assert.doesNotMatch(out, /tracker\.example/);
+    assert.match(out, /a chart/);
+  });
   it('drops unsafe links', () => {
     for (const bad of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html,x', 'vbscript:x']) {
       assert.doesNotMatch(render(`[x](${bad})`), /javascript:|data:|vbscript:/i, bad);

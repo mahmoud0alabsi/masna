@@ -229,6 +229,20 @@ describe('api views', () => {
     assert.equal((await taskDetail(deps, id, null))!.costUsd, 0.4);
   });
 
+  it('a task closed by hand with an unmerged PR does not read as merged', async () => {
+    const id = await taskIn('closed', ['planning']);
+    await store.transition(id, ['planning'], 'done', { prNumber: 9 }, { type: 'task.done', payload: { by: 'me@x.com' } });
+    await ledger.recordOutcome({ project: 'web', prNumber: 9, state: 'closed', approvals: 0, changesRequested: 0, reverted: false } as any);
+    const d = (await taskDetail(deps, id, null))!;
+    assert.equal(d.pr!.state, 'closed');
+    assert.equal(d.pr!.mergedBy, undefined);
+    assert.equal((await taskRows(deps, 'web')).find((r) => r.id === id)!.mergedBy, undefined);
+    const merged = await taskIn('merged', ['planning']);
+    await store.transition(merged, ['planning'], 'done', { prNumber: 10 }, { type: 'task.done', payload: { by: 'github', pr: 10 } });
+    assert.equal((await taskDetail(deps, merged, null))!.pr!.state, 'merged');
+    assert.equal((await taskRows(deps, 'web')).find((r) => r.id === merged)!.mergedBy, 'person');
+  });
+
   it('task detail falls back to the stored checks when GitHub cannot be read', async () => {
     const id = await taskIn('pr', ['planning']);
     await store.update(id, { prNumber: 7, prUrl: 'https://github.com/o/web/pull/7' });
@@ -258,8 +272,11 @@ describe('api views', () => {
     await store.transition(a, ['planning'], 'done', { prNumber: 1 }, { type: 't' });
     await store.transition(b, ['planning'], 'done', { prNumber: 2 }, { type: 't' });
     await new EnforceState(ledger, {}).markAuto('web', 1, 'merged');
+    await ledger.recordOutcome({ project: 'web', prNumber: 2, state: 'merged', approvals: 1, changesRequested: 0, reverted: false } as any);
     await ledger.db.query('UPDATE tasks SET created_at = $1, updated_at = $2 WHERE id IN ($3, $4)', [ago(60), ago(20), a, b]);
     await ledger.db.query('UPDATE tasks SET created_at = $1 WHERE id = $2', [ago(30), c]);
+    await reverts.start({ project: 'web', pr: 1, title: 'PR 1', mergeSha: 'm1', beforeSha: 'b1', mergedAt: ago(20), auto: true } as any);
+    await reverts.update('web', 1, { status: 'reverted' as any });
     const rows = await taskRows(deps, 'web');
     const by = (id: number) => rows.find((r) => r.id === id)!;
     assert.equal(by(a).mergedBy, 'factory');
@@ -267,6 +284,8 @@ describe('api views', () => {
     assert.equal(by(c).mergedBy, undefined);
     assert.equal(by(a).elapsedMs, 40 * 60_000);
     assert.equal(by(c).elapsedMs, 30 * 60_000);
+    assert.deepEqual(by(a).watch, { status: 'reverted' });
+    assert.equal(by(b).watch, null);
     assert.equal((await taskRows(deps)).length, 3);
   });
 

@@ -428,7 +428,10 @@ export class FactoryService {
     const hit = this.checkCache.get(key);
     if (hit && Date.now() - hit.at < 60_000) return hit.runs;
     try {
-      const runs = (await this.enforceClient(project).checkRuns(sha)).map((c) => ({ name: c.name, state: checkState(c.conclusion) }));
+      const host = this.hostOf(project);
+      if (!host.listChecks) return null;
+      const runs = await host.listChecks(sha);
+      for (const [k, v] of this.checkCache) if (Date.now() - v.at >= 60_000) this.checkCache.delete(k);
       this.checkCache.set(key, { at: Date.now(), runs });
       return runs;
     } catch {
@@ -462,11 +465,4 @@ function defaultHost(p: ProjectConfig): GitHost {
 function defaultReporter(p: ProjectConfig): GitHubReporter | null {
   const token = p.writeTokenEnv ? process.env[p.writeTokenEnv] : undefined;
   return token ? new GitHubReporter({ apiUrl: p.apiUrl, repo: p.repo, token }) : null;
-}
-
-function checkState(conclusion: string | null | undefined): CheckState {
-  if (!conclusion) return 'pending';
-  if (conclusion === 'success') return 'success';
-  if (conclusion === 'neutral' || conclusion === 'skipped') return 'neutral';
-  return 'failure';
 }

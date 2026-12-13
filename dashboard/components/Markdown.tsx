@@ -1,6 +1,6 @@
 'use client';
 import ReactMarkdown, { type Components } from 'react-markdown';
-import { markdownOptions } from '../lib/markdown';
+import { markdownOptions, safeComponents } from '../lib/markdown';
 
 const C: Components = {
   h1: ({ node: _n, ...p }) => <h3 className="mt-5 mb-2 text-base font-semibold text-ink first:mt-0" {...p} />,
@@ -29,7 +29,7 @@ const C: Components = {
 export function Markdown({ text }: { text: string }) {
   return (
     <div className="text-sm text-ink">
-      <ReactMarkdown {...markdownOptions} components={C}>
+      <ReactMarkdown {...markdownOptions} components={{ ...C, ...safeComponents }}>
         {text}
       </ReactMarkdown>
     </div>

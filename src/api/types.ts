@@ -166,7 +166,7 @@ export interface TaskPr {
 }
 
 /** A task as the tasks list shows it. */
-export type TaskRow = Task & { mergedBy?: 'factory' | 'person'; costUsd?: number; elapsedMs: number };
+export type TaskRow = Task & { mergedBy?: 'factory' | 'person'; costUsd?: number; elapsedMs: number; watch: { status: WatchStatus } | null };
 
 export interface TaskDetail {
   task: Task;

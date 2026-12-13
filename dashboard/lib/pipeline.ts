@@ -66,9 +66,9 @@ export function stagesFor(t: StageInput): Stage[] {
     return make(upTo(at === 'request' ? 'plan' : at, 'stuck'));
   }
 
-  if (t.state === 'done' && t.prNumber) {
+  if (t.state === 'done' && t.prNumber && t.mergedBy) {
     const states = ORDER.map((): StageState => 'done');
-    if (t.watch) states[7] = WATCH[t.watch.status][0];
+    states[7] = t.watch ? WATCH[t.watch.status][0] : 'skipped';
     return make(states);
   }
 
@@ -78,11 +78,19 @@ export function stagesFor(t: StageInput): Stage[] {
   return make(
     ORDER.map((id, i): StageState => {
       if (id === 'request') return 'done';
-      if (t.state === 'done' && i >= ORDER.indexOf('pr')) return 'skipped';
+      if (t.state === 'done' && id === 'pr') return t.prNumber ? 'done' : 'skipped';
+      if (t.state === 'done' && i > ORDER.indexOf('pr')) return 'skipped';
       if (noHistory) return t.state === 'done' ? 'done' : 'skipped';
       return reached.has(id) ? 'done' : 'skipped';
     }),
   );
+}
+
+export const STATE_WORDS: Record<StageState, string> = { done: 'done', now: 'now', needs: 'needs you', stuck: 'stuck', skipped: 'skipped', todo: 'not yet' };
+
+/** The line under a stage's title: its fact, or its state in words, so colour is never the only signal. */
+export function stageLabel(s: Stage): string {
+  return s.fact || STATE_WORDS[s.state];
 }
 
 export function stageTone(s: StageState): Tone {
@@ -107,7 +115,7 @@ const NOW_TEXT: Partial<Record<TaskState, string>> = {
 
 /** How the task ended, or where it is now, in a few words. */
 export function taskOutcome(t: Pick<TaskRow, 'state' | 'prNumber' | 'mergedBy' | 'stuckReason'>): string {
-  if (t.state === 'done') return !t.prNumber ? 'Marked done' : t.mergedBy === 'factory' ? 'Merged by factory' : t.mergedBy === 'person' ? 'Merged by you' : 'Merged';
+  if (t.state === 'done') return t.mergedBy === 'factory' ? 'Merged by factory' : t.mergedBy === 'person' ? 'Merged by you' : 'Marked done';
   if (t.state === 'stuck') return `Stuck: ${t.stuckReason ?? 'unknown reason'}`;
   return NOW_TEXT[t.state] ?? t.state;
 }

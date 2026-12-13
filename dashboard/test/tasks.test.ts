@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { taskActions } from '../lib/tasks.ts';
+import { planStartsOpen, taskActions, whoMayApprove } from '../lib/tasks.ts';
 
 const all = { killOn: true, killOff: true, tiers: true, approve: true, tasks: true, recheck: true };
 
@@ -19,3 +19,16 @@ describe('task actions', () => {
     assert.deepEqual(taskActions({ state: 'stuck' }, { ...all, tasks: false }), []);
   });
 });
+
+describe('approval and plan', () => {
+  it('says who may approve, for every viewer', () => {
+    assert.equal(whoMayApprove(null), 'Anyone may approve: no approval rule in the policy matches these files.');
+    assert.equal(whoMayApprove(['a@x.com', 'b@x.com']), 'Needs approval from: a@x.com, b@x.com.');
+    assert.equal(whoMayApprove({ error: 'bad yaml: {"x":1}' }), 'Could not read the policy, so nobody can approve yet: bad yaml');
+  });
+  it('opens the plan when it waits for approval', () => {
+    assert.equal(planStartsOpen('plan_review'), true);
+    assert.equal(planStartsOpen('done'), false);
+  });
+});
+

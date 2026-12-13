@@ -395,10 +395,20 @@ function elapsedOf(t: Task, now: number): number {
   return Math.max(0, end - Date.parse(t.createdAt));
 }
 
-/** Who merged each of a project's PRs: the factory when it is in its own auto-merge record. */
-async function mergedByOf(d: ApiDeps, project: string): Promise<(t: Task) => 'factory' | 'person' | undefined> {
-  const auto = await (d.service.enforce?.state ?? new EnforceState(d.service.ledger, {})).autoMerged(project);
-  return (t) => (t.state === 'done' && t.prNumber ? (auto.has(t.prNumber) ? 'factory' : 'person') : undefined);
+/**
+ * Which of a project's PRs were merged, and by whom. A PR counts as merged only on evidence: a merged outcome,
+ * GitHub closing its task as merged, or the factory's own merge record. A task a person marked done with its
+ * PR still open or closed is not a merge.
+ */
+async function mergesOf(d: ApiDeps, project: string): Promise<{ merged: (pr: number) => boolean; by: (t: Task) => 'factory' | 'person' | undefined }> {
+  const ledger = d.service.ledger;
+  const [auto, outcomes, github] = await Promise.all([
+    (d.service.enforce?.state ?? new EnforceState(ledger, {})).autoMerged(project),
+    ledger.outcomes(project),
+    ledger.githubMergedTaskPrs(project),
+  ]);
+  const merged = (pr: number) => auto.has(pr) || github.has(pr) || outcomes.get(`${project}#${pr}`)?.state === 'merged';
+  return { merged, by: (t) => (t.state === 'done' && t.prNumber && merged(t.prNumber) ? (auto.has(t.prNumber) ? 'factory' : 'person') : undefined) };
 }
 
 async function taskPr(d: ApiDeps, task: Task, decision: StoredDecision | null): Promise<TaskPr | null> {
@@ -407,8 +417,9 @@ async function taskPr(d: ApiDeps, task: Task, decision: StoredDecision | null): 
   const outcome = [...(await ledger.outcomes(task.project)).values()].find((o) => o.prNumber === task.prNumber);
   const facts = decision ? await ledger.decisionFacts(decision.id) : null;
   const live = decision ? await d.service.checkRunsFor(task.project, decision.headSha) : null;
-  const state: TaskPr['state'] = outcome?.state === 'merged' || task.state === 'done' ? 'merged' : outcome?.state === 'closed' ? 'closed' : 'open';
-  const by = (await mergedByOf(d, task.project))({ ...task, state: state === 'merged' ? 'done' : task.state });
+  const merges = await mergesOf(d, task.project);
+  const state: TaskPr['state'] = merges.merged(task.prNumber) ? 'merged' : outcome?.state === 'closed' ? 'closed' : 'open';
+  const by = merges.by({ ...task, state: 'done' });
   return {
     number: task.prNumber,
     url: task.prUrl && /^https?:\/\//i.test(task.prUrl) ? task.prUrl : null,
@@ -429,16 +440,19 @@ export async function taskRows(d: ApiDeps, project?: string): Promise<TaskRow[]>
   const tasks = await store.list(project);
   const now = nowOf(d);
   const byProject = new Map<string, (t: Task) => 'factory' | 'person' | undefined>();
-  for (const id of new Set(tasks.map((t) => t.project))) byProject.set(id, await mergedByOf(d, id));
+  for (const id of new Set(tasks.map((t) => t.project))) byProject.set(id, (await mergesOf(d, id)).by);
+  const reverts = revertsOf(d);
   const out: TaskRow[] = [];
   for (const t of tasks) {
     const priced = (await store.runs(t.id)).filter((r) => typeof r.usage?.costUsd === 'number');
     const by = byProject.get(t.project)!(t);
+    const w = by && t.prNumber ? await reverts.get(t.project, t.prNumber) : null;
     out.push({
       ...t,
       ...(by ? { mergedBy: by } : {}),
       ...(priced.length ? { costUsd: priced.reduce((a, r) => a + (r.usage!.costUsd as number), 0) } : {}),
       elapsedMs: elapsedOf(t, now),
+      watch: w ? { status: w.status } : null,
     });
   }
   return out;
