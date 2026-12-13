@@ -195,7 +195,9 @@ new → planning → plan_review ⇢ a person approves → building → reviewin
   the plan is posted as a comment, and the issue's status follows the task.
 - **Who approves:** the policy file names people and the paths they guard. No matching rule means
   anyone may approve. Approve on the dashboard, with `factory task approve <id>`, or in Linear (move
-  the issue to Approved, or comment `/approve`; `/revise <notes>` asks for a new plan).
+  the issue to Approved, or comment `/approve`; `/revise <notes>` asks for a new plan). A move to
+  Approved counts only when Linear says who made it; some workspaces do not, and then the factory
+  moves the issue back and asks for `/approve`, which always carries its author.
 - **Agents:** Claude Code (default) or Codex, each run in its own Docker container that sees only that
   task's working copy and the one credential the project names. The GitHub and Linear tokens never
   enter a container. The factory runs the repo's `test_command` itself; failing tests count as a
@@ -228,10 +230,12 @@ Environment (names only in `factory.yml`, values in your shell or secret store):
 | `CLAUDE_CODE_OAUTH_TOKEN` | From `claude setup-token` (subscription), or set `--agent-credential-env ANTHROPIC_API_KEY` |
 | `OPENAI_API_KEY` | Only when a project uses `--agent codex` or `--reviewer codex` |
 | Linear key (`--linear-key-env`) | Linear → Settings → Security & access → Personal API keys |
+| `FACTORY_USER` | Your email, for approvals from the dashboard and CLI (default: `git config user.email`) |
 
 `--linear-project NAME` (optional) limits the factory to one Linear project in that team: it reads
-labelled issues only from that project and files dashboard tasks into it.
-| `FACTORY_USER` | Your email, for approvals from the dashboard and CLI (default: `git config user.email`) |
+labelled issues only from that project and files dashboard tasks into it. The team needs the statuses
+Todo, Plan review, Approved, In Progress, In Review, Done and Canceled; `factory doctor` names any
+that are missing.
 
 In the repo's policy file:
 
@@ -245,6 +249,10 @@ pipeline:
   install_command: npm ci
   test_command: npm test
 ```
+
+Set both. Every task starts from a fresh checkout, so without `install_command` tests that need
+dependencies fail with "not found"; without `test_command` the factory runs no tests and the reviewer
+has nothing to go on. `factory doctor` flags either one missing.
 
 ## Phase 3: enforce
 
@@ -269,6 +277,10 @@ evidence says it is safe.
 - **Identity:** a GitHub App (recommended; the check is pinned to it) or a token. Setup:
   [docs/github-app.md](docs/github-app.md). `factory doctor` checks the identity, branch rules and CI.
 - **Never merges a commit it did not judge:** every merge names the head SHA that was checked.
+- **Testing on a repo that cannot be protected:** with `--allow-unprotected-branch on`, gate style
+  runs without branch rules. The factory still judges, posts its check and merges only what passes,
+  but nothing stops a person merging around it; doctor warns while it is on. Reviews style always
+  needs real branch rules.
 
 ## Spend
 
@@ -352,6 +364,9 @@ dashboard shows them on each PR page ("After the merge") and on the project's Se
 |---|---|
 | 0 ✅ | Gate + ledger in observe mode, multi-project, backtesting, graduation report, local `check`, content tripwires |
 | 1 ✅ | Individual + team deployments; SQLite or shared Postgres; webhook + poller + durable job queue; `advisory` mode (PR comment or neutral check run); dashboard |
-| 2 (built, live trial pending) | Factory pipeline: tasks from the dashboard or Linear → approved plan → Claude Code / Codex in Docker → review → capped fix loop → PR |
-| 3 ✅ (live trial pending) | `enforce` for graduated tiers: required check, gate or reviews style, GitHub App or token, merge-queue group checks, kill switch, drop-back |
+| 2 ✅ (live-tested) | Factory pipeline: tasks from the dashboard or Linear → approved plan → Claude Code / Codex in Docker → review → capped fix loop → PR |
+| 3 ✅ (live-tested) | `enforce` for graduated tiers: required check, gate or reviews style, GitHub App or token, merge-queue group checks, kill switch, drop-back |
 | 4 ✅ | Cost tracking, proof of work, post-merge watch + auto-revert. GitHub is the only git host for now (more hosts are not planned) |
+
+Phases 2 and 3 were tried live on a demo app: three tasks from the dashboard and from Linear ran from
+plan to PR, two low-risk PRs merged with no person, and the kill switch held a third until it was lifted.
