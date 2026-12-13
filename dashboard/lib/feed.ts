@@ -9,6 +9,8 @@ export interface FeedItem {
   prs: number[];
   task?: number;
   count: number;
+  /** The PR list filter a grouped line opens, or null when no filter holds those PRs. */
+  link: 'needs_you' | null;
 }
 
 /** The sentence with its PR number and risk word taken out, so repeats can be spotted. */
@@ -38,9 +40,16 @@ export function groupFeed(events: FeedEntry[], windowMs: number): FeedItem[] {
     else groups.push({ first: e, all: [e] });
   }
   return groups.map(({ first, all }) => {
-    const prs = all.map((e) => e.pr).filter((n): n is number => n !== undefined);
-    if (all.length === 1) return { key: String(first.seq), ts: first.ts, text: first.text, signal: first.signal, prs, task: first.task, count: 1 };
-    const text = first.type === 'gate.decision' && /needs human/i.test(first.text) ? `${prs.length} PRs need a person (${listPrs(prs)})` : `${eventLabel(first.type)} for ${prs.length} PRs (${listPrs(prs)})`;
-    return { key: String(first.seq), ts: first.ts, text, signal: first.signal, prs, count: all.length };
+    const prs = [...new Set(all.map((e) => e.pr).filter((n): n is number => n !== undefined))];
+    if (prs.length <= 1) return { key: String(first.seq), ts: first.ts, text: first.text, signal: first.signal, prs, task: first.task, count: 1, link: null };
+    const list = `(${listPrs(prs)})`;
+    const needsYou = first.type === 'gate.decision' && /needs human/i.test(first.text);
+    const outcome = first.type === 'pr.outcome' ? /merged/i.exec(first.text)?.[0] ?? /closed/i.exec(first.text)?.[0] : undefined;
+    const text = needsYou
+      ? `${prs.length} PRs need a person ${list}`
+      : outcome
+        ? `${prs.length} PRs ${outcome.toLowerCase()} ${list}`
+        : `${eventLabel(first.type)} for ${prs.length} PRs ${list}`;
+    return { key: String(first.seq), ts: first.ts, text, signal: first.signal, prs, count: prs.length, link: needsYou ? 'needs_you' : null };
   });
 }

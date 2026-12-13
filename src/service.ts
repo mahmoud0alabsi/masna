@@ -418,15 +418,41 @@ export class FactoryService {
     }
   }
 
-  private checkCache = new Map<string, { at: number; runs: { name: string; state: CheckState }[] | null }>();
-  private reasonCache = new Map<string, { at: number; value: Record<string, string> }>();
+  private checkCache = new Map<string, { at: number; runs: Promise<{ name: string; state: CheckState }[] | null> }>();
+  private reasonCache = new Map<string, { at: number; value: Promise<Record<string, string>> }>();
+  /** How long a dashboard read waits on GitHub before showing what it has without it. */
+  readTimeoutMs = 3_000;
 
-  /** Tripwire name → the reason its policy gives, kept for 5 minutes; built-ins only when the policy cannot be read. */
-  async tripwireReasons(projectId: string): Promise<Record<string, string>> {
-    const hit = this.reasonCache.get(projectId);
-    if (hit && Date.now() - hit.at < 300_000) return hit.value;
+  /** Waits for `p` at most readTimeoutMs; on timeout gives `fallback` (the read carries on and fills the cache). */
+  private withTimeout<T>(p: Promise<T>, fallback: T): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<T>((resolve) => {
+      timer = setTimeout(() => resolve(fallback), this.readTimeoutMs);
+      timer.unref?.();
+    });
+    return Promise.race([p, late]).finally(() => clearTimeout(timer));
+  }
+
+  private builtinReasons(): Record<string, string> {
     const value: Record<string, string> = {};
     for (const t of [...BUILTIN_TRIPWIRES, ...BUILTIN_CONTENT_TRIPWIRES]) if (t.reason) value[t.name] = t.reason;
+    return value;
+  }
+
+  /**
+   * Tripwire name → the reason its policy gives, kept for 5 minutes; built-ins only when the policy cannot be
+   * read or GitHub is slow. Callers share a read already in flight.
+   */
+  async tripwireReasons(projectId: string): Promise<Record<string, string>> {
+    const hit = this.reasonCache.get(projectId);
+    if (!hit || Date.now() - hit.at >= 300_000) {
+      this.reasonCache.set(projectId, { at: Date.now(), value: this.readReasons(projectId) });
+    }
+    return this.withTimeout(this.reasonCache.get(projectId)!.value, this.builtinReasons());
+  }
+
+  private async readReasons(projectId: string): Promise<Record<string, string>> {
+    const value = this.builtinReasons();
     const project = this.project(projectId);
     if (project) {
       try {
@@ -436,7 +462,6 @@ export class FactoryService {
         /* unreadable policy: the dashboard falls back to tripwire names */
       }
     }
-    this.reasonCache.set(projectId, { at: Date.now(), value });
     return value;
   }
 
@@ -446,18 +471,19 @@ export class FactoryService {
     if (!project) return null;
     const key = `${projectId}:${sha}`;
     const hit = this.checkCache.get(key);
-    if (hit && Date.now() - hit.at < 60_000) return hit.runs;
-    let runs: { name: string; state: CheckState }[] | null = null;
-    try {
-      const host = this.hostOf(project);
-      if (!host.listChecks) return null;
-      runs = await host.listChecks(sha);
-    } catch {
-      runs = null;
+    if (!hit || Date.now() - hit.at >= 60_000) {
+      for (const [k, v] of this.checkCache) if (Date.now() - v.at >= 60_000) this.checkCache.delete(k);
+      const read = (async () => {
+        try {
+          const host = this.hostOf(project);
+          return host.listChecks ? await host.listChecks(sha) : null;
+        } catch {
+          return null;
+        }
+      })();
+      this.checkCache.set(key, { at: Date.now(), runs: read });
     }
-    for (const [k, v] of this.checkCache) if (Date.now() - v.at >= 60_000) this.checkCache.delete(k);
-    this.checkCache.set(key, { at: Date.now(), runs });
-    return runs;
+    return this.withTimeout(this.checkCache.get(key)!.runs, null);
   }
 
   start(opts: { pollSeconds: number; concurrency?: number }): void {

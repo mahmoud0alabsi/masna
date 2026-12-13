@@ -101,9 +101,13 @@ function Feed({ view, onSelect }: { view: OrchestrationView; onSelect(id: string
                 <div className="min-w-0 flex-1">
                   <p className="text-ink">
                     {e.count > 1 ? (
-                      <Link href={`${p(view.project)}/prs?filter=needs_you`} className="hover:underline">
-                        {e.text}
-                      </Link>
+                      e.link ? (
+                        <Link href={`${p(view.project)}/prs?filter=${e.link}`} className="hover:underline">
+                          {e.text}
+                        </Link>
+                      ) : (
+                        e.text
+                      )
                     ) : onCanvas ? (
                       <button type="button" onClick={() => onSelect(target)} className="text-left hover:underline">
                         {e.text}

@@ -36,4 +36,35 @@ describe('service reads for the dashboard', () => {
     assert.equal(none.database, undefined);
     assert.ok(none['test-weakening']);
   });
+  it('gives up on a slow check read and shares the read already in flight', async () => {
+    const host = new FakeHost();
+    let calls = 0;
+    (host as any).listChecks = () => {
+      calls++;
+      return new Promise(() => {});
+    };
+    const service = await make(host);
+    service.readTimeoutMs = 30;
+    const started = Date.now();
+    const [a, b] = await Promise.all([service.checkRunsFor('web', 'abc'), service.checkRunsFor('web', 'abc')]);
+    assert.equal(a, null);
+    assert.equal(b, null);
+    assert.ok(Date.now() - started < 1000);
+    assert.equal(await service.checkRunsFor('web', 'abc'), null);
+    assert.equal(calls, 1);
+  });
+
+  it('gives up on a slow policy read and keeps the built-in reasons', async () => {
+    const host = new FakeHost();
+    let calls = 0;
+    host.readFile = () => {
+      calls++;
+      return new Promise(() => {});
+    };
+    const service = await make(host);
+    service.readTimeoutMs = 30;
+    const [r] = await Promise.all([service.tripwireReasons('web'), service.tripwireReasons('web')]);
+    assert.ok(r['review-controls']);
+    assert.equal(calls, 1);
+  });
 });
