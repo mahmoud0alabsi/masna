@@ -1,12 +1,17 @@
 'use client';
 
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
 import type { TaskDetail } from '@api/types.ts';
-import { ago, usd } from '../../lib/format';
-import { plural, safeHttp, VERDICT_LABELS, verdictSignal } from '../../lib/words';
-import { SignalBadge } from '../SignalBadge';
+import { ago, durationText, usd } from '../../lib/format';
+import { stagesFor, stageTone, taskOutcome } from '../../lib/pipeline';
+import { safeHttp } from '../../lib/words';
+import { Markdown } from '../Markdown';
+import { PipelineBar, PipelineLegend } from '../PipelineBar';
 import { State } from '../State';
-import { TaskActions } from '../TaskActions';
+import { StatusLight } from '../StatusLight';
+import { SidePanel } from '../task/SidePanel';
+import { Timeline } from '../task/Timeline';
 import { useApi } from '../useApi';
 import { useNow } from '../useNow';
 import { useRoute } from '../useRoute';
@@ -25,11 +30,6 @@ const STEP: Record<Row['status'], [string, string]> = {
   missing: ['text-coral', 'Not mentioned by the reviewer'],
   unverified: ['text-amber', 'Claimed done, not verified'],
 };
-const STATE_TEXT: Record<string, string> = {
-  new: 'New', planning: 'Planning', plan_review: 'Plan review', approved: 'Approved', building: 'Building', reviewing: 'Reviewing',
-  fixing: 'Fixing', pr_open: 'PR open', done: 'Done', cancelled: 'Cancelled', stuck: 'Stuck',
-};
-
 function duration(startedAt: string, endedAt: string | null, now: number): string {
   const ms = (endedAt ? Date.parse(endedAt) : now) - Date.parse(startedAt);
   if (!Number.isFinite(ms) || ms < 0) return '—';
@@ -157,6 +157,94 @@ function ProofSection({ taskId, p }: { taskId: number; p: Proof }) {
   );
 }
 
+function PlanSection({ t }: { t: TaskDetail['task'] }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const check = () => {
+      if (window.location.hash === '#plan') setOpen(true);
+    };
+    check();
+    window.addEventListener('hashchange', check);
+    return () => window.removeEventListener('hashchange', check);
+  }, []);
+  if (!t.plan) return null;
+  const stale = t.planBodyHash && t.planBodyHash !== t.bodyHash;
+  return (
+    <section id="plan" aria-labelledby="plan-h" className={`${CARD} scroll-mt-20`}>
+      <h2 id="plan-h" className={H2}>
+        Plan
+      </h2>
+      {t.approvedBy && (
+        <p className="text-xs text-dim">
+          Plan approved by {t.approvedBy} on the {t.approvedVia ?? ''}
+          {t.approvedVia === 'linear' ? ' issue' : ''}.
+        </p>
+      )}
+      {stale && <p className="text-xs text-amber">The request changed after this plan was written. The factory writes a new plan before building.</p>}
+      {t.planFiles.length > 0 && (
+        <p className="text-xs text-dim">
+          Files it expects to touch: <span className="mono">{t.planFiles.join(', ')}</span>
+        </p>
+      )}
+      <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+        <summary className="cursor-pointer text-sm text-st-working underline-offset-2 hover:underline">{open ? 'Hide plan' : 'Show plan'}</summary>
+        <div className="mt-3 max-h-[40rem] overflow-y-auto rounded-md border border-line bg-bg p-4">
+          <Markdown text={t.plan} />
+        </div>
+      </details>
+    </section>
+  );
+}
+
+function Runs({ d, now }: { d: TaskDetail; now: number }) {
+  if (d.runs.length === 0) return null;
+  return (
+    <details className={CARD}>
+      <summary className={`${H2} cursor-pointer`}>
+        Agent runs <span className="mono text-xs font-normal text-dim">{d.runs.length}</span>
+      </summary>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full min-w-[560px] text-sm">
+          <thead className="text-left text-xs text-dim">
+            <tr>
+              <th scope="col" className="py-1 font-medium">Step</th>
+              <th scope="col" className="py-1 font-medium">Ran with</th>
+              <th scope="col" className="py-1 font-medium">Started</th>
+              <th scope="col" className="py-1 font-medium">Took</th>
+              <th scope="col" className="py-1 font-medium">Result</th>
+              <th scope="col" className="py-1 text-right font-medium">Cost</th>
+            </tr>
+          </thead>
+          <tbody>
+            {d.runs.map((r) => (
+              <tr key={r.id} className="border-t border-line align-top">
+                <td className="py-1.5">{ROLE[r.role] ?? r.role}</td>
+                <td className="py-1.5 text-xs text-dim">{r.runner}</td>
+                <td className="py-1.5 text-xs text-dim">{ago(r.startedAt, now)}</td>
+                <td className="mono py-1.5 text-xs">{duration(r.startedAt, r.endedAt, now)}</td>
+                <td className="py-1.5 text-xs">
+                  {!r.endedAt ? (
+                    <span className="text-st-working">Running</span>
+                  ) : r.ok ? (
+                    <span className="text-st-done">OK</span>
+                  ) : (
+                    <>
+                      <span className="text-st-stuck">Failed</span> <span className="text-dim">{r.summary.slice(0, 140)}</span>
+                    </>
+                  )}
+                </td>
+                <td className="mono py-1.5 text-right text-xs">{r.usage?.costUsd !== undefined ? usd(r.usage.costUsd) : <span className="text-dim">—</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
+const FINISHED = new Set(['done', 'cancelled']);
+
 export function TaskPage() {
   const route = useRoute();
   const id = route?.kind === 'task' ? route.task : null;
@@ -179,198 +267,104 @@ export function TaskPage() {
 
   const t = data.task;
   const p = encodeURIComponent(t.project);
-  const need = data.need;
   const linear = safeHttp(t.linearUrl);
   const prLink = safeHttp(t.prUrl);
-  const cost = data.runs.reduce((a, r) => a + (r.usage?.costUsd ?? 0), 0);
-  const stale = t.plan && t.planBodyHash && t.planBodyHash !== t.bodyHash;
+  const stages = stagesFor({ ...t, mergedBy: data.pr?.mergedBy, watch: data.watch, history: data.history });
+  const current = stages.find((s) => s.state === 'now' || s.state === 'needs' || s.state === 'stuck');
+  const tone = current ? stageTone(current.state) : t.state === 'done' ? 'done' : 'idle';
+  const finished = FINISHED.has(t.state);
+  const took = finished ? data.elapsedMs : now - Date.parse(t.createdAt);
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-5">
+    <div className="mx-auto flex max-w-6xl flex-col gap-5">
       <nav aria-label="Breadcrumb" className="text-xs text-dim">
+        <Link href={`/p/${p}/tasks`} className="hover:text-ink">
+          {t.project}
+        </Link>{' '}
+        /{' '}
         <Link href={`/p/${p}/tasks`} className="hover:text-ink">
           Tasks
         </Link>{' '}
-        / #{t.id}
+        / <span className="mono">#{t.id}</span>
       </nav>
-      <div>
+      <header className="flex flex-col gap-2">
         <h1 className="text-xl font-semibold">
-          <span className="font-mono text-dim">#{t.id}</span> {t.title}
+          <span className="mono text-dim">#{t.id}</span> {t.title}
         </h1>
-        <p className="text-sm text-dim">
-          <strong className="font-medium text-ink">{STATE_TEXT[t.state] ?? t.state}</strong> · {t.project}
-          {t.linearKey && (
-            <>
-              {' · '}
-              {linear ? (
-                <a href={linear} target="_blank" rel="noreferrer" className="underline underline-offset-2">
-                  {t.linearKey}
-                </a>
-              ) : (
-                t.linearKey
-              )}
-            </>
-          )}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-dim">
+          <StatusLight tone={tone} label={taskOutcome({ ...t, mergedBy: data.pr?.mergedBy })} pulse={tone === 'working'} className="font-medium text-ink" />
+          {t.linearKey &&
+            (linear ? (
+              <a href={linear} target="_blank" rel="noreferrer" className="mono underline underline-offset-2 hover:text-ink">
+                {t.linearKey}
+              </a>
+            ) : (
+              <span className="mono">{t.linearKey}</span>
+            ))}
           {t.prNumber && (
-            <>
-              {' · '}
-              <Link href={`/p/${p}/prs/${t.prNumber}`} className="underline underline-offset-2">
+            <span>
+              <Link href={`/p/${p}/prs/${t.prNumber}`} className="mono underline underline-offset-2 hover:text-ink">
                 PR #{t.prNumber}
               </Link>
               {prLink && (
                 <>
                   {' '}
-                  (
-                  <a href={prLink} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                  <a href={prLink} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-ink">
                     GitHub
                   </a>
-                  )
                 </>
               )}
-            </>
-          )}{' '}
-          · created {ago(t.createdAt, now)}
-        </p>
+            </span>
+          )}
+          <span>
+            {finished ? 'Took ' : 'Running for '}
+            <span className="mono text-ink">{durationText(took)}</span>
+          </span>
+          <span title={data.costUsd === undefined ? 'No priced agent runs' : 'Sum of the agent runs that reported a cost'}>
+            Cost <span className="mono text-ink">{usd(data.costUsd)}</span>
+          </span>
+          <span>
+            Created <time dateTime={t.createdAt} title={new Date(t.createdAt).toLocaleString()}>{ago(t.createdAt, now)}</time>
+          </span>
+        </div>
+      </header>
+
+      {t.state === 'stuck' && t.stuckReason && <p className="rounded-md border border-st-stuck/40 bg-st-stuck/10 px-3 py-2 text-sm">Stuck: {t.stuckReason}</p>}
+
+      <section aria-labelledby="pipe-h" className={`${CARD} gap-4`}>
+        <h2 id="pipe-h" className="sr-only">
+          Pipeline
+        </h2>
+        <PipelineBar stages={stages} size="full" />
+        <div className="border-t border-line pt-3">
+          <PipelineLegend />
+        </div>
+      </section>
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
+        <div className="lg:order-2">
+          <SidePanel d={data} />
+        </div>
+        <div className="flex min-w-0 flex-col gap-5 lg:order-1">
+          <section aria-labelledby="tl-h" className={CARD}>
+            <h2 id="tl-h" className={H2}>
+              Timeline
+            </h2>
+            <Timeline history={data.history} now={now} />
+          </section>
+          <PlanSection t={t} />
+          {!t.plan && (t.state === 'planning' || t.state === 'new') && <p className="text-sm text-dim">Writing the plan. This page updates on its own.</p>}
+          <section aria-labelledby="req-h" className={CARD}>
+            <h2 id="req-h" className={H2}>
+              Request
+            </h2>
+            <p className="whitespace-pre-wrap text-sm">{t.body.trim() || '(no description)'}</p>
+            {t.reviseNotes && t.state !== 'plan_review' && <p className="text-xs text-dim">Last change request: {t.reviseNotes}</p>}
+          </section>
+          {data.proof && <ProofSection taskId={t.id} p={data.proof} />}
+          <Runs d={data} now={now} />
+        </div>
       </div>
-
-      {t.state === 'stuck' && t.stuckReason && <p className="rounded-md border border-coral/40 bg-coral/10 px-3 py-2 text-sm">{t.stuckReason}</p>}
-
-      <section aria-labelledby="act-h" className={CARD}>
-        <h2 id="act-h" className={H2}>
-          What you can do
-        </h2>
-        {t.state === 'plan_review' && (
-          <p className="text-sm">
-            {need === null ? (
-              'Anyone may approve: no approval rule in the policy matches these files.'
-            ) : Array.isArray(need) ? (
-              `Needs approval from: ${need.join(', ')}.`
-            ) : (
-              <span className="text-coral">Could not read the policy, so nobody can approve yet: {need.error.replace(/:\s*\{.*$/s, '').slice(0, 200)}</span>
-            )}
-          </p>
-        )}
-        <TaskActions detail={data} />
-      </section>
-
-      <section aria-labelledby="req-h" className={CARD}>
-        <h2 id="req-h" className={H2}>
-          Request
-        </h2>
-        <p className="whitespace-pre-wrap text-sm">{t.body.trim() || '(no description)'}</p>
-        {t.reviseNotes && t.state !== 'plan_review' && <p className="text-xs text-dim">Last change request: {t.reviseNotes}</p>}
-      </section>
-
-      {t.plan ? (
-        <section aria-labelledby="plan-h" className={CARD}>
-          <h2 id="plan-h" className={H2}>
-            Plan
-          </h2>
-          {t.approvedBy && (
-            <p className="text-xs text-dim">
-              Plan approved by {t.approvedBy} on the {t.approvedVia ?? ''}
-              {t.approvedVia === 'linear' ? ' issue' : ''}.
-            </p>
-          )}
-          {stale && <p className="text-xs text-amber">The request changed after this plan was written. The factory writes a new plan before building.</p>}
-          <pre className="max-h-[32rem] overflow-auto whitespace-pre-wrap rounded-md border border-line bg-bg p-3 font-mono text-xs">{t.plan}</pre>
-          {t.planFiles.length > 0 && (
-            <p className="text-xs text-dim">
-              Files it expects to touch: <span className="font-mono">{t.planFiles.join(', ')}</span>
-            </p>
-          )}
-        </section>
-      ) : (
-        (t.state === 'planning' || t.state === 'new') && <p className="text-sm text-dim">Writing the plan. This page updates on its own.</p>
-      )}
-
-      {data.decision ? (
-        <p className="flex flex-wrap items-center gap-2 text-sm">
-          The gate says <SignalBadge signal={verdictSignal(data.decision.verdict)} label={VERDICT_LABELS[data.decision.verdict as keyof typeof VERDICT_LABELS] ?? data.decision.verdict} /> for this PR.
-          <Link href={`/p/${p}/prs/${data.decision.prNumber}`} className="text-teal underline underline-offset-2">
-            See why
-          </Link>
-        </p>
-      ) : (
-        t.prNumber && <p className="text-sm text-dim">The gate has not judged this PR yet.</p>
-      )}
-
-      {data.proof && <ProofSection taskId={t.id} p={data.proof} />}
-
-      {t.findings.length > 0 && (
-        <section aria-labelledby="fi-h" className={CARD}>
-          <h2 id="fi-h" className={H2}>
-            Review findings <span className="text-xs font-normal text-dim">after {plural(t.fixRounds, 'fix round')}</span>
-          </h2>
-          <ul className="flex flex-col gap-1 text-sm">
-            {t.findings.map((f, i) => (
-              <li key={i}>
-                <strong className={f.severity === 'blocking' ? 'text-coral' : 'text-amber'}>{f.severity}</strong>
-                {f.file && <code className="ml-1 font-mono text-xs">{f.file}</code>} {f.message.split('\n')[0]}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {data.runs.length > 0 && (
-        <section aria-labelledby="runs-h" className={CARD}>
-          <h2 id="runs-h" className={H2}>
-            Agent runs
-          </h2>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] text-sm">
-              <thead className="text-left text-xs text-dim">
-                <tr>
-                  <th scope="col" className="py-1 font-medium">Step</th>
-                  <th scope="col" className="py-1 font-medium">Ran with</th>
-                  <th scope="col" className="py-1 font-medium">Started</th>
-                  <th scope="col" className="py-1 font-medium">Took</th>
-                  <th scope="col" className="py-1 font-medium">Result</th>
-                  <th scope="col" className="py-1 text-right font-medium">Cost</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.runs.map((r) => (
-                  <tr key={r.id} className="border-t border-line align-top">
-                    <td className="py-1.5">{ROLE[r.role] ?? r.role}</td>
-                    <td className="py-1.5 text-xs text-dim">{r.runner}</td>
-                    <td className="py-1.5 text-xs text-dim">{ago(r.startedAt, now)}</td>
-                    <td className="py-1.5 font-mono text-xs">{duration(r.startedAt, r.endedAt, now)}</td>
-                    <td className="py-1.5 text-xs">
-                      {!r.endedAt ? (
-                        <span className="text-teal">Running</span>
-                      ) : r.ok ? (
-                        <span className="text-green">OK</span>
-                      ) : (
-                        <>
-                          <span className="text-coral">Failed</span> <span className="text-dim">{r.summary.slice(0, 140)}</span>
-                        </>
-                      )}
-                    </td>
-                    <td className="py-1.5 text-right font-mono text-xs">{r.usage?.costUsd !== undefined ? usd(r.usage.costUsd) : <span className="text-dim">n/a</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {cost > 0 && <p className="text-xs text-dim">Reported cost so far: {usd(cost)}. Subscription runs may not report cost.</p>}
-        </section>
-      )}
-
-      {data.events.length > 0 && (
-        <details className={CARD}>
-          <summary className={`${H2} cursor-pointer`}>History ({data.events.length})</summary>
-          <ul className="mt-2 flex flex-col gap-1 text-sm">
-            {data.events.map((e) => (
-              <li key={e.seq} className="flex gap-3">
-                <span className="w-20 shrink-0 text-xs text-dim">{ago(e.ts, now)}</span>
-                <span>{e.text}</span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
     </div>
   );
 }

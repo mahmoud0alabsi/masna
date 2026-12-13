@@ -72,6 +72,12 @@ describe('task history', () => {
     const [s] = buildHistory(task(), [], [run({ transcriptPath: '/f/t.jsonl' })], null);
     assert.deepEqual(s, { at: at(12), stage: 'build', kind: 'done', actor: 'Claude Code', text: 'Build agent finished in 2m', links: [], logPath: '/f/t.jsonl' });
     assert.equal(buildHistory(task(), [], [run({ runner: 'codex' })], null)[0].actor, 'Codex');
+    assert.equal(buildHistory(task(), [], [run({ runner: 'claude-code' })], null)[0].actor, 'Claude Code');
+    const tests = buildHistory(task(), [], [run({ role: 'test', runner: 'docker' })], null)[0];
+    assert.deepEqual([tests.stage, tests.actor, tests.text], ['build', 'Factory', 'Tests passed in 2m']);
+    assert.equal(buildHistory(task(), [], [run({ role: 'test', runner: 'docker', ok: false })], null)[0].text, 'Tests failed after 2m');
+    const install = buildHistory(task(), [], [run({ role: 'install', runner: 'docker' })], null)[0];
+    assert.deepEqual([install.actor, install.text], ['Factory', 'Dependencies installed in 2m']);
     assert.equal(buildHistory(task(), [], [run({ role: 'review' })], null)[0].actor, 'Reviewer');
     assert.equal(buildHistory(task(), [], [run({ ok: false, exitCode: 1 })], null)[0].text, 'Build agent failed after 2m');
     const live = buildHistory(task({ state: 'done' }), [], [run({ endedAt: null })], null)[0];

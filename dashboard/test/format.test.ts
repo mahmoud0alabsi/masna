@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ago, elapsed, signalLabel, usd, sourceLabel, spendText } from '../lib/format.ts';
+import { ago, durationText, elapsed, signalLabel, usd, sourceLabel, spendText } from '../lib/format.ts';
 
 const at = (ms: number) => new Date(ms).toISOString();
 
 describe('formatting', () => {
+  it('durationText says how long a task took', () => {
+    assert.equal(durationText(42_000), '42s');
+    assert.equal(durationText(5 * 60_000 + 9_000), '5m');
+    assert.equal(durationText(3 * 3600_000 + 7 * 60_000), '3h 7m');
+    assert.equal(durationText(2 * 86_400_000 + 5 * 3600_000), '2d 5h');
+    assert.equal(durationText(-5), '—');
+    assert.equal(durationText(Number.NaN), '—');
+  });
   it('elapsed', () => {
     assert.equal(elapsed(at(0), 45_000), '45s');
     assert.equal(elapsed(at(0), 192_000), '3m 12s');

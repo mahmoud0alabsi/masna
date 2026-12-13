@@ -13,7 +13,7 @@ const STAGE_OF_STATE: Record<TaskState, StageId> = {
 };
 const STAGE_OF_ROLE: Record<AgentRole, StageId> = { plan: 'plan', build: 'build', review: 'review', fix: 'review', test: 'build', install: 'build' };
 const ROLE_WORD: Record<AgentRole, string> = { plan: 'Plan', build: 'Build', review: 'Review', fix: 'Fix', test: 'Test', install: 'Install' };
-const RUNNERS: Record<string, string> = { claude: 'Claude Code', codex: 'Codex' };
+const RUNNERS: Record<string, string> = { claude: 'Claude Code', 'claude-code': 'Claude Code', codex: 'Codex' };
 
 const stageOf = (s: unknown, fallback: StageId): StageId => (typeof s === 'string' && s in STAGE_OF_STATE ? STAGE_OF_STATE[s as TaskState] : fallback);
 const safeHttp = (u: string | null) => (u && /^https?:\/\//i.test(u) ? u : null);
@@ -88,20 +88,22 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
   }
 }
 
+/** What a run's step says: [running, finished, failed]; the factory's own test and install runs read as results. */
+function runWords(role: AgentRole, t: string): [string, string, string] {
+  if (role === 'test') return ['Tests running', `Tests passed in ${t}`, `Tests failed after ${t}`];
+  if (role === 'install') return ['Installing dependencies', `Dependencies installed in ${t}`, `Installing dependencies failed after ${t}`];
+  const word = `${ROLE_WORD[role] ?? role} agent`;
+  return [`${word} running`, `${word} finished in ${t}`, `${word} failed after ${t}`];
+}
+
 function fromRun(r: AgentRun): HistoryStep {
-  const actor = r.role === 'review' ? 'Reviewer' : (RUNNERS[r.runner] ?? r.runner);
-  const word = `${ROLE_WORD[r.role] ?? r.role} agent`;
+  const own = r.role === 'test' || r.role === 'install';
+  const actor = r.role === 'review' ? 'Reviewer' : own ? 'Factory' : (RUNNERS[r.runner] ?? r.runner);
+  const stage = STAGE_OF_ROLE[r.role] ?? 'build';
   const log = r.transcriptPath ? { logPath: r.transcriptPath } : {};
-  if (!r.endedAt) return { at: r.startedAt, stage: STAGE_OF_ROLE[r.role] ?? 'build', kind: 'now', actor, text: `${word} running`, links: [], ...log };
-  return {
-    at: r.endedAt,
-    stage: STAGE_OF_ROLE[r.role] ?? 'build',
-    kind: r.ok ? 'done' : 'info',
-    actor,
-    text: r.ok ? `${word} finished in ${took(r.startedAt, r.endedAt)}` : `${word} failed after ${took(r.startedAt, r.endedAt)}`,
-    links: [],
-    ...log,
-  };
+  const [running, finished, failed] = runWords(r.role, r.endedAt ? took(r.startedAt, r.endedAt) : '');
+  if (!r.endedAt) return { at: r.startedAt, stage, kind: 'now', actor, text: running, links: [], ...log };
+  return { at: r.endedAt, stage, kind: r.ok ? 'done' : 'info', actor, text: r.ok ? finished : failed, links: [], ...log };
 }
 
 /** What the task is waiting on right now, as a step on top of the timeline. */
