@@ -38,7 +38,7 @@ class FakeRunner implements AgentRunner {
 async function setup(
   opts: {
     dockerUp?: boolean; testsPass?: boolean[]; noChanges?: boolean; linear?: boolean; policyError?: string;
-    diffFiles?: string[]; unprotected?: boolean; prState?: 'open' | 'merged' | 'closed'; remote?: { sha: string; ancestor: boolean };
+    diffFiles?: string[]; unprotected?: boolean; allowUnprotected?: boolean; prState?: 'open' | 'merged' | 'closed'; remote?: { sha: string; ancestor: boolean };
     screenshots?: boolean; shotsTimeout?: boolean; treeOf?: string; changedByTests?: string[]; publishFailures?: number;
   } = {},
 ) {
@@ -48,6 +48,7 @@ async function setup(
   const p = project('web', {
     pipeline: true,
     pushTokenEnv: 'WEB_PUSH',
+    ...(opts.allowUnprotected ? { allowUnprotectedBranch: true } : {}),
     ...(opts.linear ? { linear: { apiKeyEnv: 'L', team: 'ENG', label: 'factory', states: { ...DEFAULT_LINEAR_STATES } } } : {}),
   });
   const cfg: FactoryConfig = { home, deployment: 'individual', projects: [p] };
@@ -393,6 +394,18 @@ describe('review fixes', () => {
     assert.equal(cur.state, 'stuck');
     assert.match(cur.stuckReason!, /not protected/);
     assert.equal(s.pushes.length, 0);
+  });
+
+  it('pushes and opens the PR while the testing allowance is on, and records that it did', async () => {
+    const s = await setup({ unprotected: true, allowUnprotected: true });
+    const t = await toPlanReview(s);
+    await s.pipe.approve(t.id, { email: 'd@x' });
+    await s.runUntilIdle(t.id);
+    const cur = (await s.store.get(t.id))!;
+    assert.equal(cur.state, 'pr_open', cur.stuckReason ?? '');
+    assert.equal(s.pushes.length, 1);
+    const ev = (await s.ledger.events({ project: 'web' })).find((e) => e.type === 'task.unprotected_push');
+    assert.ok(ev, 'the push to an unprotected repo is on the ledger');
   });
 });
 

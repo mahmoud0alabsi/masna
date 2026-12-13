@@ -204,6 +204,10 @@ new → planning → plan_review ⇢ a person approves → building → reviewin
   rounds. After that the task opens a draft PR and stops as **Stuck**; Retry grants two more rounds.
 - **Branches:** the factory only pushes `factory/*` branches and never merges. `factory doctor`
   refuses to call a project ready until its default branch is protected.
+- **Testing on a repo that cannot be protected** (a private repo on a free GitHub plan):
+  `factory project set <id> --allow-unprotected-branch on` lets the pipeline push anyway. Doctor
+  shows a warning while it is on, and every such push is recorded on the ledger
+  (`task.unprotected_push`). Switch it back with `--allow-unprotected-branch off`.
 - **Individual deployments only for now.** A team deployment refuses `pipeline: on` until the team
   dashboard can tell who is signed in.
 

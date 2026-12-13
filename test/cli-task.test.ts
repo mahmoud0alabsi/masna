@@ -38,6 +38,14 @@ describe('factory project set: pipeline flags', () => {
     assert.equal(applyPipelineFlags(on, { pipeline: 'off' }).pipeline, false);
   });
 
+  it('switches the unprotected-branch allowance on and off', () => {
+    const on = applyPipelineFlags(project('web'), { 'allow-unprotected-branch': 'on' });
+    assert.equal(on.allowUnprotectedBranch, true);
+    const off = applyPipelineFlags(on, { 'allow-unprotected-branch': 'off' });
+    assert.equal(off.allowUnprotectedBranch, undefined);
+    assert.throws(() => applyPipelineFlags(project('web'), { 'allow-unprotected-branch': 'yes' }), /on or off/);
+  });
+
   it('refuses a Linear team without a key env, and odd values', () => {
     assert.throws(() => applyPipelineFlags(project('web'), { 'linear-team': 'ENG' }), /--linear-key-env/);
     assert.throws(() => applyPipelineFlags(project('web'), { pipeline: 'maybe' }), /on or off/);
@@ -79,6 +87,13 @@ describe('factory doctor', () => {
     assert.match(bad, /not protected/);
     assert.match(bad, /FACTORY_USER/);
     assert.ok(!r.map((c) => c.line).join('\n').includes('secret-value'));
+  });
+
+  it('an unprotected branch passes while the testing allowance is on, and says so', async () => {
+    const allowed: FactoryConfig = { ...cfg, projects: [{ ...cfg.projects[0], allowUnprotectedBranch: true }] };
+    const r = await pipelineDoctor(allowed, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', FACTORY_USER: 'me@x' }, probe({ protectedBranch: false }));
+    assert.deepEqual(r.filter((c) => !c.ok), []);
+    assert.ok(r.some((c) => /not protected/.test(c.line) && /testing/.test(c.line) && /--allow-unprotected-branch off/.test(c.line)));
   });
 
   it('lists Linear statuses the team is missing', async () => {

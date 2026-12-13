@@ -485,7 +485,12 @@ export class Pipeline {
     const writer = this.d.writerFor(p, token);
     // The push token could push anywhere it is allowed to; a protected default branch is what stops that.
     if (!(await writer.branchProtected(defaultBranch))) {
-      throw new StuckError(`the default branch ${defaultBranch} of ${p.repo} is not protected. Protect it (require a pull request), then press Retry.`);
+      if (!p.allowUnprotectedBranch) {
+        throw new StuckError(`the default branch ${defaultBranch} of ${p.repo} is not protected. Protect it (require a pull request), then press Retry.`);
+      }
+      // Testing allowance: go on, but keep a record that this push had no branch protection behind it.
+      this.d.log(`[${p.id}] task ${task.id}: ${defaultBranch} is not protected; pushing anyway (allow-unprotected-branch is on)`);
+      await this.d.store.ledger.recordEvent(p.id, 'task.unprotected_push', { taskId: task.id, defaultBranch });
     }
     const { repo } = this.dirs(p, task);
     const branch = task.branch ?? branchName(task);

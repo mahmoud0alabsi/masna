@@ -143,6 +143,11 @@ export interface ProjectConfig {
   mode: GateMode;
   /** Phase 2: let the factory plan, build and open PRs for tasks. Off by default. */
   pipeline?: boolean;
+  /**
+   * Testing only: let the pipeline push and open PRs while the default branch is not protected
+   * (e.g. a private repo on a free GitHub plan). Off unless set; every such push is on the ledger.
+   */
+  allowUnprotectedBranch?: boolean;
   /** Env var holding a token allowed to push factory/* branches and open PRs. Required with pipeline. */
   pushTokenEnv?: string;
   agent?: Partial<AgentSettings>;

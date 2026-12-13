@@ -150,6 +150,7 @@ async function main(): Promise<void> {
       body: { type: 'string', default: '' },
       pipeline: { type: 'string' },
       'push-token-env': { type: 'string' },
+      'allow-unprotected-branch': { type: 'string' },
       'linear-team': { type: 'string' },
       'linear-key-env': { type: 'string' },
       'linear-label': { type: 'string' },

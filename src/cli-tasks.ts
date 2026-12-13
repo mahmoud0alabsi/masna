@@ -66,6 +66,7 @@ export function parseTaskCommand(sub: string | undefined, rest: string[], body =
 export interface PipelineFlags {
   pipeline?: string;
   'push-token-env'?: string;
+  'allow-unprotected-branch'?: string;
   'linear-team'?: string;
   'linear-key-env'?: string;
   'linear-label'?: string;
@@ -84,6 +85,12 @@ export function applyPipelineFlags(p: ProjectConfig, f: PipelineFlags): ProjectC
     out.pipeline = f.pipeline === 'on';
   }
   if (f['push-token-env']) out.pushTokenEnv = f['push-token-env'];
+  if (f['allow-unprotected-branch'] !== undefined) {
+    const v = f['allow-unprotected-branch'];
+    if (v !== 'on' && v !== 'off') throw new Error('--allow-unprotected-branch must be on or off');
+    if (v === 'on') out.allowUnprotectedBranch = true;
+    else delete out.allowUnprotectedBranch;
+  }
   if (f['linear-team'] || f['linear-key-env'] || f['linear-label']) {
     const prev = p.linear;
     const apiKeyEnv = f['linear-key-env'] ?? prev?.apiKeyEnv;
@@ -165,7 +172,10 @@ export async function pipelineDoctor(
     if (push) {
       const prot = await safe(() => probe.branchProtected(p, push));
       if (prot instanceof Error) add(p.id, false, `Could not check branch protection on ${p.repo}: ${prot.message.slice(0, 160)}`);
-      else add(p.id, prot, prot ? `The default branch of ${p.repo} is protected.` : `The default branch of ${p.repo} is not protected. Protect it (require a PR) before turning the pipeline on: the push token could otherwise push there.`);
+      else if (prot) add(p.id, true, `The default branch of ${p.repo} is protected.`);
+      else if (p.allowUnprotectedBranch) {
+        add(p.id, true, `WARNING: the default branch of ${p.repo} is not protected, allowed for testing only. The push token could push there. Protect it, then run factory project set ${p.id} --allow-unprotected-branch off.`);
+      } else add(p.id, false, `The default branch of ${p.repo} is not protected. Protect it (require a PR) before turning the pipeline on: the push token could otherwise push there. For a test repo that cannot be protected: factory project set ${p.id} --allow-unprotected-branch on.`);
     }
     if (p.linear) {
       const key = env[p.linear.apiKeyEnv];
