@@ -20,9 +20,13 @@ export function whoMayApprove(need: string[] | null | { error: string }): string
   return `Could not read the policy, so nobody can approve yet: ${need.error.replace(/:\s*\{.*$/s, '').slice(0, 200)}`;
 }
 
-/** The plan starts open when a person has to read it to approve. */
-export function planStartsOpen(state: Task['state']): boolean {
-  return state === 'plan_review';
+/** The task page's tabs, in order. */
+export const TASK_TABS = ['timeline', 'plan', 'request', 'proof', 'runs'] as const;
+export type TaskTab = (typeof TASK_TABS)[number];
+
+/** The tab a task opens on: the plan when a person has to read it to approve, else the timeline. */
+export function defaultTaskTab(state: Task['state']): TaskTab {
+  return state === 'plan_review' ? 'plan' : 'timeline';
 }
 
 export const ACTION_LABELS: Record<TaskAction, string> = { approve: 'Approve plan', revise: 'Ask for changes', retry: 'Retry', cancel: 'Cancel task' };

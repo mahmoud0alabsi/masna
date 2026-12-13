@@ -1,12 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import type { TaskDetail } from '@api/types.ts';
 import { ago, durationText, usd } from '../../lib/format';
 import { stagesFor, stageTone, taskOutcome } from '../../lib/pipeline';
 import { safeHttp } from '../../lib/words';
-import { planStartsOpen } from '../../lib/tasks';
+import { defaultTaskTab, TASK_TABS, type TaskTab } from '../../lib/tasks';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
+import { useQueryParam } from '../useQuery';
 import { Markdown } from '../Markdown';
 import { PipelineBar, PipelineLegend } from '../PipelineBar';
 import { State } from '../State';
@@ -159,16 +161,10 @@ function ProofSection({ taskId, p }: { taskId: number; p: Proof }) {
 }
 
 function PlanSection({ t }: { t: TaskDetail['task'] }) {
-  const [open, setOpen] = useState(planStartsOpen(t.state));
-  useEffect(() => {
-    const check = () => {
-      if (window.location.hash === '#plan') setOpen(true);
-    };
-    check();
-    window.addEventListener('hashchange', check);
-    return () => window.removeEventListener('hashchange', check);
-  }, []);
-  if (!t.plan) return null;
+  if (!t.plan)
+    return (
+      <p className="text-sm text-dim">{t.state === 'planning' || t.state === 'new' ? 'Writing the plan. This page updates on its own.' : 'This task has no plan.'}</p>
+    );
   const stale = t.planBodyHash && t.planBodyHash !== t.bodyHash;
   return (
     <section id="plan" aria-labelledby="plan-h" className={`${CARD} scroll-mt-20`}>
@@ -187,23 +183,19 @@ function PlanSection({ t }: { t: TaskDetail['task'] }) {
           Files it expects to touch: <span className="mono">{t.planFiles.join(', ')}</span>
         </p>
       )}
-      <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-        <summary className="cursor-pointer text-sm text-st-working underline-offset-2 hover:underline">{open ? 'Hide plan' : 'Show plan'}</summary>
-        <div className="mt-3 max-h-[40rem] overflow-y-auto rounded-md border border-line bg-bg p-4">
-          <Markdown text={t.plan} />
-        </div>
-      </details>
+      <div className="mt-1 border-t border-line pt-3">
+        <Markdown text={t.plan} />
+      </div>
     </section>
   );
 }
 
 function Runs({ d, now }: { d: TaskDetail; now: number }) {
-  if (d.runs.length === 0) return null;
   return (
-    <details className={CARD}>
-      <summary className={`${H2} cursor-pointer`}>
+    <section aria-labelledby="runs-h" className={CARD}>
+      <h2 id="runs-h" className={H2}>
         Agent runs <span className="mono text-xs font-normal text-dim">{d.runs.length}</span>
-      </summary>
+      </h2>
       <div className="mt-2 overflow-x-auto">
         <table className="w-full min-w-[560px] text-sm">
           <thead className="text-left text-xs text-dim">
@@ -240,17 +232,28 @@ function Runs({ d, now }: { d: TaskDetail; now: number }) {
           </tbody>
         </table>
       </div>
-    </details>
+    </section>
   );
 }
 
 const FINISHED = new Set(['done', 'cancelled']);
+const TAB_LABEL: Record<TaskTab, string> = { timeline: 'Timeline', plan: 'Plan', request: 'Request', proof: 'Proof of work', runs: 'Agent runs' };
 
 export function TaskPage() {
   const route = useRoute();
   const id = route?.kind === 'task' ? route.task : null;
   const now = useNow(5_000);
   const { data, error } = useApi<TaskDetail>(id ? `/api/tasks/${id}` : null, { task: id ?? undefined, runs: true });
+  const [tab, setTab] = useQueryParam('tab', '');
+  useEffect(() => {
+    // The timeline's "Show plan" link points at #plan: open the Plan tab.
+    const check = () => {
+      if (window.location.hash === '#plan') setTab('plan');
+    };
+    check();
+    window.addEventListener('hashchange', check);
+    return () => window.removeEventListener('hashchange', check);
+  }, [setTab]);
 
   if (!route) return <State kind="loading" />;
   if (error && !data) {
@@ -275,6 +278,8 @@ export function TaskPage() {
   const tone = current ? stageTone(current.state) : t.state === 'done' ? 'done' : 'idle';
   const finished = FINISHED.has(t.state);
   const took = finished ? data.elapsedMs : now - Date.parse(t.createdAt);
+  const tabs = TASK_TABS.filter((k) => (k === 'proof' ? Boolean(data.proof) : k === 'runs' ? data.runs.length > 0 : true));
+  const activeTab: TaskTab = (tabs as readonly string[]).includes(tab) ? (tab as TaskTab) : defaultTaskTab(t.state);
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-5">
@@ -346,25 +351,44 @@ export function TaskPage() {
         <div className="lg:order-2">
           <SidePanel d={data} />
         </div>
-        <div className="flex min-w-0 flex-col gap-5 lg:order-1">
-          <section aria-labelledby="tl-h" className={CARD}>
-            <h2 id="tl-h" className={H2}>
-              Timeline
-            </h2>
-            <Timeline history={data.history} now={now} />
-          </section>
-          <PlanSection t={t} />
-          {!t.plan && (t.state === 'planning' || t.state === 'new') && <p className="text-sm text-dim">Writing the plan. This page updates on its own.</p>}
-          <section aria-labelledby="req-h" className={CARD}>
-            <h2 id="req-h" className={H2}>
-              Request
-            </h2>
-            <p className="whitespace-pre-wrap text-sm">{t.body.trim() || '(no description)'}</p>
-            {t.reviseNotes && t.state !== 'plan_review' && <p className="text-xs text-dim">Last change request: {t.reviseNotes}</p>}
-          </section>
-          {data.proof && <ProofSection taskId={t.id} p={data.proof} />}
-          <Runs d={data} now={now} />
-        </div>
+        <Tabs value={activeTab} onValueChange={(v) => setTab(v)} className="min-w-0 lg:order-1">
+          <TabsList aria-label="Task sections">
+            {tabs.map((k) => (
+              <TabsTrigger key={k} value={k}>
+                {TAB_LABEL[k]}
+                {k === 'timeline' && <span className="mono text-xs text-dim">{data.history.length}</span>}
+                {k === 'runs' && <span className="mono text-xs text-dim">{data.runs.length}</span>}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <TabsContent value="timeline">
+            <section aria-label="Timeline" className={CARD}>
+              <Timeline history={data.history} now={now} />
+            </section>
+          </TabsContent>
+          <TabsContent value="plan">
+            <PlanSection t={t} />
+          </TabsContent>
+          <TabsContent value="request">
+            <section aria-labelledby="req-h" className={CARD}>
+              <h2 id="req-h" className={H2}>
+                Request
+              </h2>
+              <p className="whitespace-pre-wrap text-sm">{t.body.trim() || '(no description)'}</p>
+              {t.reviseNotes && t.state !== 'plan_review' && <p className="text-xs text-dim">Last change request: {t.reviseNotes}</p>}
+            </section>
+          </TabsContent>
+          {data.proof && (
+            <TabsContent value="proof">
+              <ProofSection taskId={t.id} p={data.proof} />
+            </TabsContent>
+          )}
+          {data.runs.length > 0 && (
+            <TabsContent value="runs">
+              <Runs d={data} now={now} />
+            </TabsContent>
+          )}
+        </Tabs>
       </div>
     </div>
   );
