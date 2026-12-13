@@ -44,7 +44,10 @@ const NOW_TEXT: Record<NowKind, (id: number) => string> = {
 
 export function nowText(p: ProjectSummary, _nowMs: number): string {
   const [first, ...rest] = p.now;
-  if (!first) return 'Idle';
+  if (!first) {
+    const n = p.signals.running;
+    return n ? `Running ${n} gate job${n === 1 ? '' : 's'}` : 'Idle';
+  }
   return NOW_TEXT[first.kind](first.taskId) + (rest.length ? ` · +${rest.length} more` : '');
 }
 

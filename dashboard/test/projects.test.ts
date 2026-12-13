@@ -41,6 +41,8 @@ describe('project status', () => {
   });
   it('says what a project is doing now', () => {
     assert.equal(nowText(mk({}), NOW), 'Idle');
+    assert.equal(nowText(mk({ signals: sig({ running: 2 }) }), NOW), 'Running 2 gate jobs');
+    assert.equal(nowText(mk({ signals: sig({ running: 1 }) }), NOW), 'Running 1 gate job');
     assert.equal(nowText(mk({ now: [task('building', 12)] }), NOW), 'Building task #12');
     assert.equal(nowText(mk({ now: [task('awaiting_approval', 4), task('building', 5), task('planning', 6)] }), NOW), 'Waiting for your approval on task #4 · +2 more');
   });

@@ -1,69 +1,39 @@
 'use client';
 
+import { LayoutGrid, Rows3 } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
-import type { LedgerView, ProjectSummary, SpendView } from '@api/types.ts';
+import { useEffect, useState } from 'react';
+import type { LedgerView, SpendView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
 import { usd } from '../../lib/format';
+import { liveText, sortProjects } from '../../lib/projects';
+import { readView, VIEW_KEY } from '../../lib/viewPref';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { useLive, useSession } from '../LiveProvider';
-import { SignalBadge } from '../SignalBadge';
+import { ProjectCards } from '../home/ProjectCards';
+import { ProjectList } from '../home/ProjectList';
+import { pHref } from '../home/shared';
 import { State } from '../State';
+import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group';
 import { useApi } from '../useApi';
+import { useNow } from '../useNow';
 
-export const pHref = (id: string, rest = '') => `/p/${encodeURIComponent(id)}${rest}`;
+export { pHref } from '../home/shared';
 
-function ProjectCard({ p }: { p: ProjectSummary }) {
-  const calm = !p.signals.running && !p.signals.needsYou && !p.signals.brokeMain;
-  const edge = p.signals.brokeMain ? 'border-l-coral' : p.signals.needsYou ? 'border-l-amber' : p.signals.running ? 'border-l-teal' : 'border-l-line';
+type View = 'list' | 'cards';
+
+function ViewSwitch({ view, onChange }: { view: View; onChange(v: View): void }) {
   return (
-    <Link
-      href={pHref(p.id)}
-      className={`group flex flex-col gap-3 rounded-lg border border-line border-l-[3px] ${edge} bg-panel p-4 transition-colors hover:bg-raise`}
-    >
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="font-mono text-base font-semibold">{p.id}</span>
-        <span className="truncate text-xs text-dim">{p.repo}</span>
-      </div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        {p.signals.brokeMain > 0 && <SignalBadge signal="broke_main" label={`${p.signals.brokeMain} broke main`} />}
-        {p.signals.needsYou > 0 && <SignalBadge signal="needs_person" label={`${p.signals.needsYou} need${p.signals.needsYou === 1 ? 's' : ''} you`} />}
-        {p.signals.running > 0 && <SignalBadge signal="running" label={`${p.signals.running} running`} />}
-        {calm && <span className="text-xs text-dim">Nothing in motion</span>}
-      </div>
-      <div className="flex flex-wrap items-center gap-2 text-xs text-dim">
-        <span>{p.mode === 'enforce' ? 'Enforcing' : 'Observing'}</span>
-        <span aria-hidden>·</span>
-        <span>{p.tiersOn.length ? `Auto-merge: ${p.tiersOn.join(', ')}` : 'No auto-merge'}</span>
-        {p.pipeline && (
-          <>
-            <span aria-hidden>·</span>
-            <span>Builds tasks</span>
-          </>
-        )}
-        {p.killed && p.mode === 'enforce' && (
-          <span className="ml-auto rounded-full border border-coral/50 px-2 py-0.5 font-medium text-coral">
-            {p.killScope === 'global' ? 'Stopped (all projects)' : p.killScope === 'env' ? 'Stopped by env' : 'Kill switch on'}
-          </span>
-        )}
-      </div>
-    </Link>
-  );
-}
-
-function Stat({ label, value, href, tone }: { label: string; value: string; href?: string; tone?: string }) {
-  const body = (
-    <>
-      <span className={`font-mono text-xl ${tone ?? ''}`}>{value}</span>
-      <span className="text-xs text-dim">{label}</span>
-    </>
-  );
-  return href ? (
-    <Link href={href} className="flex flex-col rounded-md px-1 hover:bg-raise">
-      {body}
-    </Link>
-  ) : (
-    <div className="flex flex-col px-1">{body}</div>
+    <ToggleGroup type="single" value={view} onValueChange={(v) => v && onChange(v as View)} aria-label="Show projects as" className="rounded-md border border-line p-0.5">
+      <ToggleGroupItem value="list" aria-label="List" className="h-7 gap-1.5 rounded px-2 text-xs text-dim hover:bg-transparent hover:text-ink data-[state=on]:bg-raise data-[state=on]:text-ink">
+        <Rows3 aria-hidden className="size-3.5" />
+        List
+      </ToggleGroupItem>
+      <ToggleGroupItem value="cards" aria-label="Cards" className="h-7 gap-1.5 rounded px-2 text-xs text-dim hover:bg-transparent hover:text-ink data-[state=on]:bg-raise data-[state=on]:text-ink">
+        <LayoutGrid aria-hidden className="size-3.5" />
+        Cards
+      </ToggleGroupItem>
+    </ToggleGroup>
   );
 }
 
@@ -75,6 +45,23 @@ export function Home() {
   const [confirm, setConfirm] = useState<null | boolean>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ where: 'kill' | 'poll'; text: string; ok: boolean } | null>(null);
+  const [view, setView] = useState<View>('list');
+  const nowMs = useNow(15_000);
+  useEffect(() => {
+    try {
+      setView(readView(localStorage.getItem(VIEW_KEY)));
+    } catch {
+      /* storage blocked: stay on the list */
+    }
+  }, []);
+  const pickView = (v: View) => {
+    setView(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      /* storage blocked: the choice lasts for this visit */
+    }
+  };
 
   const globalOn = Boolean(projects?.some((p) => p.killScope === 'global'));
   const envOn = Boolean(projects?.some((p) => p.killScope === 'env'));
@@ -94,74 +81,82 @@ export function Home() {
 
   const jc = ledger.data?.jobCounts ?? {};
   const s = spend.data?.summary;
+  const sorted = sortProjects(projects);
+  const latest = projects.map((p) => p.lastPollAt).filter((x): x is string => Boolean(x)).sort().pop();
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6">
-      <section aria-label="Factory" className="flex flex-wrap items-end justify-between gap-4 rounded-lg border border-line bg-panel px-4 py-3">
-        <div className="flex flex-wrap gap-6">
-          <Stat label={`spent in ${s?.month ?? 'this month'}`} value={spend.error ? '—' : s ? usd(s.total.usd) : '…'} />
-          <Stat label="jobs queued" value={String(jc.queued ?? 0)} href="/ledger" />
-          <Stat label="jobs running" value={String(jc.running ?? 0)} href="/ledger" tone={jc.running ? 'text-teal' : ''} />
-          <Stat label="jobs failed" value={String(jc.failed ?? 0)} href="/ledger" tone={jc.failed ? 'text-coral' : ''} />
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-col items-end gap-1">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => send('poll', '/api/poll', {}, 'Checking every project now.')}
-              className="rounded-md border border-line px-3 py-1.5 text-sm hover:bg-raise disabled:opacity-50"
-            >
-              Check all projects now
-            </button>
-            {note?.where === 'poll' && <span className={`text-xs ${note.ok ? 'text-dim' : 'text-coral'}`}>{note.text}</span>}
-          </div>
-          <div className="flex flex-col items-end gap-1">
-            {!enforcing ? null : globalOn ? (
-              can?.killOff ? (
-                <button type="button" disabled={busy} onClick={() => setConfirm(false)} className="rounded-md bg-teal px-3 py-1.5 text-sm font-medium text-bg disabled:opacity-50">
-                  Resume auto-merging
-                </button>
-              ) : (
-                <span className="max-w-xs text-right text-xs text-dim">All auto-merging is stopped. Resume with factory kill off, or set FACTORY_DASHBOARD_PASSWORD to resume from here.</span>
-              )
-            ) : envOn ? (
-              <span className="max-w-xs text-right text-xs text-dim">Stopped by the FACTORY_KILL_SWITCH env var.</span>
-            ) : (
-              can?.killOn && (
-                <button type="button" disabled={busy} onClick={() => setConfirm(true)} className="rounded-md border border-coral/60 px-3 py-1.5 text-sm font-medium text-coral hover:bg-coral/10 disabled:opacity-50">
-                  Stop all auto-merging
-                </button>
-              )
-            )}
-            {note?.where === 'kill' && <span className={`text-xs ${note.ok ? 'text-dim' : 'text-coral'}`}>{note.text}</span>}
-          </div>
-        </div>
-      </section>
-
       <section aria-labelledby="projects-h" className="flex flex-col gap-3">
-        <h1 id="projects-h" className="text-lg font-semibold">
-          Projects
-        </h1>
-        {projects.length === 0 ? (
-          <State kind="empty" text="No projects yet. Add one with:">
-            <code className="mt-2 block font-mono text-ink">factory project add &lt;id&gt; --repo owner/name</code>
-          </State>
-        ) : (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {projects.map((p) => (
-              <ProjectCard key={p.id} p={p} />
-            ))}
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
+            <h1 id="projects-h" className="text-lg font-semibold">
+              Projects <span className="mono text-dim">{projects.length}</span>
+            </h1>
+            <span className="mono text-xs text-dim">{liveText(latest, nowMs)}</span>
+            <span className="mono text-xs text-dim">
+              {spend.error ? '—' : s ? usd(s.total.usd) : '…'} spent in {s?.month ?? 'this month'}
+            </span>
+            {(jc.running ?? 0) + (jc.failed ?? 0) > 0 && (
+              <Link href="/ledger" className="mono text-xs text-dim hover:text-ink">
+                {jc.running ?? 0} jobs running · <span className={jc.failed ? 'text-st-stuck' : ''}>{jc.failed ?? 0} failed</span>
+              </Link>
+            )}
           </div>
+          <div className="flex flex-wrap items-start gap-2">
+            <div className="flex flex-col items-end gap-1">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => send('poll', '/api/poll', {}, 'Checking every project now.')}
+                className="h-8 rounded-md border border-line px-3 text-sm hover:bg-raise disabled:opacity-50"
+              >
+                Check all projects now
+              </button>
+              {note?.where === 'poll' && <span className={`text-xs ${note.ok ? 'text-dim' : 'text-coral'}`}>{note.text}</span>}
+            </div>
+            <div className="flex flex-col items-end gap-1">
+              {!enforcing ? null : globalOn ? (
+                can?.killOff ? (
+                  <button type="button" disabled={busy} onClick={() => setConfirm(false)} className="h-8 rounded-md bg-teal px-3 text-sm font-medium text-bg disabled:opacity-50">
+                    Resume auto-merging
+                  </button>
+                ) : (
+                  <span className="max-w-xs text-right text-xs text-dim">All auto-merging is stopped. Resume with factory kill off, or set FACTORY_DASHBOARD_PASSWORD to resume from here.</span>
+                )
+              ) : envOn ? (
+                <span className="max-w-xs text-right text-xs text-dim">Stopped by the FACTORY_KILL_SWITCH env var.</span>
+              ) : (
+                can?.killOn && (
+                  <button type="button" disabled={busy} onClick={() => setConfirm(true)} className="h-8 rounded-md border border-coral/60 px-3 text-sm font-medium text-coral hover:bg-coral/10 disabled:opacity-50">
+                    Stop all auto-merging
+                  </button>
+                )
+              )}
+              {note?.where === 'kill' && <span className={`text-xs ${note.ok ? 'text-dim' : 'text-coral'}`}>{note.text}</span>}
+            </div>
+            {projects.length > 0 && <ViewSwitch view={view} onChange={pickView} />}
+          </div>
+        </div>
+
+        {projects.length === 0 ? (
+          <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed border-line bg-panel px-5 py-8">
+            <h2 className="text-base font-semibold">Add your first project</h2>
+            <p className="text-sm text-dim">Point the factory at a GitHub repository, then reload this page.</p>
+            <code className="mono rounded-md border border-line bg-bg px-3 py-2 text-sm text-ink">factory project add &lt;id&gt; --repo owner/name</code>
+          </div>
+        ) : view === 'cards' ? (
+          <ProjectCards projects={sorted} nowMs={nowMs} />
+        ) : (
+          <ProjectList projects={sorted} nowMs={nowMs} />
         )}
         {s && projects.length > 0 && (
           <p className="text-xs text-dim">
-            Spend by project:{' '}
-            {projects.map((p, i) => (
+            Spend this month by project:{' '}
+            {sorted.map((p, i) => (
               <span key={p.id}>
                 {i > 0 && ' · '}
                 <Link href={pHref(p.id, '/spend')} className="underline decoration-line underline-offset-2 hover:text-ink">
-                  {p.id} {usd(s.byProject[p.id]?.usd ?? 0)}
+                  {p.id} <span className="mono">{usd(s.byProject[p.id]?.usd ?? 0)}</span>
                 </Link>
               </span>
             ))}
