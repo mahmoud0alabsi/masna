@@ -11,11 +11,12 @@ import { ProofStore } from '../proof/store.ts';
 import { RevertStore, type MergeWatch, type WatchStatus } from '../revert/store.ts';
 import type { FactoryService } from '../service.ts';
 import { TaskStore } from '../tasks/store.ts';
+import { buildHistory } from './history.ts';
 import type { Task, TaskState } from '../tasks/types.ts';
 import type {
   NowKind,
   AgentNow, CanvasEdge, CanvasItem, EnforceViewJson, FeedEntry, LedgerView, OrchestrationView, PrDetail, PrListView,
-  ProjectHealthView, ProjectSummary, SettingsView, Signal, SpendView, Stage, TaskDetail,
+  ProjectHealthView, ProjectSummary, SettingsView, Signal, SpendView, Stage, TaskDetail, TaskPr, TaskRow,
 } from './types.ts';
 
 /** Everything the Settings page shows about enforcement for one project. */
@@ -354,7 +355,7 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
   const project = d.service.project(task.project);
   const [runs, events, need, decisions, proof] = await Promise.all([
     store.runs(task.id),
-    ledger.events({ project: task.project, limit: 1000 }),
+    ledger.taskEvents(task.project, task.id),
     task.state === 'plan_review' && d.service.tasks ? d.service.tasks.pipeline.approversFor(task) : Promise.resolve(null),
     task.prNumber ? ledger.latestDecisions(task.project) : Promise.resolve([] as StoredDecision[]),
     new ProofStore(ledger.db).latest(task.id),
@@ -365,17 +366,96 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
     : actor
       ? `You are signed in to this factory as ${actor}.`
       : 'Set FACTORY_USER to your email to approve here.';
+  const decision = decisions.find((x) => x.prNumber === task.prNumber) ?? null;
+  const priced = runs.filter((r) => typeof r.usage?.costUsd === 'number');
+  const watch = task.prNumber ? await revertsOf(d).get(task.project, task.prNumber) : null;
   return {
     task,
+    history: buildHistory(task, events, runs, actor),
+    pr: await taskPr(d, task, decision),
+    ...(priced.length ? { costUsd: priced.reduce((a, r) => a + (r.usage!.costUsd as number), 0) } : {}),
+    elapsedMs: elapsedOf(task, nowOf(d)),
+    watch: watch ? { status: watch.status, ...(watch.revertPr ? { revertPr: watch.revertPr } : {}) } : null,
     project: project ? { id: project.id, repo: project.repo } : null,
     runs,
-    events: events.filter((e) => e.payload?.task === task.id).map(feedEntry),
-    decision: decisions.find((x) => x.prNumber === task.prNumber) ?? null,
+    events: events.map(feedEntry),
+    decision,
     need,
     canApproveHere: !team && Boolean(actor),
     approveNote,
     proof,
   };
+}
+
+const FINISHED: TaskState[] = ['done', 'cancelled'];
+
+/** How long a task has run: to its last change once finished, to now otherwise. */
+function elapsedOf(t: Task, now: number): number {
+  const end = FINISHED.includes(t.state) ? Date.parse(t.updatedAt) : now;
+  return Math.max(0, end - Date.parse(t.createdAt));
+}
+
+/**
+ * Which of a project's PRs were merged, and by whom. A PR counts as merged only on evidence: a merged outcome,
+ * GitHub closing its task as merged, or the factory's own merge record. A task a person marked done with its
+ * PR still open or closed is not a merge.
+ */
+async function mergesOf(d: ApiDeps, project: string): Promise<{ merged: (pr: number) => boolean; by: (t: Task) => 'factory' | 'person' | undefined }> {
+  const ledger = d.service.ledger;
+  const [auto, outcomes, github] = await Promise.all([
+    (d.service.enforce?.state ?? new EnforceState(ledger, {})).autoMerged(project),
+    ledger.outcomes(project),
+    ledger.githubMergedTaskPrs(project),
+  ]);
+  const merged = (pr: number) => auto.has(pr) || github.has(pr) || outcomes.get(`${project}#${pr}`)?.state === 'merged';
+  return { merged, by: (t) => (t.state === 'done' && t.prNumber && merged(t.prNumber) ? (auto.has(t.prNumber) ? 'factory' : 'person') : undefined) };
+}
+
+async function taskPr(d: ApiDeps, task: Task, decision: StoredDecision | null): Promise<TaskPr | null> {
+  if (!task.prNumber) return null;
+  const ledger = d.service.ledger;
+  const outcome = [...(await ledger.outcomes(task.project)).values()].find((o) => o.prNumber === task.prNumber);
+  const facts = decision ? await ledger.decisionFacts(decision.id) : null;
+  const live = decision ? await d.service.checkRunsFor(task.project, decision.headSha) : null;
+  const merges = await mergesOf(d, task.project);
+  const state: TaskPr['state'] = merges.merged(task.prNumber) ? 'merged' : outcome?.state === 'closed' ? 'closed' : 'open';
+  const by = merges.by({ ...task, state: 'done' });
+  return {
+    number: task.prNumber,
+    url: task.prUrl && /^https?:\/\//i.test(task.prUrl) ? task.prUrl : null,
+    state,
+    ...(state === 'merged' && by ? { mergedBy: by } : {}),
+    checks: live ?? [],
+    checksLive: live !== null,
+    combined: facts?.checks ?? 'none',
+    gate: decision ? { tier: decision.finalTier, verdict: decision.verdict } : null,
+    files: (facts?.files ?? []).map((f) => ({ path: f.path, additions: f.additions, deletions: f.deletions })),
+  };
+}
+
+/** Tasks as the tasks list shows them, for one project or all. */
+export async function taskRows(d: ApiDeps, project?: string): Promise<TaskRow[]> {
+  const store = d.service.tasks?.store;
+  if (!store) return [];
+  const tasks = await store.list(project);
+  const now = nowOf(d);
+  const byProject = new Map<string, (t: Task) => 'factory' | 'person' | undefined>();
+  for (const id of new Set(tasks.map((t) => t.project))) byProject.set(id, (await mergesOf(d, id)).by);
+  const reverts = revertsOf(d);
+  const out: TaskRow[] = [];
+  for (const t of tasks) {
+    const priced = (await store.runs(t.id)).filter((r) => typeof r.usage?.costUsd === 'number');
+    const by = byProject.get(t.project)!(t);
+    const w = by && t.prNumber ? await reverts.get(t.project, t.prNumber) : null;
+    out.push({
+      ...t,
+      ...(by ? { mergedBy: by } : {}),
+      ...(priced.length ? { costUsd: priced.reduce((a, r) => a + (r.usage!.costUsd as number), 0) } : {}),
+      elapsedMs: elapsedOf(t, now),
+      watch: w ? { status: w.status } : null,
+    });
+  }
+  return out;
 }
 
 export function enforceJson(v: EnforceView): EnforceViewJson {

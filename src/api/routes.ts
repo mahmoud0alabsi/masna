@@ -6,7 +6,7 @@ import type http from 'node:http';
 import type { Actions } from './actions.ts';
 import { header, readBody, sameOrigin } from './http.ts';
 import type { ActionResult, SessionView } from './types.ts';
-import { ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, spendView, taskDetail, type ApiDeps } from './views.ts';
+import { ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, spendView, taskDetail, taskRows, type ApiDeps } from './views.ts';
 
 const JSON_LIMIT = 128 * 1024;
 
@@ -88,7 +88,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     send(summaries.map((s) => ({ ...s, advisoryChannel: cfg.get(s.id)!.advisoryChannel, policyPath: cfg.get(s.id)!.policyPath })));
     return true;
   }
-  if (path === '/api/tasks') return send(await (deps.service.tasks?.store.list() ?? Promise.resolve([]))), true;
+  if (path === '/api/tasks') return send(await taskRows(deps)), true;
   if (path === '/api/spend') return send(await spendView(deps)), true;
   if (path === '/api/ledger') return send(await ledgerView(deps, url.searchParams.get('project') || undefined)), true;
   let m = /^\/api\/tasks\/(\d+)$/.exec(path);
@@ -99,7 +99,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     if (!deps.service.project(id)) return notFound(), true;
     if (what === 'orchestration') send(await orchestration(deps, id));
     else if (what === 'prs') send(await prList(deps, id, url.searchParams.get('filter') ?? 'open'));
-    else if (what === 'tasks') send(await (deps.service.tasks?.store.list(id) ?? Promise.resolve([])));
+    else if (what === 'tasks') send(await taskRows(deps, id));
     else if (what === 'settings') send(await settingsView(deps, id));
     else send(await spendView(deps, id));
     return true;

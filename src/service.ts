@@ -2,6 +2,7 @@
 // GitHub webhooks and/or a poller. Same code for individual and team
 // deployments; only the database and the front door differ.
 
+import type { CheckState } from './api/types.ts';
 import type { ActivityEntry, PollStatus } from './types.ts';
 import path from 'node:path';
 import { realExec } from './agents/runner.ts';
@@ -414,6 +415,27 @@ export class FactoryService {
       for (const e of await this.enforceClient(project).queueEntries(defaultBranch)) {
         if (e.groupSha && !(await state.cursor(`enforce:group:${project.id}:${e.groupSha}`))) await this.ledger.enqueue(project.id, e.pr, 'enforce', `group:${e.groupSha}`);
       }
+    }
+  }
+
+  private checkCache = new Map<string, { at: number; runs: { name: string; state: CheckState }[] }>();
+
+  /** A commit's check runs, read live from GitHub and kept for 60 s; null when they cannot be read. */
+  async checkRunsFor(projectId: string, sha: string): Promise<{ name: string; state: CheckState }[] | null> {
+    const project = this.project(projectId);
+    if (!project) return null;
+    const key = `${projectId}:${sha}`;
+    const hit = this.checkCache.get(key);
+    if (hit && Date.now() - hit.at < 60_000) return hit.runs;
+    try {
+      const host = this.hostOf(project);
+      if (!host.listChecks) return null;
+      const runs = await host.listChecks(sha);
+      for (const [k, v] of this.checkCache) if (Date.now() - v.at >= 60_000) this.checkCache.delete(k);
+      this.checkCache.set(key, { at: Date.now(), runs });
+      return runs;
+    } catch {
+      return null;
     }
   }
 

@@ -22,4 +22,6 @@ export interface GitHost {
   readFile(ref: string, path: string): Promise<string | null>;
   listPullRequests(state: 'open' | 'merged', limit: number): Promise<PullRequestSummary[]>;
   getReviews(number: number): Promise<Review[]>;
+  /** Each check on a commit (runs and statuses, newest per name, without the gate's own); optional. */
+  listChecks?(sha: string): Promise<{ name: string; state: 'success' | 'failure' | 'pending' | 'neutral' }[]>;
 }

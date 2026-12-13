@@ -3,6 +3,7 @@
 // e.g. an installation token for a team GitHub App or a CI secret.
 // Needs read-only permissions: contents, pull_requests, checks, statuses, metadata.
 
+import { checkList } from './check-list.ts';
 import { GATE_CHECK } from '../config.ts';
 import type { ChecksState, PullRequestFacts, Review } from '../types.ts';
 import type { GitHost, PullRequestSummary } from './host.ts';
@@ -96,6 +97,12 @@ export class GitHubHost implements GitHost {
   }
 
   /** Combines check runs (Actions etc.) and legacy commit statuses into one state. */
+  async listChecks(sha: string) {
+    const runs = await this.paged(`${this.r()}/commits/${sha}/check-runs`, 500, (b) => b.check_runs);
+    const status = await this.json(`${this.r()}/commits/${sha}/status`);
+    return checkList(runs, status.statuses ?? []);
+  }
+
   async getChecksState(sha: string): Promise<ChecksState> {
     const runs = await this.paged(`${this.r()}/commits/${sha}/check-runs`, 500, (b) => b.check_runs);
     const status = await this.json(`${this.r()}/commits/${sha}/status`);
