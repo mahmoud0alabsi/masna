@@ -27,7 +27,8 @@ export function PrPage() {
   const now = useNow(30_000);
   const { data, error } = useApi<PrDetail>(project && pr ? `/api/projects/${enc}/prs/${pr}` : null, { project: project ?? undefined, pr: pr ?? undefined, jobs: true });
   const tasks = useApi<Task[]>(project ? `/api/projects/${enc}/tasks` : null, { project: project ?? undefined });
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [noteFor, setNoteFor] = useState<{ key: string; ok: boolean; text: string } | null>(null);
+  const note = noteFor && noteFor.key === `${project}#${pr}` ? noteFor : null; // a note never follows you to another PR
 
   if (!route) return <State kind="loading" />;
   if (error && !data) {
@@ -50,7 +51,7 @@ export function PrPage() {
   const recheck = async () => {
     if (!session) return;
     const r = await postAction(`/api/projects/${enc}/prs/${pr}/recheck`, {}, session.csrf);
-    setNote({ ok: r.ok, text: r.ok ? 'Re-check queued.' : (r.error ?? 'The factory refused.') });
+    setNoteFor({ key: `${project}#${pr}`, ok: r.ok, text: r.ok ? 'Re-check queued.' : (r.error ?? 'The factory refused.') });
   };
   const posted =
     mode !== 'advisory'

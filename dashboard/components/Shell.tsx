@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { applyTheme, storedChoice, type ThemeChoice } from '../lib/theme';
-import type { ProjectTab } from '../lib/route';
+import { isLoginPage, type ProjectTab } from '../lib/route';
 import { postAction } from '../lib/api';
 import { BASE } from '../lib/base';
 import { NotFound } from './NotFound';
@@ -76,12 +77,13 @@ function SignOut() {
 
 export function Shell({ children }: { children: ReactNode }) {
   const route = useRoute();
+  const pathname = usePathname();
   const projects = useProjects();
   const project = route && 'project' in route && route.project ? route.project : null;
   const tab: ProjectTab | null =
     route?.kind === 'project' ? route.tab : route?.kind === 'pr' ? 'prs' : route?.kind === 'task' || (route?.kind === 'newTask' && project) || (route?.kind === 'tasks' && project) ? 'tasks' : null;
 
-  if (route?.kind === 'login') return <main className="mx-auto max-w-md px-4 py-16">{children}</main>;
+  if (isLoginPage(route, pathname)) return <main className="mx-auto max-w-md px-4 py-16">{children}</main>;
 
   return (
     <div className="flex min-h-screen flex-col">

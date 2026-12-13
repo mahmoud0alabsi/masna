@@ -2,15 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getJson } from '../lib/api';
+import { fetchedFor, type Fetched } from '../lib/fetched';
 import { affects, type Scope } from '../lib/live';
 import { useLive } from './LiveProvider';
 
 /** Fetches `path` and refetches when a live event concerns `scope` (debounced) or the stream reconnects. */
 export function useApi<T>(path: string | null, scope: Scope) {
   const { hub } = useLive();
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(Boolean(path));
+  const [stored, setStored] = useState<Fetched<T>>({ path: null, data: null, error: null });
   const scopeKey = JSON.stringify(scope);
   const seq = useRef(0);
 
@@ -20,24 +19,19 @@ export function useApi<T>(path: string | null, scope: Scope) {
     getJson<T>(path).then(
       (d) => {
         if (mine !== seq.current) return;
-        setData(d);
-        setError(null);
-        setLoading(false);
+        setStored({ path, data: d, error: null });
       },
       (e: Error) => {
         if (mine !== seq.current) return;
-        setError(e.message);
-        setLoading(false);
+        // A failed refetch keeps the data already shown for this path, with the error beside it.
+        setStored((s) => ({ path, data: s.path === path ? s.data : null, error: e.message }));
       },
     );
   }, [path]);
 
   useEffect(() => {
-    setData(null);
-    setError(null);
-    setLoading(Boolean(path));
     reload();
-  }, [path, reload]);
+  }, [reload]);
 
   useEffect(() => {
     if (!hub || !path) return;
@@ -54,5 +48,5 @@ export function useApi<T>(path: string | null, scope: Scope) {
     };
   }, [hub, path, scopeKey, reload]);
 
-  return { data, error, loading, reload };
+  return { ...fetchedFor(stored, path), reload };
 }

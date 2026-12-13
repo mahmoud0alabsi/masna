@@ -35,9 +35,23 @@ describe('canvas layout', () => {
     const more = col[11];
     assert.ok(isMore(more));
     assert.equal(more.count, 9);
-    assert.equal(more.href, '/p/web/prs');
+    assert.equal(more.href, '/p/web/prs?filter=open');
     assert.deepEqual(col.slice(0, 2).map((b) => b.id), ['pr:100', 'pr:101']);
     assert.equal(col.filter((b) => !isMore(b)).length, 11);
+  });
+
+  it('shows every urgent box even when a column has more than 11 of them', () => {
+    const items = [
+      ...Array.from({ length: 13 }, (_, i) => item({ id: `pr:${i + 1}`, stage: 'gate', signal: i === 0 ? 'broke_main' : 'needs_person' }, i)),
+      ...Array.from({ length: 4 }, (_, i) => item({ id: `pr:${i + 50}`, stage: 'gate', signal: 'idle' }, i)),
+    ];
+    const col = layoutCanvas({ project: 'web', items, edges: [] }).columns.gate;
+    const boxes = col.filter((b): b is Box => !isMore(b));
+    assert.equal(boxes.length, 13);
+    assert.ok(boxes.every((b) => b.item.signal !== 'idle'));
+    const more = col.at(-1);
+    assert.ok(more && isMore(more));
+    assert.equal(more.count, 4);
   });
 
   it('folds a task into its PR box', () => {

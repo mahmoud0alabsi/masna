@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import type { SessionView } from '@api/types.ts';
-import { safeNext } from '../../lib/route';
+import { loginStart, safeNext } from '../../lib/route';
 
 /** Sign-in for a factory with a password. Posts to the engine, which sets the session cookie. */
 export function Login() {
@@ -16,8 +16,9 @@ export function Login() {
     // Not getJson: a 401 here is the normal case, not a reason to redirect.
     fetch('/api/session', { credentials: 'same-origin' })
       .then(async (r) => {
-        if (r.ok && !((await r.json()) as SessionView).passwordSet) setState('open');
-        else setState('form');
+        const start = loginStart(r.ok, r.ok ? ((await r.json()) as SessionView) : null);
+        if (start === 'signedIn') location.replace(safeNext(new URLSearchParams(location.search).get('next')));
+        else setState(start);
       })
       .catch(() => setState('form'));
   }, []);

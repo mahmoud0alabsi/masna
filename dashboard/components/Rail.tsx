@@ -236,8 +236,8 @@ export function Rail({ view, selected, onSelect, onClose }: { view: Orchestratio
           </button>
         </div>
         {selected.kind === 'task' && selected.task !== undefined && <TaskSelected project={view.project} task={selected.task} />}
-        {selected.kind === 'pr' && selected.pr !== undefined && <PrSelected project={view.project} pr={selected.pr} />}
-        {selected.kind === 'watch' && selected.pr !== undefined && <PrSelected project={view.project} pr={selected.pr} watchOnly />}
+        {selected.kind === 'pr' && selected.pr !== undefined && <PrSelected key={`pr:${view.project}:${selected.pr}`} project={view.project} pr={selected.pr} />}
+        {selected.kind === 'watch' && selected.pr !== undefined && <PrSelected key={`watch:${view.project}:${selected.pr}`} project={view.project} pr={selected.pr} watchOnly />}
       </div>
     );
   }

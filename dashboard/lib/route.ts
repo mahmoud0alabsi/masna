@@ -59,3 +59,15 @@ export function safeNext(next: string | null): string {
   if (!next || !next.startsWith('/app/') || next.includes('//') || next.includes('\\')) return '/app';
   return next;
 }
+
+/** What the sign-in page does on arrival: no password means you are already in; a live session goes on to `next`. */
+export function loginStart(ok: boolean, s: { passwordSet: boolean; authed: boolean } | null): 'open' | 'signedIn' | 'form' {
+  if (!ok || !s) return 'form';
+  if (!s.passwordSet) return 'open';
+  return s.authed ? 'signedIn' : 'form';
+}
+
+/** Before the browser URL is read, Next's pathname already names the exported page ('/login'). */
+export function isLoginPage(route: Route | null, pathname: string): boolean {
+  return route ? route.kind === 'login' : pathname === '/login';
+}

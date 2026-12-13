@@ -14,7 +14,7 @@ const URGENCY: Record<Signal, number> = { broke_main: 0, needs_person: 1, runnin
 
 function moreHref(project: string, stage: Stage): string {
   const p = `/p/${encodeURIComponent(project)}`;
-  if (stage === 'gate') return `${p}/prs`;
+  if (stage === 'gate') return `${p}/prs?filter=open`; // open PRs are the ones at the gate
   if (stage === 'after_merge') return `${p}/settings`;
   return `${p}/tasks`;
 }
@@ -44,9 +44,11 @@ export function layoutCanvas(v: Pick<OrchestrationView, 'project' | 'items' | 'e
     const list = v.items
       .filter((i) => i.stage === stage && !foldedInto.has(i.id))
       .sort((a, b) => URGENCY[a.signal] - URGENCY[b.signal] || Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
-    // 3. Cap: the least urgent collapse into one "+N more" box.
+    // 3. Cap: the least urgent collapse into one "+N more" box. Work that broke main or
+    //    needs a person always shows, even past the cap.
     const overflow = list.length > LAYOUT.cap;
-    const shown = overflow ? list.slice(0, LAYOUT.cap - 1) : list;
+    const urgent = list.filter((i) => i.signal === 'broke_main' || i.signal === 'needs_person').length;
+    const shown = overflow ? list.slice(0, Math.max(LAYOUT.cap - 1, urgent)) : list;
     const x = si * (LAYOUT.colWidth + LAYOUT.colGap);
     shown.forEach((item, row) => {
       const ft = fromTask.get(item.id);
@@ -54,7 +56,7 @@ export function layoutCanvas(v: Pick<OrchestrationView, 'project' | 'items' | 'e
       columns[stage].push(b);
       boxes.push(b);
     });
-    if (overflow) {
+    if (shown.length < list.length) {
       const m: More = { id: `more:${stage}`, stage, count: list.length - shown.length, x, y: shown.length * step, href: moreHref(v.project, stage) };
       columns[stage].push(m);
       more.push(m);

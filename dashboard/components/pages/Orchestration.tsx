@@ -14,15 +14,16 @@ import { useRoute } from '../useRoute';
 
 const SELECTION = /^#((?:task|pr|watch):\d+)$/;
 
-/** The selection lives in the URL hash (#task:3, #pr:41) so reload and back keep it. */
-function useHashSelection(): [string | null, (id: string | null) => void] {
+/** The selection lives in the URL hash (#task:3, #pr:41) so reload and back keep it.
+ *  It is read again when the project changes: one project's #task:3 is not another's. */
+function useHashSelection(project: string | null): [string | null, (id: string | null) => void] {
   const [sel, setSel] = useState<string | null>(null);
   useEffect(() => {
     const read = () => setSel(SELECTION.exec(location.hash)?.[1] ?? null);
     read();
     window.addEventListener('hashchange', read);
     return () => window.removeEventListener('hashchange', read);
-  }, []);
+  }, [project]);
   const set = useCallback((id: string | null) => {
     setSel(id);
     history.replaceState(history.state, '', id ? `#${id}` : location.pathname + location.search);
@@ -62,7 +63,7 @@ export function Orchestration() {
     jobs: true,
   });
   const [highlight, setHighlight] = useState<StripKey | null>(null);
-  const [selectedId, setSelectedId] = useHashSelection();
+  const [selectedId, setSelectedId] = useHashSelection(project);
   const phone = useIsPhone();
   const onSelect = useCallback((item: CanvasItem) => setSelectedId(item.id), [setSelectedId]);
   const close = useCallback(() => setSelectedId(null), [setSelectedId]);

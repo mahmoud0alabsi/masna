@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { describe, it } from 'node:test';
 import { BASE } from '../lib/base.ts';
-import { parseRoute, safeNext } from '../lib/route.ts';
+import { isLoginPage, loginStart, parseRoute, safeNext } from '../lib/route.ts';
 
 describe('routes', () => {
   it('parses every page', () => {
@@ -39,5 +39,19 @@ describe('safeNext', () => {
     assert.equal(safeNext('/app//evil.example'), '/app');
     assert.equal(safeNext('/application'), '/app');
     assert.equal(safeNext(null), '/app');
+  });
+
+  it('the sign-in page sends someone already signed in on, and opens straight in with no password', () => {
+    assert.equal(loginStart(true, { passwordSet: true, authed: true }), 'signedIn');
+    assert.equal(loginStart(true, { passwordSet: false, authed: true }), 'open');
+    assert.equal(loginStart(true, { passwordSet: true, authed: false }), 'form');
+    assert.equal(loginStart(false, null), 'form');
+  });
+
+  it('knows the sign-in page before the browser URL is read, so the header never flashes there', () => {
+    assert.equal(isLoginPage(null, '/login'), true);
+    assert.equal(isLoginPage(null, '/p/_'), false);
+    assert.equal(isLoginPage({ kind: 'login' }, '/'), true);
+    assert.equal(isLoginPage({ kind: 'home' }, '/login'), false);
   });
 });
