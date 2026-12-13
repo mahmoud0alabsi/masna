@@ -57,8 +57,14 @@ function goCounts(output: string): TestCounts | null {
   return okPkgs + failPkgs ? { passed: okPkgs, failed: failPkgs, skipped: 0 } : null;
 }
 
+/** Terminal colour, cursor and hyperlink codes removed: test runners print them even without a TTY. */
+export function stripAnsi(text: string): string {
+  return text.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '').replace(/\x1b\[[0-?]*[ -\/]*[@-~]/g, '');
+}
+
 /** Pass/fail/skip counts from common test runners' output, or null when no format is recognised. */
-export function parseTestCounts(output: string): TestCounts | null {
+export function parseTestCounts(raw: string): TestCounts | null {
+  const output = stripAnsi(raw);
   let best: { at: number; counts: TestCounts } | null = null;
   for (const { re, read } of MATCHERS) {
     for (const m of output.matchAll(re)) if (!best || m.index! >= best.at) best = { at: m.index!, counts: read(m) };

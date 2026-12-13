@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { changedTests, isTestFile, parseTestCounts } from '../src/proof/receipt.ts';
+import { changedTests, isTestFile, parseTestCounts, stripAnsi } from '../src/proof/receipt.ts';
 
 describe('proof: test counts', () => {
   const cases: [string, string, ReturnType<typeof parseTestCounts>][] = [
@@ -13,10 +13,16 @@ describe('proof: test counts', () => {
     ['mocha', '  12 passing (40ms)\n  1 failing', { passed: 12, failed: 1, skipped: 0 }],
     ['rspec', '20 examples, 2 failures, 1 pending', { passed: 17, failed: 2, skipped: 1 }],
     ['phpunit', 'OK (9 tests, 20 assertions)', { passed: 9, failed: 0, skipped: 0 }],
+    ['vitest in colour', ' \x1b[2m Test Files \x1b[22m \x1b[1m\x1b[32m5 passed\x1b[39m\x1b[22m\x1b[90m (5)\x1b[39m\n\x1b[2m      Tests \x1b[22m \x1b[1m\x1b[32m28 passed\x1b[39m\x1b[22m\x1b[90m (28)\x1b[39m', { passed: 28, failed: 0, skipped: 0 }],
     ['unknown', 'done', null],
     ['last summary wins', '==== 1 passed in 0.1s ====\n...\nTests:       0 failed, 7 passed, 7 total', { passed: 7, failed: 0, skipped: 0 }],
   ];
   for (const [name, out, want] of cases) it(name, () => assert.deepEqual(parseTestCounts(out), want));
+
+  it('strips terminal colour and cursor codes, keeping the text', () => {
+    assert.equal(stripAnsi('\x1b[1m\x1b[32m✓\x1b[39m ok \x1b[2K\x1b]8;;http://x\x07link\x1b]8;;\x07'), '✓ ok link');
+    assert.equal(stripAnsi('plain'), 'plain');
+  });
 });
 
 describe('proof: changed tests', () => {

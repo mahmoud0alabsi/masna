@@ -14,7 +14,7 @@ import { buildPrompt, fixPrompt, parseDeviations, parsePlan, parseReview, planPr
 import { agentSettings, projectWorkspace, type FactoryConfig, type ProjectConfig } from '../config.ts';
 import { blobUrl, proofImageUrl, type GitHubWriter } from '../hosts/github.ts';
 import { checklistFindings, testNameIndex, verifyChecklist, type ChecklistRow } from '../proof/checklist.ts';
-import { changedTests, isTestFile, parseTestCounts } from '../proof/receipt.ts';
+import { changedTests, isTestFile, parseTestCounts, stripAnsi } from '../proof/receipt.ts';
 import { renderProof, withProof } from '../proof/render.ts';
 import { copyTree, pageSlug, takeScreenshots, uiTouched, type Shot } from '../proof/screenshots.ts';
 import { ProofStore, type Proof, type ProofShot, type Receipt } from '../proof/store.ts';
@@ -194,7 +194,7 @@ export class Pipeline {
   private async command(p: ProjectConfig, task: Task, role: 'install' | 'test', cmd: string): Promise<{ ok: boolean; output: string; code: number }> {
     const runId = await this.d.store.startRun({ taskId: task.id, role, runner: 'docker', startedAt: new Date().toISOString() });
     const r = await this.d.sandbox.run({ workdir: this.dirs(p, task).repo, command: ['sh', '-c', cmd], env: {}, timeoutMs: this.timeoutMs(p), network: true });
-    const output = `${r.stdout}\n${r.stderr}`.trim();
+    const output = stripAnsi(`${r.stdout}\n${r.stderr}`).trim();
     const ok = r.code === 0 && !r.timedOut;
     await this.d.store.finishRun(runId, { exitCode: r.code, ok, summary: output.slice(-500), usage: null, transcriptPath: null });
     return { ok, output, code: r.code };
