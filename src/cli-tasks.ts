@@ -131,6 +131,8 @@ export interface DoctorProbe {
   linearStates(p: ProjectConfig, apiKey: string): Promise<string[]>;
   /** The repo policy's pipeline.test_command, or null when it has none. */
   testCommand(p: ProjectConfig): Promise<string | null>;
+  /** The repo policy's pipeline.install_command, or null when it has none. */
+  installCommand(p: ProjectConfig): Promise<string | null>;
 }
 
 export interface DoctorCheck {
@@ -183,7 +185,13 @@ export async function pipelineDoctor(
     }
     const tc = await safe(() => probe.testCommand(p));
     if (tc instanceof Error) add(p.id, false, `Could not read the policy of ${p.repo}: ${tc.message.slice(0, 160)}`);
-    else if (tc) add(p.id, true, `Tests run with: ${tc}`);
+    else if (tc) {
+      add(p.id, true, `Tests run with: ${tc}`);
+      const ic = await safe(() => probe.installCommand(p));
+      if (!(ic instanceof Error) && !ic) {
+        add(p.id, true, `WARNING: the policy of ${p.repo} has no pipeline.install_command. Each task starts from a fresh checkout, so tests that need dependencies (npm, pip, bundler) fail with "not found". Add one, e.g. install_command: "npm ci".`);
+      }
+    }
     else add(p.id, false, `The policy of ${p.repo} has no pipeline.test_command, so the factory runs no tests and the reviewer cannot see results. Add one, e.g. pipeline: { test_command: "npm test" }.`);
     if (p.linear) {
       const key = env[p.linear.apiKeyEnv];

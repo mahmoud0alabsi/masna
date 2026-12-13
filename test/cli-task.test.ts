@@ -74,8 +74,9 @@ describe('factory doctor', () => {
     deployment: 'individual',
     projects: [project('web', { pipeline: true, pushTokenEnv: 'WEB_PUSH', linear: { apiKeyEnv: 'LIN', team: 'ENG', label: 'factory', states: { ...DEFAULT_LINEAR_STATES } } })],
   };
-  const probe = (o: { docker?: boolean; image?: boolean; protectedBranch?: boolean; states?: string[]; testCommand?: string | null } = {}) => ({
+  const probe = (o: { docker?: boolean; image?: boolean; protectedBranch?: boolean; states?: string[]; testCommand?: string | null; installCommand?: string | null } = {}) => ({
     testCommand: async () => (o.testCommand === undefined ? 'npm test' : o.testCommand),
+    installCommand: async () => (o.installCommand === undefined ? 'npm ci' : o.installCommand),
     dockerUp: async () => o.docker ?? true,
     imagePresent: async () => o.image ?? true,
     branchProtected: async () => o.protectedBranch ?? true,
@@ -113,6 +114,13 @@ describe('factory doctor', () => {
     assert.ok(r.some((c) => c.ok) && !r.some((c) => c.ok && /test_command/.test(c.line)));
     const good = await pipelineDoctor(cfg, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', FACTORY_USER: 'me@x' }, probe());
     assert.ok(good.some((c) => c.ok && /Tests run with: npm test/.test(c.line)));
+  });
+
+  it('warns when tests run without an install step, since each task starts from a fresh checkout', async () => {
+    const r = await pipelineDoctor(cfg, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', FACTORY_USER: 'me@x' }, probe({ installCommand: null }));
+    assert.ok(r.some((c) => /WARNING/.test(c.line) && /install_command/.test(c.line)));
+    const good = await pipelineDoctor(cfg, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', FACTORY_USER: 'me@x' }, probe());
+    assert.ok(!good.some((c) => /install_command/.test(c.line)));
   });
 
   it('lists Linear statuses the team is missing', async () => {
