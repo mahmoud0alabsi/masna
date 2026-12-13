@@ -137,6 +137,59 @@ describe('api views', () => {
     assert.equal(s[0].signals.brokeMain, 1);
   });
 
+  it('project summaries list active tasks, most urgent first', async () => {
+    const review = await taskIn('review me', ['planning', 'plan_review'], { plan: 'p', planHash: 'h' });
+    const building = await taskIn('build me', ['planning', 'plan_review', 'approved', 'building']);
+    const stuck = await taskIn('stuck', ['planning', 'stuck'], { resumeState: 'planning', stuckReason: 'x' });
+    await taskIn('done', ['planning', 'plan_review', 'approved', 'building', 'reviewing', 'pr_open', 'done']);
+    const s = await projectSummaries(deps);
+    const web = s.find((p) => p.id === 'web')!;
+    assert.deepEqual(web.now.map((n) => n.kind), ['awaiting_approval', 'stuck', 'building']);
+    assert.deepEqual(web.now.map((n) => n.taskId), [review, stuck, building]);
+    assert.ok(web.now.every((n) => typeof n.since === 'string'));
+    assert.deepEqual(s.find((p) => p.id === 'api')!.now, []);
+  });
+
+  it('project summaries count merges this week, by the factory, and per day', async () => {
+    for (const n of [1, 2, 3]) await decide(n, 'would_auto_merge');
+    await ledger.db.query('UPDATE decisions SET created_at = $1', [new Date(NOW - 10 * 86400_000).toISOString()]);
+    await ledger.recordOutcome({ project: 'web', prNumber: 1, state: 'merged', mergedAt: ago(60), approvals: 0, changesRequested: 0, reverted: false });
+    await ledger.recordOutcome({ project: 'web', prNumber: 2, state: 'merged', mergedAt: ago(3 * 24 * 60), approvals: 1, changesRequested: 0, reverted: false });
+    await ledger.recordOutcome({ project: 'web', prNumber: 3, state: 'merged', mergedAt: ago(9 * 24 * 60), approvals: 1, changesRequested: 0, reverted: false });
+    await ledger.recordEvent('web', 'enforce.merged', { pr: 1, auto: true });
+    const web = (await projectSummaries(deps)).find((p) => p.id === 'web')!;
+    assert.equal(web.week.merged, 2);
+    assert.equal(web.week.mergedByFactory, 1);
+    assert.equal(web.daily.length, 14);
+    assert.equal(web.daily[13], 1);
+    assert.equal(web.daily[10], 1);
+    assert.equal(web.daily[4], 1);
+    assert.equal(web.daily[12], 0);
+    assert.equal(web.daily[2], null);
+    const api = (await projectSummaries(deps)).find((p) => p.id === 'api')!;
+    assert.ok(api.daily.every((d) => d === null));
+  });
+
+  it('project summaries total spend for the week, and say when it is unknown', async () => {
+    const at = ago(60);
+    assert.equal((await projectSummaries(deps)).find((p) => p.id === 'web')!.week.spendUsd, 0);
+    await deps.spend.record({ project: 'api', source: 'build', runner: 'claude', inputTokens: 10, outputTokens: 10, model: 'mystery', at } as any);
+    assert.equal((await projectSummaries(deps)).find((p) => p.id === 'api')!.week.spendUsd, null);
+    await deps.spend.record({ project: 'web', source: 'build', runner: 'claude', costUsd: 0.1, at } as any);
+    await deps.spend.record({ project: 'web', source: 'review', runner: 'claude', costUsd: 0.05, at } as any);
+    await deps.spend.record({ project: 'web', source: 'build', runner: 'claude', costUsd: 9, at: ago(8 * 24 * 60) } as any);
+    const usd = (await projectSummaries(deps)).find((p) => p.id === 'web')!.week.spendUsd!;
+    assert.ok(Math.abs(usd - 0.15) < 1e-9);
+  });
+
+  it('project summaries carry the last poll time when there was one', async () => {
+    let web = (await projectSummaries(deps)).find((p) => p.id === 'web')!;
+    assert.equal(web.lastPollAt, undefined);
+    deps.service.pollStatus.set('web', { at: ago(1), ok: true });
+    web = (await projectSummaries(deps)).find((p) => p.id === 'web')!;
+    assert.equal(web.lastPollAt, ago(1));
+  });
+
   it('orchestration and prDetail return null for an unknown project or PR', async () => {
     assert.equal(await orchestration(deps, 'nope'), null);
     assert.equal(await prDetail(deps, 'web', 999), null);

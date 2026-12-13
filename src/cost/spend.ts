@@ -159,6 +159,21 @@ export class SpendStore {
     return n;
   }
 
+  /** Priced dollars since a time, and how many calls had no known price. */
+  async totalSince(since: string, project?: string): Promise<{ usd: number; unpriced: number }> {
+    const rows = await this.db.query<any>(
+      `SELECT usd, priced FROM spend WHERE at >= $1${project ? ' AND project = $2' : ''}`,
+      project ? [since, project] : [since],
+    );
+    let usd = 0;
+    let unpriced = 0;
+    for (const r of rows) {
+      if (r.priced === 'unknown' || r.usd === null) unpriced++;
+      else usd += Number(r.usd);
+    }
+    return { usd, unpriced };
+  }
+
   async summary(month: string, project?: string): Promise<SpendSummary> {
     const first = shiftMonth(month, -5);
     const end = shiftMonth(month, 1);

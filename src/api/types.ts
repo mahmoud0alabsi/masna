@@ -83,7 +83,18 @@ export interface ProjectSummary {
   /** Why it is stopped: this project, all projects, or the FACTORY_KILL_SWITCH env var. */
   killScope?: 'project' | 'global' | 'env';
   signals: { running: number; needsYou: number; brokeMain: number };
+  /** Active tasks, most urgent first. */
+  now: { kind: NowKind; taskId: number; since: string }[];
+  /** Last 7 days. Merges count only PRs the factory judged; spend is null when no price is known. */
+  week: { merged: number; mergedByFactory: number; spendUsd: number | null };
+  /** Merges per UTC day for the last 14 days, oldest first; null before the factory judged a PR here. */
+  daily: (number | null)[];
+  lastPollAt?: string;
+  linearTeam?: string;
+  killedAt?: string;
 }
+
+export type NowKind = 'awaiting_approval' | 'stuck' | 'fixing' | 'reviewing' | 'building' | 'planning';
 
 export interface ProjectHealthView {
   poll?: PollStatus;

@@ -13,6 +13,7 @@ import type { FactoryService } from '../service.ts';
 import { TaskStore } from '../tasks/store.ts';
 import type { Task, TaskState } from '../tasks/types.ts';
 import type {
+  NowKind,
   AgentNow, CanvasEdge, CanvasItem, EnforceViewJson, FeedEntry, LedgerView, OrchestrationView, PrDetail, PrListView,
   ProjectHealthView, ProjectSummary, SettingsView, Signal, SpendView, Stage, TaskDetail,
 } from './types.ts';
@@ -203,13 +204,61 @@ export async function orchestration(d: ApiDeps, project: string): Promise<Orches
   };
 }
 
+const NOW_ORDER: Partial<Record<TaskState, NowKind>> = {
+  plan_review: 'awaiting_approval', stuck: 'stuck', fixing: 'fixing', reviewing: 'reviewing', building: 'building', planning: 'planning',
+};
+const NOW_RANK: NowKind[] = ['awaiting_approval', 'stuck', 'fixing', 'reviewing', 'building', 'planning'];
+const DAY = 86_400_000;
+
+/** What the home page says a project did lately: active tasks, the week's merges and spend, merges per day. */
+async function recentOf(d: ApiDeps, p: ProjectConfig, tasks: Task[]): Promise<Pick<ProjectSummary, 'now' | 'week' | 'daily'>> {
+  const now = tasks
+    .filter((t) => t.project === p.id && NOW_ORDER[t.state])
+    .map((t) => ({ kind: NOW_ORDER[t.state]!, taskId: t.id, since: t.updatedAt }))
+    .sort((a, b) => NOW_RANK.indexOf(a.kind) - NOW_RANK.indexOf(b.kind) || a.taskId - b.taskId);
+  const at = nowOf(d);
+  const ledger = d.service.ledger;
+  const merged = [...(await ledger.outcomes(p.id)).values()].filter((o) => o.state === 'merged' && o.mergedAt);
+  const byFactory = new Set(
+    (await ledger.events({ project: p.id, limit: 2000 }))
+      .filter((e) => e.type === 'enforce.merged')
+      .map((e) => Number((e.payload as { pr?: number }).pr)),
+  );
+  const weekAgo = at - 7 * DAY;
+  const thisWeek = merged.filter((o) => Date.parse(o.mergedAt!) >= weekAgo);
+  const today = Math.floor(at / DAY);
+  const decisions = await ledger.latestDecisions(p.id);
+  const firstDay = decisions.length ? Math.min(...decisions.map((x) => Math.floor(Date.parse(x.createdAt) / DAY))) : Infinity;
+  const daily: (number | null)[] = Array.from({ length: 14 }, (_, i) => (today - 13 + i < firstDay ? null : 0));
+  for (const o of merged) {
+    const i = Math.floor(Date.parse(o.mergedAt!) / DAY) - (today - 13);
+    if (i >= 0 && i < 14) daily[i] = (daily[i] ?? 0) + 1;
+  }
+  let spendUsd: number | null = null;
+  if (d.spend) {
+    const s = await d.spend.totalSince(new Date(weekAgo).toISOString(), p.id);
+    spendUsd = s.usd === 0 && s.unpriced > 0 ? null : s.usd;
+  }
+  return {
+    now,
+    week: { merged: thisWeek.length, mergedByFactory: thisWeek.filter((o) => byFactory.has(o.prNumber)).length, spendUsd },
+    daily,
+  };
+}
+
 export async function projectSummaries(d: ApiDeps): Promise<ProjectSummary[]> {
   const st = d.service.enforce?.state;
   const out: ProjectSummary[] = [];
+  const tasks = (await d.service.tasks?.store.list()) ?? [];
   for (const p of d.service.cfg.projects) {
     const v = (await orchestration(d, p.id))!;
     const kill = st ? await st.killed(p.id) : { on: false as const };
+    const poll = d.service.pollStatus.get(p.id);
     out.push({
+      ...(await recentOf(d, p, tasks)),
+      ...(poll ? { lastPollAt: poll.at } : {}),
+      ...(p.linear?.team ? { linearTeam: p.linear.team } : {}),
+      ...(kill.on && kill.at ? { killedAt: kill.at } : {}),
       id: p.id, repo: p.repo, mode: p.mode, pipeline: Boolean(p.pipeline),
       tiersOn: st ? [...(await st.tiersOn(p.id))] : [],
       killed: kill.on,

@@ -120,6 +120,9 @@ describe('actions', () => {
     s = await projectSummaries(deps);
     assert.equal(s.find((p) => p.id === 'web')!.killScope, 'project');
     assert.equal(s.find((p) => p.id === 'nopipe')!.killScope, undefined);
+    assert.match(s.find((p) => p.id === 'web')!.killedAt ?? '', /^\d{4}-\d{2}-\d{2}T/);
+    assert.equal(s.find((p) => p.id === 'nopipe')!.killedAt, undefined);
+    assert.equal(s.find((p) => p.id === 'web')!.week.spendUsd, null);
     await me.kill('web', false);
   });
 
