@@ -36,7 +36,7 @@ export function NewTask() {
       <div className="mx-auto flex max-w-2xl flex-col gap-3">
         <h1 className="text-lg font-semibold">New task</h1>
         <p className="text-sm">No project has the pipeline on, so the factory has nowhere to build a task. Turn it on for a project:</p>
-        <pre className="overflow-x-auto rounded-md border border-line bg-panel p-3 font-mono text-xs">factory project set &lt;id&gt; --pipeline on --push-token-env NAME</pre>
+        <pre className="overflow-x-auto rounded-md border border-line bg-panel p-3 mono text-xs">factory project set &lt;id&gt; --pipeline on --push-token-env NAME</pre>
         <p className="text-xs text-dim">NAME is the env var that holds a token allowed to push branches. Then run factory agent build-image and factory doctor.</p>
       </div>
     );
@@ -82,7 +82,7 @@ export function NewTask() {
         <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={20000} rows={10} className={FIELD} />
       </label>
       {err && (
-        <p role="alert" className="text-sm text-coral">
+        <p role="alert" className="text-sm text-st-stuck">
           {err}
         </p>
       )}

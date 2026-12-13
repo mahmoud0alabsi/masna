@@ -21,7 +21,7 @@ export function Graduation({ tiers, missedAutomation }: { tiers: TierStats[]; mi
               <span role="img" aria-label={`${t.settled} of 30 settled`} className="h-1.5 overflow-hidden rounded-full bg-line">
                 <span className={`block h-full ${trouble ? 'bg-st-stuck' : t.graduates ? 'bg-st-done' : 'bg-st-working'}`} style={{ width: `${pct}%` }} />
               </span>
-              <span className="font-mono text-xs text-dim">
+              <span className="mono text-xs text-dim">
                 {t.settled}/30 · {plural(t.objections, 'objection')}, {plural(t.reverts, 'revert')}
               </span>
               <span className={`text-xs ${t.graduates ? 'font-medium text-st-done' : trouble ? 'text-st-stuck' : 'text-dim'}`}>{t.graduates ? 'Ready to auto-merge' : /settled PRs/.test(t.why) ? 'Not yet' : t.why}</span>

@@ -5,15 +5,15 @@ export function State({ kind, text, children }: { kind: 'loading' | 'empty' | 'e
   if (kind === 'loading') {
     return (
       <div role="status" className="flex items-center gap-2 px-1 py-6 text-sm text-dim">
-        <span className="sf-pulse inline-block h-2 w-2 rounded-full bg-teal" aria-hidden />
+        <span className="sf-pulse inline-block h-2 w-2 rounded-full bg-st-working" aria-hidden />
         {text ?? 'Loading…'}
       </div>
     );
   }
   if (kind === 'error') {
     return (
-      <div role="alert" className="rounded-md border border-coral/40 bg-coral/10 px-4 py-3 text-sm">
-        <strong className="text-coral">Could not load this.</strong> <span className="text-ink">{text}</span>
+      <div role="alert" className="rounded-md border border-st-stuck/40 bg-st-stuck/10 px-4 py-3 text-sm">
+        <strong className="text-st-stuck">Could not load this.</strong> <span className="text-ink">{text}</span>
         {children}
       </div>
     );

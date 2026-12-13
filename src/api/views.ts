@@ -114,6 +114,22 @@ export function eventText(e: LedgerEvent): string {
     'enforce.kill_off': () => `Kill switch off (${pl.by})`,
     'enforce.tier_on': () => `${pl.tier} tier on (${pl.by})`,
     'enforce.tier_off': () => `${pl.tier} tier off (${pl.by})`,
+    'enforce.merged': () => `PR #${pl.pr} merged by the factory`,
+    'enforce.merge_refused': () => `PR #${pl.pr}: GitHub refused the merge`,
+    'enforce.enqueued': () => `PR #${pl.pr} added to the merge queue`,
+    'enforce.auto_merge_enabled': () => `PR #${pl.pr}: GitHub auto-merge turned on`,
+    'enforce.branch_updated': () => `PR #${pl.pr}: branch updated`,
+    'enforce.disarmed': () => `PR #${pl.pr} taken out of auto-merge`,
+    'enforce.disarm_failed': () => `PR #${pl.pr}: could not take it out of auto-merge`,
+    'enforce.disarm_gave_up': () => `PR #${pl.pr}: gave up taking it out of auto-merge`,
+    'enforce.group_checked': () => `Merge group checked (${Array.isArray(pl.prs) ? pl.prs.length : 0} PRs)`,
+    'enforce.drop_back': () => `${pl.tier} tier dropped back after PR #${pl.pr}`,
+    'task.unprotected_push': () => 'Pushed without branch protection',
+    'task.adopted': () => 'Existing branch adopted',
+    'task.linked': () => 'Linked to Linear',
+    'task.synced': () => 'Synced from Linear',
+    'task.plan_stale': () => 'Plan out of date',
+    'task.pr_after_cancel': () => `PR #${pl.pr} opened after cancel`,
   };
   if (map[e.type]) return map[e.type]();
   if (e.type.startsWith('revert.')) {
@@ -332,6 +348,7 @@ const isOpen = (o: Outcome | null) => !o || o.state === 'open';
 
 /** The CI light for a PR: live checks for open PRs, else what the recorded verdict says, else unknown. */
 function ciFrom(runs: { state: string }[] | null, verdict: string): { ci: CiState; ciLive: boolean } {
+  if (runs && runs.length === 0) return { ci: null, ciLive: true };
   if (runs && runs.length) {
     if (runs.some((r) => r.state === 'failure')) return { ci: 'failing', ciLive: true };
     if (runs.some((r) => r.state === 'pending')) return { ci: 'running', ciLive: true };

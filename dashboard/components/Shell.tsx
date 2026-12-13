@@ -115,7 +115,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <span className="text-dim" aria-hidden>
                 /
               </span>
-              <Link href={`/p/${encodeURIComponent(project)}`} className="font-mono text-sm">
+              <Link href={`/p/${encodeURIComponent(project)}`} className="mono text-sm">
                 {project}
               </Link>
             </>
@@ -131,7 +131,7 @@ export function Shell({ children }: { children: ReactNode }) {
               className="flex items-center gap-2 whitespace-nowrap rounded-md border border-line px-2.5 py-1 text-sm text-dim hover:text-ink"
             >
               Jump or act
-              <kbd className="font-mono text-xs">⌘K</kbd>
+              <kbd className="mono text-xs">⌘K</kbd>
             </button>
             <ThemeSwitch />
             <SignOut />

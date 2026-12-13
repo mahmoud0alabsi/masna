@@ -26,12 +26,12 @@ const CARD = 'flex flex-col gap-2 rounded-lg border border-line bg-panel p-4';
 const H2 = 'text-sm font-semibold';
 const ROLE: Record<string, string> = { plan: 'Plan', build: 'Build', test: 'Test', review: 'Review', fix: 'Fix', install: 'Install' };
 const STEP: Record<Row['status'], [string, string]> = {
-  done: ['text-green', 'Done'],
-  changed: ['text-amber', 'Changed on purpose'],
-  partial: ['text-amber', 'Partly done'],
-  not_done: ['text-coral', 'Not done'],
-  missing: ['text-coral', 'Not mentioned by the reviewer'],
-  unverified: ['text-amber', 'Claimed done, not verified'],
+  done: ['text-st-done', 'Done'],
+  changed: ['text-st-needs', 'Changed on purpose'],
+  partial: ['text-st-needs', 'Partly done'],
+  not_done: ['text-st-stuck', 'Not done'],
+  missing: ['text-st-stuck', 'Not mentioned by the reviewer'],
+  unverified: ['text-st-needs', 'Claimed done, not verified'],
 };
 function duration(startedAt: string, endedAt: string | null, now: number): string {
   const ms = (endedAt ? Date.parse(endedAt) : now) - Date.parse(startedAt);
@@ -40,7 +40,7 @@ function duration(startedAt: string, endedAt: string | null, now: number): strin
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
-const Unverified = ({ check }: { check: { ok: boolean; reason?: string } }) => (check.ok ? null : <span className="text-coral"> not verified: {check.reason}</span>);
+const Unverified = ({ check }: { check: { ok: boolean; reason?: string } }) => (check.ok ? null : <span className="text-st-stuck"> not verified: {check.reason}</span>);
 
 function ProofSection({ taskId, p }: { taskId: number; p: Proof }) {
   const r = p.receipt;
@@ -49,28 +49,28 @@ function ProofSection({ taskId, p }: { taskId: number; p: Proof }) {
     <section aria-labelledby="proof-h" className={CARD}>
       <h2 id="proof-h" className={H2}>
         Proof of work{' '}
-        {p.commit ? <span className="font-mono text-xs font-normal text-dim">for commit {p.commit.slice(0, 7)}</span> : <span className="text-xs font-normal text-coral">the tests did not run on the pushed commit</span>}
+        {p.commit ? <span className="mono text-xs font-normal text-dim">for commit {p.commit.slice(0, 7)}</span> : <span className="text-xs font-normal text-st-stuck">the tests did not run on the pushed commit</span>}
       </h2>
       {!r || !r.command ? (
         <p className="text-sm text-dim">No test_command in the policy, so no tests ran.</p>
       ) : (
         <div className="flex flex-col gap-1 text-sm">
           <p>
-            <strong className={r.ok ? 'text-green' : 'text-coral'}>{r.ok ? 'Tests passed' : 'Tests failed'}</strong>:{' '}
+            <strong className={r.ok ? 'text-st-done' : 'text-st-stuck'}>{r.ok ? 'Tests passed' : 'Tests failed'}</strong>:{' '}
             {r.counts ? `${r.counts.passed} passed, ${r.counts.failed} failed${r.counts.skipped ? `, ${r.counts.skipped} skipped` : ''}` : 'counts not recognised'}{' '}
             <span className="text-xs text-dim">
-              (<code className="font-mono">{r.command}</code>, {Math.round(r.seconds)}s, exit {r.exitCode})
+              (<code className="mono">{r.command}</code>, {Math.round(r.seconds)}s, exit {r.exitCode})
             </span>
           </p>
           {r.changedTests.names.length > 0 && <p className="text-xs text-dim">New or changed tests: {r.changedTests.names.map((n) => `“${n}”`).join(', ')}</p>}
-          {r.changedByTests.length > 0 && <p className="text-xs text-coral">The test run changed: {r.changedByTests.join(', ')}</p>}
+          {r.changedByTests.length > 0 && <p className="text-xs text-st-stuck">The test run changed: {r.changedByTests.join(', ')}</p>}
         </div>
       )}
       <h3 className="mt-2 text-xs font-semibold">Plan checklist</h3>
       {!p.hasSteps ? (
         <p className="text-sm text-dim">This task’s plan has no step list.</p>
       ) : !p.checklist ? (
-        <p className="text-sm text-coral">Checklist missing: the reviewer did not give a usable checklist.</p>
+        <p className="text-sm text-st-stuck">Checklist missing: the reviewer did not give a usable checklist.</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[560px] text-sm">
@@ -90,7 +90,7 @@ function ProofSection({ taskId, p }: { taskId: number; p: Proof }) {
                     {c.reason && <span className="block text-xs text-dim">{c.reason}</span>}
                   </td>
                   <td className={`whitespace-nowrap py-1.5 pr-3 text-xs ${STEP[c.status][0]}`}>{STEP[c.status][1]}</td>
-                  <td className="py-1.5 pr-3 font-mono text-xs">
+                  <td className="py-1.5 pr-3 mono text-xs">
                     {c.where.length
                       ? c.where.map((w, i) => (
                           <span key={i} className="block">
@@ -132,7 +132,7 @@ function ProofSection({ taskId, p }: { taskId: number; p: Proof }) {
         <>
           <h3 className="mt-2 text-xs font-semibold">Screenshots</h3>
           {'error' in s ? (
-            <p className="text-sm text-coral">Screenshots could not be taken: {s.error}</p>
+            <p className="text-sm text-st-stuck">Screenshots could not be taken: {s.error}</p>
           ) : (
             <div className="flex flex-wrap gap-3">
               {s.shots.map((x) => {
@@ -147,7 +147,7 @@ function ProofSection({ taskId, p }: { taskId: number; p: Proof }) {
                       className="rounded border border-line"
                     />
                     <figcaption className="text-xs text-dim">
-                      {x.side} <code className="font-mono">{x.page}</code> {x.width}px
+                      {x.side} <code className="mono">{x.page}</code> {x.width}px
                     </figcaption>
                   </figure>
                 );
@@ -177,7 +177,7 @@ function PlanSection({ t }: { t: TaskDetail['task'] }) {
           {t.approvedVia === 'linear' ? ' issue' : ''}.
         </p>
       )}
-      {stale && <p className="text-xs text-amber">The request changed after this plan was written. The factory writes a new plan before building.</p>}
+      {stale && <p className="text-xs text-st-needs">The request changed after this plan was written. The factory writes a new plan before building.</p>}
       {t.planFiles.length > 0 && (
         <p className="text-xs text-dim">
           Files it expects to touch: <span className="mono">{t.planFiles.join(', ')}</span>
@@ -259,7 +259,7 @@ export function TaskPage() {
   if (error && !data) {
     return /not found|no such/i.test(error) ? (
       <State kind="empty" text={`No task #${id}.`}>
-        <Link href="/tasks" className="mt-2 block text-teal underline underline-offset-2">
+        <Link href="/tasks" className="mt-2 block underline underline-offset-2 hover:text-ink">
           Back to tasks
         </Link>
       </State>

@@ -6,11 +6,11 @@ import type { StripKey } from '../lib/layout';
 
 const CELLS: { key: StripKey; label: string; tone: string }[] = [
   { key: 'planned', label: 'planned', tone: '' },
-  { key: 'building', label: 'building', tone: 'text-teal' },
+  { key: 'building', label: 'building', tone: 'text-st-working' },
   { key: 'atGate', label: 'at the gate', tone: '' },
-  { key: 'needsYou', label: 'need you', tone: 'text-amber' },
-  { key: 'merged7d', label: 'merged (7d)', tone: 'text-green' },
-  { key: 'brokeMain', label: 'broke main', tone: 'text-coral' },
+  { key: 'needsYou', label: 'need you', tone: 'text-st-needs' },
+  { key: 'merged7d', label: 'merged (7d)', tone: 'text-st-done' },
+  { key: 'brokeMain', label: 'broke main', tone: 'text-st-stuck' },
 ];
 
 /** Six numbers across the top. Clicking one lights up its boxes on the canvas. */
@@ -21,7 +21,7 @@ export function Strip({ strip, project, active, onToggle }: { strip: StripCounts
         const n = strip[c.key];
         const inner = (
           <>
-            <span className={`font-mono text-2xl leading-none ${n ? c.tone : 'text-dim'}`}>{n}</span>
+            <span className={`mono text-2xl leading-none ${n ? c.tone : 'text-dim'}`}>{n}</span>
             <span className="text-xs text-dim">{c.label}</span>
           </>
         );

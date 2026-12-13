@@ -70,7 +70,7 @@ const CI_WORD = { passing: 'Passing', failing: 'Failing', running: 'Running' } a
 const CI_TONE: Record<keyof typeof CI_WORD, Tone> = { passing: 'done', failing: 'stuck', running: 'working' };
 
 function Ci({ r }: { r: PrRow }) {
-  if (!r.ci) return <span title="No checks read yet">—</span>;
+  if (!r.ci) return r.ciLive ? <span title="GitHub lists no CI checks for this commit">None</span> : <span title="No checks read yet">—</span>;
   return (
     <span title={r.ciLive ? undefined : 'Checks unavailable, showing the last known result'}>
       <StatusLight tone={CI_TONE[r.ci]} label={`${CI_WORD[r.ci]}${r.ciLive ? '' : '*'}`} />

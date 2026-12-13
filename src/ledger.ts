@@ -318,13 +318,14 @@ export class Ledger {
       params.push(`%"task":${opts.task}%`);
       where.push(`payload LIKE $${params.length}`);
     } else if (story) {
-      params.push(`%${opts.pr}%`);
-      where.push(`payload LIKE $${params.length}`);
+      params.push(`%"pr":${opts.pr}%`, `%"prNumber":${opts.pr}%`);
+      where.push(`(payload LIKE $${params.length - 1} OR payload LIKE $${params.length})`);
     }
     params.push(story ? 5000 : (opts.limit ?? 100));
-    const sql = `SELECT * FROM events ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY seq ${story ? 'ASC' : 'DESC'} LIMIT $${params.length}`;
+    // Stories read the newest matches, then turn them oldest first.
+    const sql = `SELECT * FROM events ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY seq DESC LIMIT $${params.length}`;
     const rows = await this.db.query(sql, params);
-    let out: LedgerEvent[] = rows.map((r) => ({ seq: Number(r.seq), ts: r.ts, project: r.project, type: r.type, payload: JSON.parse(r.payload), hash: r.hash }));
+    let out: LedgerEvent[] = (story ? [...rows].reverse() : rows).map((r) => ({ seq: Number(r.seq), ts: r.ts, project: r.project, type: r.type, payload: JSON.parse(r.payload), hash: r.hash }));
     if (opts.task !== undefined) out = out.filter((e) => (e.payload as { task?: unknown } | null)?.task === opts.task);
     else if (story)
       out = out.filter((e) => {

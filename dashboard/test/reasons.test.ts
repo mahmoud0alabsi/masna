@@ -16,7 +16,8 @@ describe('PR reasons in plain words', () => {
   });
   it('uses the project policy for its own tripwires, else the id', () => {
     assert.equal(reasonText({ id: 'database', text: 'schema changes need a person' }), 'Schema changes need a person');
-    assert.equal(reasonText({ id: 'auth' }), 'Touches login and PIN code');
+    assert.equal(reasonText({ id: 'auth' }), 'auth');
+    assert.equal(reasonText({ id: 'database' }), 'database');
     assert.equal(reasonText({ id: 'billing-x' }), 'billing-x');
     assert.equal(reasonText({ id: 'raw', text: 'something new' }), 'something new');
   });
@@ -50,5 +51,11 @@ describe('PR reasons in plain words', () => {
     const row = { decision: { verdict: 'needs_human' }, reasons: [{ id: 'policy-high' }, { id: 'start', detail: 'dependencies-and-build' }], outcome: null };
     assert.equal(whyItWaits(row), 'Starts at the risk of rule “dependencies-and-build”');
     assert.equal(whyItWaits({ ...row, decision: { verdict: 'not_ready' }, reasons: [{ id: 'draft' }] }), 'Still a draft');
+  });
+  it('does not repeat a stale CI verdict when live CI now passes', () => {
+    const row = (verdict: string) => ({ decision: { verdict }, reasons: [], outcome: null, ci: 'passing' as const, ciLive: true });
+    assert.equal(whyItWaits(row('blocked')), 'CI passes now; waiting for the gate to check again');
+    assert.equal(whyItWaits(row('pending')), 'CI passes now; waiting for the gate to check again');
+    assert.equal(whyItWaits({ ...row('blocked'), ciLive: false }), 'CI is failing');
   });
 });

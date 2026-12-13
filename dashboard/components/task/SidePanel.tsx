@@ -51,7 +51,7 @@ function NextForYou({ d }: { d: TaskDetail }) {
         <p className={`text-xs ${d.need !== null && !Array.isArray(d.need) ? 'text-st-stuck' : 'text-dim'}`}>{whoMayApprove(d.need)}</p>
       )}
       {session && actions.length === 0 && blocked && d.approveNote && (
-        <p className="rounded-md border border-amber/40 bg-amber/10 px-3 py-2 text-xs text-ink">{d.approveNote}</p>
+        <p className="rounded-md border border-st-needs/40 bg-st-needs/10 px-3 py-2 text-xs text-ink">{d.approveNote}</p>
       )}
       {session && actions.length > 0 && <TaskActions detail={d} />}
     </section>
