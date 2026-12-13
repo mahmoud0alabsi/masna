@@ -11,7 +11,9 @@
     "strict": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "esModuleInterop": true,
     "module": "esnext",
     "moduleResolution": "bundler",
@@ -27,6 +29,9 @@
     "paths": {
       "@api/*": [
         "../src/api/*"
+      ],
+      "@/*": [
+        "./*"
       ]
     }
   },
