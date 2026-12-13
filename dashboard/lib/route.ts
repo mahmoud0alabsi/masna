@@ -1,4 +1,4 @@
-// Every page of the app, parsed from the browser path (without BASE). Pages read their ids from
+// Every page of the app, parsed from the browser path. Pages read their ids from
 // here, never from Next's params: dynamic routes are exported once with a `_` placeholder.
 
 export type ProjectTab = 'orchestration' | 'prs' | 'tasks' | 'settings' | 'spend';
@@ -54,9 +54,9 @@ export function parseRoute(path: string): Route {
 }
 
 
-/** Where to go after signing in: only a path inside the app, never another site. */
+/** Where to go after signing in: only a page on this site (never another site, never the API). */
 export function safeNext(next: string | null): string {
-  if (!next || !next.startsWith('/app/') || next.includes('//') || next.includes('\\')) return '/app';
+  if (!next || !next.startsWith('/') || next.includes('//') || next.includes('\\') || next === '/api' || next.startsWith('/api/')) return '/';
   return next;
 }
 

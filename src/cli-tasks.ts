@@ -4,6 +4,23 @@
 
 import { execFileSync } from 'node:child_process';
 import { agentSettings, DEFAULT_LINEAR_STATES, type AgentKind, type FactoryConfig, type ProjectConfig } from './config.ts';
+import type { TaskState } from './tasks/types.ts';
+
+const STATE_LABEL: Record<TaskState, string> = {
+  new: 'Queued',
+  planning: 'Planning',
+  plan_review: 'Waiting for approval',
+  approved: 'Approved, waiting to build',
+  building: 'Building',
+  reviewing: 'Reviewing',
+  fixing: 'Fixing review findings',
+  pr_open: 'PR open',
+  done: 'Done',
+  cancelled: 'Cancelled',
+  stuck: 'Stuck',
+};
+/** How `factory task list/show` names a task's state. */
+export const stateLabel = (s: TaskState): string => STATE_LABEL[s] ?? s;
 
 export type TaskCommand =
   | { kind: 'new'; project: string; title: string; body: string }

@@ -1,22 +1,37 @@
 // Read views for the dashboard API. Each one gathers what a screen shows from the engine's
-// own stores; nothing here writes. The old HTML pages use the same functions until they go.
+// own stores; nothing here writes.
 
-import { enforceSettings, type ProjectConfig } from '../config.ts';
+import { enforceSettings, type EnforceSettings, type ProjectConfig } from '../config.ts';
 import { currentMonth, type SpendStore } from '../cost/spend.ts';
-import { graduationReport } from '../enforce/state.ts';
+import { graduationReport, type DropBack, type KillState } from '../enforce/state.ts';
 import { loadPolicy } from '../gate.ts';
 import type { LedgerEvent, Outcome, StoredDecision } from '../ledger.ts';
-import { buildReport } from '../outcomes.ts';
+import { buildReport, type TierStats } from '../outcomes.ts';
 import { ProofStore } from '../proof/store.ts';
 import { RevertStore, type MergeWatch, type WatchStatus } from '../revert/store.ts';
 import type { FactoryService } from '../service.ts';
 import { TaskStore } from '../tasks/store.ts';
 import type { Task, TaskState } from '../tasks/types.ts';
-import type { EnforceView } from '../dashboard-enforce.ts';
 import type {
   AgentNow, CanvasEdge, CanvasItem, EnforceViewJson, FeedEntry, LedgerView, OrchestrationView, PrDetail, PrListView,
   ProjectHealthView, ProjectSummary, SettingsView, Signal, SpendView, Stage, TaskDetail,
 } from './types.ts';
+
+/** Everything the Settings page shows about enforcement for one project. */
+export interface EnforceView {
+  p: ProjectConfig;
+  settings: EnforceSettings;
+  tiers: TierStats[];
+  on: Set<string>;
+  killed: KillState;
+  /** What the repo policy allows per tier; null when the policy could not be read. */
+  policyAuto: Record<'low' | 'medium', 'auto' | 'human'> | null;
+  /** Branch-rule mismatches; null when the rules were not read (project not enforcing). */
+  problems: string[] | null;
+  rulesError?: string;
+  dropBacks: DropBack[];
+  recent: LedgerEvent[];
+}
 
 export interface ApiDeps {
   service: FactoryService;

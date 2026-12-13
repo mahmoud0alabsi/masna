@@ -187,7 +187,7 @@ describe('dashboard JSON API', () => {
   it('a non-loopback Host without a password is refused for /api and for app pages', async () => {
     const u = new URL(base);
     const http = await import('node:http');
-    for (const path of ['/api/projects', '/app']) {
+    for (const path of ['/api/projects', '/']) {
       const status = await new Promise<number>((resolve, reject) => {
         http.get({ host: u.hostname, port: u.port, path, headers: { Host: 'evil.example' } }, (r) => {
           r.resume();
@@ -199,9 +199,9 @@ describe('dashboard JSON API', () => {
   });
 
   it('with a password and no session, an app page redirects to sign-in and /api is 401', async () => {
-    const page = await fetch(teamBase + '/app/p/web', { redirect: 'manual' });
+    const page = await fetch(teamBase + '/p/web', { redirect: 'manual' });
     assert.equal(page.status, 303);
-    assert.equal(page.headers.get('location'), '/app/login?next=%2Fapp%2Fp%2Fweb');
+    assert.equal(page.headers.get('location'), '/login?next=%2Fp%2Fweb');
     const api = await fetch(teamBase + '/api/projects');
     assert.equal(api.status, 401);
     assert.match(api.headers.get('content-type') ?? '', /json/);

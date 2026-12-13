@@ -25,11 +25,11 @@ describe('api helpers', () => {
     assert.match(r.error!, /offline/);
   });
 
-  it('getJson on 401 sends the browser to the app login with next', async () => {
-    const loc = { pathname: '/app/p/web', search: '?x=1', href: '' };
+  it('getJson on 401 sends the browser to the login with next', async () => {
+    const loc = { pathname: '/p/web', search: '?x=1', href: '' };
     (globalThis as any).location = loc;
     await assert.rejects(getJson('/api/session', async () => reply(401, { error: 'sign in required' })));
-    assert.equal(loc.href, '/app/login?next=%2Fapp%2Fp%2Fweb%3Fx%3D1');
+    assert.equal(loc.href, '/login?next=%2Fp%2Fweb%3Fx%3D1');
     delete (globalThis as any).location;
   });
 

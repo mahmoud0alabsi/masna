@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { describe, it } from 'node:test';
-import { BASE } from '../lib/base.ts';
 import { isLoginPage, loginStart, parseRoute, safeNext } from '../lib/route.ts';
 
 describe('routes', () => {
@@ -25,20 +24,18 @@ describe('routes', () => {
       assert.deepEqual(parseRoute(p), { kind: 'notFound' }, p);
   });
 
-  it('BASE matches next.config basePath', () => {
+  it('the app is served at the root: next.config sets no basePath', () => {
     const cfg = fs.readFileSync(new URL('../next.config.ts', import.meta.url), 'utf8');
-    assert.equal(/basePath:\s*'([^']*)'/.exec(cfg)?.[1], BASE);
+    assert.doesNotMatch(cfg, /basePath/);
   });
 });
 
 describe('safeNext', () => {
   it('keeps a path inside the app and refuses anything that leaves it', () => {
-    assert.equal(safeNext('/app/p/web'), '/app/p/web');
-    assert.equal(safeNext('https://evil.example'), '/app');
-    assert.equal(safeNext('//evil.example'), '/app');
-    assert.equal(safeNext('/app//evil.example'), '/app');
-    assert.equal(safeNext('/application'), '/app');
-    assert.equal(safeNext(null), '/app');
+    assert.equal(safeNext('/p/web/prs/9'), '/p/web/prs/9');
+    assert.equal(safeNext('/projects/web/prs/9?x=1'), '/projects/web/prs/9?x=1'); // an old link; the engine redirects it on
+    for (const bad of [null, '', '//evil.com', '/\\evil.com', 'https://evil.com', 'p/web', '/p//evil.com', '/api/projects', '/api'])
+      assert.equal(safeNext(bad), '/', String(bad));
   });
 
   it('the sign-in page sends someone already signed in on, and opens straight in with no password', () => {

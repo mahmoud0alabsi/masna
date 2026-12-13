@@ -1,13 +1,11 @@
 // Serves the dashboard app: Next.js exported to static files in dashboard/out. Dynamic routes
-// are exported once with the placeholder segment `_`, so a reload of /app/p/web/prs/9 gets the
+// are exported once with the placeholder segment `_`, so a reload of /p/web/prs/9 gets the
 // shell at out/p/_/prs/_.html and the app reads the real ids from the URL.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
-
-export const APP_BASE = '/app';
 
 export function appOutDir(): string {
   return process.env.FACTORY_DASHBOARD_OUT || path.join(import.meta.dirname, '..', '..', 'dashboard', 'out');

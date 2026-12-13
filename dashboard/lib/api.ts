@@ -1,13 +1,12 @@
 // The only way the app talks to the engine. Reads throw on failure; actions never do.
 
 import type { ActionResult } from '@api/types.ts';
-import { BASE } from './base.ts';
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export function toLogin(): void {
   const here = location.pathname + location.search;
-  location.href = `${BASE}/login?next=${encodeURIComponent(here)}`;
+  location.href = `/login?next=${encodeURIComponent(here)}`;
 }
 
 async function errorText(r: Response): Promise<string> {

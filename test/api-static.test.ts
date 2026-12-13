@@ -55,13 +55,13 @@ describe('serving the dashboard app', () => {
   after(() => servers.forEach((s) => s.close()));
 
   it('serves index, assets with long cache, and HTML with no-cache', async () => {
-    const page = await fetch(base + '/app');
+    const page = await fetch(base + '/');
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-type')!, /text\/html/);
     assert.equal(page.headers.get('cache-control'), 'no-cache');
     assert.equal(page.headers.get('x-frame-options'), 'DENY');
-    assert.equal((await fetch(base + '/app/')).status, 200);
-    const js = await fetch(base + '/app/_next/static/a.js');
+    assert.equal((await fetch(base + '/')).status, 200);
+    const js = await fetch(base + '/_next/static/a.js');
     assert.equal(js.status, 200);
     assert.match(js.headers.get('content-type')!, /javascript/);
     assert.equal(js.headers.get('cache-control'), 'public, max-age=31536000, immutable');
@@ -69,13 +69,13 @@ describe('serving the dashboard app', () => {
   });
 
   it('a reload on a dynamic route gets its placeholder shell', async () => {
-    const r = await fetch(base + '/app/p/web/prs/9');
+    const r = await fetch(base + '/p/web/prs/9');
     assert.equal(r.status, 200);
     assert.match(await r.text(), /PR SHELL/);
   });
 
   it('HTML CSP lists the sha256 of each inline script and no unsafe-inline for scripts', async () => {
-    const csp = (await fetch(base + '/app')).headers.get('content-security-policy')!;
+    const csp = (await fetch(base + '/')).headers.get('content-security-policy')!;
     const h = (t: string) => `'sha256-${crypto.createHash('sha256').update(t).digest('base64')}'`;
     assert.ok(csp.includes(h('a()')) && csp.includes(h('b()')), csp);
     assert.doesNotMatch(/script-src[^;]*/.exec(csp)![0], /unsafe-inline/);
@@ -84,27 +84,27 @@ describe('serving the dashboard app', () => {
   });
 
   it('an exact file beats the placeholder', async () => {
-    assert.match(await (await fetch(base + '/app/p/web/tasks/new')).text(), /NEW TASK/);
-    assert.match(await (await fetch(base + '/app/p/web/tasks/12')).text(), /TASK SHELL/);
+    assert.match(await (await fetch(base + '/p/web/tasks/new')).text(), /NEW TASK/);
+    assert.match(await (await fetch(base + '/p/web/tasks/12')).text(), /TASK SHELL/);
   });
 
   it('path traversal and unknown paths are 404', async () => {
-    for (const p of ['/app/../package.json', '/app/%2e%2e/package.json', '/app/..%2fpackage.json', '/app/a%5c..%5cb', '/app/x%00', '/app/nope/deeper'])
+    for (const p of ['/%2e%2e/package.json', '/..%2fpackage.json', '/_next/%2e%2e/%2e%2e/package.json', '/a%5c..%5cb', '/x%00', '/nope/deeper'])
       assert.equal((await fetch(base + p)).status, 404, p);
   });
 
   it('an unknown app page gets the app 404 page with status 404 and its CSP', async () => {
-    const r = await fetch(base + '/app/nope/deeper');
+    const r = await fetch(base + '/nope/deeper');
     assert.equal(r.status, 404);
     assert.match(await r.text(), /NOTHING HERE/);
     assert.match(r.headers.get('content-security-policy') ?? '', /sha256-/);
-    const asset = await fetch(base + '/app/_next/static/missing.js');
+    const asset = await fetch(base + '/_next/static/missing.js');
     assert.equal(asset.status, 404);
     assert.doesNotMatch(await asset.text(), /NOTHING HERE/);
   });
 
   it('a missing bundle answers 503 with the build command; the API still works', async () => {
-    const missing = await fetch(noBundle + '/app/p/web');
+    const missing = await fetch(noBundle + '/p/web');
     assert.equal(missing.status, 503);
     const text = await missing.text();
     assert.match(text, /npm run dashboard:build/);
@@ -112,22 +112,51 @@ describe('serving the dashboard app', () => {
     assert.equal((await fetch(noBundle + '/api/session')).status, 200);
   });
 
-  it('with a password and no session, /app redirects to the app login with next', async () => {
-    const r = await fetch(locked + '/app/p/web', { redirect: 'manual' });
+  it('with a password and no session, a page redirects to the login with next', async () => {
+    const r = await fetch(locked + '/p/web', { redirect: 'manual' });
     assert.equal(r.status, 303);
-    assert.equal(r.headers.get('location'), '/app/login?next=%2Fapp%2Fp%2Fweb');
+    assert.equal(r.headers.get('location'), '/login?next=%2Fp%2Fweb');
   });
 
   it('a client-navigation payload for a dynamic route falls back to _.txt', async () => {
-    const r = await fetch(base + '/app/p/web/prs/9.txt');
+    const r = await fetch(base + '/p/web/prs/9.txt');
     assert.equal(r.status, 200);
     assert.equal(await r.text(), 'PR RSC');
   });
 
   it('the login page and assets are served without a session', async () => {
-    assert.equal((await fetch(locked + '/app/login', { redirect: 'manual' })).status, 200);
-    assert.equal((await fetch(locked + '/app/_next/static/a.js', { redirect: 'manual' })).status, 200);
-    const r = await fetch(locked + '/app/p/web?x=1', { redirect: 'manual' });
-    assert.equal(r.headers.get('location'), '/app/login?next=%2Fapp%2Fp%2Fweb%3Fx%3D1');
+    assert.equal((await fetch(locked + '/login', { redirect: 'manual' })).status, 200);
+    assert.equal((await fetch(locked + '/_next/static/a.js', { redirect: 'manual' })).status, 200);
+    const r = await fetch(locked + '/p/web?x=1', { redirect: 'manual' });
+    assert.equal(r.headers.get('location'), '/login?next=%2Fp%2Fweb%3Fx%3D1');
+  });
+
+  it('the app never answers engine paths', async () => {
+    const h = await fetch(base + '/healthz');
+    assert.equal(h.status, 200);
+    assert.match(h.headers.get('content-type') ?? '', /json/);
+    const nope = await fetch(base + '/api/nope');
+    assert.equal(nope.status, 404);
+    assert.match(nope.headers.get('content-type') ?? '', /json/);
+    assert.doesNotMatch(await nope.text(), /NOTHING HERE/);
+  });
+
+  it('other methods outside /api are 405 and change nothing', async () => {
+    const { csrf } = await (await fetch(base + '/api/session')).json();
+    const kill = await fetch(base + '/kill', {
+      method: 'POST', redirect: 'manual',
+      headers: { Origin: base, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: `csrf=${encodeURIComponent(csrf)}&project=web&on=1`,
+    });
+    assert.equal(kill.status, 405);
+    const projects = await (await fetch(base + '/api/projects')).json();
+    assert.equal(projects[0].killed, false);
+    const login = await fetch(locked + '/login', {
+      method: 'POST', redirect: 'manual',
+      headers: { Origin: locked, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'password=pw',
+    });
+    assert.equal(login.status, 405);
+    assert.equal(login.headers.get('set-cookie'), null);
   });
 });

@@ -10,8 +10,6 @@ import { Ledger } from '../src/ledger.ts';
 import { COMMENT_MARKER, GitHubReporter, renderComment, reportDecision } from '../src/reporter.ts';
 import { createServer } from '../src/server.ts';
 import { FactoryService } from '../src/service.ts';
-import { overviewPage } from '../src/dashboard.ts';
-import { buildReport } from '../src/outcomes.ts';
 import { handleWebhook, verifySignature } from '../src/webhook.ts';
 import { examplePolicyText, FakeHost, file, pr, project } from './helpers.ts';
 
@@ -268,27 +266,6 @@ describe('factory service', () => {
     assert.equal((await ledger.jobCounts()).queued ?? 0, 0); // posted for this commit → quiet again
   });
 
-  it('shows a failed poll on the dashboard instead of a stale "checked" time', async () => {
-    const ledger = await memLedger();
-    const host = hostWithPolicy();
-    host.listPullRequests = async () => {
-      throw new Error('GitHub 401 GET /repos/acme/web/pulls: Bad credentials');
-    };
-    const p = project('web');
-    const cfg: FactoryConfig = { home: '/tmp', deployment: 'individual', projects: [p] };
-    const service = new FactoryService(cfg, ledger, { hostFor: () => host, classifier: () => null, log: () => {} });
-    await service.poll();
-    const status = service.pollStatus.get('web')!;
-    assert.equal(status.ok, false);
-    const html = overviewPage(
-      { cfg, dbKind: 'sqlite', csrf: 'x', authed: true, passwordSet: false },
-      { projects: [{ p, decisions: [], outcomes: new Map(), report: buildReport('web', [], new Map()), health: { poll: status, readTokenSet: true, writeTokenSet: null, failedJobs: 0, inFlight: 0 } }], jobs: {}, pollSeconds: 60 },
-    );
-    assert.match(html, /role="alert"/);
-    assert.match(html, /Could not read acme\/web from GitHub/);
-    assert.match(html, /Check that <code>GITHUB_TOKEN<\/code> holds a valid token/);
-    assert.match(html, /Last check failed/);
-  });
 
   it('retries failed jobs instead of losing them', async () => {
     const ledger = await memLedger();
@@ -333,20 +310,10 @@ describe('http server', () => {
   });
   after(() => servers.forEach((s) => s.close()));
 
-  it('serves the dashboard pages with escaped content', async () => {
-    for (const path of ['/', '/projects/web', '/projects/web?filter=all', '/projects/web/prs/4', '/activity']) {
-      const res = await fetch(base + path);
-      assert.equal(res.status, 200, path);
-      const html = await res.text();
-      assert.doesNotMatch(html, /<b>bold<\/b>/, path);
-      assert.match(res.headers.get('content-security-policy') ?? '', /default-src 'none'/);
-    }
-    const pr = await (await fetch(base + '/projects/web/prs/4')).text();
-    assert.match(pr, /Docs &lt;b&gt;bold&lt;\/b&gt;/);
-    assert.match(pr, /Would auto-merge/);
-    assert.equal((await fetch(base + '/projects/nope')).status, 404);
+  it('the JSON report API answers per project', async () => {
     const api = await (await fetch(base + '/api/projects/web/report')).json();
     assert.equal(api.decisions, 1);
+    assert.equal((await fetch(base + '/api/projects/nope/report')).status, 404);
   });
 
   it('rejects unsigned webhooks and accepts signed ones', async () => {
@@ -362,43 +329,20 @@ describe('http server', () => {
     assert.equal((await fetch(lockedBase + '/webhook/github', { method: 'POST', body: '{}' })).status, 503);
   });
 
-  it('blocks cross-site actions and DNS-rebinding hosts', async () => {
-    // No CSRF token / wrong origin → refused.
-    let res = await fetch(base + '/projects/web/prs/4/rejudge', { method: 'POST', headers: { Origin: 'https://evil.example' }, redirect: 'manual' });
-    assert.equal(res.status, 403);
-    // Correct token from the page + same origin → accepted.
-    const html = await (await fetch(base + '/projects/web/prs/4')).text();
-    const csrf = /name="csrf" value="([^"]+)"/.exec(html)![1];
-    res = await fetch(base + '/projects/web/prs/4/rejudge', {
-      method: 'POST', redirect: 'manual',
-      headers: { Origin: base, 'Content-Type': 'application/x-www-form-urlencoded' }, body: `csrf=${encodeURIComponent(csrf)}`,
-    });
-    assert.equal(res.status, 303);
-    // A passwordless dashboard only answers to localhost names.
-    const rebinding = await new Promise<number>((resolve) => {
-      const u = new URL(base);
-      import('node:http').then((http) =>
-        http.get({ host: u.hostname, port: u.port, path: '/', headers: { Host: 'attacker.example' } }, (r) => resolve(r.statusCode!)),
-      );
-    });
-    assert.equal(rebinding, 403);
+
+  it('the session cookie is HttpOnly and SameSite=Strict, and a forged one is refused', async () => {
+    const login = (password: string) =>
+      fetch(lockedBase + '/api/login', { method: 'POST', headers: { Origin: lockedBase, 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) });
+    assert.equal((await login('wrong')).status, 401);
+    const ok = await login('pw');
+    assert.equal(ok.status, 200);
+    const cookie = ok.headers.get('set-cookie')!;
+    assert.match(cookie, /HttpOnly; SameSite=Strict/);
+    assert.equal((await fetch(lockedBase + '/api/projects', { headers: { Cookie: cookie.split(';')[0] } })).status, 200);
+    const forged = { Cookie: `fs_session=${Date.now() + 1e6}.forged` };
+    assert.equal((await fetch(lockedBase + '/api/projects', { headers: forged })).status, 401);
+    const page = await fetch(lockedBase + '/', { redirect: 'manual', headers: forged });
+    assert.equal(page.status, 303);
   });
 
-  it('requires a login when a password is set', async () => {
-    let res = await fetch(lockedBase + '/', { redirect: 'manual' });
-    assert.equal(res.status, 303);
-    assert.equal(res.headers.get('location'), '/login');
-    assert.equal((await fetch(lockedBase + '/api/projects')).status, 401);
-    res = await fetch(lockedBase + '/login', { method: 'POST', redirect: 'manual', headers: { Origin: lockedBase, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'password=wrong' });
-    assert.equal(res.status, 401);
-    res = await fetch(lockedBase + '/login', { method: 'POST', redirect: 'manual', headers: { Origin: lockedBase, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'password=pw' });
-    assert.equal(res.status, 303);
-    const cookie = res.headers.get('set-cookie')!;
-    assert.match(cookie, /HttpOnly; SameSite=Strict/);
-    res = await fetch(lockedBase + '/', { headers: { Cookie: cookie.split(';')[0] } });
-    assert.equal(res.status, 200);
-    // A forged cookie is rejected.
-    res = await fetch(lockedBase + '/', { redirect: 'manual', headers: { Cookie: `fs_session=${Date.now() + 1e6}.forged` } });
-    assert.equal(res.status, 303);
-  });
 });

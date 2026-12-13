@@ -6,7 +6,6 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { applyTheme, storedChoice, type ThemeChoice } from '../lib/theme';
 import { isLoginPage, type ProjectTab } from '../lib/route';
 import { postAction } from '../lib/api';
-import { BASE } from '../lib/base';
 import { NotFound } from './NotFound';
 import { useProjects, useSession } from './LiveProvider';
 import { Palette } from './Palette';
@@ -66,7 +65,7 @@ function SignOut() {
   if (!session?.passwordSet || !session.authed) return null;
   const out = async () => {
     await postAction('/api/logout', {}, session.csrf);
-    location.href = `${BASE}/login`;
+    location.href = '/login';
   };
   return (
     <button type="button" onClick={out} className="whitespace-nowrap text-sm text-dim hover:text-ink">

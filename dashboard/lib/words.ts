@@ -1,4 +1,4 @@
-// Shared wording, kept the same as the old server-rendered pages (src/revert/render.ts, src/dashboard.ts).
+// Shared wording for the pages, carried over from the server-rendered pages the app replaced.
 
 import type { MergeWatch, PrDetail, Signal } from '@api/types.ts';
 
