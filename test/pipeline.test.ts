@@ -56,6 +56,7 @@ async function setup(
   const testsPass = opts.testsPass ?? [];
   const sandboxCalls: string[][] = [];
   const pushes: string[] = [];
+  const drafts: [number, boolean][] = [];
   const pushExpect: (string | null | undefined)[] = [];
   const resets: string[] = [];
   let remote = opts.remote ? { ...opts.remote } : null;
@@ -125,6 +126,7 @@ async function setup(
         return { number: 40 + prs.length, url: `https://github.com/acme/web/pull/${40 + prs.length}` };
       },
       updatePullRequest: async () => {},
+      setDraft: async (n, draft) => { drafts.push([n, draft]); },
       branchProtected: async () => !opts.unprotected,
     }),
     prState: async () => opts.prState ?? 'open',
@@ -146,7 +148,7 @@ async function setup(
     }
   };
   const setRemote = (r: { sha: string; ancestor: boolean } | null) => void (remote = r);
-  return { store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
+  return { drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
 }
 
 describe('task pipeline', () => {
@@ -201,6 +203,7 @@ describe('task pipeline', () => {
     await s.runUntilIdle(t.id);
     assert.equal((await s.store.get(t.id))!.state, 'pr_open');
     assert.equal(s.prs.length, 1, 'the same PR is reused');
+    assert.deepEqual(s.drafts.at(-1), [41, false], 'a clean review takes the reused PR out of draft');
   });
 
   it('treats failing tests as a blocking finding', async () => {

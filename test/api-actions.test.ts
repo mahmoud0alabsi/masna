@@ -21,7 +21,7 @@ function taskSystem(store: TaskStore, cfg: FactoryConfig): TaskSystem {
     sandbox: { available: async () => false, run: async () => ({ code: 1, stdout: '', stderr: '', timedOut: false }) },
     workspace: { clone: async () => {}, reset: async () => {}, diff: async () => ({ files: [], patch: '' }), commitAll: async () => '', push: async () => {}, fetchBranch: async () => null, isAncestor: async () => true, resetTo: async () => {},
       head: async () => '', treeHash: async () => '', treeOf: async () => '', changedSince: async () => [], publish: async () => {} },
-    writerFor: () => ({ createPullRequest: async () => ({ number: 1, url: '' }), updatePullRequest: async () => {}, branchProtected: async () => true }),
+    writerFor: () => ({ createPullRequest: async () => ({ number: 1, url: '' }), updatePullRequest: async () => {}, setDraft: async () => {}, branchProtected: async () => true }),
     linearFor: () => null,
     loadPolicy: async () => ({ policy, defaultBranch: 'main' }),
     enqueue: async () => {},

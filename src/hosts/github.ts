@@ -212,6 +212,25 @@ export class GitHubWriter {
     await this.call('PATCH', `/pulls/${number}`, o);
   }
 
+  /** Mark a pull request ready for review, or turn it back into a draft. REST cannot do either; GraphQL can. */
+  async setDraft(number: number, draft: boolean): Promise<void> {
+    const pr = await this.call<{ node_id: string; draft?: boolean }>('GET', `/pulls/${number}`);
+    if (Boolean(pr.draft) === draft) return;
+    const mutation = draft
+      ? 'mutation($id: ID!) { convertPullRequestToDraft(input: { pullRequestId: $id }) { clientMutationId } }'
+      : 'mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { clientMutationId } }';
+    // github.com: api.github.com/graphql; GitHub Enterprise Server: <host>/api/graphql next to /api/v3.
+    const url = /\/api\/v3$/.test(this.apiUrl) ? this.apiUrl.replace(/\/v3$/, '/graphql') : `${this.apiUrl}/graphql`;
+    const res = await this.fetchFn(url, {
+      method: 'POST',
+      headers: { 'User-Agent': 'software-factory', Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: mutation, variables: { id: pr.node_id } }),
+    });
+    if (!res.ok) throw new Error(`GitHub ${res.status} GraphQL draft change on #${number}: ${(await res.text()).slice(0, 200)}`);
+    const json = (await res.json()) as { errors?: { message: string }[] };
+    if (json.errors?.length) throw new Error(`GitHub GraphQL draft change on #${number}: ${json.errors.map((e) => e.message).join('; ').slice(0, 200)}`);
+  }
+
   /** True when the branch has branch protection or a ruleset (GitHub reports both as `protected`). */
   async branchProtected(branch: string): Promise<boolean> {
     const b = await this.call('GET', `/branches/${encodeURIComponent(branch)}`);

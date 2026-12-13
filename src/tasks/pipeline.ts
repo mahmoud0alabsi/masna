@@ -36,7 +36,7 @@ export interface PipelineDeps {
   runnerFor: (p: ProjectConfig, role: AgentRole) => AgentRunner;
   sandbox: { available(): Promise<boolean>; run(o: SandboxRun): Promise<ExecResult> };
   workspace: Pick<Workspace, 'clone' | 'reset' | 'diff' | 'commitAll' | 'push' | 'fetchBranch' | 'isAncestor' | 'resetTo' | 'head' | 'treeHash' | 'treeOf' | 'changedSince' | 'publish'>;
-  writerFor: (p: ProjectConfig, token: string) => Pick<GitHubWriter, 'createPullRequest' | 'updatePullRequest' | 'branchProtected'>;
+  writerFor: (p: ProjectConfig, token: string) => Pick<GitHubWriter, 'createPullRequest' | 'updatePullRequest' | 'setDraft' | 'branchProtected'>;
   /** Current state of a PR on GitHub, for tasks whose outcome the gate has not recorded. */
   prState?: (p: ProjectConfig, pr: number) => Promise<'open' | 'merged' | 'closed'>;
   linearFor: (p: ProjectConfig) => LinearSync | null;
@@ -516,6 +516,8 @@ export class Pipeline {
     if (proof) body = withProof(body, proof);
     if (task.prNumber) {
       await writer.updatePullRequest(task.prNumber, { body });
+      // A later round can change the verdict: a clean review readies a draft, a blocking one drafts it again.
+      await writer.setDraft(task.prNumber, draft);
       return { branch, prNumber: task.prNumber, prUrl: task.prUrl };
     }
     const pr = await writer.createPullRequest({ head: branch, base: defaultBranch, title: task.title, body, draft });
