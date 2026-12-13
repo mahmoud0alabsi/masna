@@ -134,9 +134,7 @@ dashboard ──────┘   (dedup, retry with   └─> outcome sync (mer
 
 ### Dashboard
 
-A new dashboard is being built in `dashboard/` (Next.js, exported to static files). `npm install` builds the dashboard; rebuild by hand with `npm run dashboard:build`, or work on it live with `npm run dashboard:dev` (port 4610, proxying `/api` to the engine at `FACTORY_URL`, default `http://localhost:4600`). Until it replaces the pages below it is served at `/app`. It reads the JSON API (`/api/session`, `/api/projects/<id>/orchestration`, …) and gets live updates from `/api/events` (Server-Sent Events, including changes made from the CLI or other replicas).
-
-The new dashboard (at `/app` until it replaces the pages below):
+`factory serve` serves the dashboard at `/`. It lives in `dashboard/` (Next.js, exported to static files): `npm install` builds the dashboard; rebuild by hand with `npm run dashboard:build`, or work on it live with `npm run dashboard:dev` (port 4610, proxying `/api` to the engine at `FACTORY_URL`, default `http://localhost:4600`). It reads the JSON API (`/api/session`, `/api/projects/<id>/orchestration`, …) and gets live updates from `/api/events` (Server-Sent Events, including changes made from the CLI or other replicas).
 
 - **Home:** every project as a card: what broke main, what needs a person, what is running, and which tiers auto-merge.
 - **Orchestration (per project):** a live canvas from task to plan, build, review, PR, gate and after-merge watch. Each card says its state in words as well as colour: teal is running, amber needs a person, coral broke or failed, green is done. Click a card for its details in a side rail; the stage list replaces the canvas on a phone.
@@ -144,23 +142,16 @@ The new dashboard (at `/app` until it replaces the pages below):
 - **Ledger:** whether the hash chain is intact, every event, the job queue and its errors.
 - **⌘K (Ctrl+K on Windows and Linux):** jump to any page, PR or task, or act: check now, re-check a PR, retry or cancel a task, the kill switch, a tier switch, the theme. Risky commands ask first, and the palette only offers what your session may do.
 - **Themes:** Dark, Light or System, from the header or ⌘K, remembered per browser.
-- **Sign-in:** with `FACTORY_DASHBOARD_PASSWORD` set, `/app/login` asks for it and **Sign out** sits in the header.
-
-The current pages:
-
-- **Projects:** per project, the open PRs by verdict, plus a progress bar towards graduation for each tier.
-- **Project:** the PR table with a filter by verdict, the reason for each verdict, the outcome (approvals, change requests, reverts), the calibration numbers, and a re-check button for each PR.
-- **PR:** the verdict, tier, reasons, tripwires, the AI classifier's view, the changed files, the outcome, what was posted to GitHub, and the decision history across commits and policy versions.
-- **Activity:** whether the ledger is intact (hash chain re-verified), the ledger events, and the job queue with its errors.
+- **Sign-in:** with `FACTORY_DASHBOARD_PASSWORD` set, `/login` asks for it and **Sign out** sits in the header.
+- **Old links redirect.** Links the factory posted before (in PR comments and check runs: `/projects/<id>/prs/<n>`), old bookmarks (`/projects/<id>`, `/tasks/<n>`, `/activity`) and `/app/…` move permanently (301) to the matching new page, after sign-in when a password is set.
 - **JSON API:** `/api/projects`, `/api/projects/<id>/decisions`, `/api/projects/<id>/report`, `/healthz`.
 
 ### Dashboard security
 
 - **No password means localhost only.** Without a password the dashboard answers only to localhost Host headers, which blocks DNS rebinding.
 - **Sessions are signed cookies** (HttpOnly, SameSite=Strict, and Secure behind https `FACTORY_PUBLIC_URL`).
-- **Every action is a POST** with a CSRF token and a same-origin check.
-- **Pages are locked down.** Every value is HTML-escaped, and a strict CSP allows no scripts.
-- **The new dashboard's JSON actions** need the session's CSRF token in an `X-CSRF-Token` header, a same-origin request and a JSON body (128 KB max). Its pages get a CSP that allows only the hashes of their own inline scripts.
+- **Every action is a JSON POST to `/api`** with the session's CSRF token in an `X-CSRF-Token` header, a same-origin request and a JSON body (128 KB max). Any other method outside `/api` and the webhook is refused (405), so a form in a stale tab changes nothing.
+- **Pages are locked down.** The app's pages get a CSP that allows only the hashes of their own inline scripts, and React escapes every value it renders.
 - **PR comments are sanitized.** Comment text has HTML stripped and @mentions defused, so PR content can't ping people or inject markup.
 
 ## Policy in one screen
@@ -278,8 +269,8 @@ The factory records every model call it pays for: each agent run in the pipeline
 each AI risk check the gate makes, including a re-check of a PR it has already judged. It only shows
 spend; nothing is ever limited or skipped because of cost.
 
-- **Dashboard:** "Spend this month" on the overview (per project) and on each project page (by kind, by
-  task, and the last 6 months).
+- **Dashboard:** each project's Spend page: the month's total, by kind, by task, and the last 6
+  months.
 - **CLI:** `factory cost [<project>] [--month YYYY-MM]`.
 - **Dollars:** Claude Code reports its own cost. The risk check is priced from a table of Anthropic list
   prices that ships with the factory; add or override models under `prices:` in `factory.yml` (USD per
@@ -334,7 +325,7 @@ identity is set up, it watches the CI you listed (`ci_checks`) on the merge comm
 
 `revert: ask` always hands the revert to people; `revert: off` turns the watch off. In `observe` mode the
 factory only records what it would have done. `factory reverts [<project>]` lists recent watches, and the
-dashboard shows them on each PR page ("After the merge") and project page ("Recent reverts").
+dashboard shows them on each PR page ("After the merge") and on the project's Settings page ("Recent reverts").
 
 ## Safety properties (tested)
 

@@ -67,6 +67,14 @@ describe('dashboard docs and boundaries', () => {
     assert.match(readme, /npm run dashboard:build/);
   });
 
+  it('README describes the dashboard at the root, with no old pages', () => {
+    const readme = read('README.md');
+    assert.match(readme, /`\/login`/);
+    assert.doesNotMatch(readme, /\/app\/login|served at `\/app`|being built|replaces the pages below|The current pages/);
+    assert.match(readme, /old[^\n]*links?[^\n]*redirect/i);
+    assert.doesNotMatch(readme, /a strict CSP allows no scripts/);
+  });
+
   it('a failed dashboard build does not fail npm install', () => {
     const pkg = JSON.parse(read('package.json'));
     assert.match(pkg.scripts.postinstall, /npm run dashboard:build\s*\|\|/);
