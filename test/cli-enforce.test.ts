@@ -72,6 +72,15 @@ describe('factory doctor: enforce', () => {
     assert.deepEqual(enforceDoctor(p, env, probe({ actionsWrite: null })).warn, [], 'unknown (token identity): no warning');
     assert.deepEqual(enforceDoctor(project('web', { mode: 'enforce', enforce: { ciChecks: ['test'], revert: 'off' } }), env, probe({ actionsWrite: false })).warn, []);
   });
+  it('the testing allowance turns missing branch rules into a warning, in gate style', () => {
+    const none: BranchRules = { requiredChecks: [], requiredReviews: 0, strict: false, mergeQueue: false, allowAutoMerge: false, readable: { classic: true } };
+    const allowed = project('web', { mode: 'enforce', allowUnprotectedBranch: true, enforce: { ciChecks: ['test'] } });
+    const r = enforceDoctor(allowed, env, probe({ rules: none }));
+    assert.deepEqual(r.fix, []);
+    assert.ok(r.warn.some((w) => /no branch rules/.test(w) && /testing/.test(w) && /--allow-unprotected-branch off/.test(w)));
+    assert.match(enforceDoctor(p, env, probe({ rules: none })).fix.join(), /Require the status check/, 'without the allowance it stays a fix line');
+  });
+
   it('missing env vars are fix lines', () => {
     assert.match(enforceDoctor(p, {}, probe()).fix.join(), /FACTORY_APP_ID, FACTORY_APP_PRIVATE_KEY/);
   });

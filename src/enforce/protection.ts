@@ -14,8 +14,14 @@ export interface BranchRules {
   readable: { classic: boolean };
 }
 
-/** What a person must change on GitHub; empty when the rules fit the style. */
-export function protectionProblems(style: EnforceStyle, identity: EnforceIdentity, appId: number | null, r: BranchRules): string[] {
+/**
+ * What a person must change on GitHub; empty when the rules fit the style.
+ * `allowUnprotected` (testing only, gate style only): accept a branch GitHub will not let you protect,
+ * such as a private repo on a free plan. The factory still judges, posts its check and merges only the
+ * commit it checked, but nothing stops a person merging around it.
+ */
+export function protectionProblems(style: EnforceStyle, identity: EnforceIdentity, appId: number | null, r: BranchRules, o: { allowUnprotected?: boolean } = {}): string[] {
+  if (o.allowUnprotected && style === 'gate') return [];
   const out: string[] = [];
   const check = r.requiredChecks.find((c) => c.context === GATE_CHECK);
   if (!check) out.push(`Require the status check ${GATE_CHECK} on the default branch.`);

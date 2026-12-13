@@ -125,8 +125,11 @@ export function enforceDoctor(p: ProjectConfig, env: Record<string, string | und
     if (rules.requiredChecks.some((c) => c.context === GATE_CHECK)) warn.push(`the branch rules still require ${GATE_CHECK}; the factory keeps posting it (approval-only). Remove the requirement if you are done with enforce.`);
     return { ok, fix, warn };
   }
-  const problems = protectionProblems(s.style, s.identity, probe.appId, rules);
-  if (problems.length) fix.push(...problems);
+  const allowed = Boolean(p.allowUnprotectedBranch) && s.style === 'gate';
+  const problems = protectionProblems(s.style, s.identity, probe.appId, rules, { allowUnprotected: allowed });
+  if (allowed && protectionProblems(s.style, s.identity, probe.appId, rules).length) {
+    warn.push(`WARNING: no branch rules require ${GATE_CHECK}, allowed for testing only. The factory merges what passes, but nothing stops a person merging around it. Add the rules, then run factory project set ${p.id} --allow-unprotected-branch off.`);
+  } else if (problems.length) fix.push(...problems);
   else ok.push(`branch rules match the ${s.style} style${rules.mergeQueue ? ' (merge queue on)' : ''}`);
   if (!rules.readable.classic) warn.push('cannot read classic branch protection: grant the App "Administration: read", or the factory may miss rules set there');
   if (!s.ciChecks.length) {

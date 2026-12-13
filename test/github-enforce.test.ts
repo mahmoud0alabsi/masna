@@ -140,6 +140,17 @@ describe('enforce client', () => {
     });
   });
 
+  it('branchRules reads no rules when the plan has none (rulesets and protection both 403 on a free private repo)', async () => {
+    const c = enforceClientFor(project('web', { enforce: { identity: 'token', tokenEnv: 'T' } }), { T: 'tok' }, fakeFetch({
+      'GET /repos/acme/web/rules/branches/main': [403, { message: 'Upgrade to GitHub Pro or make this repository public to enable this feature.' }],
+      'GET /repos/acme/web/branches/main/protection': [403, { message: 'Upgrade to GitHub Pro or make this repository public to enable this feature.' }],
+      'GET /repos/acme/web': [200, { allow_auto_merge: false }],
+    }));
+    const r = await c.branchRules('main');
+    assert.deepEqual(r.requiredChecks, []);
+    assert.equal(r.requiredReviews, 0);
+  });
+
   it('branchRules merges classic protection', async () => {
     const c = enforceClientFor(project('web', { enforce: { identity: 'token', tokenEnv: 'T' } }), { T: 'tok' }, fakeFetch({
       'GET /repos/acme/web/rules/branches/main': [200, []],

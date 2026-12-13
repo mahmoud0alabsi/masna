@@ -54,7 +54,7 @@ export class Enforcer {
     const client = this.o.clientFor(p);
     const s = enforceSettings(p);
     const rules = await client.branchRules(defaultBranch);
-    const problems = protectionProblems(s.style, s.identity, await client.appId(), rules);
+    const problems = protectionProblems(s.style, s.identity, await client.appId(), rules, { allowUnprotected: Boolean(p.allowUnprotectedBranch) });
     let owners: OwnerRule[] | null = null;
     for (const path of CODEOWNERS_PATHS) {
       const text = await client.readFile(defaultBranch, path);

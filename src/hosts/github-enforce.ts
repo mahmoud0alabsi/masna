@@ -212,7 +212,10 @@ class GitHubEnforceClient implements EnforceClient {
     const add = (context: string, appId: number | null | undefined) => {
       if (!out.requiredChecks.some((c) => c.context === context && c.appId === (appId ?? null))) out.requiredChecks.push({ context, appId: appId ?? null });
     };
-    for (const rule of (await this.ok('GET', this.r(`/rules/branches/${encodeURIComponent(branch)}`))) ?? []) {
+    // A plan without rulesets (private repo, free plan) answers 403: that branch has no ruleset rules.
+    const rulesets = await this.req('GET', this.r(`/rules/branches/${encodeURIComponent(branch)}`));
+    if (rulesets.status >= 300 && rulesets.status !== 403 && rulesets.status !== 404) throw new Error(`GitHub ${rulesets.status} GET rules: ${rulesets.text.slice(0, 200)}`);
+    for (const rule of (rulesets.status < 300 ? rulesets.body : null) ?? []) {
       const p = rule.parameters ?? {};
       if (rule.type === 'required_status_checks') {
         for (const c of p.required_status_checks ?? []) add(c.context, c.integration_id);

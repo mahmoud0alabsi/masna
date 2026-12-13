@@ -16,6 +16,13 @@ describe('branch rules for each enforce style', () => {
     assert.match(protectionProblems('gate', 'app', 42, { ...gateOk, requiredChecks: [{ context: 'software-factory/gate', appId: null }] }).join(), /only from the factory's GitHub App/);
     assert.match(protectionProblems('gate', 'app', 42, { ...gateOk, requiredChecks: [{ context: 'software-factory/gate', appId: 7 }] }).join(), /only from the factory's GitHub App/);
   });
+  it('the testing allowance accepts a branch with no rules in gate style only', () => {
+    const none: BranchRules = { requiredChecks: [], requiredReviews: 0, strict: false, mergeQueue: false, allowAutoMerge: false, readable: { classic: true } };
+    assert.deepEqual(protectionProblems('gate', 'token', null, none, { allowUnprotected: true }), []);
+    assert.notDeepEqual(protectionProblems('gate', 'token', null, none), [], 'off unless asked for');
+    assert.match(protectionProblems('reviews', 'token', null, none, { allowUnprotected: true }).join(), /approving review/, 'reviews style needs GitHub rules to work at all');
+  });
+
   it('gate style refuses required reviews', () => {
     assert.match(protectionProblems('gate', 'app', 42, { ...gateOk, requiredReviews: 1 }).join(), /Turn off required reviews/);
   });
