@@ -2,13 +2,15 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import type { PrDetail, Task } from '@api/types.ts';
+import type { PrDetail, Signal } from '@api/types.ts';
 import { postAction } from '../../lib/api';
 import { ago } from '../../lib/format';
-import { orderedReasons, outcomeText, prUrl, safeHttp, VERDICT_LABELS, verdictSignal } from '../../lib/words';
+import type { Tone } from '../../lib/projects';
+import { reasonText, RISK_LABEL } from '../../lib/reasons';
+import { outcomeText, prUrl, safeHttp, VERDICT_LABELS, verdictSignal } from '../../lib/words';
 import { useLive, useSession } from '../LiveProvider';
-import { SignalBadge } from '../SignalBadge';
 import { State } from '../State';
+import { StatusLight } from '../StatusLight';
 import { useApi } from '../useApi';
 import { useNow } from '../useNow';
 import { useRoute } from '../useRoute';
@@ -16,6 +18,8 @@ import { WatchBlock } from '../WatchBlock';
 
 const H2 = 'text-sm font-semibold';
 const CARD = 'flex flex-col gap-2 rounded-lg border border-line bg-panel p-4';
+const TONE: Record<Signal, Tone> = { running: 'working', needs_person: 'needs', broke_main: 'stuck', done: 'done', idle: 'idle' };
+const verdictLight = (v: string) => ({ tone: TONE[verdictSignal(v)], label: VERDICT_LABELS[v as keyof typeof VERDICT_LABELS] ?? v });
 
 export function PrPage() {
   const route = useRoute();
@@ -26,7 +30,6 @@ export function PrPage() {
   const { projects } = useLive();
   const now = useNow(30_000);
   const { data, error } = useApi<PrDetail>(project && pr ? `/api/projects/${enc}/prs/${pr}` : null, { project: project ?? undefined, pr: pr ?? undefined, jobs: true });
-  const tasks = useApi<Task[]>(project ? `/api/projects/${enc}/tasks` : null, { project: project ?? undefined });
   const [noteFor, setNoteFor] = useState<{ key: string; ok: boolean; text: string } | null>(null);
   const note = noteFor && noteFor.key === `${project}#${pr}` ? noteFor : null; // a note never follows you to another PR
 
@@ -34,7 +37,7 @@ export function PrPage() {
   if (error && !data) {
     return /not found|no such/i.test(error) ? (
       <State kind="empty" text={`No such PR in ${project}.`}>
-        <Link href={`/p/${enc}/prs`} className="mt-2 block text-teal underline underline-offset-2">
+        <Link href={`/p/${enc}/prs`} className="mt-2 block text-st-working underline underline-offset-2">
           Back to pull requests
         </Link>
       </State>
@@ -47,7 +50,8 @@ export function PrPage() {
   const d = data.history[0];
   const mode = projects?.find((p) => p.id === data.project)?.mode;
   const gh = safeHttp(d.url) ?? prUrl(data.repo, pr);
-  const task = tasks.data?.find((t) => t.prNumber === pr);
+  const light = verdictLight(d.verdict);
+  const risk = RISK_LABEL[d.finalTier as keyof typeof RISK_LABEL] ?? d.finalTier;
   const recheck = async () => {
     if (!session) return;
     const r = await postAction(`/api/projects/${enc}/prs/${pr}/recheck`, {}, session.csrf);
@@ -71,15 +75,20 @@ export function PrPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold">
-            <span className="font-mono text-dim">#{pr}</span> {d.title}
+            <span className="mono text-dim">#{pr}</span> {d.title}
           </h1>
+          <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <StatusLight tone={light.tone} label={light.label} />
+            <span className="text-dim">{risk} risk</span>
+            {data.outcome && data.outcome.state !== 'open' && <span className="text-dim">{data.outcome.state === 'merged' ? 'Merged' : 'Closed'}</span>}
+          </p>
           <p className="text-sm text-dim">
             by {d.author}
-            {task && (
+            {data.taskId !== null && (
               <>
                 {' · '}
-                <Link href={`/p/${enc}/tasks/${task.id}`} className="text-teal underline underline-offset-2">
-                  from task #{task.id}
+                <Link href={`/p/${enc}/tasks/${data.taskId}`} className="mono underline underline-offset-2 hover:text-ink">
+                  from task #{data.taskId}
                 </Link>
               </>
             )}
@@ -98,36 +107,43 @@ export function PrPage() {
           )}
         </div>
       </div>
-      {note && <p className={`-mt-3 text-xs ${note.ok ? 'text-dim' : 'text-coral'}`}>{note.text}</p>}
+      {note && <p className={`-mt-3 text-xs ${note.ok ? 'text-dim' : 'text-st-stuck'}`}>{note.text}</p>}
 
       <section aria-labelledby="dec-h" className={CARD}>
         <h2 id="dec-h" className="flex flex-wrap items-center gap-3">
-          <SignalBadge signal={verdictSignal(d.verdict)} label={VERDICT_LABELS[d.verdict as keyof typeof VERDICT_LABELS] ?? d.verdict} />
-          <span className="text-sm capitalize">{d.finalTier} risk</span>
+          <span className={H2}>Why the gate decided this</span>
           {d.llm && (
             <span className="text-xs text-dim">
               (rules said {d.deterministicTier}, AI said {d.llm.tier})
             </span>
           )}
         </h2>
-        <ul className="flex flex-col gap-1 text-sm">
-          {orderedReasons(d).map((r, i) => (
-            <li key={i} className={r.kind === 'start' ? 'text-dim' : ''}>
-              {r.kind === 'tripwire' ? (
-                <>
-                  <strong className="text-coral">{r.label}</strong>
-                  {r.text}
-                </>
-              ) : (
-                r.text
-              )}
-            </li>
-          ))}
-        </ul>
-        {d.tripwires.length > 0 && <p className="text-xs text-dim">Tripwires: {d.tripwires.join(', ')}</p>}
+        {data.reasons.length === 0 ? (
+          <p className="text-sm text-dim">— No reasons were recorded for this decision.</p>
+        ) : (
+          <ul className="flex flex-col gap-1.5 text-sm">
+            {data.reasons.map((r, i) => (
+              <li key={i} className={`flex flex-wrap items-baseline gap-x-2 ${r.id === 'start' ? 'text-dim' : ''}`}>
+                <span>{reasonText(r)}</span>
+                {r.detail && r.id !== 'size' && r.id !== 'author' && r.id !== 'ai-concern' && !(r.id === 'start' && r.detail === 'default') && <span className="mono break-all text-xs text-dim">{r.detail}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+        <details className="text-xs text-dim">
+          <summary className="cursor-pointer hover:text-ink">Recorded reasons</summary>
+          <ul className="mono mt-1 flex flex-col gap-0.5 break-all">
+            {d.reasons.map((x, i) => (
+              <li key={i}>{x}</li>
+            ))}
+            {d.tripwires.map((x) => (
+              <li key={x}>tripwire {x}</li>
+            ))}
+          </ul>
+        </details>
         <p className="text-xs text-dim">
-          Commit <span className="font-mono">{d.headSha.slice(0, 8)}</span> · policy <span className="font-mono">{d.policyHash.slice(0, 8)}</span> · decided {ago(d.createdAt, now)} under{' '}
-          <code className="font-mono">{d.policySource}</code>
+          Commit <span className="mono">{d.headSha.slice(0, 8)}</span> · policy <span className="mono">{d.policyHash.slice(0, 8)}</span> · decided {ago(d.createdAt, now)} under{' '}
+          <code className="mono">{d.policySource}</code>
         </p>
       </section>
 
@@ -148,7 +164,7 @@ export function PrPage() {
               <p className="text-sm">
                 <span className="capitalize">{d.llm.tier}</span> · {d.llm.summary}
               </p>
-              {d.llm.error && <p className="text-xs text-coral">{d.llm.error}</p>}
+              {d.llm.error && <p className="text-xs text-st-stuck">{d.llm.error}</p>}
               {d.llm.concerns.length > 0 && (
                 <ul className="list-disc pl-4 text-xs">
                   {d.llm.concerns.map((c) => (
@@ -181,12 +197,12 @@ export function PrPage() {
 
       <section aria-labelledby="files-h" className={CARD}>
         <h2 id="files-h" className={H2}>
-          Changed files <span className="font-mono text-dim">{data.files.length}</span>
+          Changed files <span className="mono text-dim">{data.files.length}</span>
         </h2>
         {data.files.length === 0 ? (
           <p className="text-sm text-dim">No file list was recorded for this decision.</p>
         ) : (
-          <ul className="flex flex-col font-mono text-xs">
+          <ul className="mono flex flex-col text-xs">
             {data.files.map((f) => (
               <li key={f.path} className="flex gap-3 border-t border-line py-1 first:border-t-0">
                 <span className="min-w-0 flex-1 break-all">
@@ -194,8 +210,8 @@ export function PrPage() {
                   {f.path}
                 </span>
                 <span className="text-dim">{f.status}</span>
-                <span className="text-green">+{f.additions}</span>
-                <span className="text-coral">−{f.deletions}</span>
+                <span className="text-st-done">+{f.additions}</span>
+                <span className="text-st-stuck">−{f.deletions}</span>
               </li>
             ))}
           </ul>
@@ -220,14 +236,14 @@ export function PrPage() {
             <tbody>
               {data.history.map((h) => (
                 <tr key={h.id} className="border-t border-line">
-                  <td className="py-1.5 font-mono text-xs">
+                  <td className="mono py-1.5 text-xs">
                     {h.headSha.slice(0, 8)} / {h.policyHash.slice(0, 8)}
                   </td>
                   <td className="py-1.5">
-                    <SignalBadge signal={verdictSignal(h.verdict)} label={VERDICT_LABELS[h.verdict as keyof typeof VERDICT_LABELS] ?? h.verdict} />
+                    <StatusLight {...verdictLight(h.verdict)} />
                   </td>
                   <td className="py-1.5 capitalize text-dim">{h.finalTier}</td>
-                  <td className="py-1.5 text-xs text-dim">{ago(h.createdAt, now)}</td>
+                  <td className="mono py-1.5 text-xs text-dim">{ago(h.createdAt, now)}</td>
                 </tr>
               ))}
             </tbody>
