@@ -26,6 +26,8 @@ import type { ApiDeps } from './api/views.ts';
 
 const SESSION_TTL_MS = 12 * 3600_000;
 const LOGOUT_COOKIE = 'fs_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0';
+/** Answer to a non-GET outside /api: most likely a form in a tab left open from the old dashboard. */
+const MOVED = 'This page has moved, so nothing was changed. Reload to open the new dashboard.';
 const LOOPBACK_HOSTS = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
 export interface ServerOptions extends ServeSettings {
@@ -121,6 +123,7 @@ export function createServer(opts: ServerOptions): http.Server {
       }
       const session = sessionOf(req);
       const getOrHead = method === 'GET' || method === 'HEAD';
+      const isApi = path === '/api' || path.startsWith('/api/');
 
       if (path === '/api/login') {
         if (method !== 'POST' || !sameOrigin(req)) return json(403, { error: 'forbidden' });
@@ -138,8 +141,8 @@ export function createServer(opts: ServerOptions): http.Server {
 
       // --- Sign-in gate ----------------------------------------------------------------
       if (opts.dashboardPassword && !session) {
-        if (path.startsWith('/api/')) return json(401, { error: 'sign in required' });
-        if (!getOrHead) return send(405, 'Method not allowed', 'text/plain');
+        if (isApi) return json(401, { error: 'sign in required' });
+        if (!getOrHead) return send(405, MOVED, 'text/plain; charset=utf-8');
         // The sign-in page and the app's static assets hold no data.
         if (path === '/login' || path.startsWith('/_next/static/') || path === '/favicon.ico') {
           return serveApp(path, res, opts.dashboardOut ?? appOutDir());
@@ -151,7 +154,7 @@ export function createServer(opts: ServerOptions): http.Server {
       if (path === '/api/events' && method === 'GET') return serveEvents(req, res, watcher);
       const proof = /^\/api\/tasks\/(\d+)\/proof\/([^/]+)$/.exec(path);
       if (proof && method === 'GET') return serveProof(res, service.cfg.home, Number(proof[1]), proof[2]);
-      if (path.startsWith('/api/')) {
+      if (isApi) {
         const csrf = csrfFor(session);
         const view: SessionView = {
           authed: Boolean(session), passwordSet: Boolean(opts.dashboardPassword), deployment: service.cfg.deployment,
@@ -175,7 +178,7 @@ export function createServer(opts: ServerOptions): http.Server {
       }
 
       // --- Dashboard app (static Next.js export) at the root -------------------------------
-      if (!getOrHead) return send(405, 'Method not allowed', 'text/plain');
+      if (!getOrHead) return send(405, MOVED, 'text/plain; charset=utf-8');
       // Old addresses (posted links, bookmarks) move permanently. After the gate, so a signed-out
       // visitor learns nothing, not even which project a task belongs to.
       const moved = await legacyRedirect(path, url.search, async (id) => {

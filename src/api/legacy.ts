@@ -25,7 +25,7 @@ export async function legacyRedirect(
   search: string,
   taskProject: (id: number) => Promise<string | null>,
 ): Promise<string | null> {
-  const task = /^\/tasks\/(\d+)$/.exec(path);
+  const task = /^\/tasks\/([1-9]\d*)$/.exec(path); // the app reads ids without leading zeros
   if (task) {
     const project = await taskProject(Number(task[1]));
     return project ? `/p/${encodeURIComponent(project)}/tasks/${task[1]}${search}` : null;

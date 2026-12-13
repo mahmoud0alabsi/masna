@@ -186,4 +186,23 @@ describe('serving the dashboard app', () => {
       assert.ok(loc.startsWith('/') && !loc.startsWith('//') && !loc.includes('\\'), `${p} -> ${loc}`);
     }
   });
+
+  it('bare /api and /api/ answer JSON, never the app page', async () => {
+    for (const p of ['/api', '/api/']) {
+      const r = await fetch(base + p);
+      assert.equal(r.status, 404, p);
+      assert.match(r.headers.get('content-type') ?? '', /json/, p);
+      const locked1 = await fetch(locked + p, { redirect: 'manual' });
+      assert.equal(locked1.status, 401, p);
+      assert.match(locked1.headers.get('content-type') ?? '', /json/, p);
+    }
+  });
+
+  it('a stale form post says the page moved and to reload', async () => {
+    for (const b of [base, locked]) {
+      const r = await fetch(b + '/tasks/3/approve', { method: 'POST', redirect: 'manual', headers: { Origin: b } });
+      assert.equal(r.status, 405);
+      assert.match(await r.text(), /moved[^\n]*reload/i);
+    }
+  });
 });

@@ -24,7 +24,7 @@ describe('old dashboard addresses', () => {
   });
 
   it('new addresses and unknown paths are not redirected', async () => {
-    for (const path of ['/p/web', '/tasks', '/tasks/new', '/login', '/', '/application', '/projects', '/projects/web/other'])
+    for (const path of ['/p/web', '/tasks', '/tasks/new', '/login', '/', '/application', '/projects', '/projects/web/other', '/tasks/03', '/tasks/0'])
       assert.equal(await go(path), null, path);
   });
 
