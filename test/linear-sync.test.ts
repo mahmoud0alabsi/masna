@@ -17,11 +17,11 @@ approvals:
     approvers: [sara]
 `);
 
-async function setup(loadPolicy: () => Promise<typeof policy> = async () => policy) {
+async function setup(loadPolicy: () => Promise<typeof policy> = async () => policy, linearProject?: string) {
   const ledger = await Ledger.open(new SqliteDb(':memory:'));
   const store = new TaskStore(ledger);
   const api = new FakeLinear();
-  const p = project('web', { linear: { apiKeyEnv: 'LINEAR_API_KEY', team: 'ENG', label: 'factory', states: { ...DEFAULT_LINEAR_STATES } } });
+  const p = project('web', { linear: { apiKeyEnv: 'LINEAR_API_KEY', team: 'ENG', label: 'factory', states: { ...DEFAULT_LINEAR_STATES }, ...(linearProject ? { project: linearProject } : {}) } });
   const sync = new LinearSync(p, store, api, loadPolicy, () => {});
   return { ledger, store, api, sync };
 }
@@ -155,6 +155,16 @@ describe('Linear sync', () => {
     assert.equal(api.issues.get(issue.id)!.state, 'Plan review');
     assert.equal((await store.get(t.id))!.state, 'plan_review');
     assert.ok(api.factoryComments(issue.id).some((c) => /moved it back/i.test(c.body)));
+  });
+
+  it('reads from and files into the Linear project the factory project names', async () => {
+    const { store, api, sync } = await setup(undefined, 'Nest Egg');
+    api.addIssue({ title: 'In the project', description: 'd', labels: ['factory'], project: 'Nest Egg' });
+    api.addIssue({ title: 'Elsewhere in the team', description: 'd', labels: ['factory'], project: 'Other' });
+    assert.equal((await sync.pull()).created, 1);
+    const t = await store.create({ project: 'web', source: 'dashboard', title: 'From the dashboard', body: 'b' });
+    await sync.createFor(t);
+    assert.equal(api.issues.get((await store.get(t.id))!.linearId!)!.project, 'Nest Egg');
   });
 
   it('creates the Linear issue for a dashboard task and attaches the PR once', async () => {

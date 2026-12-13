@@ -40,6 +40,8 @@ export interface LinearSettings {
   /** Linear team key, e.g. ENG. */
   team: string;
   label: string;
+  /** Optional Linear project name: read issues only from it, and file new ones into it. */
+  project?: string;
   /** Linear status name for each factory state. */
   states: Record<TaskState, string>;
 }
@@ -236,6 +238,7 @@ export function saveConfig(cfg: FactoryConfig): void {
               api_key_env: p.linear.apiKeyEnv,
               team: p.linear.team,
               label: p.linear.label,
+              ...(p.linear.project ? { project: p.linear.project } : {}),
               states: Object.fromEntries(Object.entries(p.linear.states).filter(([k, v]) => DEFAULT_LINEAR_STATES[k as TaskState] !== v)),
             },
           }
@@ -296,6 +299,7 @@ function normalizeProject(p: any): ProjectConfig {
           apiKeyEnv: String(p.linear.api_key_env ?? 'LINEAR_API_KEY'),
           team: String(p.linear.team ?? ''),
           label: String(p.linear.label ?? 'factory'),
+          ...(p.linear.project ? { project: String(p.linear.project) } : {}),
           states: { ...DEFAULT_LINEAR_STATES, ...(p.linear.states ?? {}) },
         }
       : undefined,

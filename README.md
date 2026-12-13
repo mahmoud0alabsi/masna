@@ -228,6 +228,9 @@ Environment (names only in `factory.yml`, values in your shell or secret store):
 | `CLAUDE_CODE_OAUTH_TOKEN` | From `claude setup-token` (subscription), or set `--agent-credential-env ANTHROPIC_API_KEY` |
 | `OPENAI_API_KEY` | Only when a project uses `--agent codex` or `--reviewer codex` |
 | Linear key (`--linear-key-env`) | Linear → Settings → Security & access → Personal API keys |
+
+`--linear-project NAME` (optional) limits the factory to one Linear project in that team: it reads
+labelled issues only from that project and files dashboard tasks into it.
 | `FACTORY_USER` | Your email, for approvals from the dashboard and CLI (default: `git config user.email`) |
 
 In the repo's policy file:

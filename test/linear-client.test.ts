@@ -77,6 +77,31 @@ describe('Linear client', () => {
     assert.deepEqual(await api.lastStateChange('i'), { toState: 'Approved', actorEmail: 'b@x', at: '2026-12-11T02:00:00Z' });
   });
 
+  it('limits the list to one Linear project when the factory project names one', async () => {
+    const calls: Call[] = [];
+    const api = new LinearClient({ apiKey: 'k', fetchFn: fakeFetch([{ data: { issues: { nodes: [], pageInfo: { hasNextPage: false } } } }], calls) });
+    await api.listIssues('ENG', 'factory', null, 'Nest Egg');
+    assert.deepEqual(calls[0].variables.filter.project, { name: { eq: 'Nest Egg' } });
+    await new LinearClient({ apiKey: 'k', fetchFn: fakeFetch([{ data: { issues: { nodes: [], pageInfo: { hasNextPage: false } } } }], calls) }).listIssues('ENG', 'factory', null);
+    assert.equal(calls[1].variables.filter.project, undefined);
+  });
+
+  it('files a new issue into the named Linear project, and says so when it does not exist', async () => {
+    const calls: Call[] = [];
+    const api = new LinearClient({
+      apiKey: 'k',
+      fetchFn: fakeFetch([
+        { data: { teams: { nodes: [{ id: 'team1', labels: { nodes: [{ id: 'lab1' }] }, projects: { nodes: [{ id: 'proj1' }] } }] } } },
+        { data: { issueCreate: { issue: node('9') } } },
+      ], calls),
+    });
+    await api.createIssue('ENG', 'factory', 'Title', 'Body', 'Nest Egg');
+    assert.equal(calls[0].variables.project, 'Nest Egg');
+    assert.deepEqual(calls[1].variables.input, { teamId: 'team1', title: 'Title', description: 'Body', labelIds: ['lab1'], projectId: 'proj1' });
+    const missing = new LinearClient({ apiKey: 'k', fetchFn: fakeFetch([{ data: { teams: { nodes: [{ id: 'team1', labels: { nodes: [{ id: 'lab1' }] }, projects: { nodes: [] } }] } } }], []) });
+    await assert.rejects(missing.createIssue('ENG', 'factory', 'T', 'B', 'Nope'), /no project named Nope in team ENG/);
+  });
+
   it('creates an issue with the label, creating the label if missing', async () => {
     const calls: Call[] = [];
     const api = new LinearClient({

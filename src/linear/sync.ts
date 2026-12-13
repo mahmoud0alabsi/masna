@@ -61,7 +61,7 @@ export class LinearSync {
     const out: PullResult = { created: 0, updated: 0, commands: 0, touched: [] };
     const touch = (id: number) => out.touched.includes(id) || out.touched.push(id);
     const cursorKey = `linear:issues:${this.p.id}`;
-    const issues = await this.api.listIssues(this.cfg.team, this.cfg.label, await this.store.getCursor(cursorKey));
+    const issues = await this.api.listIssues(this.cfg.team, this.cfg.label, await this.store.getCursor(cursorKey), this.cfg.project);
     issues.sort((a, b) => (a.updatedAt < b.updatedAt ? -1 : 1));
 
     for (const issue of issues) {
@@ -281,7 +281,7 @@ export class LinearSync {
   /** A task created on the dashboard gets its Linear issue right away. */
   async createFor(task: Task): Promise<Task> {
     if (task.linearId) return task;
-    const issue = await this.api.createIssue(this.cfg.team, this.cfg.label, task.title, task.body);
+    const issue = await this.api.createIssue(this.cfg.team, this.cfg.label, task.title, task.body, this.cfg.project);
     await this.store.setCursor(this.stateKey(task.id), issue.state);
     const t = await this.store.update(task.id, { linearId: issue.id, linearKey: issue.identifier, linearUrl: issue.url }, {
       type: 'task.linked',

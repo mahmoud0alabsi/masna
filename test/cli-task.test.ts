@@ -38,6 +38,14 @@ describe('factory project set: pipeline flags', () => {
     assert.equal(applyPipelineFlags(on, { pipeline: 'off' }).pipeline, false);
   });
 
+  it('sets a Linear project on an existing Linear setup, and refuses one without Linear', () => {
+    const withLinear = applyPipelineFlags(project('web'), { 'linear-team': 'PER', 'linear-key-env': 'LINEAR_API_KEY' });
+    const p = applyPipelineFlags(withLinear, { 'linear-project': 'Nest Egg' });
+    assert.equal(p.linear?.project, 'Nest Egg');
+    assert.equal(p.linear?.team, 'PER');
+    assert.throws(() => applyPipelineFlags(project('web'), { 'linear-project': 'Nest Egg' }), /--linear-key-env/);
+  });
+
   it('switches the unprotected-branch allowance on and off', () => {
     const on = applyPipelineFlags(project('web'), { 'allow-unprotected-branch': 'on' });
     assert.equal(on.allowUnprotectedBranch, true);

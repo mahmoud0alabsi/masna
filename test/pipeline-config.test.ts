@@ -48,6 +48,15 @@ describe('pipeline config', () => {
     assert.equal(api.allowUnprotectedBranch, undefined);
   });
 
+  it('round-trips a Linear project, and leaves it out when not set', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-'));
+    const linear = { apiKeyEnv: 'LINEAR_API_KEY', team: 'PER', label: 'factory', states: { ...DEFAULT_LINEAR_STATES } };
+    saveConfig({ home, deployment: 'individual', projects: [project('web', { linear: { ...linear, project: 'Nest Egg' } }), project('api', { linear })] });
+    const [web, api] = loadConfig(home).projects;
+    assert.equal(web.linear?.project, 'Nest Egg');
+    assert.equal(api.linear?.project, undefined);
+  });
+
   it('defaults agent settings to Claude Code with a subscription token', () => {
     const a = agentSettings(project('web'));
     assert.deepEqual([a.runner, a.reviewer, a.credentialEnv, a.reviewerCredentialEnv, a.timeoutMinutes], [

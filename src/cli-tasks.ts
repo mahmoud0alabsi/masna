@@ -70,6 +70,7 @@ export interface PipelineFlags {
   'linear-team'?: string;
   'linear-key-env'?: string;
   'linear-label'?: string;
+  'linear-project'?: string;
   agent?: string;
   reviewer?: string;
   'agent-credential-env'?: string;
@@ -91,13 +92,14 @@ export function applyPipelineFlags(p: ProjectConfig, f: PipelineFlags): ProjectC
     if (v === 'on') out.allowUnprotectedBranch = true;
     else delete out.allowUnprotectedBranch;
   }
-  if (f['linear-team'] || f['linear-key-env'] || f['linear-label']) {
+  if (f['linear-team'] || f['linear-key-env'] || f['linear-label'] || f['linear-project']) {
     const prev = p.linear;
     const apiKeyEnv = f['linear-key-env'] ?? prev?.apiKeyEnv;
     const team = f['linear-team'] ?? prev?.team;
     if (!apiKeyEnv) throw new Error('Linear needs --linear-key-env (the env var holding a Linear API key)');
     if (!team) throw new Error('Linear needs --linear-team (the team key, like ENG)');
-    out.linear = { apiKeyEnv, team, label: f['linear-label'] ?? prev?.label ?? 'factory', states: prev?.states ?? { ...DEFAULT_LINEAR_STATES } };
+    const project = f['linear-project'] ?? prev?.project;
+    out.linear = { apiKeyEnv, team, label: f['linear-label'] ?? prev?.label ?? 'factory', states: prev?.states ?? { ...DEFAULT_LINEAR_STATES }, ...(project ? { project } : {}) };
   }
   const agent = { ...(p.agent ?? {}) };
   if (f.agent) agent.runner = f.agent as AgentKind;

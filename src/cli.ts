@@ -154,6 +154,7 @@ async function main(): Promise<void> {
       'linear-team': { type: 'string' },
       'linear-key-env': { type: 'string' },
       'linear-label': { type: 'string' },
+      'linear-project': { type: 'string' },
       agent: { type: 'string' },
       reviewer: { type: 'string' },
       'agent-credential-env': { type: 'string' },

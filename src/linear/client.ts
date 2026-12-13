@@ -11,6 +11,8 @@ export interface LinearIssue {
   state: string;
   labels: string[];
   updatedAt: string;
+  /** The Linear project's name, when the issue is in one. */
+  project?: string;
 }
 
 export interface LinearComment {
@@ -22,10 +24,10 @@ export interface LinearComment {
 }
 
 export interface LinearApi {
-  listIssues(team: string, label: string, updatedSince: string | null): Promise<LinearIssue[]>;
+  listIssues(team: string, label: string, updatedSince: string | null, project?: string): Promise<LinearIssue[]>;
   comments(issueId: string): Promise<LinearComment[]>;
   teamStates(team: string): Promise<{ id: string; name: string }[]>;
-  createIssue(team: string, label: string, title: string, description: string): Promise<LinearIssue>;
+  createIssue(team: string, label: string, title: string, description: string, project?: string): Promise<LinearIssue>;
   setState(issueId: string, stateId: string): Promise<void>;
   comment(issueId: string, body: string): Promise<string>;
   editComment(commentId: string, body: string): Promise<void>;
@@ -34,7 +36,7 @@ export interface LinearApi {
   lastStateChange(issueId: string): Promise<{ toState: string; actorEmail: string | null; at: string } | null>;
 }
 
-const ISSUE_FIELDS = 'id identifier title description url updatedAt state { name } labels { nodes { name } }';
+const ISSUE_FIELDS = 'id identifier title description url updatedAt state { name } labels { nodes { name } } project { name }';
 
 function toIssue(n: any): LinearIssue {
   return {
@@ -45,6 +47,7 @@ function toIssue(n: any): LinearIssue {
     url: n.url,
     state: n.state?.name ?? '',
     labels: (n.labels?.nodes ?? []).map((l: any) => l.name),
+    ...(n.project?.name ? { project: n.project.name } : {}),
     updatedAt: n.updatedAt,
   };
 }
@@ -72,8 +75,9 @@ export class LinearClient implements LinearApi {
     return body.data as T;
   }
 
-  async listIssues(team: string, label: string, updatedSince: string | null): Promise<LinearIssue[]> {
+  async listIssues(team: string, label: string, updatedSince: string | null, project?: string): Promise<LinearIssue[]> {
     const filter: Record<string, unknown> = { team: { key: { eq: team } }, labels: { name: { eq: label } } };
+    if (project) filter.project = { name: { eq: project } };
     if (updatedSince) filter.updatedAt = { gt: updatedSince };
     const out: LinearIssue[] = [];
     let after: string | null = null;
@@ -107,15 +111,18 @@ export class LinearClient implements LinearApi {
     return t.states.nodes;
   }
 
-  async createIssue(team: string, label: string, title: string, description: string): Promise<LinearIssue> {
+  async createIssue(team: string, label: string, title: string, description: string, project?: string): Promise<LinearIssue> {
     const d: any = await this.gql(
-      `query($team: String!, $label: String!) {
-         teams(filter: { key: { eq: $team } }) { nodes { id labels(filter: { name: { eq: $label } }) { nodes { id } } } }
+      `query($team: String!, $label: String!, $project: String) {
+         teams(filter: { key: { eq: $team } }) { nodes { id labels(filter: { name: { eq: $label } }) { nodes { id } }
+           projects(filter: { name: { eq: $project } }) { nodes { id } } } }
          issueLabels(filter: { name: { eq: $label } }) { nodes { id team { id } } } }`,
-      { team, label },
+      { team, label, project: project ?? '' },
     );
     const t = d.teams.nodes[0];
     if (!t) throw new Error(`Linear: no team with key ${team}`);
+    const projectId: string | undefined = project ? t.projects?.nodes?.[0]?.id : undefined;
+    if (project && !projectId) throw new Error(`Linear: no project named ${project} in team ${team}`);
     let labelId: string | undefined =
       t.labels?.nodes?.[0]?.id ?? (d.issueLabels?.nodes ?? []).find((l: any) => !l.team || l.team.id === t.id)?.id;
     if (!labelId) {
@@ -125,7 +132,7 @@ export class LinearClient implements LinearApi {
       labelId = c.issueLabelCreate.issueLabel.id;
     }
     const r: any = await this.gql(`mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { ${ISSUE_FIELDS} } } }`, {
-      input: { teamId: t.id, title, description, labelIds: [labelId] },
+      input: { teamId: t.id, title, description, labelIds: [labelId], ...(projectId ? { projectId } : {}) },
     });
     return toIssue(r.issueCreate.issue);
   }

@@ -49,8 +49,10 @@ export class FakeLinear implements LinearApi {
     return (this.commentsBy.get(id) ?? []).filter((c) => c.userEmail === 'factory');
   }
 
-  async listIssues(_team: string, label: string, since: string | null): Promise<LinearIssue[]> {
-    return [...this.issues.values()].filter((i) => i.labels.includes(label) && (!since || i.updatedAt > since)).map((i) => ({ ...i }));
+  async listIssues(_team: string, label: string, since: string | null, project?: string): Promise<LinearIssue[]> {
+    return [...this.issues.values()]
+      .filter((i) => i.labels.includes(label) && (!since || i.updatedAt > since) && (!project || i.project === project))
+      .map((i) => ({ ...i }));
   }
   async comments(issueId: string): Promise<LinearComment[]> {
     return [...(this.commentsBy.get(issueId) ?? [])];
@@ -58,8 +60,8 @@ export class FakeLinear implements LinearApi {
   async teamStates(): Promise<{ id: string; name: string }[]> {
     return this.states.map((name) => ({ id: `st:${name}`, name }));
   }
-  async createIssue(_team: string, label: string, title: string, description: string): Promise<LinearIssue> {
-    return this.addIssue({ title, description, labels: [label] });
+  async createIssue(_team: string, label: string, title: string, description: string, project?: string): Promise<LinearIssue> {
+    return this.addIssue({ title, description, labels: [label], ...(project ? { project } : {}) });
   }
   async setState(issueId: string, stateId: string): Promise<void> {
     this.edit(issueId, { state: stateId.replace(/^st:/, '') });
