@@ -1,3 +1,4 @@
+import type { PresetName, WorkflowSettings } from '../workflow/workflow.ts';
 import type { EditableConfig } from './config-edit.ts';
 // JSON shapes of the dashboard API. The Next.js app imports these through a path alias,
 // so a change here breaks the build on both sides. Type-only imports keep this file free of runtime code.
@@ -422,6 +423,23 @@ export interface PipelineView {
   prs: 'mine' | 'all';
   policyError: string | null;
   /** The project's workflow: preset, its one-line summary, and the settings changed on top of it. */
-  workflow?: { preset: string; name: string; summary: string; customized: string[]; hash: string };
+  workflow?: WorkflowView;
   stages: PipelineStage[];
+}
+
+/** The Pipeline tab's workflow editor. */
+export interface WorkflowView {
+  preset: PresetName;
+  name: string;
+  summary: string;
+  customized: (keyof WorkflowSettings)[];
+  hash: string;
+  settings: WorkflowSettings;
+  stages: { id: string; name: string; path: 'task' | 'pr'; locked: string | null; on: boolean; note: string | null }[];
+  presets: { id: PresetName; name: string; summary: string; settings: WorkflowSettings }[];
+  /** Tasks still on their way to a PR: while there are any, the workflow cannot change. */
+  lockedBy: { id: number; title: string; state: string }[];
+  lockReason: string | null;
+  /** False on a team deployment, which changes settings in factory.yml. */
+  editable: boolean;
 }

@@ -36,10 +36,12 @@ import { agentDockerfile, agentImageTag, describeSource, DEFAULT_STACK, STACK_NA
 import { applyEnforceFlags, enforceDoctor, enforceSummary, parseEnforceCommand, parseKillCommand, runEnforce, type EnforceProbe } from './cli-enforce.ts';
 import { EnforceState, graduationReport } from './enforce/state.ts';
 import { enforceClientFor } from './hosts/github-enforce.ts';
-import { applyPipelineFlags, localActor, parseTaskCommand, pipelineDoctor, stateLabel } from './cli-tasks.ts';
+import { applyPipelineFlags, applyWorkflowFlags, localActor, parseTaskCommand, pipelineDoctor, stateLabel } from './cli-tasks.ts';
 import { GitHubWriter } from './hosts/github.ts';
 import { LinearClient } from './linear/client.ts';
 import { agentSettings, pricesOf, workflowOf } from './config.ts';
+import { TaskStore } from './tasks/store.ts';
+import { workflowLockReason } from './workflow/workflow.ts';
 import { appConfigured, appTokens, factoryAppEnv, githubAccess } from './hosts/identity.ts';
 import { defaultAppName, runSetupFlow } from './hosts/app-setup.ts';
 import { loadEnvFile } from './env-file.ts';
@@ -64,6 +66,12 @@ Setup:
         [--agent-credential-env VAR] [--reviewer-credential-env VAR] [--agent-timeout MIN]
         [--stack node|python|go|java|rust|dotnet|ruby|php]   toolchain the agents and tests run with (default node)
         [--base-image IMAGE:TAG]   or your own pinned Debian/Ubuntu image; the factory adds its layer on top
+  Workflow flags for project set (a preset plus your changes; refused while tasks are on their way to a PR):
+        [--workflow standard|careful|fast|review-only] [--workflow-reset]
+        [--plan-approval always|skip-low-risk] [--review off|single|debate] [--challenger claude-code|codex|none]
+        [--fix-rounds 0-5] [--block-at P3|P4|P5] [--screenshots on|off] [--fix-pr-comments on|off]
+        [--build-tasks on|off] [--review-own-prs on|off] [--max-review-lines N|none]
+        any setting can be given as "preset" to go back to the preset's value
   Enforce flags for project set (phase 3; needs the identity's env vars set):
         [--enforce-style gate|reviews] [--identity app|token] [--app-id-env VAR --app-key-env VAR]
         [--enforce-token-env VAR] [--merge-method squash|merge|rebase] [--ci-check NAME ...]
@@ -173,6 +181,18 @@ async function main(): Promise<void> {
       'agent-timeout': { type: 'string' },
       stack: { type: 'string' },
       'base-image': { type: 'string' },
+      workflow: { type: 'string' },
+      'workflow-reset': { type: 'boolean', default: false },
+      'build-tasks': { type: 'string' },
+      'plan-approval': { type: 'string' },
+      review: { type: 'string' },
+      challenger: { type: 'string' },
+      'fix-rounds': { type: 'string' },
+      'block-at': { type: 'string' },
+      screenshots: { type: 'string' },
+      'fix-pr-comments': { type: 'string' },
+      'review-own-prs': { type: 'string' },
+      'max-review-lines': { type: 'string' },
       'enforce-style': { type: 'string' },
       identity: { type: 'string' },
       'app-id-env': { type: 'string' },
@@ -243,7 +263,20 @@ async function main(): Promise<void> {
         };
         Object.assign(p, applyPipelineFlags(p, values));
         Object.assign(p, applyEnforceFlags(p, values, process.env));
+        const withWorkflow = applyWorkflowFlags(p, values);
+        if (withWorkflow.workflow) p.workflow = withWorkflow.workflow;
+        else delete p.workflow;
         validateProject(p);
+        if (existing && workflowOf(existing).hash !== workflowOf(p).hash) {
+          // Tasks on their way to a PR hold the workflow in place.
+          const ledger = await openLedger(cfg.home);
+          try {
+            const locked = workflowLockReason(await new TaskStore(ledger).inFlight(id));
+            if (locked) die(`workflow not changed: ${locked}`);
+          } finally {
+            await ledger.close();
+          }
+        }
         cfg.projects = existing ? cfg.projects.map((x) => (x.id === id ? p : x)) : [...cfg.projects, p];
         saveConfig(cfg);
         projectWorkspace(cfg, id);

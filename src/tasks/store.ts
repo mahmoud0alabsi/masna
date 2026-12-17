@@ -7,7 +7,7 @@ import type { Db } from '../db.ts';
 import { SpendStore } from '../cost/spend.ts';
 import { CHAIN_LOCK, type Ledger } from '../ledger.ts';
 import { resolveWorkflow, type ResolvedWorkflow } from '../workflow/workflow.ts';
-import type { AgentRun, Task, TaskExtras, TaskState } from './types.ts';
+import { IN_FLIGHT_STATES, type AgentRun, type Task, type TaskExtras, type TaskState } from './types.ts';
 
 /** The workflow a task runs under, fixed when it was created. */
 export type TaskWorkflow = Pick<ResolvedWorkflow, 'preset' | 'settings' | 'hash'>;
@@ -112,6 +112,11 @@ export class TaskStore {
       });
       return task;
     }, CHAIN_LOCK);
+  }
+
+  /** Tasks of a project that are still on their way to a PR: they hold the project's workflow in place. */
+  async inFlight(project: string): Promise<Task[]> {
+    return (await this.list(project)).filter((t) => IN_FLIGHT_STATES.includes(t.state));
   }
 
   async get(id: number): Promise<Task | null> {

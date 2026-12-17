@@ -305,6 +305,28 @@ Set both. Every task starts from a fresh checkout, so without `install_command` 
 dependencies fail with "not found"; without `test_command` the factory runs no tests and the reviewer
 has nothing to go on. `factory doctor` flags either one missing.
 
+### Workflows: how much each project's work goes through
+
+Each project runs a workflow: a preset plus the settings you change on top of it. Pick it on the
+Workflow page or with `factory project set <id> --workflow careful --fix-rounds 4`.
+
+| Preset | Plan approval | Review | Fix rounds | Screenshots | Fix PR comments |
+|---|---|---|---|---|---|
+| Standard (default) | always | one reviewer | 2 | yes | no |
+| Careful | always | reviewer and challenger | 3 | yes | yes |
+| Fast | low-risk plans start on their own | one reviewer | 1 | no | no |
+| Review only | no tasks are built: the factory reviews the PRs you open | | | | |
+
+Some things no workflow changes: every PR goes through the gate, only what passes merges, paths
+the policy marks high risk or gives approvers still need a person, and merges are watched. A plan
+starts without approval only when every file it names is low risk in the policy and no approver
+rule covers it.
+
+Each task keeps the workflow it started with. While any task is still on its way to a PR, the
+workflow cannot change: let those tasks reach a PR, or cancel them, first. Not run yet: the
+challenger review, fixing PR comments, reviewing your own PRs and the severity line (`block_at`)
+are stored now and take effect in later releases.
+
 ### Stacks: the toolchain agents and tests run with
 
 Each project's agents, install command and test command run in one image, and the factory builds that

@@ -5,6 +5,8 @@
 import { execFileSync } from 'node:child_process';
 import { agentSettings, DEFAULT_LINEAR_STATES, type AgentKind, type FactoryConfig, type ProjectConfig } from './config.ts';
 import type { TaskState } from './tasks/types.ts';
+import { applyConfigPatch } from './api/config-edit.ts';
+import type { WorkflowSettings } from './workflow/workflow.ts';
 import { describeSource, isStack, STACK_NAMES } from './agents/stacks.ts';
 import { githubAccess, type GitHubAccess } from './hosts/identity.ts';
 
@@ -235,5 +237,43 @@ export async function pipelineDoctor(
       }
     }
   }
+  return out;
+}
+
+/** `factory project set` flags for the workflow, by flag name → workflow setting. */
+export const WORKFLOW_FLAGS: Record<string, keyof WorkflowSettings> = {
+  'build-tasks': 'buildTasks',
+  'plan-approval': 'planApproval',
+  review: 'review',
+  challenger: 'challenger',
+  'fix-rounds': 'fixRounds',
+  'block-at': 'blockAt',
+  screenshots: 'screenshots',
+  'fix-pr-comments': 'fixPrComments',
+  'review-own-prs': 'reviewOwnPrs',
+  'max-review-lines': 'maxReviewLines',
+};
+
+/**
+ * Applies --workflow PRESET, --workflow-reset and the per-setting flags. A setting set to
+ * "preset" goes back to the preset's value. Returns the project unchanged when no flag is given.
+ */
+export function applyWorkflowFlags(p: ProjectConfig, f: Record<string, unknown>): ProjectConfig {
+  const settings: Record<string, unknown> = {};
+  for (const [flag, key] of Object.entries(WORKFLOW_FLAGS)) {
+    const v = f[flag];
+    if (v === undefined) continue;
+    settings[key] = v === 'preset' ? null : v === 'none' && (key === 'challenger' || key === 'maxReviewLines') ? null : v;
+  }
+  const patch: Record<string, unknown> = {};
+  if (f.workflow !== undefined) patch.preset = f.workflow;
+  if (f['workflow-reset']) patch.reset = true;
+  if (Object.keys(settings).length) patch.settings = settings;
+  if (!Object.keys(patch).length) return p;
+  const r = applyConfigPatch(p, { workflow: patch });
+  if ('error' in r) throw new Error(r.error);
+  const out: ProjectConfig = { ...p };
+  if (r.next.workflow) out.workflow = r.next.workflow;
+  else delete out.workflow;
   return out;
 }
