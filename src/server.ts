@@ -19,6 +19,8 @@ import { header, readBody, sameOrigin } from './api/http.ts';
 import { handleApi } from './api/routes.ts';
 import { ChangeWatcher, serveEvents } from './api/events.ts';
 import { legacyRedirect } from './api/legacy.ts';
+import { appRoutes } from './api/app-routes.ts';
+import type { ManifestFlow } from './hosts/app-setup.ts';
 import { appOutDir, serveApp, serveProof } from './api/static.ts';
 import { TaskStore } from './tasks/store.ts';
 import type { SessionView } from './api/types.ts';
@@ -38,6 +40,8 @@ export interface ServerOptions extends ServeSettings {
   actor?: string;
   /** Where the built dashboard app lives (default dashboard/out, or FACTORY_DASHBOARD_OUT). */
   dashboardOut?: string;
+  /** Tests: the GitHub App manifest flow (default: one on the projects' GitHub). */
+  appFlow?: ManifestFlow;
 }
 
 export function createServer(opts: ServerOptions): http.Server {
@@ -48,6 +52,7 @@ export function createServer(opts: ServerOptions): http.Server {
   const apiDeps: ApiDeps = { service, spend };
   const watcher = new ChangeWatcher({ db: ledger.db });
   actions.onChange = () => void watcher.nudge();
+  const githubApp = appRoutes({ service, flow: opts.appFlow, secure: opts.secureCookies, onChange: () => void watcher.nudge() });
   // Session/CSRF key: derived from the password so every replica of a team deployment agrees;
   // random per process when there is no password (single local instance).
   const key = opts.dashboardPassword
@@ -149,6 +154,8 @@ export function createServer(opts: ServerOptions): http.Server {
         }
         return redirect(`/login?next=${encodeURIComponent(path + url.search)}`);
       }
+
+      if (await githubApp(req, path, url, send)) return;
 
       // --- JSON API -------------------------------------------------------------------
       if (path === '/api/events' && method === 'GET') return serveEvents(req, res, watcher);

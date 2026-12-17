@@ -80,13 +80,13 @@ export function startPage(action: string, manifest: Record<string, unknown>): st
 <script>document.getElementById('f').submit()</script>`;
 }
 
-export function donePage(o: { slug: string; installUrl: string }): string {
+export function donePage(o: { slug: string; installUrl: string; back?: string }): string {
   return `<!doctype html><meta charset="utf-8"><title>GitHub App created</title>
 <body style="font:16px system-ui;max-width:560px;margin:60px auto;padding:0 16px">
 <h1 style="font-size:24px">${esc(o.slug)} is ready</h1>
 <p>Last step: install it on your account and on each organisation whose repos the factory works on. Pick only the repos you want.</p>
 <p><a href="${esc(o.installUrl)}" style="font-size:18px">Install ${esc(o.slug)} →</a></p>
-<p style="color:#666">You can close this tab when you're done. The factory uses the App from now on.</p>`;
+<p style="color:#666">${o.back ? `Then go <a href="${esc(o.back)}">back to the dashboard</a>. ` : 'You can close this tab when you\'re done. '}The factory uses the App from now on.</p>`;
 }
 
 export interface Conversion {
@@ -122,6 +122,46 @@ export function saveApp(home: string, c: Conversion): GitHubAppConfig {
   return { appId: c.id, slug: c.slug, keyFile, ...(c.owner ? { owner: c.owner } : {}), ...(c.htmlUrl ? { htmlUrl: c.htmlUrl } : {}) };
 }
 
+/**
+ * The two halves of the manifest flow, kept between them by a one-time state value.
+ * `factory github-app create` and the dashboard both use it.
+ */
+export class ManifestFlow {
+  private readonly pending = new Map<string, { org?: string; until: number }>();
+  private readonly o: { apiUrl: string; home: string; publicUrl?: string; fetchFn?: FetchFn; now?: () => number };
+
+  constructor(o: { apiUrl: string; home: string; publicUrl?: string; fetchFn?: FetchFn; now?: () => number }) {
+    this.o = o;
+  }
+
+  private now(): number {
+    return this.o.now ? this.o.now() : Date.now();
+  }
+
+  /** The page that sends the manifest to GitHub. `redirectUrl` is where GitHub sends the person back. */
+  start(o: { name: string; redirectUrl: string; org?: string }): string {
+    for (const [k, v] of this.pending) if (v.until < this.now()) this.pending.delete(k);
+    const state = crypto.randomBytes(16).toString('hex');
+    this.pending.set(state, { org: o.org, until: this.now() + 30 * 60_000 });
+    const manifest = appManifest({ name: o.name, redirectUrl: o.redirectUrl, publicUrl: this.o.publicUrl });
+    return startPage(newAppUrl(this.o.apiUrl, state, o.org), manifest);
+  }
+
+  /** Trades GitHub's code for the App and saves its key; refuses a state this flow did not start (once only). */
+  async finish(state: string | null, code: string | null): Promise<{ app: GitHubAppConfig; installUrl: string }> {
+    const p = state ? this.pending.get(state) : undefined;
+    if (!state || !p || p.until < this.now()) throw new StateError('This link is not from a setup started here, or it expired. Start again.');
+    this.pending.delete(state);
+    const c = await convertCode(this.o.apiUrl, code ?? '', this.o.fetchFn);
+    return { app: saveApp(this.o.home, c), installUrl: `${webUrl(this.o.apiUrl)}/apps/${c.slug}/installations/new` };
+  }
+}
+
+export class StateError extends Error {}
+
+/** A name GitHub will accept and that is unlikely to be taken. */
+export const defaultAppName = () => `software-factory-${crypto.randomBytes(3).toString('hex')}`;
+
 export interface SetupFlow {
   /** The local address to open in a browser. */
   url: string;
@@ -141,7 +181,7 @@ export async function runSetupFlow(o: {
   fetchFn?: FetchFn;
   port?: number;
 }): Promise<SetupFlow> {
-  const state = crypto.randomBytes(16).toString('hex');
+  const flow = new ManifestFlow({ apiUrl: o.apiUrl, home: o.home, publicUrl: o.publicUrl, fetchFn: o.fetchFn });
   let resolve!: (v: { app: GitHubAppConfig; installUrl: string }) => void;
   let reject!: (e: Error) => void;
   const done = new Promise<{ app: GitHubAppConfig; installUrl: string }>((res, rej) => ((resolve = res), (reject = rej)));
@@ -152,19 +192,14 @@ export async function runSetupFlow(o: {
       res.end(body);
     };
     if (req.method !== 'GET') return page(405, 'Method not allowed');
-    if (u.pathname === '/') {
-      const manifest = appManifest({ name: o.name, redirectUrl: `http://127.0.0.1:${port}/callback`, publicUrl: o.publicUrl });
-      return page(200, startPage(newAppUrl(o.apiUrl, state, o.org), manifest));
-    }
+    if (u.pathname === '/') return page(200, flow.start({ name: o.name, redirectUrl: `http://127.0.0.1:${port}/callback`, org: o.org }));
     if (u.pathname === '/callback') {
-      if (u.searchParams.get('state') !== state) return page(400, 'This link is not from the setup you started. Run factory github-app create again.');
       try {
-        const c = await convertCode(o.apiUrl, u.searchParams.get('code') ?? '', o.fetchFn);
-        const app = saveApp(o.home, c);
-        const installUrl = `${webUrl(o.apiUrl)}/apps/${c.slug}/installations/new`;
-        page(200, donePage({ slug: c.slug, installUrl }));
-        resolve({ app, installUrl });
+        const r = await flow.finish(u.searchParams.get('state'), u.searchParams.get('code'));
+        page(200, donePage({ slug: r.app.slug!, installUrl: r.installUrl }));
+        resolve(r);
       } catch (e) {
+        if (e instanceof StateError) return page(400, esc(e.message));
         page(500, `Could not create the App: ${esc((e as Error).message)}`);
         reject(e as Error);
       }

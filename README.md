@@ -26,7 +26,7 @@ Verdicts: `would_auto_merge` · `needs_human` · `blocked` (CI failing) · `pend
 
 ## Its own GitHub identity
 
-Run `factory github-app create` once: the factory creates its own GitHub App in your browser, keeps
+Press **Create the factory's GitHub App** on a project's Settings page, or run `factory github-app create`, once: the factory creates its own GitHub App in your browser, keeps
 the key on your machine, and from then on reads, comments, pushes, opens PRs and merges as that App's
 bot for every project, on your personal account and on any organisation you install it on.
 Details: [docs/github-app.md](docs/github-app.md).
@@ -416,7 +416,7 @@ dashboard shows them on each PR page ("After the merge") and on the project's Se
 - Each decision is keyed by (project, PR, head SHA, policy hash); a new push or policy re-judges.
 - Event log is SHA-256 hash-chained; `factory ledger verify` detects edits.
 
-`npm test` runs 612 tests (plus a Docker test that runs when Docker is up); `npm run typecheck` type-checks.
+`npm test` runs 614 tests (plus a Docker test that runs when Docker is up); `npm run typecheck` type-checks.
 
 ## Roadmap
 

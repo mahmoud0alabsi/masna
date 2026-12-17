@@ -14,12 +14,16 @@ So on GitHub it all shows as the bot, never as you, and no personal token is nee
 
 ## Set it up (once, about a minute)
 
+From the dashboard: open any project's **Settings**, and under **GitHub identity** press
+**Create the factory's GitHub App** (fill in an organisation first if it should own the App).
+Or from a terminal:
+
 ```bash
 factory github-app create              # an App owned by your personal account
 factory github-app create --org acme   # or one owned by an organisation you administer
 ```
 
-1. The factory opens a page in your browser that sends GitHub the App's settings (name, the
+1. The factory (the dashboard, or a page the command opens) sends GitHub the App's settings (name, the
    permissions below, no webhook). GitHub asks you to confirm the name and press **Create**.
 2. GitHub sends you back to the factory, which saves the App's private key to
    `$FACTORY_HOME/github-app/<name>.pem` (readable only by you) and writes the App's id and the key's
