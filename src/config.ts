@@ -177,6 +177,40 @@ export interface FactoryConfig {
    * (keyFile, relative to home); FACTORY_APP_ID and FACTORY_APP_PRIVATE_KEY override both.
    */
   githubApp?: GitHubAppConfig;
+  /** How much the factory runs at once, and how big each agent container is (defaults: WORKER_DEFAULTS). */
+  workers?: Partial<WorkerSettings>;
+}
+
+export interface WorkerSettings {
+  /** Quick jobs at once: judging, merging, outcome checks, Linear sync. */
+  jobs: number;
+  /** Agent containers at once: building and reviewing tasks. */
+  agents: number;
+  /** CPUs and memory (GB) each agent container may use. */
+  containerCpus: number;
+  containerMemoryGb: number;
+}
+
+export const WORKER_DEFAULTS: WorkerSettings = { jobs: 4, agents: 1, containerCpus: 2, containerMemoryGb: 4 };
+export const WORKER_LIMITS = { jobs: [1, 32], agents: [1, 16], containerCpus: [0.5, 64], containerMemoryGb: [1, 256] } as const;
+
+export function workerSettings(cfg: Pick<FactoryConfig, 'workers'>): WorkerSettings {
+  return { ...WORKER_DEFAULTS, ...(cfg.workers ?? {}) };
+}
+
+function parseWorkers(raw: any): Partial<WorkerSettings> | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'object') throw new Error('workers must be a mapping');
+  const out: Partial<WorkerSettings> = {};
+  const keys: [keyof WorkerSettings, string][] = [['jobs', 'jobs'], ['agents', 'agents'], ['containerCpus', 'container_cpus'], ['containerMemoryGb', 'container_memory_gb']];
+  for (const [k, y] of keys) {
+    if (raw[y] === undefined) continue;
+    const v = Number(raw[y]);
+    const [lo, hi] = WORKER_LIMITS[k];
+    if (!Number.isFinite(v) || v < lo || v > hi || ((k === 'jobs' || k === 'agents') && !Number.isInteger(v))) throw new Error(`workers.${y} must be ${k === 'jobs' || k === 'agents' ? 'a whole number' : 'a number'} from ${lo} to ${hi}`);
+    out[k] = v;
+  }
+  return out;
 }
 
 export interface GitHubAppConfig {
@@ -241,7 +275,8 @@ export function loadConfig(home = factoryHome()): FactoryConfig {
   const projects: ProjectConfig[] = (raw.projects ?? []).map((p: any) => normalizeProject(p));
   const prices = parsePrices(raw.prices);
   const githubApp = parseGitHubApp(raw.github_app);
-  return { home, deployment, projects, ...(prices ? { prices } : {}), ...(githubApp ? { githubApp } : {}) };
+  const workers = parseWorkers(raw.workers);
+  return { home, deployment, projects, ...(prices ? { prices } : {}), ...(githubApp ? { githubApp } : {}), ...(workers && Object.keys(workers).length ? { workers } : {}) };
 }
 
 export function saveConfig(cfg: FactoryConfig): void {
@@ -304,6 +339,16 @@ export function saveConfig(cfg: FactoryConfig): void {
         : {}),
     })),
     ...(cfg.prices && Object.keys(cfg.prices).length ? { prices: cfg.prices } : {}),
+    ...(cfg.workers && Object.keys(cfg.workers).length
+      ? {
+          workers: {
+            ...(cfg.workers.jobs !== undefined ? { jobs: cfg.workers.jobs } : {}),
+            ...(cfg.workers.agents !== undefined ? { agents: cfg.workers.agents } : {}),
+            ...(cfg.workers.containerCpus !== undefined ? { container_cpus: cfg.workers.containerCpus } : {}),
+            ...(cfg.workers.containerMemoryGb !== undefined ? { container_memory_gb: cfg.workers.containerMemoryGb } : {}),
+          },
+        }
+      : {}),
     ...(cfg.githubApp
       ? {
           github_app: {

@@ -338,3 +338,37 @@ export interface FactoryView {
   projects: { id: string; repo: string; mode: string; pipeline: boolean }[];
 }
 
+
+export interface QueueJobView {
+  id: number;
+  project: string;
+  kind: string;
+  /** The PR number, or the task id for task jobs (0 for Linear sync). */
+  ref: number;
+  reason: string;
+  attempts: number;
+  lastError: string | null;
+}
+
+export interface WorkerSettingsView {
+  jobs: number;
+  agents: number;
+  containerCpus: number;
+  containerMemoryGb: number;
+}
+
+export interface QueueView {
+  settings: WorkerSettingsView;
+  /** True when the settings are the defaults (nothing in factory.yml). */
+  defaults: boolean;
+  machine: { cpus: number; memoryGb: number; docker: { cpus: number; memoryGb: number } | null };
+  suggested: { jobs: number; agents: number };
+  warnings: string[];
+  /** One entry per slot: what it runs now, or null when idle. */
+  slots: { lane: 'jobs' | 'agents'; job: (QueueJobView & { startedAt: string }) | null }[];
+  agents: { runId: number; project: string; taskId: number; title: string; role: string; runner: string; startedAt: string }[];
+  waiting: (QueueJobView & { runAfter: string })[];
+  failed: { cause: string; jobs: (QueueJobView & { updatedAt: string })[] }[];
+  last24h: { kind: string; done: number; failed: number }[];
+  counts: { running: number; waiting: number; failed: number };
+}

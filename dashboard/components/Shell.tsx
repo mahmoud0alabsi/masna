@@ -9,6 +9,7 @@ import { postAction } from '../lib/api';
 import { NotFound } from './NotFound';
 import { useProjects, useSession } from './LiveProvider';
 import { Palette } from './Palette';
+import { QueueIndicator } from './QueueIndicator';
 import { StatusLight } from './StatusLight';
 import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group';
 import { useNow } from './useNow';
@@ -124,6 +125,7 @@ export function Shell({ children }: { children: ReactNode }) {
           )}
           <div className="ml-auto flex flex-wrap items-center gap-3">
             <LiveLight />
+            <QueueIndicator active={route?.kind === 'queue'} />
             <Link href="/ledger" className={`text-sm ${route?.kind === 'ledger' ? 'text-ink' : 'text-dim hover:text-ink'}`}>
               Ledger
             </Link>

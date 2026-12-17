@@ -95,6 +95,32 @@ describe('service: enforce mode', () => {
     assert.match(s.client.comments[0].body, /reverted/);
   });
 
+  it('watches a PR it merged alone for a week, every 15 minutes, not on every poll', async () => {
+    const s = await setup();
+    const st = s.svc.enforce!.state;
+    await st.setTier('web', 'low', true, 'me', { graduates: true });
+    s.addPr(7, 'abc');
+    s.addPr(9, 'def');
+    await s.svc.judge(s.p, 7);
+    await s.svc.judge(s.p, 9);
+    await s.runQueued();
+    const recent = new Date(Date.now() - 3600_000).toISOString();
+    const old = new Date(Date.now() - 8 * 24 * 3600_000).toISOString();
+    s.host.prs.get(7)!.state = 'merged';
+    s.host.prs.get(9)!.state = 'merged';
+    s.host.merged = [
+      { number: 7, title: 'PR 7', state: 'merged', mergedAt: recent },
+      { number: 9, title: 'PR 9', state: 'merged', mergedAt: old },
+    ];
+    const watches = async () => (await s.ledger.recentJobs(200)).filter((j) => j.reason === 'poll: watch auto-merged').map((j) => j.prNumber);
+    assert.deepEqual([...(await st.autoMerged('web'))].sort(), [7, 9]);
+    for (let i = 0; i < 4; i++) {
+      await s.svc.poll();
+      await s.runQueued();
+    }
+    assert.deepEqual(await watches(), [7], 'once in 15 minutes, and never for a PR merged over a week ago');
+  });
+
   it('a review left before the merge is not an objection, one after is', async () => {
     const s = await setup();
     const st = s.svc.enforce!.state;

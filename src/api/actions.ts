@@ -9,6 +9,7 @@ import type { ActionResult, SessionView } from './types.ts';
 import { applyConfigPatch } from './config-edit.ts';
 import { FactorySettings } from './factory-settings.ts';
 import { saveConfig } from '../config.ts';
+import { parseWorkerPatch } from './queue.ts';
 
 const ok = (extra: Partial<ActionResult> = {}): ActionResult => ({ ok: true, status: 200, ...extra });
 const fail = (status: number, title: string, error: string): ActionResult & { title: string } => ({ ok: false, status, title, error });
@@ -154,6 +155,19 @@ export class Actions {
     await this.d.service.ledger.recordEvent(r.project.id, 'config.project_added', { repo: r.project.repo, by: this.d.actor ?? 'dashboard' });
     void this.d.service.poll([r.project.id]).then(() => this.d.service.drain());
     return this.done(ok({ note: `Added ${r.project.id} in observe mode: the factory reads its PRs and records what it would do, writing nothing to GitHub. Change that on its Settings page.` }));
+  }
+
+  async setWorkers(patch: unknown): Promise<ActionResult> {
+    const no = this.individualOnly();
+    if (no) return no;
+    const { service } = this.d;
+    const r = parseWorkerPatch(service.workers, patch);
+    if ('error' in r) return fail(400, 'Not saved', r.error);
+    service.cfg.workers = { ...r.next };
+    saveConfig(service.cfg);
+    service.setWorkers(r.next);
+    await this.recordAll('config.workers_changed', { ...r.next });
+    return this.done(ok({ note: `Now ${r.next.jobs} job${r.next.jobs === 1 ? '' : 's'} and ${r.next.agents} agent${r.next.agents === 1 ? '' : 's'} at once; each agent gets ${r.next.containerCpus} CPUs and ${r.next.containerMemoryGb} GB. Running work finishes first.` }));
   }
 
   private async recordAll(type: string, payload: unknown): Promise<void> {

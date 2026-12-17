@@ -7,6 +7,8 @@ import type { Actions } from './actions.ts';
 import { header, readBody, sameOrigin } from './http.ts';
 import type { ActionResult, SessionView } from './types.ts';
 import { factoryView } from './factory-settings.ts';
+import { cachedMachine, queueView } from './queue.ts';
+import { realExec } from '../agents/runner.ts';
 import { ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, spendView, taskDetail, taskRows, type ApiDeps } from './views.ts';
 
 const JSON_LIMIT = 128 * 1024;
@@ -68,6 +70,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     if (path === '/api/jobs/retry') return answer(await actions.retryFailedJobs(typeof body.project === 'string' ? body.project : undefined));
     if (path === '/api/factory/app/existing') return answer(await actions.useExistingApp(body.appId, body.keyFile));
     if (path === '/api/factory/app/disconnect') return answer(await actions.disconnectApp());
+    if (path === '/api/factory/workers') return answer(await actions.setWorkers(body.workers));
     if (path === '/api/factory/projects') return answer(await actions.addProject(body.id, body.repo));
     if (path === '/api/tasks') return answer(await actions.createTask(str(body.project), str(body.title), str(body.body)));
     let m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)\/recheck$/.exec(path);
@@ -99,6 +102,11 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
   if (path === '/api/factory') {
     return send(await factoryView(deps.service, { actor: c.session.actor, pollSeconds: deps.service.pollSeconds, webhooks: Boolean(deps.serve?.webhooks), password: Boolean(deps.serve?.password) })), true;
   }
+  if (path === '/api/queue/counts') {
+    const c = await deps.service.ledger.jobCounts();
+    return send({ running: deps.service.active.size, waiting: c.queued ?? 0, failed: c.failed ?? 0 }), true;
+  }
+  if (path === '/api/queue') return send(await queueView(deps.service, { machine: await (deps.machine ?? (() => cachedMachine(realExec)))() })), true;
   if (path === '/api/spend') return send(await spendView(deps)), true;
   if (path === '/api/ledger') {
     const num = (k: string) => {

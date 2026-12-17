@@ -6,9 +6,9 @@ import { githubAccess } from './hosts/identity.ts';
 import type { CheckState } from './api/types.ts';
 import type { ActivityEntry, PollStatus } from './types.ts';
 import path from 'node:path';
-import { realExec } from './agents/runner.ts';
+import { containerLimits, realExec } from './agents/runner.ts';
 import { classifierFromEnv, type Classifier } from './classifiers/llm.ts';
-import { enforceEnvMissing, enforceSettings, GATE_CHECK, pricesOf, type FactoryConfig, type ProjectConfig } from './config.ts';
+import { enforceEnvMissing, enforceSettings, GATE_CHECK, pricesOf, workerSettings, type FactoryConfig, type ProjectConfig, type WorkerSettings } from './config.ts';
 import { Workspace } from './git/workspace.ts';
 import { RevertStore } from './revert/store.ts';
 import { RevertWatcher } from './revert/watcher.ts';
@@ -49,6 +49,9 @@ const CHECK_REFRESH_POLL_MS = 6 * 24 * 3600_000;
 
 export type { ActivityEntry, PollStatus } from './types.ts';
 
+/** How long, and how often, a PR the factory merged alone is watched for reverts and late objections. */
+const AUTO_MERGED_WATCH_MS = 7 * 24 * 3600_000;
+const AUTO_MERGED_WATCH_EVERY_MS = 15 * 60_000;
 /** When CI is still running, check again after this long (webhooks usually arrive first). */
 export const PENDING_RECHECK_MS = 2 * 60_000;
 
@@ -65,6 +68,11 @@ export class FactoryService {
   readonly tasks: TaskSystem | null;
   private timers: NodeJS.Timeout[] = [];
   private running = 0;
+  private lastWatch = new Map<string, number>();
+  /** Jobs running now, by id, with when each started and its lane (for the Queue page). */
+  readonly active = new Map<number, { job: Job; startedAt: string; lane: 'jobs' | 'agents' }>();
+  private lanes = { jobs: 0, agents: 0 };
+  private workerCfg: WorkerSettings;
   private stopped = false;
   readonly activity: ActivityEntry[] = [];
   lastPoll: string | null = null;
@@ -75,6 +83,9 @@ export class FactoryService {
 
   constructor(cfg: FactoryConfig, ledger: Ledger, deps: ServiceDeps = {}) {
     this.cfg = cfg;
+    this.workerCfg = workerSettings(cfg);
+    containerLimits.cpus = this.workerCfg.containerCpus;
+    containerLimits.memoryGb = this.workerCfg.containerMemoryGb;
     this.ledger = ledger;
     this.deps = {
       hostFor: deps.hostFor ?? defaultHost,
@@ -205,6 +216,19 @@ export class FactoryService {
   }
 
   /** Phase 3: sends a tier back to needing a person when a PR the factory merged alone is reverted or objected to. */
+  /**
+   * A PR the factory merged alone is re-read for reverts and late objections for a week after the
+   * merge, every 15 minutes: not on every poll for ever.
+   */
+  private dueForWatch(project: string, pr: number, mergedAt: string | undefined, now = Date.now()): boolean {
+    if (mergedAt && now - Date.parse(mergedAt) > AUTO_MERGED_WATCH_MS) return false;
+    const key = `${project}#${pr}`;
+    const last = this.lastWatch.get(key);
+    if (last !== undefined && now - last < AUTO_MERGED_WATCH_EVERY_MS) return false;
+    this.lastWatch.set(key, now);
+    return true;
+  }
+
   private async watchAutoMerged(project: ProjectConfig, host: GitHost, o: Outcome): Promise<void> {
     const st = this.enforce?.state;
     if (!st || o.state !== 'merged' || !(await st.autoMerged(project.id)).has(o.prNumber)) return;
@@ -297,22 +321,45 @@ export class FactoryService {
     }
   }
 
-  /** Claims and runs queued jobs until the queue is empty or `concurrency` are in flight. */
-  async drain(concurrency = 2): Promise<void> {
-    while (!this.stopped && this.running < concurrency) {
-      const job = await this.ledger.claimNext();
-      if (!job) return;
-      this.running++;
-      void this.runJob(job)
-        .then(() => this.ledger.completeJob(job.id))
-        .catch(async (e) => {
-          this.note(job.project, job.prNumber, `job ${job.kind} failed (attempt ${job.attempts}): ${(e as Error).message}`);
-          await this.ledger.failJob(job, (e as Error).message);
-        })
-        .finally(() => {
-          this.running--;
-          if (!this.stopped) void this.drain(concurrency);
-        });
+  get workers(): WorkerSettings {
+    return { ...this.workerCfg };
+  }
+
+  /** Applies new worker settings now: more slots start at once, fewer let running jobs finish. */
+  setWorkers(w: WorkerSettings): void {
+    this.workerCfg = { ...w };
+    containerLimits.cpus = w.containerCpus;
+    containerLimits.memoryGb = w.containerMemoryGb;
+    if (!this.stopped) void this.drain();
+  }
+
+  /**
+   * Claims and runs queued jobs in two lanes until the queue is empty or each lane is full: quick
+   * jobs (judge, merge, outcome, Linear) and agent jobs (tasks, which may run a container for
+   * minutes), so a long build never holds up a merge. `concurrency` caps both lanes (tests).
+   */
+  async drain(concurrency?: number): Promise<void> {
+    const cap = { jobs: concurrency ?? this.workerCfg.jobs, agents: concurrency ?? this.workerCfg.agents };
+    for (const lane of ['jobs', 'agents'] as const) {
+      while (!this.stopped && this.lanes[lane] < cap[lane]) {
+        const job = await this.ledger.claimNext(lane);
+        if (!job) break;
+        this.lanes[lane]++;
+        this.running++;
+        this.active.set(job.id, { job, startedAt: new Date().toISOString(), lane });
+        void this.runJob(job)
+          .then(() => this.ledger.completeJob(job.id))
+          .catch(async (e) => {
+            this.note(job.project, job.prNumber, `job ${job.kind} failed (attempt ${job.attempts}): ${(e as Error).message}`);
+            await this.ledger.failJob(job, (e as Error).message);
+          })
+          .finally(() => {
+            this.lanes[lane]--;
+            this.running--;
+            this.active.delete(job.id);
+            if (!this.stopped) void this.drain(concurrency);
+          });
+      }
     }
   }
 
@@ -351,7 +398,7 @@ export class FactoryService {
           const known = outcomes.get(`${project.id}#${pr.number}`);
           if (judged.has(pr.number) && known?.state !== 'merged') await this.ledger.enqueue(project.id, pr.number, 'outcome', 'poll: merged');
           // PRs the factory merged alone are watched for reverts and late objections.
-          else if (auto.has(pr.number)) await this.ledger.enqueue(project.id, pr.number, 'outcome', 'poll: watch auto-merged');
+          else if (auto.has(pr.number) && this.dueForWatch(project.id, pr.number, pr.mergedAt)) await this.ledger.enqueue(project.id, pr.number, 'outcome', 'poll: watch auto-merged');
         }
         if (this.enforce && project.mode === 'enforce') await this.pollEnforce(project, host, openPrs);
         // Webhooks can be missed and the service may have restarted: look at every watch still open.
@@ -492,8 +539,9 @@ export class FactoryService {
 
   start(opts: { pollSeconds: number; concurrency?: number }): void {
     this.pollSeconds = opts.pollSeconds;
-    void this.ledger.requeueStale();
-    const tick = () => void this.drain(opts.concurrency ?? 2);
+    // One machine runs one factory: whatever a previous run left 'running' is not running any more.
+    void this.ledger.requeueStale(this.cfg.deployment === 'individual' ? 0 : undefined);
+    const tick = () => void this.drain(opts.concurrency);
     this.timers.push(setInterval(tick, 2_000));
     if (this.enforce) this.timers.push(setInterval(() => void this.watchSwitches().then(tick), 30_000));
     if (opts.pollSeconds > 0) {

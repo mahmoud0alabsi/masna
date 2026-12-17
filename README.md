@@ -140,6 +140,14 @@ dashboard ──────┘   (dedup, retry with   └─> outcome sync (mer
 - **The poller is cheap.** It queues a PR only when it is new, has a new commit, the policy changed, or CI was pending.
 - **CI pending is rechecked.** When CI is pending the PR is rechecked after 2 minutes, though a check-suite webhook usually arrives first.
 - **A policy change re-judges.** A push that changes the policy file on the default branch re-judges every open PR.
+- **Two kinds of worker slot.** Quick jobs (judge, merge, outcome checks, Linear sync) and agent jobs
+  (a task's build or review container) run in separate slots, so a long build never holds up a merge.
+  Defaults: 4 jobs and 1 agent at once, each agent container with 2 CPUs and 4 GB. Change them on the
+  factory Settings page (it suggests counts for your machine and Docker's limits) or in `factory.yml`:
+  `workers: { jobs: 4, agents: 1, container_cpus: 2, container_memory_gb: 4 }`.
+- **One job per PR or task at a time.** A job waits while another job for the same PR or task runs.
+- **The Queue page** (`/queue`) shows each slot, the agents running, what waits and why, what gave up
+  (grouped by cause, with Retry), and the last 24 hours. The header shows running and waiting counts.
 
 ### Dashboard
 

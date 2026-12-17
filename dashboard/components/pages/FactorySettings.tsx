@@ -12,6 +12,7 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { useSession } from '../LiveProvider';
 import { State } from '../State';
 import { useApi } from '../useApi';
+import { WorkersSettings } from '../WorkersSettings';
 import { useNow } from '../useNow';
 
 const CARD = 'flex flex-col gap-3 rounded-lg border border-line bg-panel p-4';
@@ -257,6 +258,8 @@ export function FactorySettings() {
           {data.serve.pollSeconds ? `Checks GitHub every ${data.serve.pollSeconds}s` : 'Does not poll GitHub'} · webhooks {data.serve.webhooks ? 'on' : 'off'} · dashboard password {data.serve.password ? 'on' : 'off (localhost only)'}
         </p>
       </section>
+
+      <WorkersSettings editable={Boolean(session?.can.config)} />
 
       <section aria-labelledby="cred-h" className={CARD}>
         <h2 id="cred-h" className={H2}>
