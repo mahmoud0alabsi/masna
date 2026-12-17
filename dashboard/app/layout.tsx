@@ -5,7 +5,10 @@ import { TooltipProvider } from '../components/ui/tooltip';
 import { themeBootstrap } from '../lib/theme';
 import './globals.css';
 
-export const metadata = { title: 'Software Factory' };
+export const metadata = {
+  title: 'Software Factory',
+  icons: { icon: [{ url: '/brand/icon.svg', type: 'image/svg+xml' }], apple: '/brand/apple-icon.png' },
+};
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

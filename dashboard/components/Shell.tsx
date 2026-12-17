@@ -102,11 +102,13 @@ export function Shell({ children }: { children: ReactNode }) {
       <header className="sticky top-0 z-30 border-b border-line bg-bg/95 backdrop-blur">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
           <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
-            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden className="text-teal">
-              <rect x="1" y="1" width="6" height="6" rx="1.5" fill="currentColor" />
-              <rect x="11" y="1" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
-              <rect x="6" y="11" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
-              <path d="M4 7v3h5v1M14 7v3H9" fill="none" stroke="currentColor" strokeWidth="1.2" />
+            <svg width="22" height="22" viewBox="100 100 312 324" aria-hidden className="text-teal">
+              <g fill="none" stroke="currentColor" strokeWidth="26" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="120" y="120" width="104" height="104" rx="24" fill="currentColor" />
+                <rect x="288" y="120" width="104" height="104" rx="24" />
+                <rect x="204" y="300" width="104" height="104" rx="24" />
+                <path d="M172 224v44h84v32M340 224v44h-84" />
+              </g>
             </svg>
             Software Factory
           </Link>

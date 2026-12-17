@@ -149,7 +149,7 @@ export function createServer(opts: ServerOptions): http.Server {
         if (isApi) return json(401, { error: 'sign in required' });
         if (!getOrHead) return send(405, MOVED, 'text/plain; charset=utf-8');
         // The sign-in page and the app's static assets hold no data.
-        if (path === '/login' || path.startsWith('/_next/static/') || path === '/favicon.ico') {
+        if (path === '/login' || path.startsWith('/_next/static/') || path.startsWith('/brand/') || path === '/favicon.ico') {
           return serveApp(path, res, opts.dashboardOut ?? appOutDir());
         }
         return redirect(`/login?next=${encodeURIComponent(path + url.search)}`);
