@@ -3,13 +3,47 @@
 // The workflow drawn as a graph (React Flow, read-only). Phones get the same steps as a list.
 
 import '@xyflow/react/dist/style.css';
-import { Handle, MarkerType, Position, ReactFlow, useReactFlow, type Edge, type Node, type NodeProps, type NodeTypes } from '@xyflow/react';
+import { Handle, MarkerType, Panel, Position, ReactFlow, useReactFlow, useViewport, type Edge, type Node, type NodeProps, type NodeTypes } from '@xyflow/react';
+import { Maximize, ZoomIn, ZoomOut } from 'lucide-react';
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import type { PipelineStageId, PipelineView } from '@api/types.ts';
 import { layoutWorkflow, WF, type StepNode } from '../../lib/workflowGraph';
 import { StepNodeCard } from './StepNodeCard';
 
 /** Fits the graph again whenever its box changes size, as when the side panel is resized or hidden. */
+const FIT = { padding: 0.03, maxZoom: 1, duration: 200 } as const;
+const BTN = 'grid size-8 place-items-center text-dim hover:bg-raise hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-teal disabled:opacity-40';
+
+/** Zoom in, zoom out and fit, with the zoom level between them. */
+function ZoomControls() {
+  const { zoomIn, zoomOut, fitView } = useReactFlow();
+  const { zoom } = useViewport();
+  return (
+    <Panel position="bottom-right" className="!m-3">
+      <div role="toolbar" aria-label="Zoom" className="flex items-center overflow-hidden rounded-lg border border-line bg-panel shadow-sm">
+        <button type="button" className={BTN} onClick={() => void zoomOut({ duration: 150 })} disabled={zoom <= MIN_ZOOM + 0.01} aria-label="Zoom out" title="Zoom out">
+          <ZoomOut aria-hidden className="size-4" />
+        </button>
+        <span className="w-12 text-center text-xs text-dim mono" aria-live="polite">{Math.round(zoom * 100)}%</span>
+        <button type="button" className={BTN} onClick={() => void zoomIn({ duration: 150 })} disabled={zoom >= MAX_ZOOM - 0.01} aria-label="Zoom in" title="Zoom in">
+          <ZoomIn aria-hidden className="size-4" />
+        </button>
+        <span aria-hidden className="h-5 w-px bg-line" />
+        <button type="button" className={BTN} onClick={() => void fitView(FIT)} aria-label="Fit to view" title="Fit to view">
+          <Maximize aria-hidden className="size-4" />
+        </button>
+      </div>
+    </Panel>
+  );
+}
+
+// React Flow turns off pointer events on nodes with no click handler, and the pane takes drags
+// now, so the step buttons would sit under it. The buttons do the selecting.
+const KEEP_CLICKABLE = () => {};
+
+const MIN_ZOOM = 0.3;
+const MAX_ZOOM = 2;
+
 function RefitOnResize({ box }: { box: RefObject<HTMLDivElement | null> }) {
   const { fitView } = useReactFlow();
   useEffect(() => {
@@ -104,8 +138,8 @@ export function WorkflowGraph({ view, selected, onSelect }: { view: PipelineView
     <>
       <div
         ref={box}
-        className="sf-flow hidden w-full md:block"
-        style={{ aspectRatio: `${width + 24} / ${height + 24}`, maxWidth: width + 24 }}
+        className="sf-flow hidden w-full overflow-hidden rounded-xl border border-line md:block"
+        style={{ aspectRatio: `${width + 24} / ${height + 72}`, maxWidth: width + 24 }}
         role="group"
         aria-label="Workflow steps"
       >
@@ -116,18 +150,20 @@ export function WorkflowGraph({ view, selected, onSelect }: { view: PipelineView
           nodesDraggable={false}
           nodesConnectable={false}
           elementsSelectable={false}
-          panOnDrag={false}
+          onNodeClick={KEEP_CLICKABLE}
+          panOnDrag
           zoomOnScroll={false}
-          zoomOnPinch={false}
+          zoomOnPinch
           zoomOnDoubleClick={false}
           preventScrolling={false}
           fitView
           fitViewOptions={{ padding: 0.03, maxZoom: 1 }}
-          minZoom={0.4}
-          maxZoom={1}
+          minZoom={MIN_ZOOM}
+          maxZoom={MAX_ZOOM}
           proOptions={{ hideAttribution: true }}
         >
           <RefitOnResize box={box} />
+          <ZoomControls />
         </ReactFlow>
       </div>
       <ol className="flex flex-col gap-2 md:hidden" aria-label="Workflow steps">
