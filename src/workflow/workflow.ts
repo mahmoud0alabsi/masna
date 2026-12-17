@@ -1,0 +1,296 @@
+// A project's workflow: which stages its work goes through, and how each behaves.
+//
+// A workflow is a preset plus the settings a developer changed on top of it. Presets are named
+// sets of defaults; the stages come from a fixed catalogue, so a workflow can be adjusted but
+// not assembled from scratch. Some stages cannot be switched off by any workflow (the merge
+// check, the approvers the repo policy names): those are guardrails, listed in STAGES with why.
+//
+// Standard is exactly the pipeline the factory ran before workflows existed, and every project
+// without a `workflow:` entry gets it.
+
+import crypto from 'node:crypto';
+import type { AgentKind } from '../config.ts';
+
+export const PRESETS = ['standard', 'careful', 'fast', 'review-only'] as const;
+export type PresetName = (typeof PRESETS)[number];
+
+/** Review severities: P1 is the lowest (a nitpick), P5 the highest (critical). */
+export const SEVERITIES = [1, 2, 3, 4, 5] as const;
+export type Severity = (typeof SEVERITIES)[number];
+export const SEVERITY_NAMES: Record<Severity, string> = { 1: 'nitpick', 2: 'minor', 3: 'normal', 4: 'major', 5: 'critical' };
+export const severityLabel = (s: Severity): string => `P${s} ${SEVERITY_NAMES[s]}`;
+
+export type PlanApproval = 'always' | 'skip-low-risk';
+export type ReviewMode = 'off' | 'single' | 'debate';
+
+export interface WorkflowSettings {
+  /** The task path: plan, approve, build, review and fix, then a PR. Off in Review only. */
+  buildTasks: boolean;
+  /** When a person approves the plan. Paths with approvers in the repo policy always wait for them. */
+  planApproval: PlanApproval;
+  /** One reviewer, or a reviewer and a challenger from the other vendor that argue before anything counts. */
+  review: ReviewMode;
+  /** The challenger's agent; null means the other one from the reviewer. */
+  challenger: AgentKind | null;
+  /** Fix rounds after a blocking review before the task stops as Stuck. Retry grants this many again. */
+  fixRounds: number;
+  /** The lowest severity that blocks: 4 means P4 and P5 block, 5 means only P5. */
+  blockAt: Severity;
+  /** Before and after screenshots in the proof (the repo policy still has to set them up). */
+  screenshots: boolean;
+  /** After a factory PR opens, check review comments on it against the code, fix what is real and reply. */
+  fixPrComments: boolean;
+  /** Review the PRs you open yourself, not only the ones the factory writes. */
+  reviewOwnPrs: boolean;
+  /** Changes bigger than this many changed lines are marked too big to review; null means no limit. */
+  maxReviewLines: number | null;
+}
+
+export const FIX_ROUNDS_MAX = 5;
+export const REVIEW_LINES_MAX = 100_000;
+
+const STANDARD: WorkflowSettings = {
+  buildTasks: true,
+  planApproval: 'always',
+  review: 'single',
+  challenger: null,
+  fixRounds: 2,
+  blockAt: 4,
+  screenshots: true,
+  fixPrComments: false,
+  reviewOwnPrs: false,
+  maxReviewLines: null,
+};
+
+export const PRESET_SETTINGS: Record<PresetName, WorkflowSettings> = {
+  standard: STANDARD,
+  careful: { ...STANDARD, review: 'debate', fixRounds: 3, fixPrComments: true },
+  fast: { ...STANDARD, planApproval: 'skip-low-risk', fixRounds: 1, blockAt: 5, screenshots: false },
+  'review-only': { ...STANDARD, buildTasks: false, review: 'debate', fixRounds: 0, screenshots: false, reviewOwnPrs: true },
+};
+
+export const PRESET_INFO: Record<PresetName, { name: string; summary: string }> = {
+  standard: { name: 'Standard', summary: 'Plan, your approval, build, one review, up to 2 fix rounds, then a PR.' },
+  careful: { name: 'Careful', summary: 'Two reviewers that argue, up to 3 fix rounds, and fixes for review comments on the PR.' },
+  fast: { name: 'Fast', summary: 'Low-risk plans start without waiting for you, one fix round, only critical findings block.' },
+  'review-only': { name: 'Review only', summary: 'No building: the factory reviews the pull requests you open yourself.' },
+};
+
+/** How a project's workflow is stored: a preset and the settings changed on top of it. */
+export interface WorkflowConfig {
+  preset: PresetName;
+  overrides: Partial<WorkflowSettings>;
+}
+
+export interface ResolvedWorkflow {
+  preset: PresetName;
+  settings: WorkflowSettings;
+  /** Settings that differ from the preset. */
+  customized: (keyof WorkflowSettings)[];
+  /** Short hash of the preset and settings: tasks record it, so runs compare like with like. */
+  hash: string;
+}
+
+export const SETTING_KEYS = Object.keys(STANDARD) as (keyof WorkflowSettings)[];
+
+/** factory.yml spelling of each setting. */
+export const YAML_KEYS: Record<keyof WorkflowSettings, string> = {
+  buildTasks: 'build_tasks',
+  planApproval: 'plan_approval',
+  review: 'review',
+  challenger: 'challenger',
+  fixRounds: 'fix_rounds',
+  blockAt: 'block_at',
+  screenshots: 'screenshots',
+  fixPrComments: 'fix_pr_comments',
+  reviewOwnPrs: 'review_own_prs',
+  maxReviewLines: 'max_review_lines',
+};
+
+export class WorkflowError extends Error {}
+
+const isPreset = (v: unknown): v is PresetName => typeof v === 'string' && (PRESETS as readonly string[]).includes(v);
+
+/** Checks one setting's value and returns it in its stored form. Throws WorkflowError naming the setting. */
+export function checkSetting<K extends keyof WorkflowSettings>(key: K, v: unknown): WorkflowSettings[K] {
+  const bad = (what: string): never => {
+    throw new WorkflowError(`workflow ${YAML_KEYS[key]} must be ${what}`);
+  };
+  switch (key) {
+    case 'buildTasks':
+    case 'screenshots':
+    case 'fixPrComments':
+    case 'reviewOwnPrs':
+      if (v === 'on') return true as WorkflowSettings[K];
+      if (v === 'off') return false as WorkflowSettings[K];
+      if (typeof v !== 'boolean') bad('on or off');
+      return v as WorkflowSettings[K];
+    case 'planApproval':
+      if (v !== 'always' && v !== 'skip-low-risk') bad('always or skip-low-risk');
+      return v as WorkflowSettings[K];
+    case 'review':
+      if (v !== 'off' && v !== 'single' && v !== 'debate') bad('off, single or debate');
+      return v as WorkflowSettings[K];
+    case 'challenger':
+      if (v !== null && v !== 'claude-code' && v !== 'codex') bad('claude-code or codex (or empty for the other one from the reviewer)');
+      return v as WorkflowSettings[K];
+    case 'fixRounds': {
+      const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+      if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > FIX_ROUNDS_MAX) bad(`a whole number from 0 to ${FIX_ROUNDS_MAX}`);
+      return n as WorkflowSettings[K];
+    }
+    case 'blockAt': {
+      const n = typeof v === 'string' ? Number(v.replace(/^p/i, '')) : v;
+      if (n !== 3 && n !== 4 && n !== 5) bad('P3, P4 or P5 (the lowest severity that blocks)');
+      return n as WorkflowSettings[K];
+    }
+    case 'maxReviewLines': {
+      if (v === null) return null as WorkflowSettings[K];
+      const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+      if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > REVIEW_LINES_MAX) bad(`a whole number of lines from 1 to ${REVIEW_LINES_MAX}, or empty for no limit`);
+      return n as WorkflowSettings[K];
+    }
+  }
+  throw new WorkflowError(`unknown workflow setting ${String(key)}`);
+}
+
+/** Settings that make no sense together. Returns the problems (empty = fine). */
+export function workflowProblems(s: WorkflowSettings): string[] {
+  const out: string[] = [];
+  if (!s.buildTasks && !s.reviewOwnPrs) out.push('the workflow does nothing: turn on building tasks or reviewing your own PRs');
+  if (s.reviewOwnPrs && s.review === 'off') out.push('reviewing your own PRs needs review on');
+  if (!s.buildTasks && s.fixPrComments) out.push('fixing PR comments works on PRs the factory opened, so it needs building tasks on');
+  if (s.review === 'off' && s.fixPrComments) out.push('fixing PR comments needs review on, to check the fixes');
+  if (s.review === 'off' && s.fixRounds > 0) out.push('fix rounds need review on: set fix rounds to 0 or turn review on');
+  return out;
+}
+
+/** The workflow a project runs: its preset with its overrides on top. */
+export function resolveWorkflow(w: WorkflowConfig | undefined): ResolvedWorkflow {
+  const preset = w?.preset ?? 'standard';
+  const base = PRESET_SETTINGS[preset];
+  const settings: WorkflowSettings = { ...base, ...(w?.overrides ?? {}) };
+  const customized = SETTING_KEYS.filter((k) => settings[k] !== base[k]);
+  return { preset, settings, customized, hash: workflowHash(preset, settings) };
+}
+
+export function workflowHash(preset: PresetName, s: WorkflowSettings): string {
+  const canonical = JSON.stringify([preset, ...SETTING_KEYS.map((k) => [k, s[k]])]);
+  return crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 12);
+}
+
+/** Keeps only overrides that differ from the preset, so "customized" always means something changed. */
+export function tidyOverrides(preset: PresetName, overrides: Partial<WorkflowSettings>): Partial<WorkflowSettings> {
+  const base = PRESET_SETTINGS[preset];
+  const out: Partial<WorkflowSettings> = {};
+  for (const k of SETTING_KEYS) if (k in overrides && overrides[k] !== base[k]) (out as any)[k] = overrides[k];
+  return out;
+}
+
+/** Reads the `workflow:` entry of a project in factory.yml. Undefined means Standard. */
+export function parseWorkflow(raw: unknown): WorkflowConfig | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw === 'string') raw = { preset: raw };
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new WorkflowError('workflow must be a preset name or a mapping with a preset');
+  const r = raw as Record<string, unknown>;
+  const preset = r.preset ?? 'standard';
+  if (!isPreset(preset)) throw new WorkflowError(`workflow preset must be one of ${PRESETS.join(', ')}`);
+  const byYaml = new Map(SETTING_KEYS.map((k) => [YAML_KEYS[k], k]));
+  const overrides: Partial<WorkflowSettings> = {};
+  for (const [y, v] of Object.entries(r)) {
+    if (y === 'preset') continue;
+    const k = byYaml.get(y);
+    if (!k) throw new WorkflowError(`unknown workflow setting "${y}" (known: preset, ${[...byYaml.keys()].join(', ')})`);
+    (overrides as any)[k] = checkSetting(k, v === '' ? null : v);
+  }
+  return { preset, overrides: tidyOverrides(preset, overrides) };
+}
+
+/** The `workflow:` entry to write to factory.yml, or undefined for plain Standard. */
+export function serializeWorkflow(w: WorkflowConfig | undefined): Record<string, unknown> | undefined {
+  if (!w) return undefined;
+  const overrides = tidyOverrides(w.preset, w.overrides);
+  if (w.preset === 'standard' && !Object.keys(overrides).length) return undefined;
+  const out: Record<string, unknown> = { preset: w.preset };
+  for (const k of SETTING_KEYS) {
+    if (!(k in overrides)) continue;
+    const v = overrides[k];
+    out[YAML_KEYS[k]] = typeof v === 'boolean' ? (v ? 'on' : 'off') : k === 'blockAt' ? `P${v}` : v;
+  }
+  return out;
+}
+
+/** Throws WorkflowError when the workflow's settings conflict. */
+export function validateWorkflow(w: WorkflowConfig | undefined): void {
+  if (!w) return;
+  if (!isPreset(w.preset)) throw new WorkflowError(`workflow preset must be one of ${PRESETS.join(', ')}`);
+  for (const k of Object.keys(w.overrides) as (keyof WorkflowSettings)[]) {
+    if (!SETTING_KEYS.includes(k)) throw new WorkflowError(`unknown workflow setting ${String(k)}`);
+    checkSetting(k, w.overrides[k]);
+  }
+  const problems = workflowProblems(resolveWorkflow(w).settings);
+  if (problems.length) throw new WorkflowError(`workflow: ${problems.join('; ')}`);
+}
+
+// ---- The stage catalogue ----
+
+export type StageId =
+  | 'plan' | 'approve' | 'build' | 'review' | 'challenge' | 'fix' | 'screenshots' | 'pr' | 'pr-fixes'
+  | 'own-pr-review' | 'gate' | 'merge' | 'watch';
+
+export interface StageInfo {
+  id: StageId;
+  name: string;
+  /** Which path it sits on: the task path, or the path every PR takes. */
+  path: 'task' | 'pr';
+  /** Set when no workflow can switch it off, with why. */
+  locked?: string;
+}
+
+/** Every stage a workflow can contain, in order. */
+export const STAGES: readonly StageInfo[] = [
+  { id: 'plan', name: 'Plan', path: 'task' },
+  { id: 'approve', name: 'Approve the plan', path: 'task' },
+  { id: 'build', name: 'Build', path: 'task' },
+  { id: 'review', name: 'Review', path: 'task' },
+  { id: 'challenge', name: 'Challenge the review', path: 'task' },
+  { id: 'fix', name: 'Fix', path: 'task' },
+  { id: 'screenshots', name: 'Screenshots', path: 'task' },
+  { id: 'pr', name: 'Pull request', path: 'task' },
+  { id: 'pr-fixes', name: 'Fix PR comments', path: 'task' },
+  { id: 'own-pr-review', name: 'Review your PRs', path: 'pr' },
+  { id: 'gate', name: 'Gate', path: 'pr', locked: 'Every PR is judged by the gate; no workflow skips it.' },
+  { id: 'merge', name: 'Merge', path: 'pr', locked: 'Only what passes the gate merges, and risky or owned paths still need a person.' },
+  { id: 'watch', name: 'Watch after merge', path: 'pr', locked: 'Merges are watched so a break can be reverted.' },
+];
+
+export interface StageState extends StageInfo {
+  on: boolean;
+  /** Why the stage is off, or a note on how it runs. */
+  note?: string;
+}
+
+/** The catalogue with each stage on or off under these settings. */
+export function stagesOf(s: WorkflowSettings): StageState[] {
+  const task = s.buildTasks;
+  const on: Record<StageId, [boolean, string?]> = {
+    plan: [task],
+    approve: [task, task && s.planApproval === 'skip-low-risk' ? 'Low-risk plans start without waiting; owned paths still wait for their approvers.' : undefined],
+    build: [task],
+    review: [task && s.review !== 'off'],
+    challenge: [task && s.review === 'debate'],
+    fix: [task && s.review !== 'off' && s.fixRounds > 0, task && s.fixRounds > 0 ? `Up to ${s.fixRounds} round${s.fixRounds === 1 ? '' : 's'}.` : undefined],
+    screenshots: [task && s.screenshots, task && s.screenshots ? 'Runs when the repo policy sets up proof.screenshots.' : undefined],
+    pr: [task],
+    'pr-fixes': [task && s.fixPrComments],
+    'own-pr-review': [s.reviewOwnPrs],
+    gate: [true],
+    merge: [true],
+    watch: [true],
+  };
+  return STAGES.map((st) => {
+    const [isOn, note] = on[st.id];
+    const off = !isOn && !st.locked ? (st.path === 'task' && !task ? 'This workflow does not build tasks.' : 'Off in this workflow.') : undefined;
+    return { ...st, on: isOn, ...(note ?? off ? { note: (note ?? off)! } : {}) };
+  });
+}

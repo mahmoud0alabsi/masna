@@ -8,6 +8,7 @@ import YAML from 'yaml';
 import { agentImageTag, baseImageProblem, isStack, DEFAULT_STACK, STACK_NAMES, type StackName } from './agents/stacks.ts';
 import { DEFAULT_PRICES, type Price } from './cost/spend.ts';
 import { TASK_STATES, type TaskState } from './tasks/types.ts';
+import { parseWorkflow, resolveWorkflow, serializeWorkflow, validateWorkflow, WorkflowError, type ResolvedWorkflow, type WorkflowConfig } from './workflow/workflow.ts';
 
 /**
  * observe:  judge and record only; nothing is written to the git host.
@@ -170,6 +171,13 @@ export interface ProjectConfig {
   linear?: LinearSettings;
   /** Phase 3: used when mode is enforce (and to keep posting the check while branch rules require it). */
   enforce?: Partial<EnforceSettings>;
+  /** The project's workflow: a preset and the settings changed on top of it. None means Standard. */
+  workflow?: WorkflowConfig;
+}
+
+/** The workflow a project runs, with its preset's defaults filled in. */
+export function workflowOf(p: Pick<ProjectConfig, 'workflow'>): ResolvedWorkflow {
+  return resolveWorkflow(p.workflow);
 }
 
 export interface FactoryConfig {
@@ -348,6 +356,7 @@ export function saveConfig(cfg: FactoryConfig): void {
             },
           }
         : {}),
+      ...(serializeWorkflow(p.workflow) ? { workflow: serializeWorkflow(p.workflow) } : {}),
     })),
     ...(cfg.githubLogin ? { github_login: cfg.githubLogin } : {}),
     ...(cfg.prices && Object.keys(cfg.prices).length ? { prices: cfg.prices } : {}),
@@ -383,6 +392,12 @@ export function saveConfig(cfg: FactoryConfig): void {
 }
 
 function normalizeProject(p: any): ProjectConfig {
+  let workflow: WorkflowConfig | undefined;
+  try {
+    workflow = parseWorkflow(p.workflow);
+  } catch (e) {
+    throw new Error(`project ${p.id}: ${(e as Error).message}`);
+  }
   const proj: ProjectConfig = {
     id: String(p.id ?? ''),
     host: p.host ?? 'github',
@@ -433,6 +448,7 @@ function normalizeProject(p: any): ProjectConfig {
         }
       : undefined,
   };
+  if (workflow) proj.workflow = workflow;
   if (proj.enforce) for (const k of Object.keys(proj.enforce) as (keyof EnforceSettings)[]) if (proj.enforce[k] === undefined) delete proj.enforce[k];
   if (proj.agent) for (const k of Object.keys(proj.agent) as (keyof AgentSettings)[]) if (proj.agent[k] === undefined) delete proj.agent[k];
   validateProject(proj);
@@ -484,6 +500,12 @@ export function validateProject(p: ProjectConfig): void {
     if (!p.linear.team) throw new Error(`project ${p.id}: linear.team is required (the Linear team key)`);
     if (!ENV_RE.test(p.linear.apiKeyEnv)) throw new Error(`project ${p.id}: linear.api_key_env must be an env var name`);
     for (const k of Object.keys(p.linear.states)) if (!TASK_STATES.includes(k as TaskState)) throw new Error(`project ${p.id}: linear.states has unknown state "${k}"`);
+  }
+  try {
+    validateWorkflow(p.workflow);
+  } catch (e) {
+    if (e instanceof WorkflowError) throw new Error(`project ${p.id}: ${e.message}`);
+    throw e;
   }
   // Advisory mode writes with the factory's GitHub App, or with write_token_env when there is
   // no App. Which one is there is checked at run time (doctor, the dashboard's warnings).
