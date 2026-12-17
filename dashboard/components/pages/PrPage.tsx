@@ -41,7 +41,7 @@ export function PrPage() {
   const note = noteFor && noteFor.key === `${project}#${pr}` ? noteFor : null; // a note never follows you to another PR
   const [confirming, setConfirming] = useState(false);
 
-  if (!route) return <State kind="loading" />;
+  if (!route) return <State kind="loading" layout="detail" />;
   if (error && !data) {
     return /not found|no such/i.test(error) ? (
       <State kind="empty" text={`No such PR in ${project}.`}>
@@ -53,7 +53,7 @@ export function PrPage() {
       <State kind="error" text={error} />
     );
   }
-  if (!data || !pr) return <State kind="loading" text="Loading the PR…" />;
+  if (!data || !pr) return <State kind="loading" text="Loading the PR…" layout="detail" />;
 
   const d = data.history[0];
   const mode = projects?.find((p) => p.id === data.project)?.mode;

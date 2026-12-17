@@ -51,7 +51,7 @@ export function NewTaskForm({ fixedProject, onCancel }: { fixedProject?: string;
     setProject(pipeline.some((p) => p.id === wanted) ? wanted : pipeline[0].id);
   }, [pipeline, picked, fixedProject]);
 
-  if (!projects) return <State kind="loading" />;
+  if (!projects) return <State kind="loading" layout="rows" />;
   if (!session?.can.tasks) return <p className="text-sm text-dim">You can read tasks here, but writing them is not open to you.</p>;
   if (fixedProject ? !pipeline.some((p) => p.id === fixedProject) : !pipeline.length) {
     return (

@@ -4,7 +4,7 @@
 import type { ProjectSummary } from '@api/types.ts';
 import type { Route } from './route.ts';
 
-export type NavKey = 'workflow' | 'tasks' | 'prs' | 'activity' | 'spend' | 'settings' | 'queue' | 'ledger' | 'factory';
+export type NavKey = 'home' | 'workflow' | 'tasks' | 'prs' | 'activity' | 'spend' | 'settings' | 'queue' | 'ledger' | 'factory';
 export interface NavItem {
   key: NavKey;
   label: string;
@@ -33,6 +33,7 @@ export function projectNav(project: string, counts: { tasksNeedYou: number; prsN
 /** Pages that cover every project on this machine. */
 export function factoryNav(): NavItem[] {
   return [
+    { key: 'home', label: 'All projects', href: '/' },
     { key: 'queue', label: 'Queue', href: '/queue' },
     { key: 'factory', label: 'Factory settings', href: '/settings' },
   ];
@@ -50,6 +51,8 @@ export function activeKey(route: Route | null): NavKey | null {
     case 'newTask':
     case 'tasks':
       return route.project ? 'tasks' : null;
+    case 'home':
+      return 'home';
     case 'queue':
     case 'factory':
       return route.kind;

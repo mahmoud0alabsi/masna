@@ -43,9 +43,9 @@ export function Spend() {
   const enc = project ? encodeURIComponent(project) : '';
   const { data, error } = useApi<SpendView>(project ? `/api/projects/${enc}/spend` : null, { project: project ?? undefined, runs: true });
 
-  if (!route) return <State kind="loading" />;
+  if (!route) return <State kind="loading" layout="cards" />;
   if (error && !data) return <State kind="error" text={error} />;
-  if (!data) return <State kind="loading" text="Loading spend…" />;
+  if (!data) return <State kind="loading" text="Loading spend…" layout="cards" />;
 
   const s = data.summary;
   const month = monthName(s.month);

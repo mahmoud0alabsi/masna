@@ -72,7 +72,7 @@ export function Ledger() {
   const { data, error } = useApi<LedgerView>(`/api/ledger${qs.size ? `?${qs}` : ''}`, { project: project || undefined, jobs: true });
 
   if (error && !data) return <State kind="error" text={error} />;
-  if (!data) return <State kind="loading" text="Reading the ledger…" />;
+  if (!data) return <State kind="loading" text="Reading the ledger…" layout="list" />;
 
   const v = data.verify;
   const jobs = project ? data.jobs.filter((j) => j.project === project) : data.jobs;
