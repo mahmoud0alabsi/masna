@@ -1,0 +1,68 @@
+// The sidebar: which pages a project has, which one is open, and whether the sidebar is folded.
+// Pure, so the rules are tested without a browser.
+
+import type { ProjectSummary } from '@api/types.ts';
+import type { Route } from './route.ts';
+
+export type NavKey = 'workflow' | 'tasks' | 'prs' | 'activity' | 'spend' | 'settings' | 'queue' | 'ledger' | 'factory';
+export interface NavItem {
+  key: NavKey;
+  label: string;
+  href: string;
+  badge?: { n: number; tone: 'needs' | 'plain' };
+}
+
+export const SIDEBAR_KEY = 'sf-sidebar';
+
+const needs = (n: number): Pick<NavItem, 'badge'> => (n > 0 ? { badge: { n, tone: 'needs' } } : {});
+
+/** The pages of one project, in sidebar order. */
+export function projectNav(project: string, counts: { tasksNeedYou: number; prsNeedYou: number }): NavItem[] {
+  const base = `/p/${encodeURIComponent(project)}`;
+  return [
+    { key: 'workflow', label: 'Workflow', href: base },
+    { key: 'tasks', label: 'Tasks', href: `${base}/tasks`, ...needs(counts.tasksNeedYou) },
+    { key: 'prs', label: 'Pull requests', href: `${base}/prs`, ...needs(counts.prsNeedYou) },
+    { key: 'spend', label: 'Spend', href: `${base}/spend` },
+    { key: 'settings', label: 'Settings', href: `${base}/settings` },
+  ];
+}
+
+/** Pages that cover every project on this machine. */
+export function factoryNav(): NavItem[] {
+  return [
+    { key: 'queue', label: 'Queue', href: '/queue' },
+    { key: 'ledger', label: 'Ledger', href: '/ledger' },
+    { key: 'factory', label: 'Factory settings', href: '/settings' },
+  ];
+}
+
+export function activeKey(route: Route | null): NavKey | null {
+  if (!route) return null;
+  switch (route.kind) {
+    case 'project':
+      return route.tab;
+    case 'pr':
+      return 'prs';
+    case 'task':
+      return 'tasks';
+    case 'newTask':
+    case 'tasks':
+      return route.project ? 'tasks' : null;
+    case 'queue':
+    case 'ledger':
+    case 'factory':
+      return route.kind;
+    default:
+      return null;
+  }
+}
+
+export function readCollapsed(v: string | null): boolean {
+  return v === 'collapsed';
+}
+
+/** What waits for you in a project: PRs the gate stopped, and plans to approve. */
+export function needsYou(p: Pick<ProjectSummary, 'signals' | 'now'>): { tasks: number; prs: number } {
+  return { tasks: p.now.filter((n) => n.kind === 'awaiting_approval').length, prs: p.signals.needsYou };
+}
