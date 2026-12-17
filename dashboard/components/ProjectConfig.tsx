@@ -20,12 +20,15 @@ export const SETTINGS_SECTIONS = [
 ] as const;
 export type SectionId = (typeof SETTINGS_SECTIONS)[number]['id'];
 
-export function SettingsSection({ id, title, children }: { id: SectionId; title: string; children: ReactNode }) {
+export function SettingsSection({ id, title, children, aside, danger }: { id: string; title: string; children: ReactNode; aside?: ReactNode; danger?: boolean }) {
   return (
-    <section id={id} aria-labelledby={`${id}-h`} className="scroll-mt-20 overflow-hidden rounded-xl border border-line bg-panel">
-      <h2 id={`${id}-h`} className="border-b border-line px-6 py-3 text-sm font-semibold text-dim">
-        {title}
-      </h2>
+    <section id={id} aria-labelledby={`${id}-h`} className={`scroll-mt-20 overflow-hidden rounded-xl border bg-panel ${danger ? 'border-st-stuck/40' : 'border-line'}`}>
+      <div className={`flex flex-wrap items-baseline justify-between gap-3 border-b px-6 py-3 ${danger ? 'border-st-stuck/30' : 'border-line'}`}>
+        <h2 id={`${id}-h`} className={`text-sm font-semibold ${danger ? 'text-st-stuck' : 'text-dim'}`}>
+          {title}
+        </h2>
+        {aside && <span className="text-sm text-dim">{aside}</span>}
+      </div>
       <div className="flex flex-col divide-y divide-line">{children}</div>
     </section>
   );

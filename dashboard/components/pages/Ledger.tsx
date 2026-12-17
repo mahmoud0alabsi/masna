@@ -3,7 +3,9 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { LedgerView } from '@api/types.ts';
+import { whoOf } from '../../lib/activity';
 import { eventLabel } from '../../lib/events';
+import { groupEvents, refsOf } from '../../lib/ledgerGroups';
 import { ago } from '../../lib/format';
 import { useProjects } from '../LiveProvider';
 import { State } from '../State';
@@ -12,10 +14,14 @@ import { useApi } from '../useApi';
 import { useNow } from '../useNow';
 import { useQueryParam } from '../useQuery';
 import { useRoute } from '../useRoute';
+import { BADGE } from './Activity';
 
-const CARD = 'flex flex-col gap-2 rounded-lg border border-line bg-panel p-4';
-const H2 = 'text-sm font-semibold';
-const FIELD = 'rounded-md border border-line bg-bg px-2 py-1.5 text-sm';
+const PANEL = 'overflow-hidden rounded-xl border border-line bg-panel';
+const HEAD = 'flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3';
+const FIELD = 'h-8 rounded-full border border-line bg-panel px-3 text-sm';
+const PILL = 'h-8 rounded-full border px-3.5 text-sm';
+const pill = (on: boolean) => `${PILL} ${on ? 'border-ink bg-ink text-bg' : 'border-line bg-panel text-ink hover:bg-raise'}`;
+const GROUP_ROWS = 8;
 const LINK = 'underline underline-offset-2 hover:text-ink';
 const shortError = (m: string) => m.replace(/:\s*\{[\s\S]*$/, '').slice(0, 200);
 const digits = (v: string) => (/^\d+$/.test(v) ? v : '');
@@ -30,7 +36,7 @@ function NumberFilter({ label, value, onSet }: { label: string; value: string; o
     if (!v) setDraft('');
   };
   return (
-    <label className="flex items-center gap-2 text-sm">
+    <label className="flex items-center gap-1.5 text-sm text-dim">
       {label}
       <input
         inputMode="numeric"
@@ -40,7 +46,7 @@ function NumberFilter({ label, value, onSet }: { label: string; value: string; o
         onBlur={commit}
         onKeyDown={(e) => e.key === 'Enter' && commit()}
         placeholder="#"
-        className={`mono w-20 ${FIELD}`}
+        className={`mono w-20 text-ink ${FIELD}`}
       />
     </label>
   );
@@ -54,6 +60,7 @@ export function Ledger() {
   const project = fixed ?? picked;
   const [taskQ, setTask] = useQueryParam('task', '');
   const [prQ, setPr] = useQueryParam('pr', '');
+  const [view, setView] = useQueryParam('view', 'grouped');
   const task = digits(taskQ);
   const pr = digits(prQ);
   const projects = useProjects();
@@ -88,141 +95,162 @@ export function Ledger() {
   };
   const heading = f?.task !== undefined ? `Task #${f.task}, in order` : f?.pr !== undefined ? `PR #${f.pr} in ${data.project}, in order` : null;
 
+  const grouped = view !== 'flat' && !heading;
+  const Row = ({ e, showProject }: { e: (typeof data.events)[number]; showProject: boolean }) => {
+    const { pr: prN, task: taskN } = refsOf(e);
+    const b = BADGE[whoOf(e)];
+    return (
+      <li className="grid grid-cols-[3rem_4.5rem_1.5rem_minmax(0,1fr)] items-center gap-x-3 px-5 py-2.5 text-sm max-sm:grid-cols-[4rem_1.5rem_minmax(0,1fr)] max-sm:px-4">
+        <span className="mono text-xs text-dim max-sm:hidden">{e.seq}</span>
+        <span className="whitespace-nowrap text-xs text-dim" title={e.ts}>
+          {ago(e.ts, now)}
+        </span>
+        <span title={b.label} className={`grid size-5 place-items-center rounded text-[10px] font-bold ${b.cls}`}>
+          {b.letter}
+        </span>
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-3">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span tabIndex={0} className="cursor-default">
+                {eventLabel(e.type)}
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>
+              <span className="mono">{e.type}</span>
+            </TooltipContent>
+          </Tooltip>
+          {showProject && e.project && (
+            <Link href={projectHref(e.project)} className="text-xs text-dim hover:underline">
+              {e.project}
+            </Link>
+          )}
+          {!grouped && prN !== null && e.project && (
+            <Link href={`${projectHref(e.project)}/prs/${prN}`} className={`mono text-xs ${LINK}`}>
+              PR #{prN}
+            </Link>
+          )}
+          {!grouped && taskN !== null && e.project && (
+            <Link href={`${projectHref(e.project)}/tasks/${taskN}`} className={`mono text-xs ${LINK}`}>
+              Task #{taskN}
+            </Link>
+          )}
+        </span>
+      </li>
+    );
+  };
+
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold">Ledger</h1>
-          <p className="text-xs text-dim">Every decision and action, hash-chained so an edit shows.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {!fixed && (
-          <label className="flex items-center gap-2 text-sm">
-            Project
-            <select value={project} onChange={(e) => setProject(e.target.value)} className={FIELD}>
-              <option value="">All projects</option>
-              {(projects ?? []).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.id}
-                </option>
-              ))}
-            </select>
-          </label>
-          )}
-          <NumberFilter label="Task" value={task} onSet={(x) => (setPr(''), setTask(x))} />
-          <NumberFilter label="PR" value={pr} onSet={(x) => (setTask(''), setPr(x))} />
-          {(task || pr) && (
-            <button type="button" onClick={clear} className="rounded-md border border-line px-3 py-1.5 text-sm hover:bg-raise">
-              Show the whole ledger
-            </button>
-          )}
-        </div>
+    <div className="mx-auto flex max-w-6xl flex-col gap-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Ledger</h1>
+        <p className="mt-1 text-dim">Every decision and action{fixed ? ` in ${fixed}` : ''}, hash-chained so an edit shows.</p>
       </div>
 
-      <p role="status" className={`rounded-lg border px-3 py-2 text-sm font-medium ${v.ok ? 'border-st-done/40 bg-st-done/10 text-st-done' : 'border-st-stuck/40 bg-st-stuck/10 text-st-stuck'}`}>
+      <p
+        role="status"
+        className={`flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm ${v.ok ? 'border-st-done/40 bg-st-done/10' : 'border-st-stuck/40 bg-st-stuck/10 text-st-stuck'}`}
+      >
+        <span className={`size-2 rounded-full ${v.ok ? 'bg-st-done' : 'bg-st-stuck'}`} aria-hidden />
         {v.ok ? (
           <>
-            Ledger intact · <span className="mono">{v.events.toLocaleString('en-US')}</span> events
+            <span className="font-semibold">Chain intact</span>
+            <span className="text-dim">{v.events.toLocaleString('en-US')} events checked</span>
           </>
         ) : (
-          `Chain broken at event ${v.brokenAt ?? '?'}: an event was changed or removed after it was written.`
+          <span className="font-semibold">Chain broken at event {v.brokenAt ?? '?'}: an event was changed or removed after it was written.</span>
         )}
       </p>
 
+      <div className="flex flex-wrap items-center gap-2">
+        {!heading && (
+          <>
+            <button type="button" aria-pressed={grouped} onClick={() => setView('')} className={pill(grouped)}>
+              Grouped by PR and task
+            </button>
+            <button type="button" aria-pressed={!grouped} onClick={() => setView('flat')} className={pill(!grouped)}>
+              Flat list
+            </button>
+            <span className="mx-1 h-5 w-px bg-line" aria-hidden />
+          </>
+        )}
+        {!fixed && (
+          <select aria-label="Project" value={project} onChange={(e) => setProject(e.target.value)} className={FIELD}>
+            <option value="">All projects</option>
+            {(projects ?? []).map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.id}
+              </option>
+            ))}
+          </select>
+        )}
+        <NumberFilter label="PR" value={pr} onSet={(x) => (setTask(''), setPr(x))} />
+        <NumberFilter label="Task" value={task} onSet={(x) => (setPr(''), setTask(x))} />
+        {(task || pr) && (
+          <button type="button" onClick={clear} className={pill(false)}>
+            Show the whole ledger
+          </button>
+        )}
+      </div>
+
       {data.filterError && <p className="text-sm text-st-stuck">{data.filterError}</p>}
 
-      <section aria-labelledby="ev-h" className={CARD}>
-        <h2 id="ev-h" className={H2}>
-          {heading ?? 'Events'}{' '}
-          <span className="mono text-xs font-normal text-dim">{heading ? `${data.events.length} events, oldest first` : `newest ${data.events.length}`}</span>
-        </h2>
-        {data.events.length === 0 ? (
-          <p className="text-sm text-dim">{heading ? 'No events for this story.' : 'No events yet.'}</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[680px] text-sm">
-              <thead className="text-left text-xs text-dim">
-                <tr>
-                  <th scope="col" className="py-1 font-medium">#</th>
-                  <th scope="col" className="py-1 font-medium">When</th>
-                  <th scope="col" className="py-1 font-medium">Project</th>
-                  <th scope="col" className="py-1 font-medium">What</th>
-                  <th scope="col" className="py-1 font-medium">About</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.events.map((e) => {
-                  const pl = (e.payload ?? {}) as Record<string, unknown>;
-                  const prN = typeof pl.pr === 'number' ? pl.pr : typeof pl.prNumber === 'number' ? pl.prNumber : null;
-                  const taskN = typeof pl.task === 'number' ? pl.task : null;
-                  return (
-                    <tr key={e.seq} className="border-t border-line">
-                      <td className="mono py-1.5 pr-3 text-xs text-dim">{e.seq}</td>
-                      <td className="mono py-1.5 pr-3 text-xs text-dim" title={e.ts}>
-                        {ago(e.ts, now)}
-                      </td>
-                      <td className="py-1.5 pr-3 text-xs">
-                        {e.project ? (
-                          <Link href={projectHref(e.project)} className="hover:underline">
-                            {e.project}
-                          </Link>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                      <td className="py-1.5 pr-3 text-xs">
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <span title={e.type} tabIndex={0} className="cursor-default">
-                              {eventLabel(e.type)}
-                            </span>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            <span className="mono">{e.type}</span>
-                          </TooltipContent>
-                        </Tooltip>
-                      </td>
-                      <td className="py-1.5 text-xs">
-                        <span className="flex flex-wrap gap-x-3">
-                          {prN !== null && e.project && (
-                            <span>
-                              <Link href={`${projectHref(e.project)}/prs/${prN}`} className={`mono ${LINK}`}>
-                                PR #{prN}
-                              </Link>
-                              {f?.pr !== prN && (
-                                <button type="button" onClick={() => story('pr', prN, e.project)} className="ml-1 text-dim hover:text-ink">
-                                  (story)
-                                </button>
-                              )}
-                            </span>
-                          )}
-                          {taskN !== null && e.project && (
-                            <span>
-                              <Link href={`${projectHref(e.project)}/tasks/${taskN}`} className={`mono ${LINK}`}>
-                                Task #{taskN}
-                              </Link>
-                              {f?.task !== taskN && (
-                                <button type="button" onClick={() => story('task', taskN, e.project)} className="ml-1 text-dim hover:text-ink">
-                                  (story)
-                                </button>
-                              )}
-                            </span>
-                          )}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+      {data.events.length === 0 ? (
+        <p className={`${PANEL} px-5 py-8 text-center text-dim`}>{heading ? 'No events for this story.' : 'No events yet.'}</p>
+      ) : grouped ? (
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+          {groupEvents(data.events).map((g) => (
+            <section key={g.key} aria-label={g.title} className={PANEL}>
+              <div className={HEAD}>
+                <h2 className="min-w-0 truncate font-semibold">
+                  {g.n !== null && g.events[0].project ? (
+                    <Link href={`${projectHref(g.events[0].project)}/${g.kind === 'pr' ? 'prs' : 'tasks'}/${g.n}`} className="hover:underline">
+                      {g.title}
+                    </Link>
+                  ) : (
+                    g.title
+                  )}
+                </h2>
+                <span className="text-sm text-dim">
+                  {g.events.length} event{g.events.length === 1 ? '' : 's'}
+                </span>
+              </div>
+              <ul className="divide-y divide-line">
+                {g.events.slice(0, GROUP_ROWS).map((e) => (
+                  <Row key={e.seq} e={e} showProject={!project} />
+                ))}
+              </ul>
+              {g.events.length > GROUP_ROWS && (g.kind === 'pr' || g.kind === 'task') && g.n !== null && (
+                <button type="button" onClick={() => story(g.kind as 'pr' | 'task', g.n!, g.events[0].project)} className="w-full border-t border-line px-5 py-2 text-left text-sm text-dim hover:bg-raise hover:text-ink">
+                  Show all {g.events.length}, oldest first
+                </button>
+              )}
+              {g.events.length > GROUP_ROWS && !(g.kind === 'pr' || g.kind === 'task') && (
+                <button type="button" onClick={() => setView('flat')} className="w-full border-t border-line px-5 py-2 text-left text-sm text-dim hover:bg-raise hover:text-ink">
+                  {g.events.length - GROUP_ROWS} more in the flat list
+                </button>
+              )}
+            </section>
+          ))}
+        </div>
+      ) : (
+        <section aria-labelledby="ev-h" className={PANEL}>
+          <div className={HEAD}>
+            <h2 id="ev-h" className="font-semibold">
+              {heading ?? 'Events'}
+            </h2>
+            <span className="text-sm text-dim">{heading ? `${data.events.length} events, oldest first` : `newest ${data.events.length}`}</span>
           </div>
-        )}
-      </section>
+          <ul className="divide-y divide-line">
+            {data.events.map((e) => (
+              <Row key={e.seq} e={e} showProject={!project} />
+            ))}
+          </ul>
+        </section>
+      )}
 
-      <section aria-labelledby="jobs-h" className={CARD}>
-        <h2 id="jobs-h" className={H2}>
-          Job queue
-        </h2>
+      <details className={`${PANEL} px-5 py-3`}>
+        <summary className="cursor-pointer text-sm font-semibold">Jobs{project ? ` for ${project}` : ''}</summary>
+        <div className="mt-3 flex flex-col gap-2">
         <p className="flex flex-wrap gap-3 text-xs">
           {['queued', 'running', 'failed', 'done'].map((k) => (
             <span key={k} className={k === 'failed' && data.jobCounts[k] ? 'text-st-stuck' : k === 'running' && data.jobCounts[k] ? 'text-st-working' : 'text-dim'}>
@@ -261,13 +289,12 @@ export function Ledger() {
             </table>
           </div>
         )}
-      </section>
+        </div>
+      </details>
 
-      {activity.length > 0 && (
-        <section aria-labelledby="act-h" className={CARD}>
-          <h2 id="act-h" className={H2}>
-            Activity
-          </h2>
+      {!fixed && activity.length > 0 && (
+        <details className={`${PANEL} px-5 py-3`}>
+          <summary className="cursor-pointer text-sm font-semibold">Activity</summary>
           <ul className="flex flex-col gap-1 text-sm">
             {activity.slice(0, 50).map((a, i) => (
               <li key={`${a.ts}-${i}`} className="flex gap-3">
@@ -281,7 +308,7 @@ export function Ledger() {
               </li>
             ))}
           </ul>
-        </section>
+        </details>
       )}
     </div>
   );

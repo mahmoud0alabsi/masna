@@ -391,10 +391,7 @@ export function Settings() {
             </>
           )}
 
-          <section id="danger" aria-labelledby="danger-h" className="scroll-mt-20 overflow-hidden rounded-xl border border-st-stuck/40 bg-panel">
-            <h2 id="danger-h" className="border-b border-st-stuck/30 px-6 py-3 text-sm font-semibold text-st-stuck">
-              Danger zone
-            </h2>
+          <SettingsSection id="danger" title="Danger zone" danger>
             <Row title="Stop auto-merging" hint="Every PR in this project then needs a person, until you resume it. Use it when something looks wrong.">
               {k?.on ? (
                 <p className="text-sm text-dim">Auto-merging is already stopped. Resume it under Gate and auto-merge.</p>
@@ -419,7 +416,7 @@ export function Settings() {
                 <p className="text-sm text-dim">Nothing to stop: in {data.mode} mode the factory merges nothing here.</p>
               )}
             </Row>
-          </section>
+          </SettingsSection>
         </div>
       </div>
 

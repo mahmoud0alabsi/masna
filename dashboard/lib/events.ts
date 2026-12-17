@@ -47,6 +47,12 @@ const LABELS: Record<string, string> = {
   'task.stuck': 'Task stuck',
   'task.cancelled': 'Task cancelled',
   'task.done': 'Task done',
+  'config.changed': 'Settings changed',
+  'config.project_added': 'Project added',
+  'config.workers_changed': 'Workers changed',
+  'github_app.created': 'GitHub app created',
+  'github_app.connected': 'GitHub app connected',
+  'github_app.disconnected': 'GitHub app disconnected',
 };
 
 export function eventLabel(type: string): string {

@@ -136,6 +136,13 @@ function describe(e: LedgerEvent, base: string, me: string | null): Omit<Activit
  * Newest first. Runs of gate decisions next to each other become one line, since the gate often
  * judges every open PR at once.
  */
+/** Who did one event, for the ledger's badges. Settings changes without a sentence are a person's. */
+export function whoOf(e: LedgerEvent): Who {
+  const d = describe(e, '', null);
+  if (d) return d.who;
+  return /^(config|kill|tier|workers)\./.test(e.type) ? 'you' : 'factory';
+}
+
 export function activityItems(events: LedgerEvent[], project: string, me: string | null): ActivityItem[] {
   const base = `/p/${encodeURIComponent(project)}`;
   const out: ActivityItem[] = [];

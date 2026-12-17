@@ -24,7 +24,7 @@ const WHOS: { key: WhoFilter; label: string }[] = [
 ];
 
 // The same letters and colours as the workflow cards: You, Agent, Factory, Source.
-const BADGE: Record<Who, { letter: string; cls: string; label: string }> = {
+export const BADGE: Record<Who, { letter: string; cls: string; label: string }> = {
   you: { letter: 'Y', cls: 'bg-amber text-white', label: 'You' },
   agent: { letter: 'A', cls: 'bg-violet text-white', label: 'An agent' },
   factory: { letter: 'F', cls: 'bg-st-working text-white', label: 'The factory' },

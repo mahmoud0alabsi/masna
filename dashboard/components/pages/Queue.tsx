@@ -12,8 +12,9 @@ import { State } from '../State';
 import { useApi } from '../useApi';
 import { useNow } from '../useNow';
 
-const CARD = 'flex flex-col gap-3 rounded-lg border border-line bg-panel p-4';
-const H2 = 'text-sm font-semibold';
+const PANEL = 'overflow-hidden rounded-xl border border-line bg-panel';
+const HEAD = 'flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3';
+const STAT = 'flex flex-col gap-1 rounded-xl border border-line bg-panel px-5 py-4';
 const BTN = 'rounded-md border border-line px-3 py-1.5 text-sm hover:bg-raise disabled:opacity-50';
 const LINK = 'underline decoration-line underline-offset-2 hover:decoration-ink';
 
@@ -23,6 +24,15 @@ export const KIND_LABEL: Record<string, string> = {
   outcome: 'Check merged PR',
   revert: 'Watch main after merge',
   task: 'Move task on',
+  linear: 'Sync Linear',
+};
+
+const KIND_PLURAL: Record<string, string> = {
+  gate: 'Judge PRs',
+  enforce: 'Merge PRs',
+  outcome: 'Check merged PRs',
+  revert: 'Watch main after merges',
+  task: 'Move tasks on',
   linear: 'Sync Linear',
 };
 
@@ -65,148 +75,143 @@ export function Queue() {
   const agentSlots = data.slots.filter((s) => s.lane === 'agents');
   const s = data.settings;
 
+  const busyJobs = jobSlots.filter((x) => x.job);
+  const busyAgents = agentSlots.filter((x) => x.job);
+  const stuck = data.waiting.length + data.counts.failed;
+  const dayMax = Math.max(0, ...data.last24h.map((r) => r.done + r.failed));
+  const dayDone = data.last24h.reduce((n, r) => n + r.done, 0);
+  const dayFailed = data.last24h.reduce((n, r) => n + r.failed, 0);
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-lg font-semibold">Queue</h1>
-        <p className="text-xs text-dim">
-          {s.jobs} job{s.jobs === 1 ? '' : 's'} and {s.agents} agent{s.agents === 1 ? '' : 's'} at once ·{' '}
-          <Link href="/settings#workers" className={LINK}>
-            change
-          </Link>
-        </p>
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Queue</h1>
+          <p className="mt-1 text-dim">Work the factory runs for every project on this machine.</p>
+        </div>
+        <Link href="/settings#workers" className="rounded-md border border-line bg-panel px-3 py-1.5 text-sm font-medium hover:bg-raise">
+          Change limits
+        </Link>
       </div>
-      {note && <p className={`text-sm ${note.ok ? 'text-st-done' : 'text-st-stuck'}`}>{note.text}</p>}
+      {note && (
+        <p role="status" className={`text-sm ${note.ok ? 'text-st-done' : 'text-st-stuck'}`}>
+          {note.text}
+        </p>
+      )}
       {data.warnings.length > 0 && (
-        <ul className="rounded-md border border-st-stuck/40 px-3 py-2 text-sm text-st-stuck">
+        <ul role="alert" className="rounded-xl border border-st-stuck/40 bg-st-stuck/10 px-4 py-3 text-sm">
           {data.warnings.map((w) => (
             <li key={w}>{w}</li>
           ))}
         </ul>
       )}
 
-      <section aria-labelledby="slots-h" className={CARD}>
-        <h2 id="slots-h" className={H2}>
-          Workers now
-        </h2>
-        {[
-          ['Jobs', 'Judging, merging, outcome checks and Linear sync: seconds each.', jobSlots] as const,
-          ['Agents', 'Building and reviewing tasks in a container: minutes each.', agentSlots] as const,
-        ].map(([label, hint, slots]) => (
-          <div key={label} className="flex flex-col gap-1.5">
-            <p className="text-xs text-dim">
-              <span className="font-medium text-ink">{label}</span> · {hint}
-            </p>
-            <ul className="grid gap-2 sm:grid-cols-2">
-              {slots.map((slot, i) => (
-                <li key={slot.job?.id ?? `idle-${label}-${i}`} className="flex items-center gap-3 rounded-md border border-line px-3 py-2 text-sm">
-                  <span className={`h-2 w-2 shrink-0 rounded-full ${slot.job ? 'bg-st-working' : 'bg-line'}`} aria-hidden />
-                  {slot.job ? (
-                    <>
-                      <span className="flex min-w-0 flex-1 flex-col">
-                        <span>{KIND_LABEL[slot.job.kind] ?? slot.job.kind}</span>
-                        <span className="flex gap-2">
-                          <Target j={slot.job} />
-                          {slot.job.attempts > 1 && <span className="text-xs text-dim">try {slot.job.attempts} of 5</span>}
-                        </span>
-                      </span>
-                      <span className="mono text-xs text-dim">{elapsed(slot.job.startedAt, now)}</span>
-                    </>
-                  ) : (
-                    <span className="text-dim">Idle</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </section>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Meter label="Job slots busy" used={busyJobs.length} of={s.jobs} sub="Judging, merging, checks and Linear sync: seconds each" />
+        <Meter label="Agents busy" used={Math.max(busyAgents.length, data.agents.length)} of={s.agents} sub="Building and reviewing tasks: minutes each" />
+        <div className={STAT}>
+          <span className="text-sm text-dim">Waiting or gave up</span>
+          <span className={`text-3xl font-semibold tracking-tight ${data.counts.failed ? 'text-st-stuck' : stuck ? '' : 'text-st-done'}`}>{stuck}</span>
+          <span className="text-sm text-dim">
+            {data.counts.failed ? `${plural(data.counts.failed, 'job')} gave up after 5 tries` : data.waiting.length ? `${data.waiting.length} waiting to run` : 'A job gives up after 5 tries'}
+          </span>
+        </div>
+      </div>
 
-      <section aria-labelledby="agents-h" className={CARD}>
-        <h2 id="agents-h" className={H2}>
-          Agents now
-        </h2>
-        {data.agents.length === 0 ? (
-          <p className="text-sm text-dim">No agent is running. Agents start when a task is approved to build, or its PR needs a review.</p>
+      <section aria-labelledby="run-h" className={PANEL}>
+        <div className={HEAD}>
+          <h2 id="run-h" className="font-semibold">
+            Running now
+          </h2>
+          <span className="text-sm text-dim">
+            {s.jobs} job slots, {plural(s.agents, 'agent')}, {s.containerCpus} CPUs and {s.containerMemoryGb} GB per agent
+          </span>
+        </div>
+        {busyJobs.length === 0 && data.agents.length === 0 ? (
+          <p className="px-5 py-5 text-dim">Nothing is running. Agents start when you approve a plan, or a PR needs a review.</p>
         ) : (
-          <ul className="flex flex-col gap-2">
+          <ul className="divide-y divide-line">
             {data.agents.map((a) => (
-              <li key={a.runId} className="flex flex-wrap items-center gap-3 rounded-md border border-line px-3 py-2 text-sm">
-                <span className="h-2 w-2 rounded-full bg-st-working" aria-hidden />
-                <Link href={`/p/${encodeURIComponent(a.project)}/tasks/${a.taskId}`} className={`min-w-0 flex-1 truncate ${LINK}`}>
-                  {a.title}
-                </Link>
-                <span className="text-xs text-dim">
-                  {a.role} · {a.runner === 'codex' ? 'Codex' : 'Claude Code'} · {s.containerCpus} CPUs, {s.containerMemoryGb} GB
+              <li key={`a-${a.runId}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-5 py-3 text-sm">
+                <span className="size-2 rounded-full bg-st-working motion-safe:animate-pulse" aria-hidden />
+                <span className="flex min-w-0 flex-col">
+                  <Link href={`/p/${encodeURIComponent(a.project)}/tasks/${a.taskId}`} className={`truncate font-medium ${LINK}`}>
+                    {a.title}
+                  </Link>
+                  <span className="text-xs text-dim">
+                    {a.project} · {a.role} agent · {a.runner === 'codex' ? 'Codex' : 'Claude Code'}
+                  </span>
                 </span>
                 <span className="mono text-xs text-dim">{elapsed(a.startedAt, now)}</span>
+              </li>
+            ))}
+            {busyJobs.map((slot) => (
+              <li key={`j-${slot.job!.id}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-5 py-3 text-sm">
+                <span className="size-2 rounded-full bg-st-working" aria-hidden />
+                <span className="flex min-w-0 flex-col">
+                  <span className="font-medium">{KIND_LABEL[slot.job!.kind] ?? slot.job!.kind}</span>
+                  <span className="flex gap-2">
+                    <Target j={slot.job!} />
+                    {slot.job!.attempts > 1 && <span className="text-xs text-dim">try {slot.job!.attempts} of 5</span>}
+                  </span>
+                </span>
+                <span className="mono text-xs text-dim">{elapsed(slot.job!.startedAt, now)}</span>
               </li>
             ))}
           </ul>
         )}
       </section>
 
-      <section aria-labelledby="wait-h" className={CARD}>
-        <h2 id="wait-h" className={H2}>
-          Waiting <span className="mono text-xs text-dim">{data.waiting.length}</span>
-        </h2>
-        {data.waiting.length === 0 ? (
-          <p className="text-sm text-dim">Nothing is waiting.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-sm">
-              <thead className="text-left text-xs text-dim">
-                <tr>
-                  <th scope="col" className="py-1 font-medium">Job</th>
-                  <th scope="col" className="py-1 font-medium">For</th>
-                  <th scope="col" className="py-1 font-medium">Why</th>
-                  <th scope="col" className="py-1 font-medium">Runs</th>
-                  <th scope="col" className="py-1 font-medium">Last error</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.waiting.slice(0, 100).map((j) => (
-                  <tr key={j.id} className="border-t border-line align-top">
-                    <td className="py-1.5 pr-3 text-xs">{KIND_LABEL[j.kind] ?? j.kind}</td>
-                    <td className="py-1.5 pr-3">
-                      <Target j={j} />
-                    </td>
-                    <td className="py-1.5 pr-3 text-xs text-dim">{j.reason}</td>
-                    <td className="py-1.5 pr-3 text-xs text-dim">
-                      {inText(j.runAfter, now)}
-                      {j.attempts > 0 ? ` · try ${j.attempts + 1} of 5` : ''}
-                    </td>
-                    <td className="py-1.5 text-xs text-st-stuck">{j.lastError ?? ''}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {data.waiting.length > 0 && (
+        <section aria-labelledby="wait-h" className={PANEL}>
+          <div className={HEAD}>
+            <h2 id="wait-h" className="font-semibold">
+              Waiting
+            </h2>
+            <span className="text-sm text-dim">{plural(data.waiting.length, 'job')}</span>
           </div>
-        )}
-      </section>
+          <ul className="divide-y divide-line">
+            {data.waiting.slice(0, 100).map((j) => (
+              <li key={j.id} className="grid gap-x-4 gap-y-1 px-5 py-3 text-sm md:grid-cols-[11rem_minmax(0,1fr)_8rem]">
+                <span className="flex flex-col">
+                  <span className="font-medium">{KIND_LABEL[j.kind] ?? j.kind}</span>
+                  <Target j={j} />
+                </span>
+                <span className="flex min-w-0 flex-col">
+                  <span className="text-dim">{j.reason}</span>
+                  {j.lastError && <span className="truncate text-xs text-st-stuck">{j.lastError}</span>}
+                </span>
+                <span className="text-xs text-dim md:text-right">
+                  {inText(j.runAfter, now)}
+                  {j.attempts > 0 ? ` · try ${j.attempts + 1} of 5` : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
-      <section aria-labelledby="failed-h" className={CARD}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="failed-h" className={H2}>
-            Gave up <span className="mono text-xs text-dim">{data.counts.failed}</span>
-          </h2>
-          {data.counts.failed > 0 && session?.can.retryJobs && (
-            <button type="button" className={BTN} disabled={busy} onClick={() => retry()}>
-              Retry all {data.counts.failed}
-            </button>
-          )}
-        </div>
-        {data.failed.length === 0 ? (
-          <p className="text-sm text-dim">No job has given up. A job gives up after 5 tries, waiting longer between each.</p>
-        ) : (
-          <ul className="flex flex-col gap-2">
+      {data.failed.length > 0 && (
+        <section aria-labelledby="failed-h" className={`${PANEL} border-st-stuck/40`}>
+          <div className={HEAD}>
+            <h2 id="failed-h" className="font-semibold text-st-stuck">
+              Gave up
+            </h2>
+            {session?.can.retryJobs && (
+              <button type="button" className={BTN} disabled={busy} onClick={() => retry()}>
+                Retry all {data.counts.failed}
+              </button>
+            )}
+          </div>
+          <ul className="divide-y divide-line">
             {data.failed.map((g) => {
               const projects = [...new Set(g.jobs.map((j) => j.project))];
               return (
-                <li key={g.cause} className="flex flex-col gap-1 rounded-md border border-line px-3 py-2 text-sm">
+                <li key={g.cause} className="flex flex-col gap-1 px-5 py-3 text-sm">
                   <span className="text-st-stuck">{g.cause}</span>
                   <span className="text-xs text-dim">
-                    {g.jobs.length} job{g.jobs.length === 1 ? '' : 's'}: {[...new Set(g.jobs.map((j) => KIND_LABEL[j.kind] ?? j.kind))].join(', ')} · {projects.join(', ')} · last {ago(g.jobs[0].updatedAt, now)}
+                    {plural(g.jobs.length, 'job')}: {[...new Set(g.jobs.map((j) => KIND_LABEL[j.kind] ?? j.kind))].join(', ')} · {projects.join(', ')} · last {ago(g.jobs[0].updatedAt, now)}
                   </span>
                   <span className="flex flex-wrap gap-2">
                     {g.jobs.slice(0, 12).map((j) => (
@@ -218,37 +223,55 @@ export function Queue() {
               );
             })}
           </ul>
-        )}
-        {data.failed.length > 0 && <p className="text-xs text-dim">Fix the cause first (a missing key, a removed repo), then retry: retried jobs start again with 5 fresh tries.</p>}
-      </section>
+          <p className="border-t border-line px-5 py-3 text-xs text-dim">Fix the cause first (a missing key, a removed repo), then retry: retried jobs start again with 5 fresh tries.</p>
+        </section>
+      )}
 
-      <section aria-labelledby="day-h" className={CARD}>
-        <h2 id="day-h" className={H2}>
-          Last 24 hours
-        </h2>
+      <section aria-labelledby="day-h" className={PANEL}>
+        <div className={HEAD}>
+          <h2 id="day-h" className="font-semibold">
+            Last 24 hours
+          </h2>
+          <span className="text-sm text-dim">
+            {plural(dayDone, 'job')} done · {dayFailed} gave up
+          </span>
+        </div>
         {data.last24h.length === 0 ? (
-          <p className="text-sm text-dim">No job finished in the last 24 hours.</p>
+          <p className="px-5 py-5 text-dim">No job finished in the last 24 hours.</p>
         ) : (
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs text-dim">
-              <tr>
-                <th scope="col" className="py-1 font-medium">Job</th>
-                <th scope="col" className="py-1 text-right font-medium">Done</th>
-                <th scope="col" className="py-1 text-right font-medium">Gave up</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.last24h.map((r) => (
-                <tr key={r.kind} className="border-t border-line">
-                  <td className="py-1.5 text-xs">{KIND_LABEL[r.kind] ?? r.kind}</td>
-                  <td className="mono py-1.5 text-right text-xs">{r.done}</td>
-                  <td className={`mono py-1.5 text-right text-xs ${r.failed ? 'text-st-stuck' : 'text-dim'}`}>{r.failed}</td>
-                </tr>
+          <ul className="divide-y divide-line">
+            {[...data.last24h]
+              .sort((a, b) => b.done + b.failed - (a.done + a.failed))
+              .map((r) => (
+                <li key={r.kind} className="grid grid-cols-[10rem_minmax(0,1fr)_5rem] items-center gap-4 px-5 py-3 text-sm max-sm:grid-cols-[minmax(0,1fr)_5rem]">
+                  <span>{KIND_PLURAL[r.kind] ?? KIND_LABEL[r.kind] ?? r.kind}</span>
+                  <span className="h-2 overflow-hidden rounded-full bg-raise max-sm:hidden" aria-hidden>
+                    <span className="block h-full rounded-full bg-st-working" style={{ width: `${dayMax ? Math.max(2, ((r.done + r.failed) / dayMax) * 100) : 0}%` }} />
+                  </span>
+                  <span className="text-right mono text-sm">
+                    {r.done}
+                    {r.failed > 0 && <span className="text-st-stuck"> +{r.failed} gave up</span>}
+                  </span>
+                </li>
               ))}
-            </tbody>
-          </table>
+          </ul>
         )}
       </section>
+    </div>
+  );
+}
+
+function Meter({ label, used, of, sub }: { label: string; used: number; of: number; sub: string }) {
+  return (
+    <div className={STAT}>
+      <span className="text-sm text-dim">{label}</span>
+      <span className="text-3xl font-semibold tracking-tight">
+        {used} <span className="text-lg font-medium text-dim">of {of}</span>
+      </span>
+      <span className="my-1 h-1.5 overflow-hidden rounded-full bg-raise" aria-hidden>
+        <span className="block h-full rounded-full bg-st-working" style={{ width: `${of ? (used / of) * 100 : 0}%` }} />
+      </span>
+      <span className="text-sm text-dim">{sub}</span>
     </div>
   );
 }
