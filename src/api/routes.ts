@@ -104,7 +104,8 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
   }
   if (path === '/api/queue/counts') {
     const c = await deps.service.ledger.jobCounts();
-    return send({ running: deps.service.active.size, waiting: c.queued ?? 0, failed: c.failed ?? 0 }), true;
+    const lanes = [...deps.service.active.values()].map((a) => a.lane);
+    return send({ jobs: lanes.filter((l) => l === 'jobs').length, agents: lanes.filter((l) => l === 'agents').length, waiting: c.queued ?? 0, failed: c.failed ?? 0 }), true;
   }
   if (path === '/api/queue') return send(await queueView(deps.service, { machine: await (deps.machine ?? (() => cachedMachine(realExec)))() })), true;
   if (path === '/api/spend') return send(await spendView(deps)), true;
