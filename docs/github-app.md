@@ -1,12 +1,57 @@
-# Enforce mode: the GitHub App
+# The factory's GitHub App
+
+The factory works best with its own GitHub identity: one **GitHub App** that it creates for you and
+that you install on your account and on any organisation whose repos it works on, the same way you
+install the Claude or Linear apps. Once it is set up, everything the factory does on GitHub, for every
+project, goes through that App:
+
+- reading pull requests, CI and the repo policy;
+- posting the advisory comment or check, and the `software-factory/gate` check in enforce mode;
+- pushing `factory/*` branches, with commits authored by `<app>[bot]`;
+- opening, updating and merging pull requests, and reverting a merge that broke main.
+
+So on GitHub it all shows as the bot, never as you, and no personal token is needed.
+
+## Set it up (once, about a minute)
+
+```bash
+factory github-app create              # an App owned by your personal account
+factory github-app create --org acme   # or one owned by an organisation you administer
+```
+
+1. The factory opens a page in your browser that sends GitHub the App's settings (name, the
+   permissions below, no webhook). GitHub asks you to confirm the name and press **Create**.
+2. GitHub sends you back to the factory, which saves the App's private key to
+   `$FACTORY_HOME/github-app/<name>.pem` (readable only by you) and writes the App's id and the key's
+   path, never the key, to `factory.yml` under `github_app:`.
+3. Open the install link it prints, `https://github.com/apps/<name>/installations/new`, and install the
+   App on your account and on each organisation, choosing the repos. You can add repos or
+   organisations later from the same link.
+4. `factory github-app status` lists each project's repo and whether the App is installed there. The
+   dashboard's Settings page shows the same, with an **Install** button when it is missing.
+
+The App is created as installable on any account, so one App covers your personal repos and every
+organisation you belong to. That only means it can be installed elsewhere; it does nothing without the
+private key, which stays on your machine. An organisation that only allows its own Apps can use
+`--org` to make one it owns.
+
+`FACTORY_APP_ID` and `FACTORY_APP_PRIVATE_KEY` (a path or the PEM itself) still work and win over
+`factory.yml`, which suits a server whose secrets come from a vault.
+
+Without an App, each project keeps using its token env vars (`token_env`, `write_token_env`,
+`push_token_env`), and what the factory does shows under that token's account.
+
+---
+
+# Enforce mode with the App (details)
 
 In enforce mode the factory posts a required check, `software-factory/gate`, on every pull request and
 merges the ones that pass it. It needs its own GitHub identity to do that. A **GitHub App** is the
 recommended one: GitHub can then pin the required check to the App, so nobody else can post a passing
 `software-factory/gate`. A token works too (see the end of this page), with that one weakness.
 
-Create one App per organisation (or per person, for a personal account) and install it on the repos
-you want the factory to enforce. Nothing here is tied to one person's account: the App belongs to the
+`factory github-app create` above makes this App for you; the rest of this page is for setting one up
+by hand. Install it on the repos you want the factory to enforce. Nothing here is tied to one person's account: the App belongs to the
 organisation, and the factory reads its id and key from environment variables you name.
 
 ## 1. Create the App
@@ -30,11 +75,11 @@ Permissions (repository unless noted):
 Events to subscribe to: **Pull request, Pull request review, Check run, Check suite, Status, Push,
 Merge group**.
 
-Webhook URL: `https://<your factory>/webhooks/github`, with the same secret as
+Webhook URL: `https://<your factory>/webhook/github`, with the same secret as
 `FACTORY_WEBHOOK_SECRET`. On an individual machine without a public URL, leave webhooks off: the
 factory polls.
 
-Keep the App **private** (only installable on your organisation).
+An App created by hand can stay **private** (only installable on its owner's account); then make one per owner.
 
 ## 2. Keep the key out of the config
 

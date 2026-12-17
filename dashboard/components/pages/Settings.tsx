@@ -8,6 +8,7 @@ import { ago } from '../../lib/format';
 import { BROKE_STATUSES, enforceEventText, plural, WATCH_WORDS } from '../../lib/words';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { Graduation } from '../Graduation';
+import { ProjectConfig } from '../ProjectConfig';
 import { useSession } from '../LiveProvider';
 import { State } from '../State';
 import { useApi } from '../useApi';
@@ -34,7 +35,7 @@ export function Settings() {
   const enc = project ? encodeURIComponent(project) : '';
   const { session } = useSession();
   const now = useNow(30_000);
-  const { data, error } = useApi<SettingsView>(project ? `/api/projects/${enc}/settings` : null, { project: project ?? undefined, jobs: true });
+  const { data, error, reload } = useApi<SettingsView>(project ? `/api/projects/${enc}/settings` : null, { project: project ?? undefined, jobs: true });
   const [pending, setPending] = useState<Pending>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -69,8 +70,9 @@ export function Settings() {
   const k = e?.killed;
   const h = data.health;
   const warnings: string[] = [];
-  if (h.poll && !h.poll.ok) warnings.push(`Could not read ${data.repo} from GitHub ${ago(h.poll.at, now)}: ${shortError(h.poll.error ?? '')}. Check that ${data.tokenEnv} holds a token with read access to this repo.`);
-  if (!h.readTokenSet) warnings.push(`${data.tokenEnv} is not set, so GitHub is read without a token: public repos only, 60 requests an hour.`);
+  const gh = data.github;
+  if (h.poll && !h.poll.ok) warnings.push(`Could not read ${data.repo} from GitHub ${ago(h.poll.at, now)}: ${shortError(h.poll.error ?? '')}.${gh.via === 'app' ? '' : ` Check that ${data.tokenEnv} holds a token with read access to this repo.`}`);
+  if (gh.via === 'tokens' && !h.readTokenSet) warnings.push(`${data.tokenEnv} is not set, so GitHub is read without a token: public repos only, 60 requests an hour.`);
   if (h.writeTokenSet === false) warnings.push(`Advisory mode is on but ${data.writeTokenEnv ?? 'write_token_env'} is not set, so nothing is posted to PRs.`);
   if (h.failedJobs) warnings.push(`${plural(h.failedJobs, 'job')} gave up after 5 tries. See the ledger’s job queue for the errors.`);
   const reverts = data.reverts.filter((w) => BROKE_STATUSES.includes(w.status));
@@ -97,14 +99,55 @@ export function Settings() {
         </p>
       )}
 
+      <section aria-labelledby="gh-h" className={CARD}>
+        <h2 id="gh-h" className={H2}>
+          GitHub identity
+        </h2>
+        {gh.via === 'app' ? (
+          gh.installed ? (
+            <p className="text-sm">
+              The factory acts here as <span className="mono">{gh.bot}</span>: its reads, comments, branches, commits, PRs and merges show as the bot, not as you.
+            </p>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <p className="flex-1">
+                {gh.installed === false
+                  ? `The factory’s App ${gh.bot ?? ''} is not installed on ${data.repo} yet, so the factory cannot read or write it.`
+                  : `Could not check the factory’s App on ${data.repo}: ${shortError(gh.error ?? '')}`}
+              </p>
+              {gh.installUrl && (
+                <a href={gh.installUrl} target="_blank" rel="noreferrer" className={BTN}>
+                  Install on {data.repo.split('/')[0]}
+                </a>
+              )}
+            </div>
+          )
+        ) : (
+          <>
+            <p className="text-sm">
+              The factory uses the tokens in <span className="mono">{data.tokenEnv}</span>
+              {data.writeTokenEnv ? <> and <span className="mono">{data.writeTokenEnv}</span></> : null}, so what it does shows under that token’s account.
+            </p>
+            <p className="text-xs text-dim">To give it its own bot identity for every project, run this once and install the App it creates:</p>
+            <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 mono text-xs">factory github-app create</pre>
+          </>
+        )}
+      </section>
+
+      {can?.config && session && <ProjectConfig data={data} csrf={session.csrf} onSaved={reload} />}
+
       {!e ? (
         <section aria-labelledby="enf-h" className={CARD}>
           <h2 id="enf-h" className={H2}>
             Enforcement
           </h2>
           <p className="text-sm">This project does not use enforce mode, so the factory merges nothing. The gate’s graduation report below shows how close each tier is.</p>
-          <p className="text-xs text-dim">To let graduated tiers merge on their own:</p>
-          <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 mono text-xs">factory project set {data.project} --mode enforce</pre>
+          {!can?.config && (
+            <>
+              <p className="text-xs text-dim">To let graduated tiers merge on their own:</p>
+              <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 mono text-xs">factory project set {data.project} --mode enforce</pre>
+            </>
+          )}
         </section>
       ) : (
         <section aria-labelledby="enf-h" className={CARD}>

@@ -422,9 +422,8 @@ export function validateProject(p: ProjectConfig): void {
     if (!ENV_RE.test(p.linear.apiKeyEnv)) throw new Error(`project ${p.id}: linear.api_key_env must be an env var name`);
     for (const k of Object.keys(p.linear.states)) if (!TASK_STATES.includes(k as TaskState)) throw new Error(`project ${p.id}: linear.states has unknown state "${k}"`);
   }
-  if (p.mode === 'advisory' && !p.writeTokenEnv) {
-    throw new Error(`project ${p.id}: advisory mode needs write_token_env (a separate token allowed to comment / create check runs)`);
-  }
+  // Advisory mode writes with the factory's GitHub App, or with write_token_env when there is
+  // no App. Which one is there is checked at run time (doctor, the dashboard's warnings).
 }
 
 export function getProject(cfg: FactoryConfig, id: string): ProjectConfig {

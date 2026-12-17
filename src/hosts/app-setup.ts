@@ -21,7 +21,6 @@ export const APP_PERMISSIONS = {
   statuses: 'write',
   contents: 'write',
   pull_requests: 'write',
-  issues: 'write',
   actions: 'write',
   administration: 'read',
   members: 'read',

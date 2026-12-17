@@ -96,9 +96,9 @@ describe('project config validation', () => {
     assert.throws(() => validateProject({ ...base, repo: 'not-a-repo' }));
     assert.throws(() => validateProject({ ...base, tokenEnv: 'ghp_actualsecretvalue' }));
   });
-  it('accepts enforce mode, and refuses advisory mode without a separate write token', () => {
+  it('accepts enforce mode, and advisory mode with or without a write token (the factory\'s App can write instead)', () => {
     assert.doesNotThrow(() => validateProject({ ...base, mode: 'enforce' }));
-    assert.throws(() => validateProject({ ...base, mode: 'advisory' }), /write_token_env/);
+    assert.doesNotThrow(() => validateProject({ ...base, mode: 'advisory' }));
     assert.doesNotThrow(() => validateProject({ ...base, mode: 'advisory', writeTokenEnv: 'WEB_FACTORY_WRITE_TOKEN' }));
     assert.throws(() => validateProject({ ...base, advisoryChannel: 'email' as any }), /advisory_channel/);
   });

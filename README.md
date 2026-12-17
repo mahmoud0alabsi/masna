@@ -24,6 +24,13 @@ PR ──► facts (GitHub API, no LLM) ──► policy from default branch ─
 
 Verdicts: `would_auto_merge` · `needs_human` · `blocked` (CI failing) · `pending` (CI running) · `not_ready` (draft/closed).
 
+## Its own GitHub identity
+
+Run `factory github-app create` once: the factory creates its own GitHub App in your browser, keeps
+the key on your machine, and from then on reads, comments, pushes, opens PRs and merges as that App's
+bot for every project, on your personal account and on any organisation you install it on.
+Details: [docs/github-app.md](docs/github-app.md).
+
 ## Multiple projects, isolated
 
 One factory serves many repos. Each project has its own repo, token, policy, mode, ledger rows and
@@ -145,6 +152,20 @@ dashboard ──────┘   (dedup, retry with   └─> outcome sync (mer
 - **Sign-in:** with `FACTORY_DASHBOARD_PASSWORD` set, `/login` asks for it and **Sign out** sits in the header.
 - **Old links redirect.** Links the factory posted before (in PR comments and check runs: `/projects/<id>/prs/<n>`), old bookmarks (`/projects/<id>`, `/tasks/<n>`, `/activity`) and `/app/…` move permanently (301) to the matching new page, after sign-in when a password is set.
 - **JSON API:** `/api/projects`, `/api/projects/<id>/decisions`, `/api/projects/<id>/report`, `/healthz`.
+
+### Settings from the dashboard
+
+On an individual factory, a project's **Settings** page edits its `factory.yml` entry: the mode, the
+task pipeline, the agents' toolchain (stack or your own base image), the builder and reviewer, the
+time limit, enforcement (style, merge method, required CI, what happens when main breaks) and Linear.
+Each section saves on its own, takes effect without a restart where it can, and says when one is
+needed (turning the pipeline or enforce mode on for the first time) or when to rebuild the agent
+image. Every change is checked like `factory project set` and recorded in the ledger. Token fields
+take env var names only. The repo policy is not here: it changes through a reviewed PR to
+`.factory/policy.yml`. A team factory keeps settings in `factory.yml` and the CLI.
+
+The page also shows the project's **GitHub identity**: the factory's App and whether it is installed
+on the repo, or the tokens in use. See [docs/github-app.md](docs/github-app.md).
 
 ### Dashboard security
 
@@ -395,7 +416,7 @@ dashboard shows them on each PR page ("After the merge") and on the project's Se
 - Each decision is keyed by (project, PR, head SHA, policy hash); a new push or policy re-judges.
 - Event log is SHA-256 hash-chained; `factory ledger verify` detects edits.
 
-`npm test` runs 600 tests (plus a Docker test that runs when Docker is up); `npm run typecheck` type-checks.
+`npm test` runs 612 tests (plus a Docker test that runs when Docker is up); `npm run typecheck` type-checks.
 
 ## Roadmap
 

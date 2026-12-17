@@ -3,7 +3,7 @@
   "url": "https://github.com/your-org/software-factory",
   "description": "Posts the required software-factory/gate check and merges pull requests that pass it.",
   "public": false,
-  "hook_attributes": { "url": "https://factory.example.com/webhooks/github", "active": true },
+  "hook_attributes": { "url": "https://factory.example.com/webhook/github", "active": true },
   "default_permissions": {
     "checks": "write",
     "statuses": "write",

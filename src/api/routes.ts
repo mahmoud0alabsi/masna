@@ -67,6 +67,8 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     if (path === '/api/tasks') return answer(await actions.createTask(str(body.project), str(body.title), str(body.body)));
     let m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)\/recheck$/.exec(path);
     if (m) return answer(await actions.recheck(m[1], Number(m[2])));
+    m = /^\/api\/projects\/([^/]+)\/config$/.exec(path);
+    if (m) return answer(await actions.editConfig(m[1], body.patch));
     m = /^\/api\/projects\/([^/]+)\/tier$/.exec(path);
     if (m) return answer(await actions.tier(m[1], str(body.tier), body.on === true, body.force === true));
     m = /^\/api\/tasks\/(\d+)\/(approve|revise|retry|cancel)$/.exec(path);
