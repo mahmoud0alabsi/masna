@@ -39,7 +39,7 @@ import { enforceClientFor } from './hosts/github-enforce.ts';
 import { applyPipelineFlags, localActor, parseTaskCommand, pipelineDoctor, stateLabel } from './cli-tasks.ts';
 import { GitHubWriter } from './hosts/github.ts';
 import { LinearClient } from './linear/client.ts';
-import { agentSettings, pricesOf } from './config.ts';
+import { agentSettings, pricesOf, workflowOf } from './config.ts';
 import { appConfigured, appTokens, factoryAppEnv, githubAccess } from './hosts/identity.ts';
 import { defaultAppName, runSetupFlow } from './hosts/app-setup.ts';
 import { loadEnvFile } from './env-file.ts';
@@ -447,7 +447,9 @@ async function main(): Promise<void> {
         if (c.kind === 'new') {
           const p = getProject(cfg, c.project);
           if (!p.pipeline) die(`the pipeline is off for ${p.id}: factory project set ${p.id} --pipeline on --push-token-env NAME`);
-          const t = await sys.store.create({ project: p.id, source: 'dashboard', title: c.title, body: c.body });
+          const wf = workflowOf(p);
+          if (!wf.settings.buildTasks) die(`${p.id} runs the ${wf.preset} workflow, which does not build tasks`);
+          const t = await sys.store.create({ project: p.id, source: 'dashboard', title: c.title, body: c.body, workflow: wf });
           await ledger.enqueue(p.id, t.id, 'task', 'cli: new task');
           console.log(`task #${t.id} created. A running factory serve plans it next; follow it with: factory task show ${t.id}`);
         } else if (c.kind === 'list') {

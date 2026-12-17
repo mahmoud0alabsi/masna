@@ -33,10 +33,11 @@ export interface Task {
   /** Body hash the current plan was written for; a different body makes the plan stale. */
   planBodyHash: string | null;
   approvedBy: string | null;
-  approvedVia: 'linear' | 'dashboard' | null;
+  /** 'workflow' when the project's workflow started a low-risk plan without waiting for a person. */
+  approvedVia: 'linear' | 'dashboard' | 'workflow' | null;
   reviseNotes: string | null;
   fixRounds: number;
-  /** Fix rounds allowed; starts at 2 and grows by 2 with each human Retry after the cap. */
+  /** Fix rounds allowed; starts at the workflow's fix rounds and grows by as many with each human Retry after the cap. */
   fixGrant: number;
   findings: Finding[];
   branch: string | null;

@@ -421,5 +421,7 @@ export interface PipelineView {
   /** Whose PRs the gate works on. */
   prs: 'mine' | 'all';
   policyError: string | null;
+  /** The project's workflow: preset, its one-line summary, and the settings changed on top of it. */
+  workflow?: { preset: string; name: string; summary: string; customized: string[]; hash: string };
   stages: PipelineStage[];
 }

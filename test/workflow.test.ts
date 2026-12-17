@@ -9,6 +9,7 @@ import { loadConfig, saveConfig, workflowOf } from '../src/config.ts';
 import { SqliteDb } from '../src/db.ts';
 import { Ledger } from '../src/ledger.ts';
 import { FactoryService } from '../src/service.ts';
+import { TaskStore } from '../src/tasks/store.ts';
 import {
   parseWorkflow, PRESET_SETTINGS, PRESETS, resolveWorkflow, serializeWorkflow, severityLabel, stagesOf, validateWorkflow, workflowProblems,
 } from '../src/workflow/workflow.ts';
@@ -151,5 +152,23 @@ describe('workflows', () => {
     assert.deepEqual(loadConfig(h).projects[0].workflow, { preset: 'fast', overrides: { fixRounds: 2 } });
     const ev = (await ledger.events({ project: 'web', limit: 5 })).find((e) => e.type === 'config.changed')!;
     assert.deepEqual((ev.payload as any).workflow, { preset: 'fast', customized: ['fixRounds'], hash: workflowOf(service.project('web')!).hash });
+  });
+
+  it('refuses a dashboard task for a project whose workflow does not build tasks', async () => {
+    const h = home();
+    const ledger = await Ledger.open(new SqliteDb(':memory:'));
+    const store = new TaskStore(ledger);
+    const p = project('web', { pipeline: true, workflow: { preset: 'review-only', overrides: {} } });
+    const service = new FactoryService({ home: h, deployment: 'individual', projects: [p] }, ledger, {
+      hostFor: () => new FakeHost(), log: () => {}, tasks: { store, pipeline: {} as any, linearFor: () => null },
+    });
+    const actions = new Actions({ service, actor: 'me@x', passwordSet: false });
+    const r = await actions.createTask('web', 'Add CSV', '');
+    assert.equal(r.status, 409);
+    assert.match(r.error!, /Review only workflow, which does not build tasks/);
+    p.workflow = { preset: 'fast', overrides: {} };
+    const ok = await actions.createTask('web', 'Add CSV', '');
+    assert.equal(ok.ok, true, ok.error);
+    assert.equal((await store.workflow((ok as any).id)).preset, 'fast', 'the task keeps the workflow it was created with');
   });
 });

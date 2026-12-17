@@ -6,7 +6,7 @@
 // move the factory cannot accept is moved back with a comment saying why, so
 // the two sides never disagree silently.
 
-import type { ProjectConfig } from '../config.ts';
+import { workflowOf, type ProjectConfig } from '../config.ts';
 import type { Policy } from '../policy.ts';
 import { approveTask, cancelTask, closeTaskDone, reviseTask } from '../tasks/actions.ts';
 import { requiredApprovers } from '../tasks/approvals.ts';
@@ -68,9 +68,11 @@ export class LinearSync {
       let task = await this.store.byLinearId(issue.id);
       if (!task) {
         if (issue.state === this.cfg.states.done || issue.state === this.cfg.states.cancelled) continue;
+        const workflow = workflowOf(this.p);
+        if (!workflow.settings.buildTasks) continue; // this workflow does not build tasks
         task = await this.store.create({
           project: this.p.id, source: 'linear', title: issue.title, body: issue.description,
-          linearId: issue.id, linearKey: issue.identifier, linearUrl: issue.url,
+          linearId: issue.id, linearKey: issue.identifier, linearUrl: issue.url, workflow,
         });
         await this.store.setCursor(this.stateKey(task.id), issue.state);
         out.created++;
@@ -275,7 +277,8 @@ export class LinearSync {
 
   private async progress(task: Task): Promise<void> {
     const lines = [`${TASK_MARKER}`, `**Factory status:** ${STATE_WORDS[task.state]}`];
-    if (task.approvedBy) lines.push(`Plan approved by ${task.approvedBy} (${task.approvedVia}).`);
+    if (task.approvedVia === 'workflow') lines.push('Plan started without waiting for approval: low risk, and the workflow allows it.');
+    else if (task.approvedBy) lines.push(`Plan approved by ${task.approvedBy} (${task.approvedVia}).`);
     if (task.fixRounds) lines.push(`Fix rounds: ${task.fixRounds} of ${task.fixGrant}.`);
     if (task.stuckReason) lines.push(`Needs a person: ${task.stuckReason}`);
     if (task.prUrl) lines.push(`Pull request: ${task.prUrl}`);

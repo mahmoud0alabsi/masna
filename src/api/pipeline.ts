@@ -1,7 +1,8 @@
 // The Pipeline tab: the stages a project's work goes through, each with what it does, this
 // project's settings for it, what sits there now, and the last 30 days.
 
-import { agentSettings, enforceSettings, prScope, workerSettings, yourLogin, type ProjectConfig } from '../config.ts';
+import { agentSettings, enforceSettings, prScope, workerSettings, workflowOf, yourLogin, type ProjectConfig } from '../config.ts';
+import { PRESET_INFO } from '../workflow/workflow.ts';
 import { loadPolicy } from '../gate.ts';
 import type { Policy } from '../policy.ts';
 import type { Task, TaskState } from '../tasks/types.ts';
@@ -65,6 +66,10 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const w = workerSettings(d.service.cfg);
   const enforced = p.mode === 'enforce';
   const pipelineOn = Boolean(p.pipeline);
+  const wf = workflowOf(p);
+  const wfName = PRESET_INFO[wf.preset].name;
+  const taskOn = pipelineOn && wf.settings.buildTasks;
+  const taskOff = !pipelineOn ? 'The task pipeline is off.' : wf.settings.buildTasks ? null : `The ${wfName} workflow does not build tasks.`;
   const edit = (anchor: string) => `/p/${encodeURIComponent(p.id)}/settings#${anchor}`;
   const POLICY = 'policy';
 
@@ -96,10 +101,11 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   // ---- Task path -----------------------------------------------------------
   const created = tasks.filter((t) => t.createdAt >= since);
   stages.push({
-    id: 'request', title: 'Request', path: 'task', actor: 'you', on: pipelineOn, off: pipelineOn ? null : 'The task pipeline is off for this project.',
+    id: 'request', title: 'Request', path: 'task', actor: 'you', on: taskOn, off: pipelineOn ? taskOff : 'The task pipeline is off for this project.',
     does: 'You describe a change, on the dashboard or as a Linear issue with the factory label. The factory turns it into a task.',
     config: [
       { label: 'Task pipeline', value: pipelineOn ? 'on' : 'off', edit: edit('cfg-pipe-on') },
+      { label: 'Workflow', value: wf.customized.length ? `${wfName}, customized` : wfName, edit: edit('cfg-workflow') },
       { label: 'From Linear', value: p.linear ? `team ${p.linear.team}, label "${p.linear.label}"${p.linear.project ? `, project ${p.linear.project}` : ''}` : 'off', edit: edit('cfg-lin-on') },
     ],
     now: tasksAt('request'),
@@ -113,7 +119,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
 
   const plan = runStats(['plan']);
   stages.push({
-    id: 'plan', title: 'Plan', path: 'task', actor: 'agent', on: pipelineOn, off: pipelineOn ? null : 'The task pipeline is off.',
+    id: 'plan', title: 'Plan', path: 'task', actor: 'agent', on: taskOn, off: taskOff,
     does: 'An agent reads the repository (read-only, no network) and writes a plan: what it will change, which files, how it will test.',
     config: [
       { label: 'Agent', value: runnerName(a.runner), edit: edit('cfg-runner') },
@@ -133,9 +139,12 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const waits = approvals.map((e) => Date.parse(e.ts) - Date.parse(planned.get(Number(payload(e).task)) ?? e.ts)).filter((x) => x > 0);
   const approvers = policy?.approvals ?? [];
   stages.push({
-    id: 'approve', title: 'Approve', path: 'task', actor: 'you', on: pipelineOn, off: pipelineOn ? null : 'The task pipeline is off.',
-    does: 'You read the plan and approve it, ask for changes, or cancel. Nothing is built before a person approves.',
+    id: 'approve', title: 'Approve', path: 'task', actor: 'you', on: taskOn, off: taskOff,
+    does: wf.settings.planApproval === 'always'
+      ? 'You read the plan and approve it, ask for changes, or cancel. Nothing is built before a person approves.'
+      : 'You read the plan and approve it, ask for changes, or cancel. A plan whose files are all low risk, with no named approvers, starts without waiting.',
     config: [
+      { label: 'Plan approval', value: wf.settings.planApproval === 'always' ? 'always wait for a person' : 'low-risk plans start on their own', edit: edit('cfg-workflow') },
       { label: 'Who approves', value: approvers.length ? approvers.map((r) => `${r.approvers.join(', ')} for ${r.paths.join(', ')}`).join('; ') + '; anyone for the rest' : 'anyone with dashboard access, or in Linear', edit: POLICY },
       { label: 'Approve in Linear', value: p.linear ? 'yes, by moving the issue' : 'off (no Linear)', edit: edit('cfg-lin-on') },
     ],
@@ -150,7 +159,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
 
   const build = runStats(['build']);
   stages.push({
-    id: 'build', title: 'Build', path: 'task', actor: 'agent', on: pipelineOn, off: pipelineOn ? null : 'The task pipeline is off.',
+    id: 'build', title: 'Build', path: 'task', actor: 'agent', on: taskOn, off: taskOff,
     does: "An agent makes the change on its own branch in a container, then the factory runs the project's install and test commands.",
     config: [
       { label: 'Agent', value: runnerName(a.runner), edit: edit('cfg-runner') },
@@ -167,13 +176,13 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   });
 
   const review = runStats(['review', 'fix']);
-  const fixGrant = tasks[0]?.fixGrant ?? 2;
   stages.push({
-    id: 'review', title: 'Review', path: 'task', actor: 'agent', on: pipelineOn, off: pipelineOn ? null : 'The task pipeline is off.',
+    id: 'review', title: 'Review', path: 'task', actor: 'agent', on: taskOn, off: taskOff,
     does: 'A second agent reviews the change against the plan. Blocking findings go back to the builder to fix, a limited number of times.',
     config: [
       { label: 'Reviewer', value: runnerName(a.reviewer), edit: edit('cfg-runner') },
-      { label: 'Fix rounds', value: `${fixGrant}, then it waits for you`, edit: null },
+      { label: 'Fix rounds', value: wf.settings.fixRounds ? `${wf.settings.fixRounds}, then it waits for you` : 'none: blocking findings wait for you', edit: edit('cfg-workflow') },
+      { label: 'Screenshots', value: !wf.settings.screenshots ? 'off' : policy?.proof.screenshots ? 'before and after, when the UI changes' : 'on, once the policy sets up proof.screenshots', edit: wf.settings.screenshots && !policy?.proof.screenshots ? POLICY : edit('cfg-workflow') },
     ],
     now: tasksAt('review'),
     stats: { ...review, stuck: stuckCount('review'), label: 'reviews and fixes' },
@@ -183,7 +192,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
 
   const opened = evs('task.pr_opened');
   stages.push({
-    id: 'pr', title: 'Pull request', path: 'task', actor: 'factory', on: pipelineOn, off: pipelineOn ? null : 'The task pipeline is off.',
+    id: 'pr', title: 'Pull request', path: 'task', actor: 'factory', on: taskOn, off: taskOff,
     does: 'The factory pushes the branch and opens the pull request, with the plan, the test results and the review in its description.',
     config: [
       { label: 'Opened as', value: identity.bot ?? (identity.via === 'app' ? 'the factory’s GitHub App' : `token ${p.pushTokenEnv ?? p.tokenEnv}`), edit: '/settings#github' },
@@ -259,5 +268,6 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     recent: watches.slice(0, 6).map((x) => ({ kind: 'pr' as const, ref: x.pr, title: x.title, at: x.mergedAt, ok: x.status === 'clean' ? true : x.status === 'watching' ? null : !['reverting', 'revert_open', 'reverted', 'reported'].includes(x.status), note: x.status.replace(/_/g, ' ') })),
   });
 
-  return { project: p.id, repo: p.repo, days: PIPELINE_DAYS, policyError, prs: mine ? 'mine' : 'all', stages };
+  const workflow = { preset: wf.preset, name: wfName, summary: PRESET_INFO[wf.preset].summary, customized: wf.customized, hash: wf.hash };
+  return { project: p.id, repo: p.repo, days: PIPELINE_DAYS, policyError, prs: mine ? 'mine' : 'all', workflow, stages };
 }
