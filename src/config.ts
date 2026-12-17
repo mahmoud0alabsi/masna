@@ -185,6 +185,8 @@ export interface GitHubAppConfig {
   keyFile?: string;
   /** The account that owns the App (a person or an organisation), for links. */
   owner?: string;
+  /** True when an organisation owns the App (its settings page lives under the organisation). */
+  orgOwned?: boolean;
   htmlUrl?: string;
 }
 
@@ -200,6 +202,7 @@ function parseGitHubApp(raw: any): GitHubAppConfig | undefined {
     ...(raw.slug ? { slug: String(raw.slug) } : {}),
     ...(raw.key_file ? { keyFile: String(raw.key_file) } : {}),
     ...(raw.owner ? { owner: String(raw.owner) } : {}),
+    ...(raw.org_owned === true ? { orgOwned: true } : {}),
     ...(raw.html_url ? { htmlUrl: String(raw.html_url) } : {}),
   };
 }
@@ -307,6 +310,7 @@ export function saveConfig(cfg: FactoryConfig): void {
             app_id: cfg.githubApp.appId,
             ...(cfg.githubApp.slug ? { slug: cfg.githubApp.slug } : {}),
             ...(cfg.githubApp.owner ? { owner: cfg.githubApp.owner } : {}),
+            ...(cfg.githubApp.orgOwned ? { org_owned: true } : {}),
             ...(cfg.githubApp.htmlUrl ? { html_url: cfg.githubApp.htmlUrl } : {}),
             ...(cfg.githubApp.keyFile ? { key_file: cfg.githubApp.keyFile } : {}),
           },

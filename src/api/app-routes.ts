@@ -9,10 +9,13 @@
 
 import crypto from 'node:crypto';
 import type http from 'node:http';
-import { saveConfig } from '../config.ts';
 import { defaultAppName, donePage, ManifestFlow, StateError, webUrl } from '../hosts/app-setup.ts';
-import { appConfigured, factoryAppEnv } from '../hosts/identity.ts';
+import { appConfigured } from '../hosts/identity.ts';
+import { FactorySettings } from './factory-settings.ts';
 import type { FactoryService } from '../service.ts';
+
+/** GitHub's limits for an App's name, which is also its bot's name. GitHub says so if it is taken. */
+export const APP_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9 ._-]{1,33}$/;
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const page = (title: string, body: string) =>
@@ -44,8 +47,10 @@ export function appRoutes(o: { service: FactoryService; flow?: ManifestFlow; sec
       }
       const org = url.searchParams.get('org')?.trim() || undefined;
       if (org && !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(org)) return send(400, page('Bad organisation', '<p>That is not a GitHub organisation name.</p>')), true;
+      const name = url.searchParams.get('name')?.trim() || defaultAppName();
+      if (!APP_NAME_RE.test(name)) return send(400, page('Bad name', '<p>A bot name is 2 to 34 letters, digits, spaces, dots, dashes or underscores.</p>')), true;
       const proto = o.secure ? 'https' : 'http';
-      const html = flow.start({ name: defaultAppName(), org, redirectUrl: `${proto}://${req.headers.host}/github-app/callback` });
+      const html = flow.start({ name, org, redirectUrl: `${proto}://${req.headers.host}/github-app/callback` });
       // This one page may post a form to GitHub, and run its one-line auto-submit script.
       const script = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
       const hash = crypto.createHash('sha256').update(script).digest('base64');
@@ -58,10 +63,8 @@ export function appRoutes(o: { service: FactoryService; flow?: ManifestFlow; sec
 
     try {
       const { app, installUrl } = await flow.finish(url.searchParams.get('state'), url.searchParams.get('code'));
-      service.cfg.githubApp = app;
-      saveConfig(service.cfg);
       // From now on every GitHub call reads the App from the environment, as at startup.
-      Object.assign(process.env, factoryAppEnv(service.cfg, process.env));
+      new FactorySettings(service).connect(app);
       for (const p of service.cfg.projects) await service.ledger.recordEvent(p.id, 'github_app.created', { app: app.slug, appId: app.appId });
       o.onChange?.();
       send(200, donePage({ slug: app.slug!, installUrl, back: '/' }), 'text/html; charset=utf-8', { 'Referrer-Policy': 'no-referrer' });

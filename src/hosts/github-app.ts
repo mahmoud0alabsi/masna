@@ -19,6 +19,14 @@ export function readPem(value: string): string {
 
 const HEADERS = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'software-factory' };
 
+export interface AppInfo {
+  slug: string;
+  name: string;
+  owner: string;
+  orgOwned: boolean;
+  htmlUrl: string;
+}
+
 export class AppTokens {
   private o: { apiUrl: string; appId: string; pem: string; fetch: FetchFn; now: () => number };
   private cache = new Map<string, { token: string; expires: number }>();
@@ -59,7 +67,25 @@ export class AppTokens {
   }
 
   async slug(): Promise<string> {
-    return (this.slugCache ??= (await this.asApp('GET', '/app')).slug);
+    return (this.slugCache ??= (await this.info()).slug);
+  }
+
+  /**
+   * The App as GitHub has it now. Renaming the App on GitHub changes its slug and its bot's
+   * name, so this refreshes both; it also proves the key belongs to the App id.
+   */
+  async info(): Promise<AppInfo> {
+    const j = await this.asApp('GET', '/app');
+    const info: AppInfo = { slug: String(j.slug), name: String(j.name ?? j.slug), owner: String(j.owner?.login ?? ''), orgOwned: j.owner?.type === 'Organization', htmlUrl: String(j.html_url ?? '') };
+    if (this.slugCache && this.slugCache !== info.slug) this.authorCache = null;
+    this.slugCache = info.slug;
+    return info;
+  }
+
+  /** The App's settings page on GitHub, where its owner renames it or changes its picture. */
+  settingsUrl(info: Pick<AppInfo, 'slug' | 'owner' | 'orgOwned'>): string {
+    const web = this.o.apiUrl === 'https://api.github.com' ? 'https://github.com' : this.o.apiUrl.replace(/\/api\/v3$/, '');
+    return `${web}/${info.orgOwned ? `organizations/${info.owner}/` : ''}settings/apps/${info.slug}`;
   }
 
   /** Where a person installs the App on a repo, a personal account or an organisation. */

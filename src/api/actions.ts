@@ -7,6 +7,7 @@ import { loadPolicy } from '../gate.ts';
 import type { FactoryService } from '../service.ts';
 import type { ActionResult, SessionView } from './types.ts';
 import { applyConfigPatch } from './config-edit.ts';
+import { FactorySettings } from './factory-settings.ts';
 import { saveConfig } from '../config.ts';
 
 const ok = (extra: Partial<ActionResult> = {}): ActionResult => ({ ok: true, status: 200, ...extra });
@@ -112,6 +113,42 @@ export class Actions {
     if (imageBefore !== JSON.stringify([p.agent?.stack, p.agent?.baseImage, p.agent?.image])) notes.push('Build the new agent image with: factory agent build-image');
     void service.poll([p.id]).then(() => service.drain());
     return this.done(ok({ note: notes.join(' ') }));
+  }
+
+  private individualOnly(): (ActionResult & { title: string }) | null {
+    return this.d.service.cfg.deployment === 'individual' ? null : fail(403, 'Not allowed', 'A team factory changes its settings in factory.yml and its environment.');
+  }
+
+  async useExistingApp(appId: unknown, keyFile: unknown): Promise<ActionResult> {
+    const no = this.individualOnly();
+    if (no) return no;
+    const r = await new FactorySettings(this.d.service).useExistingApp(appId, keyFile);
+    if ('error' in r) return fail(400, 'Not connected', r.error);
+    await this.recordAll('github_app.connected', { app: r.app.slug, appId: r.app.appId });
+    return this.done(ok({ note: `Connected ${r.app.slug}. Install it on each account or organisation whose repos the factory works on.` }));
+  }
+
+  async disconnectApp(): Promise<ActionResult> {
+    const no = this.individualOnly();
+    if (no) return no;
+    const r = new FactorySettings(this.d.service).disconnect();
+    if ('error' in r) return fail(409, 'Not disconnected', r.error);
+    await this.recordAll('github_app.disconnected', {});
+    return this.done(ok({ note: 'The factory uses each project’s tokens again. The App and its key file are still there if you reconnect it.' }));
+  }
+
+  async addProject(id: unknown, repo: unknown): Promise<ActionResult> {
+    const no = this.individualOnly();
+    if (no) return no;
+    const r = new FactorySettings(this.d.service).addProject(id, repo);
+    if ('error' in r) return fail(400, 'Not added', r.error);
+    await this.d.service.ledger.recordEvent(r.project.id, 'config.project_added', { repo: r.project.repo, by: this.d.actor ?? 'dashboard' });
+    void this.d.service.poll([r.project.id]).then(() => this.d.service.drain());
+    return this.done(ok({ note: `Added ${r.project.id} in observe mode: the factory reads its PRs and records what it would do, writing nothing to GitHub. Change that on its Settings page.` }));
+  }
+
+  private async recordAll(type: string, payload: unknown): Promise<void> {
+    for (const p of this.d.service.cfg.projects) await this.d.service.ledger.recordEvent(p.id, type, { ...(payload as object), by: this.d.actor ?? 'dashboard' });
   }
 
   async createTask(project: string, title: string, body: string): Promise<ActionResult> {

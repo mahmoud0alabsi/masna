@@ -29,29 +29,6 @@ const shortError = (m: string) => m.replace(/:\s*\{[\s\S]*$/, '').slice(0, 160);
 type EnforceSettings = { style?: string; identity?: string; tokenEnv?: string; mergeMethod?: string; ciChecks?: string[] };
 type Pending = { title: string; body: string; label: string; danger?: boolean; run: () => Promise<void> } | null;
 
-/** Starts GitHub's create-an-App flow; GitHub asks the person to confirm, then sends them back to the factory. */
-function CreateApp() {
-  const [org, setOrg] = useState('');
-  const href = `/github-app/new${org.trim() ? `?org=${encodeURIComponent(org.trim())}` : ''}`;
-  return (
-    <div className="flex flex-col gap-2 rounded-md border border-line p-3">
-      <p className="text-sm">
-        Give the factory its own bot identity for every project. GitHub asks you to confirm the App, then sends you back here with a link to install it on your account and organisations.
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <a href={href} className="rounded-md border border-st-run px-3 py-1.5 text-sm text-st-run hover:bg-st-run/10">
-          Create the factory’s GitHub App
-        </a>
-        <label className="flex items-center gap-2 text-xs text-dim">
-          owned by organisation (optional)
-          <input value={org} onChange={(e) => setOrg(e.target.value)} placeholder="your account" className="w-36 rounded-md border border-line bg-bg px-2 py-1 text-sm" />
-        </label>
-      </div>
-      <p className="text-xs text-dim">One App works on your personal repos and on any organisation you install it on. Its key stays on this machine.</p>
-    </div>
-  );
-}
-
 export function Settings() {
   const route = useRoute();
   const project = route?.kind === 'project' ? route.project : null;
@@ -152,7 +129,12 @@ export function Settings() {
               {data.writeTokenEnv ? <> and <span className="mono">{data.writeTokenEnv}</span></> : null}, so what it does shows under that token’s account.
             </p>
             {can?.config ? (
-              <CreateApp />
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="flex-1 text-xs text-dim">Give the factory its own bot on GitHub, once, for every project.</p>
+                <Link href="/settings#github" className="rounded-md border border-st-run px-3 py-1.5 text-sm text-st-run hover:bg-st-run/10">
+                  Connect GitHub
+                </Link>
+              </div>
             ) : (
               <>
                 <p className="text-xs text-dim">To give it its own bot identity for every project, run this once and install the App it creates:</p>
