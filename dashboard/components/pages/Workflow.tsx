@@ -13,12 +13,13 @@ import { useNow } from '../useNow';
 import { useRoute } from '../useRoute';
 import { StepPanel } from '../workflow/StepPanel';
 import { TONE } from '../workflow/StepNodeCard';
+import { WorkflowEditor } from '../workflow/WorkflowEditor';
 import { WorkflowGraph } from '../workflow/WorkflowGraph';
 
 export function Workflow() {
   const route = useRoute();
   const project = route?.kind === 'project' ? route.project : null;
-  const { data, error } = useApi<PipelineView>(project ? `/api/projects/${encodeURIComponent(project)}/pipeline` : null, {
+  const { data, error, reload } = useApi<PipelineView>(project ? `/api/projects/${encodeURIComponent(project)}/pipeline` : null, {
     project: project ?? undefined,
     runs: true,
     jobs: true,
@@ -58,6 +59,7 @@ export function Workflow() {
             ))}
           </ul>
         </div>
+        {data.workflow && <WorkflowEditor view={data.workflow} project={project} onSaved={reload} />}
         {data.policyError && (
           <p role="alert" className="rounded-md border border-st-needs/50 bg-panel px-3 py-2 text-sm">
             The policy file could not be read, so some gate settings are missing: {data.policyError}
