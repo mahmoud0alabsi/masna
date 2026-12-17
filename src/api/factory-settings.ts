@@ -103,9 +103,25 @@ export function credentialRows(projects: ProjectConfig[], app: boolean, env: Env
     }
     if (p.linear) add(p.linear.apiKeyEnv, 'Linear', p.id);
   }
+  const teams = [...new Set(projects.flatMap((p) => (p.linear ? [p.linear.team] : [])))];
+  const how = new Map<string, string>([
+    ['CLAUDE_CODE_OAUTH_TOKEN', 'Run `claude setup-token` in a terminal and paste the token it prints.'],
+    ['OPENAI_API_KEY', 'Create a project key at platform.openai.com/api-keys; the agent needs only model access.'],
+  ]);
+  for (const p of projects) {
+    if (p.linear)
+      how.set(
+        p.linear.apiKeyEnv,
+        `In Linear open Settings → Security & access → Personal API keys → New key. Permissions: Read and Write only (leave Admin, Create issues and Create comments off; Write already covers creating). Team access: only ${teams.join(', ')}. The factory reads issues, comments and their history, files tasks, moves issues between states, edits its own comments, adds the label it uses if missing, and links PRs.`,
+      );
+  }
   add('FACTORY_ANTHROPIC_API_KEY', 'the optional LLM risk classifier (or ANTHROPIC_API_KEY)', null, false);
   // A name used for several things says only what it is still needed for.
-  return [...rows.values()].map(({ parts, ...r }) => ({ ...r, purpose: parts.filter((x) => x.needed || !r.needed).map((x) => x.text).join('; ') }));
+  return [...rows.values()].map(({ parts, ...r }) => ({
+    ...r,
+    purpose: parts.filter((x) => x.needed || !r.needed).map((x) => x.text).join('; '),
+    ...(how.has(r.name) ? { howTo: how.get(r.name) } : {}),
+  }));
 }
 
 /** Changes the factory's settings can take from the dashboard. Each returns an error in words, or null. */

@@ -48,6 +48,9 @@ describe('factory settings', () => {
     const withApp = credentialRows(projects, true, {});
     assert.equal(row(withApp, 'WEB_TOKEN').needed, false);
     assert.equal(row(withApp, 'WEB_PUSH').needed, false);
+    assert.match(row(withApp, 'CLAUDE_CODE_OAUTH_TOKEN').howTo!, /claude setup-token/);
+    const linear = credentialRows([project('api', { linear: { team: 'ENG', label: 'factory', apiKeyEnv: 'LINEAR_API_KEY', states: {} as any } })], true, {});
+    assert.match(row(linear, 'LINEAR_API_KEY').howTo!, /Read and Write only.*Team access: only ENG/s, 'the least access Linear needs, for its team only');
   });
 
   it('connects an existing App after GitHub accepts its key, shows it, follows a rename, and disconnects', async () => {
