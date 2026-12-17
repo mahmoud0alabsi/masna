@@ -76,7 +76,9 @@ factory project list
 
    Backtest a policy on history first: `factory scan web --state merged --limit 200 && factory sync web && factory report web`.
 
-`FACTORY_HOME` (default `./.factory`) holds `factory.yml`, `ledger.db` and `workspaces/`.
+`FACTORY_HOME` (default `./.factory`) holds `factory.yml`, `ledger.db` and `workspaces/`, and on your
+own machine a private `.env` with the keys the factory needs (`CLAUDE_CODE_OAUTH_TOKEN=…`,
+`LINEAR_API_KEY=…`, one per line). The factory reads it at start; variables exported in the shell win.
 `FACTORY_DB` can point the ledger elsewhere. All commands accept `--json`.
 
 ## Two ways to run it: individual and team

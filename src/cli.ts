@@ -42,6 +42,7 @@ import { LinearClient } from './linear/client.ts';
 import { agentSettings, pricesOf } from './config.ts';
 import { appConfigured, appTokens, factoryAppEnv, githubAccess } from './hosts/identity.ts';
 import { defaultAppName, runSetupFlow } from './hosts/app-setup.ts';
+import { loadEnvFile } from './env-file.ts';
 import { createTaskSystem } from './tasks/wiring.ts';
 
 const HELP = `factory — software factory merge gate
@@ -194,6 +195,9 @@ async function main(): Promise<void> {
     return;
   }
   const cfg = loadConfig();
+  // Secrets kept in the factory's own .env file (exported variables win).
+  const envFile = loadEnvFile(cfg.home);
+  if (envFile.warning) console.error(`note: ${envFile.warning}`);
   // The App that github-app create saved: its id and key file become the env defaults every GitHub client reads.
   Object.assign(process.env, factoryAppEnv(cfg, process.env));
 

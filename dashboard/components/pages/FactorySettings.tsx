@@ -262,7 +262,9 @@ export function FactorySettings() {
         <h2 id="cred-h" className={H2}>
           Credentials
         </h2>
-        <p className="text-xs text-dim">The factory reads these from its environment. Only their names are shown here; their values never leave the factory.</p>
+        <p className="text-xs text-dim">
+          Put the missing ones in <span className="mono">{data.home}/.env</span>, one <span className="mono">NAME=value</span> per line, then restart the factory. That file stays on this machine, only you can read it, and variables exported in your shell win over it. Only names are shown here; values never leave the factory.
+        </p>
         <ul className="divide-y divide-line rounded-md border border-line text-sm">
           {needed.map((c) => (
             <li key={c.name} className="grid gap-1 px-3 py-2 sm:grid-cols-[16rem_1fr_auto] sm:items-center">
