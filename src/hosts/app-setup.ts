@@ -69,6 +69,11 @@ export function newAppUrl(apiUrl: string, state: string, org?: string): string {
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+/** The App's settings page on GitHub (its name, logo and permissions). */
+export function appSettingsUrl(apiUrl: string, a: Pick<GitHubAppConfig, 'slug' | 'owner' | 'orgOwned'>): string {
+  return `${webUrl(apiUrl)}/${a.orgOwned && a.owner ? `organizations/${a.owner}/` : ''}settings/apps/${a.slug}`;
+}
+
 /** The page that hands the manifest to GitHub. It submits itself; the button is there if scripts are off. */
 export function startPage(action: string, manifest: Record<string, unknown>): string {
   return `<!doctype html><meta charset="utf-8"><title>Create the factory's GitHub App</title>
@@ -80,12 +85,13 @@ export function startPage(action: string, manifest: Record<string, unknown>): st
 <script>document.getElementById('f').submit()</script>`;
 }
 
-export function donePage(o: { slug: string; installUrl: string; back?: string }): string {
+export function donePage(o: { slug: string; installUrl: string; back?: string; settingsUrl?: string; logoUrl?: string }): string {
   return `<!doctype html><meta charset="utf-8"><title>GitHub App created</title>
 <body style="font:16px system-ui;max-width:560px;margin:60px auto;padding:0 16px">
 <h1 style="font-size:24px">${esc(o.slug)} is ready</h1>
 <p>Last step: install it on your account and on each organisation whose repos the factory works on. Pick only the repos you want.</p>
 <p><a href="${esc(o.installUrl)}" style="font-size:18px">Install ${esc(o.slug)} →</a></p>
+${o.settingsUrl ? `<p>Optional: give the bot the factory's logo${o.logoUrl ? ` (<a href="${esc(o.logoUrl)}" download="software-factory-bot.png">download it</a>)` : ''}. Upload it under <em>Display information</em> on <a href="${esc(o.settingsUrl)}">the App's settings page</a>, with the badge background #0f1a1f.</p>` : ''}
 <p style="color:#666">${o.back ? `Then go <a href="${esc(o.back)}">back to the dashboard</a>. ` : 'You can close this tab when you\'re done. '}The factory uses the App from now on.</p>`;
 }
 
@@ -197,7 +203,7 @@ export async function runSetupFlow(o: {
     if (u.pathname === '/callback') {
       try {
         const r = await flow.finish(u.searchParams.get('state'), u.searchParams.get('code'));
-        page(200, donePage({ slug: r.app.slug!, installUrl: r.installUrl }));
+        page(200, donePage({ slug: r.app.slug!, installUrl: r.installUrl, settingsUrl: appSettingsUrl(o.apiUrl, r.app) }));
         resolve(r);
       } catch (e) {
         if (e instanceof StateError) return page(400, esc(e.message));
