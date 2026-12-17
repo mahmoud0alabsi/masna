@@ -15,7 +15,7 @@ import { QueueIndicator } from './QueueIndicator';
 import { openPalette, THEME_EVENT } from './shellEvents';
 import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group';
 
-const PAGE: Record<string, string> = { workflow: 'Workflow', prs: 'Pull requests', tasks: 'Tasks', settings: 'Settings', spend: 'Spend' };
+const PAGE: Record<string, string> = { workflow: 'Workflow', prs: 'Pull requests', tasks: 'Tasks', settings: 'Settings', spend: 'Spend', ledger: 'Ledger' };
 
 /** The breadcrumb's parts: where the page sits, then the page. */
 function crumbs(route: Route | null, project: string | null): [string, string] | null {
@@ -34,7 +34,7 @@ function crumbs(route: Route | null, project: string | null): [string, string] |
     case 'queue':
       return ['Factory', 'Queue'];
     case 'ledger':
-      return ['Factory', 'Ledger'];
+      return ['All projects', 'Ledger'];
     case 'factory':
       return ['Factory', 'Settings'];
     case 'home':

@@ -20,6 +20,7 @@ const TABS: [string, string][] = [
   ['/tasks', 'Tasks'],
   ['/settings', 'Settings'],
   ['/spend', 'Spend'],
+  ['/ledger', 'Ledger'],
 ];
 
 export function buildCommands(ctx: { projects: ProjectSummary[]; session: SessionView; current?: OrchestrationView; tasks?: Task[] }): Command[] {
@@ -27,7 +28,7 @@ export function buildCommands(ctx: { projects: ProjectSummary[]; session: Sessio
   const can = session.can;
   const out: Command[] = [
     { id: 'jump:home', group: 'Jump', label: 'Home', keywords: ['projects', 'overview'], href: '/' },
-    { id: 'jump:ledger', group: 'Jump', label: 'Ledger', keywords: ['events', 'audit', 'jobs'], href: '/ledger' },
+    { id: 'jump:ledger', group: 'Jump', label: 'Ledger, all projects', keywords: ['events', 'audit', 'jobs'], href: '/ledger' },
     { id: 'jump:queue', group: 'Jump', label: 'Queue and workers', keywords: ['jobs', 'workers', 'agents', 'running', 'waiting', 'failed'], href: '/queue' },
     { id: 'jump:settings', group: 'Jump', label: 'Factory settings', keywords: ['github', 'app', 'bot', 'credentials', 'tokens', 'projects'], href: '/settings' },
     { id: 'jump:tasks', group: 'Jump', label: 'All tasks', keywords: ['board'], href: '/tasks' },

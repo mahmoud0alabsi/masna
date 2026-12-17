@@ -24,6 +24,7 @@ export function projectNav(project: string, counts: { tasksNeedYou: number; prsN
     { key: 'tasks', label: 'Tasks', href: `${base}/tasks`, ...needs(counts.tasksNeedYou) },
     { key: 'prs', label: 'Pull requests', href: `${base}/prs`, ...needs(counts.prsNeedYou) },
     { key: 'spend', label: 'Spend', href: `${base}/spend` },
+    { key: 'ledger', label: 'Ledger', href: `${base}/ledger` },
     { key: 'settings', label: 'Settings', href: `${base}/settings` },
   ];
 }
@@ -32,7 +33,6 @@ export function projectNav(project: string, counts: { tasksNeedYou: number; prsN
 export function factoryNav(): NavItem[] {
   return [
     { key: 'queue', label: 'Queue', href: '/queue' },
-    { key: 'ledger', label: 'Ledger', href: '/ledger' },
     { key: 'factory', label: 'Factory settings', href: '/settings' },
   ];
 }
@@ -50,7 +50,6 @@ export function activeKey(route: Route | null): NavKey | null {
     case 'tasks':
       return route.project ? 'tasks' : null;
     case 'queue':
-    case 'ledger':
     case 'factory':
       return route.kind;
     default:

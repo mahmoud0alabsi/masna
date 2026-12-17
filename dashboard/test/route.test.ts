@@ -14,7 +14,7 @@ describe('routes', () => {
     assert.deepEqual(parseRoute('/p/web'), { kind: 'project', project: 'web', tab: 'workflow' });
     assert.deepEqual(parseRoute('/p/web/'), { kind: 'project', project: 'web', tab: 'workflow' });
     assert.deepEqual(parseRoute('/p/web/pipeline'), { kind: 'project', project: 'web', tab: 'workflow' }); // an old link
-    for (const tab of ['prs', 'tasks', 'settings', 'spend'] as const) assert.deepEqual(parseRoute(`/p/web/${tab}`), { kind: 'project', project: 'web', tab });
+    for (const tab of ['prs', 'tasks', 'settings', 'spend', 'ledger'] as const) assert.deepEqual(parseRoute(`/p/web/${tab}`), { kind: 'project', project: 'web', tab });
     assert.deepEqual(parseRoute('/p/web/prs/9'), { kind: 'pr', project: 'web', pr: 9 });
     assert.deepEqual(parseRoute('/p/web/tasks/new'), { kind: 'newTask', project: 'web' });
     assert.deepEqual(parseRoute('/p/my%20app/tasks/7'), { kind: 'task', project: 'my app', task: 7 });

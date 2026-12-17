@@ -8,12 +8,13 @@ describe('sidebar', () => {
     const items = projectNav('my app', { tasksNeedYou: 1, prsNeedYou: 0 });
     assert.deepEqual(
       items.map((i) => i.key),
-      ['workflow', 'tasks', 'prs', 'spend', 'settings'],
+      ['workflow', 'tasks', 'prs', 'spend', 'ledger', 'settings'],
     );
     assert.deepEqual(items[0], { key: 'workflow', label: 'Workflow', href: '/p/my%20app' });
     assert.deepEqual(items[1], { key: 'tasks', label: 'Tasks', href: '/p/my%20app/tasks', badge: { n: 1, tone: 'needs' } });
     assert.equal(items[2].badge, undefined);
     assert.equal(items[2].href, '/p/my%20app/prs');
+    assert.equal(items[4].href, '/p/my%20app/ledger');
   });
 
   it('factoryNav lists the machine-wide pages', () => {
@@ -21,7 +22,6 @@ describe('sidebar', () => {
       factoryNav().map((i) => [i.key, i.href]),
       [
         ['queue', '/queue'],
-        ['ledger', '/ledger'],
         ['factory', '/settings'],
       ],
     );
@@ -36,7 +36,8 @@ describe('sidebar', () => {
     assert.equal(activeKey({ kind: 'tasks', project: 'w' }), 'tasks');
     assert.equal(activeKey({ kind: 'tasks' }), null);
     assert.equal(activeKey({ kind: 'queue' }), 'queue');
-    assert.equal(activeKey({ kind: 'ledger' }), 'ledger');
+    assert.equal(activeKey({ kind: 'project', project: 'w', tab: 'ledger' }), 'ledger');
+    assert.equal(activeKey({ kind: 'ledger' }), null); // the old all-projects ledger is no longer in the sidebar
     assert.equal(activeKey({ kind: 'factory' }), 'factory');
     assert.equal(activeKey({ kind: 'home' }), null);
     assert.equal(activeKey(null), null);

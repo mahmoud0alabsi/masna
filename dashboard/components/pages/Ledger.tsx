@@ -11,6 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 import { useApi } from '../useApi';
 import { useNow } from '../useNow';
 import { useQueryParam } from '../useQuery';
+import { useRoute } from '../useRoute';
 
 const CARD = 'flex flex-col gap-2 rounded-lg border border-line bg-panel p-4';
 const H2 = 'text-sm font-semibold';
@@ -46,7 +47,11 @@ function NumberFilter({ label, value, onSet }: { label: string; value: string; o
 }
 
 export function Ledger() {
-  const [project, setProject] = useQueryParam('project', '');
+  const route = useRoute();
+  // Inside a project the ledger shows only that project; /ledger keeps the old all-projects view.
+  const fixed = route?.kind === 'project' ? route.project : null;
+  const [picked, setProject] = useQueryParam('project', '');
+  const project = fixed ?? picked;
   const [taskQ, setTask] = useQueryParam('task', '');
   const [prQ, setPr] = useQueryParam('pr', '');
   const task = digits(taskQ);
@@ -91,6 +96,7 @@ export function Ledger() {
           <p className="text-xs text-dim">Every decision and action, hash-chained so an edit shows.</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          {!fixed && (
           <label className="flex items-center gap-2 text-sm">
             Project
             <select value={project} onChange={(e) => setProject(e.target.value)} className={FIELD}>
@@ -102,6 +108,7 @@ export function Ledger() {
               ))}
             </select>
           </label>
+          )}
           <NumberFilter label="Task" value={task} onSet={(x) => (setPr(''), setTask(x))} />
           <NumberFilter label="PR" value={pr} onSet={(x) => (setTask(''), setPr(x))} />
           {(task || pr) && (
