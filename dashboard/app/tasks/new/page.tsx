@@ -1,6 +1,5 @@
-import { NewTask } from '../../../components/pages/NewTask';
-
+import { TasksMoved } from '../../../components/pages/TasksMoved';
 
 export default function Page() {
-  return <NewTask />;
+  return <TasksMoved kind="newTask" />;
 }
