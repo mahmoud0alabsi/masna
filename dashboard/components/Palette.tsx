@@ -116,7 +116,7 @@ export function Palette() {
           <CommandList className="max-h-[50vh] p-1">
             <CommandEmpty className="py-6 text-center text-sm text-dim">Nothing matches.</CommandEmpty>
             {groups.map((g) => (
-              <CommandGroup key={g} heading={g} className="[&_[cmdk-group-heading]]:mono [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wide">
+              <CommandGroup key={g} heading={g} className="[&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium">
                 {commands
                   .filter((c) => c.group === g)
                   .map((c) => (

@@ -84,7 +84,7 @@ export function Settings() {
         {gh.via === 'app' ? (
           gh.installed ? (
             <p className="text-sm">
-              The factory acts here as <span className="mono">{gh.bot}</span>: its reads, comments, branches, commits, PRs and merges show as the bot, not as you.
+              The factory acts here as <span className="code">{gh.bot}</span>: its reads, comments, branches, commits, PRs and merges show as the bot, not as you.
             </p>
           ) : (
             <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -103,8 +103,8 @@ export function Settings() {
         ) : (
           <>
             <p className="text-sm">
-              The factory uses the tokens in <span className="mono">{data.tokenEnv}</span>
-              {data.writeTokenEnv ? <> and <span className="mono">{data.writeTokenEnv}</span></> : null}, so what it does shows under that token’s account.
+              The factory uses the tokens in <span className="code">{data.tokenEnv}</span>
+              {data.writeTokenEnv ? <> and <span className="code">{data.writeTokenEnv}</span></> : null}, so what it does shows under that token’s account.
             </p>
             {can?.config ? (
               <div className="flex flex-wrap items-center gap-3">
@@ -116,7 +116,7 @@ export function Settings() {
             ) : (
               <>
                 <p className="text-xs text-dim">To give it its own bot identity for every project, run this once and install the App it creates:</p>
-                <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 mono text-xs">factory github-app create</pre>
+                <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 code text-xs">factory github-app create</pre>
               </>
             )}
           </>
@@ -133,7 +133,7 @@ export function Settings() {
           {!can?.config && (
             <>
               <p className="text-xs text-dim">To let graduated tiers merge on their own:</p>
-              <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 mono text-xs">factory project set {data.project} --mode enforce</pre>
+              <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 code text-xs">factory project set {data.project} --mode enforce</pre>
             </>
           )}
         </div>
@@ -270,7 +270,7 @@ export function Settings() {
           )}
           {e.recent.length > 0 && (
             <details className="text-sm">
-              <summary className="cursor-pointer text-xs font-semibold">Recent enforcement ({e.recent.length})</summary>
+              <summary className="cursor-pointer text-sm text-dim hover:text-ink">Recent enforcement ({e.recent.length})</summary>
               <ul className="mt-1 flex flex-col gap-0.5">
                 {e.recent.map((ev) => (
                   <li key={ev.seq}>
@@ -305,7 +305,7 @@ export function Settings() {
                     revert #{w.revertPr}
                   </Link>
                 )}
-                {w.check && <code className="mono text-xs text-dim">{w.check}</code>}
+                {w.check && <code className="code text-xs text-dim">{w.check}</code>}
                 <span className="ml-auto text-xs text-dim">{ago(w.updatedAt, now)}</span>
               </li>
             ))}
@@ -325,7 +325,7 @@ export function Settings() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
         <p className="mt-1 text-dim">
-          Saved to <code className="mono text-sm">factory.yml</code> for {data.repo}. {MODE_TEXT[data.mode] ?? data.mode}
+          Saved to <code className="code text-sm">factory.yml</code> for {data.repo}. {MODE_TEXT[data.mode] ?? data.mode}
         </p>
       </div>
 

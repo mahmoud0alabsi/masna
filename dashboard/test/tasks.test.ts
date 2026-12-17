@@ -45,7 +45,7 @@ describe('nextStep', () => {
     assert.deepEqual(nextStep(t('stuck')), { label: 'See why', href: '/p/my%20app/tasks/4', tone: 'stuck' });
     for (const s of ['new', 'planning', 'approved', 'building', 'reviewing', 'fixing', 'pr_open'])
       assert.deepEqual(nextStep(t(s)), { label: 'Watch', href: '/p/my%20app/tasks/4', tone: 'plain' }, s);
-    assert.deepEqual(nextStep(t('done', 17)), { label: 'PR #17', href: '/p/my%20app/prs/17', tone: 'plain' });
+    assert.deepEqual(nextStep(t('done', 17)), { label: 'PR #17', href: '/p/my%20app/prs/17', tone: 'link' });
     assert.equal(nextStep(t('done')), null);
     assert.equal(nextStep(t('cancelled')), null);
   });

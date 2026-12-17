@@ -152,7 +152,7 @@ export function PrPage() {
             How the gate decided
           </h2>
           <span className="text-xs text-dim">
-            commit <span className="mono">{d.headSha.slice(0, 8)}</span> · policy <span className="mono">{d.policyHash.slice(0, 8)}</span> · {ago(d.createdAt, now)}
+            commit <span className="code">{d.headSha.slice(0, 8)}</span> · policy <span className="code">{d.policyHash.slice(0, 8)}</span> · {ago(d.createdAt, now)}
           </span>
         </div>
         <ol className="flex flex-col gap-3 p-5 lg:flex-row lg:items-stretch lg:gap-0">
@@ -162,7 +162,7 @@ export function PrPage() {
               <div className={`flex min-w-0 flex-col gap-0.5 rounded-lg border px-4 py-3 lg:w-52 lg:shrink-0 ${CHAIN[c.tone]}`}>
                 <span className={`text-xs font-medium ${CHAIN_LABEL[c.tone]}`}>{c.label}</span>
                 <span className={`font-semibold ${c.tone === 'off' ? 'text-dim' : 'text-ink'}`}>{c.title}</span>
-                <span className={`truncate text-sm text-dim ${c.kind === 'changed' ? 'mono text-xs' : ''}`} title={c.sub}>
+                <span className={`truncate text-sm text-dim ${c.kind === 'changed' ? 'code text-xs' : ''}`} title={c.sub}>
                   {c.sub}
                 </span>
               </div>
@@ -178,7 +178,7 @@ export function PrPage() {
               {data.reasons.map((r, i) => (
                 <li key={i} className={`flex flex-wrap items-baseline gap-x-2 ${r.id === 'start' ? 'text-dim' : ''}`}>
                   <span>{reasonText(r)}</span>
-                  {r.detail && r.id !== 'size' && r.id !== 'author' && r.id !== 'ai-concern' && r.id !== 'start' && <span className="mono break-all text-xs text-dim">{r.detail}</span>}
+                  {r.detail && r.id !== 'size' && r.id !== 'author' && r.id !== 'ai-concern' && r.id !== 'start' && <span className="code break-all text-xs text-dim">{r.detail}</span>}
                 </li>
               ))}
             </ul>
@@ -191,7 +191,7 @@ export function PrPage() {
             </ul>
           )}
           <p className="mt-2 text-xs text-dim">
-            Decided under <code className="mono">{d.policySource}</code>. The AI can raise the risk, never lower it.
+            Decided under <code className="code">{d.policySource}</code>. The AI can raise the risk, never lower it.
           </p>
         </details>
       </section>
@@ -214,7 +214,7 @@ export function PrPage() {
         {data.files.length === 0 ? (
           <p className="text-sm text-dim">No file list was recorded for this decision.</p>
         ) : (
-          <ul className="mono flex flex-col text-xs">
+          <ul className="code flex flex-col text-xs">
             {data.files.map((f) => (
               <li key={f.path} className="flex gap-3 border-t border-line py-1 first:border-t-0">
                 <span className="min-w-0 flex-1 break-all">
@@ -256,7 +256,7 @@ export function PrPage() {
             <tbody>
               {data.history.map((h) => (
                 <tr key={h.id} className="border-t border-line">
-                  <td className="mono py-1.5 text-xs">
+                  <td className="code py-1.5 text-xs">
                     {h.headSha.slice(0, 8)} / {h.policyHash.slice(0, 8)}
                   </td>
                   <td className="py-1.5">

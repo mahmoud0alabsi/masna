@@ -38,7 +38,7 @@ function LogPath({ path }: { path: string }) {
     <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-dim">
       <span>Agent log stored on the factory machine:</span>
       <span className="flex min-w-0 items-center gap-1">
-        <code className="mono truncate text-ink" title={path}>
+        <code className="code truncate text-ink" title={path}>
           {path}
         </code>
         <button

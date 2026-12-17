@@ -20,7 +20,7 @@ export function ProjectCards({ projects, nowMs }: { projects: ProjectSummary[]; 
               className={`relative flex h-full flex-col gap-3 overflow-hidden rounded-lg border border-line bg-panel p-4 hover:bg-raise before:absolute before:inset-y-0 before:left-0 before:w-[3px] ${st.rank === 0 ? RULE[st.tone] : ''}`}
             >
               <div className="flex items-baseline justify-between gap-3">
-                <span className="mono truncate text-base font-semibold">{p.id}</span>
+                <span className="truncate text-base font-semibold">{p.id}</span>
                 <span className="truncate text-xs text-dim">{p.repo}</span>
               </div>
               <div className="flex flex-col gap-0.5">
@@ -34,7 +34,7 @@ export function ProjectCards({ projects, nowMs }: { projects: ProjectSummary[]; 
                   <ActivityStrip daily={p.daily} nowMs={nowMs} />
                 </div>
               </div>
-              <span className={`mono text-[11px] ${p.lastPollOk === false ? 'text-st-stuck' : 'text-dim'}`}>
+              <span className={`text-xs ${p.lastPollOk === false ? 'text-st-stuck' : 'text-dim'}`}>
                 {liveText(p.lastPollAt, nowMs, p.lastPollOk !== false)}
                 {p.linearTeam ? ` · Linear ${p.linearTeam}` : ''}
               </span>

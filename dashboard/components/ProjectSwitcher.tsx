@@ -30,7 +30,7 @@ export function ProjectSwitcher({ project, projects, collapsed }: { project: str
           <>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-semibold">{project ?? 'Choose a project'}</span>
-              {current && <span className="mono block truncate text-[11px] text-dim">{current.repo}</span>}
+              {current && <span className="code block truncate text-[11px] text-dim">{current.repo}</span>}
             </span>
             <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-dim" />
           </>
@@ -45,7 +45,7 @@ export function ProjectSwitcher({ project, projects, collapsed }: { project: str
               <Initial id={p.id} small />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{p.id}</span>
-                <span className="mono block truncate text-[11px] text-dim">{p.repo}</span>
+                <span className="code block truncate text-[11px] text-dim">{p.repo}</span>
               </span>
               {waiting > 0 && (
                 <span className="rounded-full bg-st-needs/15 px-1.5 text-xs font-semibold text-st-needs" title={`${waiting} waiting for you`}>

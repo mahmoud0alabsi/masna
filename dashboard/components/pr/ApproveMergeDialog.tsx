@@ -64,7 +64,7 @@ export function ApproveMergeDialog({ project, items, open, onOpenChange, onDone 
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate font-medium">{it.title}</span>
                   <span className="text-xs text-dim">
-                    #{it.pr} · {it.risk} risk · commit <span className="mono">{it.headSha.slice(0, 7)}</span>
+                    #{it.pr} · {it.risk} risk · commit <span className="code">{it.headSha.slice(0, 7)}</span>
                   </span>
                   {r?.state === 'ok' && <span className="text-xs text-st-done">Approved. The factory is merging it.</span>}
                   {r?.state === 'refused' && <span className="text-xs text-st-stuck">{r.why}</span>}

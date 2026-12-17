@@ -119,7 +119,7 @@ export function TopBar({ route, project, projects, onMenu }: { route: Route | nu
         >
           <Search aria-hidden className="size-3.5" />
           <span className="hidden flex-1 text-left sm:inline">{project ? `Search ${project}` : 'Jump or act'}</span>
-          <kbd className="mono hidden text-xs sm:inline">⌘K</kbd>
+          <kbd className="code hidden text-xs sm:inline">⌘K</kbd>
         </button>
         <ThemeSwitch />
         <SignOut />

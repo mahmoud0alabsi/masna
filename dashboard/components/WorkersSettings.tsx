@@ -64,7 +64,7 @@ export function WorkersSettings({ editable }: { editable: boolean }) {
             <input
               id={`w-${f.key}`}
               type="number"
-              className={`${INPUT} mono`}
+              className={`${INPUT} code`}
               min={f.min}
               max={f.max}
               step={f.step}

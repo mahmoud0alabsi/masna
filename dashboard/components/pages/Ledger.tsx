@@ -116,7 +116,7 @@ export function Ledger() {
               </span>
             </TooltipTrigger>
             <TooltipContent>
-              <span className="mono">{e.type}</span>
+              <span className="code">{e.type}</span>
             </TooltipContent>
           </Tooltip>
           {showProject && e.project && (

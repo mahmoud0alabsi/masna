@@ -42,7 +42,7 @@ export function TasksMoved({ kind }: { kind: 'tasks' | 'newTask' }) {
             <li key={p.id}>
               <Link href={`/p/${encodeURIComponent(p.id)}/tasks`} className="flex items-baseline justify-between gap-3 px-5 py-3 hover:bg-raise">
                 <span className="font-medium">{p.id}</span>
-                <span className="mono text-xs text-dim">{p.repo}</span>
+                <span className="code text-xs text-dim">{p.repo}</span>
               </Link>
             </li>
           ))}
