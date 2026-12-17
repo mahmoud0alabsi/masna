@@ -6,7 +6,8 @@
 // not here: it changes through a reviewed PR to .factory/policy.yml.
 
 import { isStack, STACK_NAMES } from '../agents/stacks.ts';
-import { DEFAULT_LINEAR_STATES, validateProject, type AgentKind, type ProjectConfig } from '../config.ts';
+import { DEFAULT_LINEAR_STATES, validateProject, workflowOf, type AgentKind, type ProjectConfig } from '../config.ts';
+import { checkSetting, PRESETS, SETTING_KEYS, tidyOverrides, WorkflowError, type PresetName, type WorkflowSettings } from '../workflow/workflow.ts';
 
 export interface EditableConfig {
   mode: ProjectConfig['mode'];
@@ -21,6 +22,8 @@ export interface EditableConfig {
   agent: { stack: string | null; baseImage: string | null; runner: AgentKind; reviewer: AgentKind; credentialEnv: string | null; timeoutMinutes: number | null; handSetImage: string | null };
   enforce: { identity: 'app' | 'token'; tokenEnv: string | null; style: 'gate' | 'reviews' | null; mergeMethod: 'squash' | 'merge' | 'rebase' | null; ciChecks: string[]; revert: 'auto' | 'ask' | 'off' | null; revertWatchHours: number | null };
   linear: { team: string; label: string; project: string | null; apiKeyEnv: string } | null;
+  /** The project's workflow: its preset, the settings in effect, and which of them differ from the preset. */
+  workflow: { preset: PresetName; settings: WorkflowSettings; customized: (keyof WorkflowSettings)[]; hash: string };
 }
 
 /** What the settings form starts from. */
@@ -53,6 +56,7 @@ export function editableOf(p: ProjectConfig): EditableConfig {
       revertWatchHours: p.enforce?.revertWatchHours ?? null,
     },
     linear: p.linear ? { team: p.linear.team, label: p.linear.label, project: p.linear.project ?? null, apiKeyEnv: p.linear.apiKeyEnv } : null,
+    workflow: workflowOf(p),
   };
 }
 
@@ -94,7 +98,7 @@ export function applyConfigPatch(p: ProjectConfig, patch: unknown): { next: Proj
     if (!isObj(patch)) throw new Refused('send the changed settings as an object');
     const next: ProjectConfig = structuredClone(p);
     const changed: string[] = [];
-    const known = new Set(['mode', 'advisoryChannel', 'tokenEnv', 'writeTokenEnv', 'pipeline', 'pushTokenEnv', 'allowUnprotectedBranch', 'prs', 'agent', 'enforce', 'linear']);
+    const known = new Set(['mode', 'advisoryChannel', 'tokenEnv', 'writeTokenEnv', 'pipeline', 'pushTokenEnv', 'allowUnprotectedBranch', 'prs', 'agent', 'enforce', 'linear', 'workflow']);
     for (const k of Object.keys(patch)) if (!known.has(k)) throw new Refused(`${k} cannot be changed from the dashboard`);
 
     if ('mode' in patch) next.mode = oneOf(patch.mode, ['observe', 'advisory', 'enforce'] as const, 'mode');
@@ -191,6 +195,36 @@ export function applyConfigPatch(p: ProjectConfig, patch: unknown): { next: Proj
           ...(project ? { project } : {}),
         };
       }
+    }
+
+    if ('workflow' in patch) {
+      // { preset?, settings?, reset? }: a new preset keeps the settings changed on top of it unless
+      // reset is true; settings sets or (with null) clears single overrides.
+      const w = patch.workflow;
+      if (!isObj(w)) throw new Refused('workflow must be an object');
+      for (const k of Object.keys(w)) if (!['preset', 'settings', 'reset'].includes(k)) throw new Refused(`workflow.${k} cannot be changed from the dashboard`);
+      const preset = 'preset' in w ? oneOf(w.preset, PRESETS, 'workflow preset') : (next.workflow?.preset ?? 'standard');
+      let overrides: Partial<WorkflowSettings> = 'reset' in w && bool(w.reset, 'workflow reset') ? {} : { ...(next.workflow?.overrides ?? {}) };
+      if ('settings' in w) {
+        const st = w.settings;
+        if (!isObj(st)) throw new Refused('workflow settings must be an object');
+        for (const [k, v] of Object.entries(st)) {
+          if (!SETTING_KEYS.includes(k as keyof WorkflowSettings)) throw new Refused(`workflow.settings.${k} is not a workflow setting`);
+          const key = k as keyof WorkflowSettings;
+          if (v === undefined) continue;
+          try {
+            // null clears a setting back to the preset, except where null is itself a value.
+            if (v === null && key !== 'challenger' && key !== 'maxReviewLines') delete overrides[key];
+            else (overrides as any)[key] = checkSetting(key, v);
+          } catch (e) {
+            if (e instanceof WorkflowError) throw new Refused(e.message);
+            throw e;
+          }
+        }
+      }
+      overrides = tidyOverrides(preset, overrides);
+      if (preset === 'standard' && !Object.keys(overrides).length) delete next.workflow;
+      else next.workflow = { preset, overrides };
     }
 
     validateProject(next);

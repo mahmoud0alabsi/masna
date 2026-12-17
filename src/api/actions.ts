@@ -8,7 +8,7 @@ import type { FactoryService } from '../service.ts';
 import type { ActionResult, SessionView } from './types.ts';
 import { applyConfigPatch } from './config-edit.ts';
 import { FactorySettings } from './factory-settings.ts';
-import { saveConfig } from '../config.ts';
+import { saveConfig, workflowOf } from '../config.ts';
 import { parseWorkerPatch } from './queue.ts';
 import { mergeBlocked } from './merge-here.ts';
 
@@ -148,7 +148,12 @@ export class Actions {
     for (const k of Object.keys(p) as (keyof typeof p)[]) if (!(k in r.next)) delete p[k];
     Object.assign(p, r.next);
     saveConfig(service.cfg);
-    await service.ledger.recordEvent(p.id, 'config.changed', { by: this.d.actor ?? 'dashboard', fields: r.changed });
+    const wf = r.changed.includes('workflow') ? workflowOf(p) : null;
+    await service.ledger.recordEvent(p.id, 'config.changed', {
+      by: this.d.actor ?? 'dashboard',
+      fields: r.changed,
+      ...(wf ? { workflow: { preset: wf.preset, customized: wf.customized, hash: wf.hash } } : {}),
+    });
     const restart: string[] = [];
     if (p.pipeline && !service.tasks) restart.push('the task pipeline');
     if ((p.mode === 'enforce' || p.enforce) && !service.enforce) restart.push('enforce mode');
