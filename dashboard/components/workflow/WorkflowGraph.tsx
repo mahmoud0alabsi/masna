@@ -3,11 +3,31 @@
 // The workflow drawn as a graph (React Flow, read-only). Phones get the same steps as a list.
 
 import '@xyflow/react/dist/style.css';
-import { Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps, type NodeTypes } from '@xyflow/react';
-import { useMemo } from 'react';
+import { Handle, MarkerType, Position, ReactFlow, useReactFlow, type Edge, type Node, type NodeProps, type NodeTypes } from '@xyflow/react';
+import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import type { PipelineStageId, PipelineView } from '@api/types.ts';
 import { layoutWorkflow, WF, type StepNode } from '../../lib/workflowGraph';
 import { StepNodeCard } from './StepNodeCard';
+
+/** Fits the graph again whenever its box changes size, as when the side panel is resized or hidden. */
+function RefitOnResize({ box }: { box: RefObject<HTMLDivElement | null> }) {
+  const { fitView } = useReactFlow();
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    let frame = 0;
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => void fitView({ padding: 0.03, maxZoom: 1 }));
+    });
+    ro.observe(el);
+    return () => {
+      cancelAnimationFrame(frame);
+      ro.disconnect();
+    };
+  }, [box, fitView]);
+  return null;
+}
 
 type Data = { node: StepNode; selected: boolean; onSelect(id: PipelineStageId): void; note?: string };
 
@@ -39,6 +59,7 @@ const nodeTypes: NodeTypes = { step: StepFlowNode, band: BandNode };
 const PAD = { x: 14, label: 30, edge: 12 };
 
 export function WorkflowGraph({ view, selected, onSelect }: { view: PipelineView; selected: PipelineStageId; onSelect(id: PipelineStageId): void }) {
+  const box = useRef<HTMLDivElement>(null);
   const graph = useMemo(() => layoutWorkflow(view), [view]);
   // The edge from your own PRs is too short for a label, so its words go on the node instead.
   const byhand = graph.edges.find((e) => e.from === 'byhand')?.label;
@@ -82,6 +103,7 @@ export function WorkflowGraph({ view, selected, onSelect }: { view: PipelineView
   return (
     <>
       <div
+        ref={box}
         className="sf-flow hidden w-full md:block"
         style={{ aspectRatio: `${width + 24} / ${height + 24}`, maxWidth: width + 24 }}
         role="group"
@@ -104,7 +126,9 @@ export function WorkflowGraph({ view, selected, onSelect }: { view: PipelineView
           minZoom={0.4}
           maxZoom={1}
           proOptions={{ hideAttribution: true }}
-        />
+        >
+          <RefitOnResize box={box} />
+        </ReactFlow>
       </div>
       <ol className="flex flex-col gap-2 md:hidden" aria-label="Workflow steps">
         {graph.nodes

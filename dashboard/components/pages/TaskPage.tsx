@@ -1,5 +1,6 @@
 'use client';
 
+import { RightPanel } from '../RightPanel';
 import Link from 'next/link';
 import { useEffect } from 'react';
 import type { TaskDetail } from '@api/types.ts';
@@ -349,7 +350,7 @@ export function TaskPage() {
         </div>
         <SidePanel d={data} />
       </div>
-      <aside aria-label="Where this task is" className="flex min-w-0 flex-col xl:w-[30rem] xl:shrink-0 xl:border-l xl:border-line xl:bg-panel">
+      <RightPanel id="task" label="Where this task is" defaultWidth={480} className="flex min-w-0 flex-col xl:border-l xl:border-line xl:bg-panel">
         <div className="flex flex-col gap-4 xl:flex-1 xl:overflow-y-auto xl:p-6">
           <div className="hidden flex-col gap-2 xl:flex">
             <span className={`self-start rounded-md px-2 py-0.5 text-xs font-semibold ${f.cls}`}>{f.badge}</span>
@@ -400,7 +401,7 @@ export function TaskPage() {
             <NextForYou d={data} />
           </div>
         )}
-      </aside>
+      </RightPanel>
     </div>
   );
 }
