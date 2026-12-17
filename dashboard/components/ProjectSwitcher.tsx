@@ -2,7 +2,7 @@
 
 // Top of the sidebar: the project you are in, and a menu to switch to another one.
 
-import { ChevronsUpDown, Plus } from 'lucide-react';
+import { ChevronsUpDown, FolderOpen, Plus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import type { ProjectSummary } from '@api/types.ts';
 import { needsYou } from '../lib/nav';
@@ -22,10 +22,10 @@ export function ProjectSwitcher({ project, projects, collapsed }: { project: str
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        className={`flex w-full items-center gap-2.5 rounded-lg border border-line bg-panel text-left hover:bg-raise focus-visible:outline-2 focus-visible:outline-teal ${collapsed ? 'justify-center p-1.5' : 'px-2 py-1.5'}`}
+        className={`flex w-full items-center gap-2.5 rounded-lg text-left hover:bg-raise focus-visible:outline-2 focus-visible:outline-teal ${collapsed ? 'justify-center p-1' : 'border border-line bg-panel px-2 py-1.5'}`}
         aria-label={project ? `Project ${project}. Switch project` : 'Choose a project'}
       >
-        {project ? <Initial id={project} /> : <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-md border border-dashed border-line text-dim">?</span>}
+        {project ? <Initial id={project} /> : <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-md bg-raise text-dim"><FolderOpen className="size-4" /></span>}
         {!collapsed && (
           <>
             <span className="min-w-0 flex-1">
