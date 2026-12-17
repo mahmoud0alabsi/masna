@@ -31,7 +31,7 @@ export function Workflow() {
   }, []);
 
   if (error && !data) return <State kind="error" text={error} />;
-  if (!data || !project) return <State kind="loading" text="Loading the workflow…" />;
+  if (!data || !project) return <State kind="loading" text="Loading the workflow…" layout="graph" className="xl:p-6" />;
 
   const selected = data.stages.find((s) => s.id === picked) ?? data.stages.find((s) => s.id === defaultStep(data.stages))!;
   const pick = (id: PipelineStageId) => {

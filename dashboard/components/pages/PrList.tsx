@@ -184,9 +184,9 @@ export function PrList() {
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [confirm, setConfirm] = useState<ApproveItem[] | null>(null);
 
-  if (!route) return <State kind="loading" />;
+  if (!route) return <State kind="loading" layout="list" />;
   if (error && !data) return <State kind="error" text={error} />;
-  if (!data) return <State kind="loading" text="Loading pull requests…" />;
+  if (!data) return <State kind="loading" text="Loading pull requests…" layout="list" />;
 
   const pollNow = async () => {
     if (!session) return;

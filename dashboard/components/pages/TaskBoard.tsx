@@ -288,9 +288,9 @@ export function TaskBoard() {
   };
   const { data, error } = useApi<TaskRow[]>(route ? (project ? `/api/projects/${encodeURIComponent(project)}/tasks` : '/api/tasks') : null, { project, runs: true });
 
-  if (!route) return <State kind="loading" />;
+  if (!route) return <State kind="loading" layout="list" />;
   if (error && !data) return <State kind="error" text={error} />;
-  if (!data) return <State kind="loading" text="Loading tasks…" />;
+  if (!data) return <State kind="loading" text="Loading tasks…" layout="list" />;
 
   const pipelineProjects = (projects ?? []).filter((p) => p.pipeline);
   const canCreate = project ? pipelineProjects.some((p) => p.id === project) : pipelineProjects.length > 0;

@@ -87,9 +87,9 @@ export function Activity() {
   const [who, setWho] = useQueryParam('by', 'anyone');
   const { data, error } = useApi<LedgerView>(project ? `/api/ledger?project=${enc}` : null, { project: project ?? undefined, jobs: true });
 
-  if (!route || !project) return <State kind="loading" />;
+  if (!route || !project) return <State kind="loading" layout="list" />;
   if (error && !data) return <State kind="error" text={error} />;
-  if (!data) return <State kind="loading" text="Loading activity…" />;
+  if (!data) return <State kind="loading" text="Loading activity…" layout="list" />;
 
   const all = activityItems(data.events, project, session?.actor ?? null);
   const shown = filterActivity(all, kind as KindFilter, who as WhoFilter);

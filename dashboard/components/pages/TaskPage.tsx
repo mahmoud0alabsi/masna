@@ -267,7 +267,7 @@ export function TaskPage() {
     return () => window.removeEventListener('hashchange', check);
   }, [setTab]);
 
-  if (!route) return <State kind="loading" />;
+  if (!route) return <State kind="loading" layout="detail" className="xl:p-6" />;
   if (error && !data) {
     return /not found|no such/i.test(error) ? (
       <State kind="empty" text={`No task #${id}.`}>
@@ -279,7 +279,7 @@ export function TaskPage() {
       <State kind="error" text={error} />
     );
   }
-  if (!data) return <State kind="loading" text="Loading the task…" />;
+  if (!data) return <State kind="loading" text="Loading the task…" layout="detail" className="xl:p-6" />;
 
   const t = data.task;
   const p = encodeURIComponent(t.project);

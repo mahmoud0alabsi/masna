@@ -2,6 +2,7 @@
 
 // Factory settings: how many jobs and agents run at once, and how big each agent container is.
 
+import { SkeletonRows } from './Skeleton';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { QueueView, WorkerSettingsView } from '@api/types.ts';
@@ -31,7 +32,7 @@ export function WorkersSettings({ editable }: { editable: boolean }) {
     if (data && !form) setForm(data.settings);
   }, [data, form]);
 
-  if (!data || !form) return <section className={CARD}>{error ? <p className="text-sm text-st-stuck">{error}</p> : <p className="text-sm text-dim">Loading workers…</p>}</section>;
+  if (!data || !form) return <section className={CARD}>{error ? <p className="text-sm text-st-stuck">{error}</p> : <div role="status"><span className="sr-only">Loading workers</span><SkeletonRows rows={3} bare /></div>}</section>;
   const m = data.machine;
   const changed = FIELDS.some((f) => form[f.key] !== data.settings[f.key]);
   const save = async (next: WorkerSettingsView) => {
