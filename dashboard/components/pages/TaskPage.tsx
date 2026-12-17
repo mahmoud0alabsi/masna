@@ -10,10 +10,11 @@ import { defaultTaskTab, TASK_TABS, type TaskTab } from '../../lib/tasks';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { useQueryParam } from '../useQuery';
 import { Markdown } from '../Markdown';
-import { PipelineBar, PipelineLegend } from '../PipelineBar';
 import { State } from '../State';
 import { StatusLight } from '../StatusLight';
-import { SidePanel } from '../task/SidePanel';
+import { NextForYou, SidePanel } from '../task/SidePanel';
+import { RunSteps } from '../task/RunSteps';
+import { WorkflowDots } from '../WorkflowDots';
 import { Timeline } from '../task/Timeline';
 import { useApi } from '../useApi';
 import { useNow } from '../useNow';
@@ -282,19 +283,18 @@ export function TaskPage() {
   const activeTab: TaskTab = (tabs as readonly string[]).includes(tab) ? (tab as TaskTab) : defaultTaskTab(t.state);
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-5">
-      <nav aria-label="Breadcrumb" className="text-xs text-dim">
-        <Link href={`/p/${p}/tasks`} className="hover:text-ink">
-          {t.project}
-        </Link>{' '}
-        /{' '}
-        <Link href={`/p/${p}/tasks`} className="hover:text-ink">
-          Tasks
-        </Link>{' '}
-        / <span className="mono">#{t.id}</span>
-      </nav>
+    <div className="mx-auto grid w-full max-w-7xl grid-cols-1 gap-6 xl:grid-cols-[13rem_minmax(0,1fr)]">
+      <aside aria-label="Workflow run" className="hidden xl:block">
+        <div className="sticky top-20 flex flex-col gap-3">
+          <Link href={`/p/${p}/tasks`} className="text-sm text-dim hover:text-ink">
+            ← All tasks
+          </Link>
+          <RunSteps stages={stages} />
+        </div>
+      </aside>
+    <div className="flex min-w-0 flex-col gap-5">
       <header className="flex flex-col gap-2">
-        <h1 className="text-xl font-semibold">
+        <h1 className="text-2xl font-semibold tracking-tight">
           <span className="mono text-dim">#{t.id}</span> {t.title}
         </h1>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-dim">
@@ -335,17 +335,11 @@ export function TaskPage() {
         </div>
       </header>
 
-      {t.state === 'stuck' && t.stuckReason && <p className="rounded-md border border-st-stuck/40 bg-st-stuck/10 px-3 py-2 text-sm">Stuck: {t.stuckReason}</p>}
+      <div className="xl:hidden">
+        <WorkflowDots stages={stages} />
+      </div>
 
-      <section aria-labelledby="pipe-h" className={`${CARD} gap-4`}>
-        <h2 id="pipe-h" className="sr-only">
-          Pipeline
-        </h2>
-        <PipelineBar stages={stages} size="full" />
-        <div className="border-t border-line pt-3">
-          <PipelineLegend />
-        </div>
-      </section>
+      <NextForYou d={data} />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
         <div className="lg:order-2">
@@ -390,6 +384,7 @@ export function TaskPage() {
           )}
         </Tabs>
       </div>
+    </div>
     </div>
   );
 }
