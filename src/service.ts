@@ -8,7 +8,7 @@ import type { ActivityEntry, PollStatus } from './types.ts';
 import path from 'node:path';
 import { containerLimits, realExec } from './agents/runner.ts';
 import { classifierFromEnv, type Classifier } from './classifiers/llm.ts';
-import { enforceEnvMissing, enforceSettings, GATE_CHECK, pricesOf, workerSettings, type FactoryConfig, type ProjectConfig, type WorkerSettings } from './config.ts';
+import { enforceEnvMissing, enforceSettings, GATE_CHECK, prScope, pricesOf, workerSettings, yourLogin, type FactoryConfig, type ProjectConfig, type WorkerSettings } from './config.ts';
 import { Workspace } from './git/workspace.ts';
 import { RevertStore } from './revert/store.ts';
 import { RevertWatcher } from './revert/watcher.ts';
@@ -149,9 +149,36 @@ export class FactoryService {
   }
 
   /** Judges one PR now, records it, and posts advisory output if enabled. */
-  async judge(project: ProjectConfig, pr: number): Promise<GateDecision> {
+  /**
+   * Whether this PR is the factory's to work on: in an individual factory only yours (github_login)
+   * and the factory's own (its bot, or a PR a factory task opened). Unknown login: everything.
+   */
+  async ownsPr(project: ProjectConfig, author: string, pr: number): Promise<boolean> {
+    if (prScope(this.cfg, project) === 'all') return true;
+    const me = yourLogin(this.cfg);
+    if (!me) return true;
+    const a = author.toLowerCase();
+    if (a === me.toLowerCase()) return true;
+    const slug = this.cfg.githubApp?.slug;
+    if (slug && a === `${slug.toLowerCase()}[bot]`) return true;
+    return Boolean(this.tasks && (await this.tasks.store.list(project.id)).some((t) => t.prNumber === pr));
+  }
+
+  /** PRs left to people, by project#pr, with the head last seen (so the poller does not queue them again). */
+  private notMine = new Map<string, string>();
+
+  isNotMine(project: string, pr: number, headSha?: string): boolean {
+    const seen = this.notMine.get(`${project}#${pr}`);
+    return seen !== undefined && (headSha === undefined || seen === headSha);
+  }
+
+  async judge(project: ProjectConfig, pr: number): Promise<GateDecision | null> {
     const host = this.deps.hostFor(project);
     const loaded = await loadPolicy(project, host);
+    if (prScope(this.cfg, project) === 'mine') {
+      const facts = await host.getPullRequest(pr);
+      if (!(await this.ownsPr(project, facts.author, pr))) return this.leaveToPeople(project, host, loaded, pr, facts);
+    }
     const classifier = loaded.policy.llm.enabled ? this.deps.classifier(loaded.policy.llm.model) : null;
     const d = await runGate({ project, host, prNumber: pr, loaded, classifier });
     // The risk check was paid for even when this head was already decided.
@@ -171,6 +198,21 @@ export class FactoryService {
     if (this.enforce && (project.mode === 'enforce' || project.enforce || this.enforceEverywhere)) await this.enforceDecision(project, host, loaded.policy, d);
     if (d.verdict === 'pending') await this.ledger.enqueue(project.id, pr, 'gate', 'recheck: CI pending', PENDING_RECHECK_MS);
     return d;
+  }
+
+  /**
+   * Someone else's PR: nothing is recorded, nothing is posted, no AI is asked. In enforce mode the
+   * required check still has to say something, so it says a person decides (never a merge).
+   */
+  private async leaveToPeople(project: ProjectConfig, host: GitHost, loaded: Awaited<ReturnType<typeof loadPolicy>>, pr: number, facts: { author: string; headSha: string }): Promise<GateDecision | null> {
+    const reason = `opened by ${facts.author}: this factory works only on your PRs and its own, so a person decides`;
+    this.notMine.set(`${project.id}#${pr}`, facts.headSha);
+    this.note(project.id, pr, `left to people: ${reason}`);
+    if (!this.enforce || project.mode !== 'enforce') return null;
+    const d = await runGate({ project, host, prNumber: pr, loaded, classifier: null });
+    const left: GateDecision = { ...d, finalTier: 'high', verdict: 'needs_human', reasons: [reason], llm: undefined };
+    await this.enforceDecision(project, host, loaded.policy, left);
+    return left;
   }
 
   /**
@@ -377,6 +419,7 @@ export class FactoryService {
         const policyHash = (await loadPolicy(project, host)).hash;
         const openPrs = await host.listPullRequests('open', 100);
         for (const pr of openPrs) {
+          if (this.isNotMine(project.id, pr.number, pr.headSha)) continue;
           const last = byPr.get(pr.number);
           const why = !last
             ? 'poll: new PR'

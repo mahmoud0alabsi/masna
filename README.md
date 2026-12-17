@@ -146,6 +146,11 @@ dashboard ──────┘   (dedup, retry with   └─> outcome sync (mer
   factory Settings page (it suggests counts for your machine and Docker's limits) or in `factory.yml`:
   `workers: { jobs: 4, agents: 1, container_cpus: 2, container_memory_gb: 4 }`.
 - **One job per PR or task at a time.** A job waits while another job for the same PR or task runs.
+- **Whose PRs.** An individual factory works only on your pull requests and its own: PRs opened by
+  you (`github_login` in `factory.yml`, or the owner of the GitHub App you connected), by the
+  factory's bot, or by a factory task. Anyone else's (collaborators, Dependabot) is left to people:
+  nothing is judged, posted or merged, and in enforce mode its required check says a person decides.
+  Set a project's `prs: all` (or Settings, "Pull requests") to work on every PR; a team factory does.
 - **The Pipeline tab** of each project draws its pipeline as a map: the task path (request, plan,
   approve, build, review, pull request) and the path every PR takes (gate, merge, watch after merge).
   Each stage shows who acts (you, an agent, or the factory), the project's settings for it with an

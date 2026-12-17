@@ -4,7 +4,7 @@
 import { editableOf } from './config-edit.ts';
 import { STACK_NAMES, STACKS } from '../agents/stacks.ts';
 import { appConfigured, appTokens } from '../hosts/identity.ts';
-import { enforceSettings, type EnforceSettings, type ProjectConfig } from '../config.ts';
+import { enforceSettings, prScope, yourLogin, type EnforceSettings, type ProjectConfig } from '../config.ts';
 import { currentMonth, type SpendStore } from '../cost/spend.ts';
 import { EnforceState, graduationReport, type DropBack, type KillState } from '../enforce/state.ts';
 import { loadPolicy } from '../gate.ts';
@@ -551,6 +551,7 @@ export async function settingsView(d: ApiDeps, project: string): Promise<Setting
     graduation: d.service.enforce ? await graduationReport(d.service.ledger, d.service.enforce.state, p.id) : null,
     reverts: await revertsOf(d).recent(p.id, 10),
     config: editableOf(p),
+    prScope: { scope: prScope(d.service.cfg, p), login: yourLogin(d.service.cfg), bot: d.service.cfg.githubApp?.slug ? `${d.service.cfg.githubApp.slug}[bot]` : null },
     github: await githubIdentityOf(p),
     stacks: STACK_NAMES.map((name) => ({ name, tools: STACKS[name].tools, base: STACKS[name].base })),
   };

@@ -236,6 +236,8 @@ export interface SettingsView {
   reverts: MergeWatch[];
   /** The settings the dashboard can change (individual deployments), as they are now. */
   config: EditableConfig;
+  /** Whose PRs this factory works on now, and your GitHub login it goes by (null: not known, so every PR). */
+  prScope: { scope: 'mine' | 'all'; login: string | null; bot: string | null };
   github: GitHubIdentityView;
   /** The predefined agent stacks, for the picker. */
   stacks: { name: string; tools: string; base: string }[];
@@ -408,6 +410,8 @@ export interface PipelineView {
   project: string;
   repo: string;
   days: number;
+  /** Whose PRs the gate works on. */
+  prs: 'mine' | 'all';
   policyError: string | null;
   stages: PipelineStage[];
 }

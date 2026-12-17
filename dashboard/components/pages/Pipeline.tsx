@@ -68,7 +68,7 @@ function itemHref(project: string, kind: 'task' | 'pr', ref: number) {
   return `/p/${encodeURIComponent(project)}/${kind === 'task' ? 'tasks' : 'prs'}/${ref}`;
 }
 
-function Detail({ s, project, days, now }: { s: PipelineStage; project: string; days: number; now: number }) {
+function Detail({ s, project, days, now, mine }: { s: PipelineStage; project: string; days: number; now: number; mine: boolean }) {
   const rate = s.stats.runs && s.stats.ok !== s.stats.runs ? Math.round((s.stats.ok / s.stats.runs) * 100) : null;
   return (
     <section aria-labelledby="stage-h" className={CARD}>
@@ -77,7 +77,7 @@ function Detail({ s, project, days, now }: { s: PipelineStage; project: string; 
           {s.title}
         </h2>
         <span className="text-xs text-dim">
-          {s.path === 'task' ? 'Tasks the factory builds' : 'Every PR on the repository'} · done by {ACTOR[s.actor].label}
+          {s.path === 'task' ? 'Tasks the factory builds' : mine ? 'Your PRs and the factory\u2019s' : 'Every PR on the repository'} · done by {ACTOR[s.actor].label}
         </span>
       </div>
       <p className="text-sm">{s.does}</p>
@@ -231,10 +231,14 @@ export function Pipeline() {
         </div>
         <div className="flex items-center gap-2 text-xs text-dim">
           <span aria-hidden className="hidden md:inline">↓</span>
-          <span>Its pull request joins every other PR on the repository: yours opened by hand, collaborators’, and bots’ such as Dependabot.</span>
+          <span>
+            {data.prs === 'mine'
+              ? 'Its pull request joins the ones you open by hand. Collaborators\u2019 and bots\u2019 PRs are left to people.'
+              : 'Its pull request joins every other PR on the repository: yours opened by hand, collaborators\u2019, and bots\u2019 such as Dependabot.'}
+          </span>
         </div>
         <div className="flex flex-col gap-1">
-          <h2 className={H2}>Every pull request</h2>
+          <h2 className={H2}>{data.prs === 'mine' ? 'Your pull requests' : 'Every pull request'}</h2>
           <p className="text-xs text-dim">Judged, merged, and watched after it lands on the default branch.</p>
         </div>
         <div className="flex flex-col gap-2 md:flex-row">
@@ -262,7 +266,7 @@ export function Pipeline() {
       </section>
 
       {current ? (
-        <Detail s={current} project={project} days={data.days} now={now} />
+        <Detail s={current} project={project} days={data.days} now={now} mine={data.prs === 'mine'} />
       ) : (
         <p className="text-sm text-dim">Pick a stage to see what it does, this project’s settings for it, what is there now and its last {data.days} days.</p>
       )}

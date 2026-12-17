@@ -46,6 +46,19 @@ describe('service: enforce mode', () => {
     assert.deepEqual(s.client.merges.map((m) => m.pr), [7]);
   });
 
+  it('in enforce mode someone else\'s PR gets a check that needs a person, and is never merged', async () => {
+    const s = await setup();
+    (s.svc as any).cfg.githubLogin = 'me-dev';
+    await s.svc.enforce!.state.setTier('web', 'low', true, 'me', { graduates: true });
+    s.addPr(7, 'abc');
+    s.host.prs.get(7)!.author = 'alice';
+    const d = await s.svc.judge(s.p, 7);
+    assert.equal(d!.verdict, 'needs_human');
+    assert.equal(s.client.posted[0].result.state, 'pending');
+    assert.deepEqual(s.client.merges, []);
+    assert.deepEqual(await s.ledger.latestDecisions('web'), [], 'nothing is recorded for it');
+  });
+
   it('a project that left enforce still gets an approval-only check while the rule requires it', async () => {
     const s = await setup({ mode: 'observe' });
     await s.svc.enforce!.state.setTier('web', 'low', true, 'me', { graduates: true });

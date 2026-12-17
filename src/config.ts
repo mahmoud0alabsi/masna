@@ -158,6 +158,12 @@ export interface ProjectConfig {
    * (e.g. a private repo on a free GitHub plan). Off unless set; every such push is on the ledger.
    */
   allowUnprotectedBranch?: boolean;
+  /**
+   * Whose pull requests the factory works on. 'mine': yours (github_login) and the factory's own;
+   * anyone else's is left to people (in enforce mode its required check always needs a person).
+   * 'all': every PR on the repository. Default: 'mine' for an individual factory, 'all' for a team.
+   */
+  prs?: 'mine' | 'all';
   /** Env var holding a token allowed to push factory/* branches and open PRs. Required with pipeline. */
   pushTokenEnv?: string;
   agent?: Partial<AgentSettings>;
@@ -177,6 +183,8 @@ export interface FactoryConfig {
    * (keyFile, relative to home); FACTORY_APP_ID and FACTORY_APP_PRIVATE_KEY override both.
    */
   githubApp?: GitHubAppConfig;
+  /** Your GitHub login (individual factory): whose PRs are "yours". Default: the App's owner, when a person. */
+  githubLogin?: string;
   /** How much the factory runs at once, and how big each agent container is (defaults: WORKER_DEFAULTS). */
   workers?: Partial<WorkerSettings>;
 }
@@ -276,7 +284,9 @@ export function loadConfig(home = factoryHome()): FactoryConfig {
   const prices = parsePrices(raw.prices);
   const githubApp = parseGitHubApp(raw.github_app);
   const workers = parseWorkers(raw.workers);
-  return { home, deployment, projects, ...(prices ? { prices } : {}), ...(githubApp ? { githubApp } : {}), ...(workers && Object.keys(workers).length ? { workers } : {}) };
+  const githubLogin = raw.github_login === undefined || raw.github_login === null ? undefined : String(raw.github_login).trim();
+  if (githubLogin !== undefined && !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(githubLogin)) throw new Error('github_login must be a GitHub username');
+  return { home, deployment, projects, ...(prices ? { prices } : {}), ...(githubApp ? { githubApp } : {}), ...(workers && Object.keys(workers).length ? { workers } : {}), ...(githubLogin ? { githubLogin } : {}) };
 }
 
 export function saveConfig(cfg: FactoryConfig): void {
@@ -297,6 +307,7 @@ export function saveConfig(cfg: FactoryConfig): void {
       ...(p.pipeline ? { pipeline: 'on' } : {}),
       ...(p.pushTokenEnv ? { push_token_env: p.pushTokenEnv } : {}),
       ...(p.allowUnprotectedBranch ? { allow_unprotected_branch: 'on' } : {}),
+      ...(p.prs ? { prs: p.prs } : {}),
       ...(p.agent && Object.keys(p.agent).length
         ? {
             agent: {
@@ -338,6 +349,7 @@ export function saveConfig(cfg: FactoryConfig): void {
           }
         : {}),
     })),
+    ...(cfg.githubLogin ? { github_login: cfg.githubLogin } : {}),
     ...(cfg.prices && Object.keys(cfg.prices).length ? { prices: cfg.prices } : {}),
     ...(cfg.workers && Object.keys(cfg.workers).length
       ? {
@@ -385,6 +397,7 @@ function normalizeProject(p: any): ProjectConfig {
     pipeline: p.pipeline === true || p.pipeline === 'on',
     pushTokenEnv: p.push_token_env,
     ...(p.allow_unprotected_branch === true || p.allow_unprotected_branch === 'on' ? { allowUnprotectedBranch: true } : {}),
+    ...(p.prs !== undefined ? { prs: p.prs } : {}),
     agent: p.agent
       ? {
           runner: p.agent.runner,
@@ -427,6 +440,7 @@ function normalizeProject(p: any): ProjectConfig {
 }
 
 export function validateProject(p: ProjectConfig): void {
+  if (p.prs !== undefined && p.prs !== 'mine' && p.prs !== 'all') throw new Error(`project ${p.id}: prs must be mine|all`);
   if (!ID_RE.test(p.id)) throw new Error(`invalid project id "${p.id}" (lowercase letters, digits, - and _)`);
   if (p.host !== 'github') throw new Error(`project ${p.id}: unsupported host "${p.host}" (only github for now)`);
   if (!REPO_RE.test(p.repo)) throw new Error(`project ${p.id}: repo must look like owner/name, got "${p.repo}"`);
@@ -510,4 +524,14 @@ export function checkDeployment(cfg: FactoryConfig, s: ServeSettings, dbKind: 's
     problems.push(`individual deployment listening on ${s.host} (not loopback) needs FACTORY_DASHBOARD_PASSWORD`);
   }
   return problems;
+}
+
+/** Whose PRs this project works on, with the deployment's default. */
+export function prScope(cfg: Pick<FactoryConfig, 'deployment'>, p: Pick<ProjectConfig, 'prs'>): 'mine' | 'all' {
+  return p.prs ?? (cfg.deployment === 'individual' ? 'mine' : 'all');
+}
+
+/** Your GitHub login: set in factory.yml, else the owner of a person-owned App. */
+export function yourLogin(cfg: Pick<FactoryConfig, 'githubLogin' | 'githubApp'>): string | null {
+  return cfg.githubLogin ?? (cfg.githubApp?.owner && !cfg.githubApp.orgOwned ? cfg.githubApp.owner : null);
 }

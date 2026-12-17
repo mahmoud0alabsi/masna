@@ -79,10 +79,26 @@ export function ProjectConfig({ data, csrf, onSaved }: { data: SettingsView; csr
         title="How the gate acts"
         id="cfg-mode"
         busy={busy}
-        dirty={!same([c.mode, c.advisoryChannel], [base.mode, base.advisoryChannel])}
-        onReset={() => setC({ ...c, mode: base.mode, advisoryChannel: base.advisoryChannel })}
-        onSave={() => save({ mode: c.mode, advisoryChannel: c.advisoryChannel })}
+        dirty={!same([c.mode, c.advisoryChannel, c.prs], [base.mode, base.advisoryChannel, base.prs])}
+        onReset={() => setC({ ...c, mode: base.mode, advisoryChannel: base.advisoryChannel, prs: base.prs })}
+        onSave={() => save({ mode: c.mode, advisoryChannel: c.advisoryChannel, prs: c.prs })}
       >
+        <Field
+          label="Pull requests"
+          id="cfg-prs"
+          hint={
+            (c.prs ?? data.prScope.scope) === 'mine'
+              ? data.prScope.login
+                ? `Only PRs opened by ${data.prScope.login}${data.prScope.bot ? ` or ${data.prScope.bot}` : ''}, and PRs from factory tasks. Anyone else's is left to people: nothing is judged or posted, and in enforce mode its required check says a person decides.`
+                : 'The factory does not know your GitHub login yet, so it works on every PR. Set github_login in factory.yml, or connect a GitHub App you own.'
+              : 'Every PR on the repository, including collaborators\u2019 and bots\u2019 such as Dependabot.'
+          }
+        >
+          <select id="cfg-prs" className={INPUT} value={c.prs ?? data.prScope.scope} onChange={(e) => setC({ ...c, prs: e.target.value as 'mine' | 'all' })}>
+            <option value="mine">Yours and the factory&rsquo;s</option>
+            <option value="all">Every PR on the repository</option>
+          </select>
+        </Field>
         <Field label="Mode" id="cfg-mode-sel" hint="Observe writes nothing to GitHub. Advisory posts the verdict on each PR. Enforce posts a required check and merges the tiers you switch on.">
           <select id="cfg-mode-sel" className={INPUT} value={c.mode} onChange={(e) => setC({ ...c, mode: e.target.value as Config['mode'] })}>
             <option value="observe">Observe</option>
