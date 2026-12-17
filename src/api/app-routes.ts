@@ -9,7 +9,7 @@
 
 import crypto from 'node:crypto';
 import type http from 'node:http';
-import { defaultAppName, donePage, ManifestFlow, StateError, webUrl } from '../hosts/app-setup.ts';
+import { appSettingsUrl, defaultAppName, donePage, ManifestFlow, StateError, webUrl } from '../hosts/app-setup.ts';
 import { appConfigured } from '../hosts/identity.ts';
 import { FactorySettings } from './factory-settings.ts';
 import type { FactoryService } from '../service.ts';
@@ -67,7 +67,7 @@ export function appRoutes(o: { service: FactoryService; flow?: ManifestFlow; sec
       new FactorySettings(service).connect(app);
       for (const p of service.cfg.projects) await service.ledger.recordEvent(p.id, 'github_app.created', { app: app.slug, appId: app.appId });
       o.onChange?.();
-      send(200, donePage({ slug: app.slug!, installUrl, back: '/' }), 'text/html; charset=utf-8', { 'Referrer-Policy': 'no-referrer' });
+      send(200, donePage({ slug: app.slug!, installUrl, back: '/settings', settingsUrl: appSettingsUrl(appApiUrl(service), app), logoUrl: '/brand/bot-logo.png' }), 'text/html; charset=utf-8', { 'Referrer-Policy': 'no-referrer' });
     } catch (e) {
       if (e instanceof StateError) send(400, page('Start again', `<p>${esc(e.message)}</p><p><a href="/">Back to the dashboard</a></p>`));
       else send(502, page('Not created', `<p>Could not create the App: ${esc((e as Error).message)}</p><p><a href="/">Back to the dashboard</a></p>`));
