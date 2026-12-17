@@ -3,6 +3,7 @@ const LABELS: Record<string, string> = {
   'gate.decision': 'Gate decided',
   'pr.outcome': 'PR closed or merged',
   'report.posted': 'Verdict posted to GitHub',
+  'enforce.approved': 'Approved in the dashboard',
   'enforce.merged': 'Merged by factory',
   'enforce.merge_refused': 'GitHub refused the merge',
   'enforce.enqueued': 'Added to the merge queue',

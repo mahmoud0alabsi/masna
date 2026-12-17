@@ -8,6 +8,12 @@ import type { Policy } from '../policy.ts';
 import type { Tier } from '../types.ts';
 
 export type AutoTier = 'low' | 'medium';
+export interface DashboardApproval {
+  sha: string;
+  by: string;
+  at: string;
+}
+
 export type AutoAction = 'merged' | 'enqueued' | 'auto_merge_enabled';
 
 export interface KillState {
@@ -55,6 +61,16 @@ export class EnforceState {
   private async json<T>(key: string, fallback: T): Promise<T> {
     const v = await this.get(key);
     return v ? (JSON.parse(v) as T) : fallback;
+  }
+
+  /** A person's "Approve and merge" from the dashboard, bound to the head they approved. */
+  async approval(project: string, pr: number): Promise<DashboardApproval | null> {
+    const raw = await this.cursor(`enforce:approved:${project}:${pr}`);
+    return raw ? (JSON.parse(raw) as DashboardApproval) : null;
+  }
+
+  async setApproval(project: string, pr: number, a: DashboardApproval | null): Promise<void> {
+    await this.setCursor(`enforce:approved:${project}:${pr}`, a ? JSON.stringify(a) : null);
   }
 
   async tiersOn(project: string): Promise<Set<AutoTier>> {

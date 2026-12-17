@@ -82,9 +82,10 @@ describe('dashboard JSON API', () => {
     assert.equal(s.actor, 'me@example.com');
     assert.equal(s.deployment, 'individual');
     assert.equal(s.can.approve, true);
+    assert.equal(s.can.merge, true);
     assert.equal(typeof s.csrf, 'string');
     const anon = await session(anonTeamBase);
-    assert.deepEqual(anon.can, { killOn: true, killOff: false, tiers: false, approve: false, tasks: true, recheck: true, retryJobs: false, config: false });
+    assert.deepEqual(anon.can, { killOn: true, killOff: false, tiers: false, approve: false, merge: false, tasks: true, recheck: true, retryJobs: false, config: false });
   });
 
   it('read routes answer JSON', async () => {
