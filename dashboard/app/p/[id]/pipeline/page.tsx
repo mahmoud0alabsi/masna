@@ -1,4 +1,6 @@
-import { Pipeline } from '../../../../components/pages/Pipeline';
+import { Workflow } from '../../../../components/pages/Workflow';
+
+// An old link: /p/<id>/pipeline shows the Workflow screen.
 
 export const dynamicParams = false;
 export function generateStaticParams() {
@@ -6,5 +8,5 @@ export function generateStaticParams() {
 }
 
 export default function Page() {
-  return <Pipeline />;
+  return <Workflow />;
 }
