@@ -14,9 +14,10 @@ So on GitHub it all shows as the bot, never as you, and no personal token is nee
 
 ## Set it up (once, about a minute)
 
-From the dashboard: open any project's **Settings**, and under **GitHub identity** press
-**Create the factory's GitHub App** (fill in an organisation first if it should own the App).
-Or from a terminal:
+From the dashboard: open **Settings** in the header (the factory's own settings), choose the bot's
+name (and an organisation, if one should own it), and press **Connect GitHub**. If you or your
+organisation already made an App, open **Use an App that already exists** and give its App ID and the
+path of its key file; the factory checks the key with GitHub before saving. Or from a terminal:
 
 ```bash
 factory github-app create              # an App owned by your personal account
@@ -33,6 +34,13 @@ factory github-app create --org acme   # or one owned by an organisation you adm
    organisations later from the same link.
 4. `factory github-app status` lists each project's repo and whether the App is installed there. The
    dashboard's Settings page shows the same, with an **Install** button when it is missing.
+
+**Renaming the bot.** The bot's name is the App's name. Rename it, or change its picture, on the
+App's settings page on GitHub (**Rename the bot or change its picture** on the factory's Settings page
+links there). The factory picks the new name up by itself, and commits from then on carry it.
+
+**Disconnecting.** **Disconnect** on the same page makes the factory use each project's tokens again.
+The App and its key file stay, so you can connect it again.
 
 The App is created as installable on any account, so one App covers your personal repos and every
 organisation you belong to. That only means it can be installed elsewhere; it does nothing without the

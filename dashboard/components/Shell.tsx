@@ -125,6 +125,9 @@ export function Shell({ children }: { children: ReactNode }) {
             <Link href="/ledger" className={`text-sm ${route?.kind === 'ledger' ? 'text-ink' : 'text-dim hover:text-ink'}`}>
               Ledger
             </Link>
+            <Link href="/settings" className={`text-sm ${route?.kind === 'factory' ? 'text-ink' : 'text-dim hover:text-ink'}`}>
+              Settings
+            </Link>
             <button
               type="button"
               onClick={openPalette}

@@ -49,7 +49,7 @@ export function createServer(opts: ServerOptions): http.Server {
   const ledger = service.ledger;
   const spend = new SpendStore(ledger.db);
   const actions = new Actions({ service, actor: opts.actor ?? null, passwordSet: Boolean(opts.dashboardPassword) });
-  const apiDeps: ApiDeps = { service, spend };
+  const apiDeps: ApiDeps = { service, spend, serve: { webhooks: Boolean(opts.webhookSecret), password: Boolean(opts.dashboardPassword) } };
   const watcher = new ChangeWatcher({ db: ledger.db });
   actions.onChange = () => void watcher.nudge();
   const githubApp = appRoutes({ service, flow: opts.appFlow, secure: opts.secureCookies, onChange: () => void watcher.nudge() });

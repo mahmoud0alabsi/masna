@@ -6,6 +6,7 @@ import type http from 'node:http';
 import type { Actions } from './actions.ts';
 import { header, readBody, sameOrigin } from './http.ts';
 import type { ActionResult, SessionView } from './types.ts';
+import { factoryView } from './factory-settings.ts';
 import { ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, spendView, taskDetail, taskRows, type ApiDeps } from './views.ts';
 
 const JSON_LIMIT = 128 * 1024;
@@ -64,6 +65,9 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
       if (typeof body.on !== 'boolean') return json(400, { ok: false, error: 'on must be true or false' }), true;
       return answer(await actions.kill(str(body.project) || '*', body.on));
     }
+    if (path === '/api/factory/app/existing') return answer(await actions.useExistingApp(body.appId, body.keyFile));
+    if (path === '/api/factory/app/disconnect') return answer(await actions.disconnectApp());
+    if (path === '/api/factory/projects') return answer(await actions.addProject(body.id, body.repo));
     if (path === '/api/tasks') return answer(await actions.createTask(str(body.project), str(body.title), str(body.body)));
     let m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)\/recheck$/.exec(path);
     if (m) return answer(await actions.recheck(m[1], Number(m[2])));
@@ -91,6 +95,9 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     return true;
   }
   if (path === '/api/tasks') return send(await taskRows(deps)), true;
+  if (path === '/api/factory') {
+    return send(await factoryView(deps.service, { actor: c.session.actor, pollSeconds: deps.service.pollSeconds, webhooks: Boolean(deps.serve?.webhooks), password: Boolean(deps.serve?.password) })), true;
+  }
   if (path === '/api/spend') return send(await spendView(deps)), true;
   if (path === '/api/ledger') {
     const num = (k: string) => {

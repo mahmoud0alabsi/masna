@@ -297,3 +297,42 @@ export interface LiveEvent {
   pr?: number;
   task?: number;
 }
+
+/** The factory's own settings (GET /api/factory). */
+export interface CredentialRow {
+  name: string;
+  /** What the factory uses it for, in words. */
+  purpose: string;
+  set: boolean;
+  /** Projects that name it (empty for factory-wide ones). */
+  projects: string[];
+  /** False when the factory does not need it now (e.g. a GitHub token while the App is used). */
+  needed: boolean;
+}
+
+export interface FactoryView {
+  deployment: 'individual' | 'team';
+  home: string;
+  /** Who plans are approved as from this dashboard. */
+  actor: string | null;
+  github: {
+    app: null | {
+      appId: string;
+      slug: string | null;
+      name: string | null;
+      owner: string | null;
+      /** Where the App is renamed (its bot name) or its picture changed. */
+      settingsUrl: string | null;
+      installUrl: string | null;
+      /** factory.yml, or the FACTORY_APP_* variables in the environment the factory started with. */
+      source: 'factory.yml' | 'environment';
+      error: string | null;
+    };
+    projects: { id: string; repo: string; installed: boolean | null; error: string | null }[];
+  };
+  credentials: CredentialRow[];
+  kill: null | { on: boolean; scope?: string; by?: string; at?: string };
+  serve: { pollSeconds: number; webhooks: boolean; password: boolean };
+  projects: { id: string; repo: string; mode: string; pipeline: boolean }[];
+}
+

@@ -26,7 +26,7 @@ Verdicts: `would_auto_merge` · `needs_human` · `blocked` (CI failing) · `pend
 
 ## Its own GitHub identity
 
-Press **Create the factory's GitHub App** on a project's Settings page, or run `factory github-app create`, once: the factory creates its own GitHub App in your browser, keeps
+Press **Connect GitHub** on the factory's **Settings** page (or run `factory github-app create`) once: the factory creates its own GitHub App in your browser, keeps
 the key on your machine, and from then on reads, comments, pushes, opens PRs and merges as that App's
 bot for every project, on your personal account and on any organisation you install it on.
 Details: [docs/github-app.md](docs/github-app.md).
@@ -164,7 +164,12 @@ image. Every change is checked like `factory project set` and recorded in the le
 take env var names only. The repo policy is not here: it changes through a reviewed PR to
 `.factory/policy.yml`. A team factory keeps settings in `factory.yml` and the CLI.
 
-The page also shows the project's **GitHub identity**: the factory's App and whether it is installed
+The factory's own **Settings** page (in the header) shows who the factory is on GitHub, with
+**Connect GitHub**, the bot's rename link, where the App is installed and **Disconnect**; the
+credentials it reads, by name only, with whether each is set and still needed; who plans are
+approved as; the kill switch for every project; and its projects, with **Add project** (observe mode).
+
+A project's Settings page also shows the project's **GitHub identity**: the factory's App and whether it is installed
 on the repo, or the tokens in use. See [docs/github-app.md](docs/github-app.md).
 
 ### Dashboard security
@@ -416,7 +421,7 @@ dashboard shows them on each PR page ("After the merge") and on the project's Se
 - Each decision is keyed by (project, PR, head SHA, policy hash); a new push or policy re-judges.
 - Event log is SHA-256 hash-chained; `factory ledger verify` detects edits.
 
-`npm test` runs 614 tests (plus a Docker test that runs when Docker is up); `npm run typecheck` type-checks.
+`npm test` runs 618 tests (plus a Docker test that runs when Docker is up); `npm run typecheck` type-checks.
 
 ## Roadmap
 

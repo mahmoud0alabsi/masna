@@ -1,0 +1,386 @@
+'use client';
+
+// The factory's own settings: who it is on GitHub, the credentials it reads (names only),
+// who approves plans, the global kill switch and its projects.
+
+import Link from 'next/link';
+import { useState } from 'react';
+import type { FactoryView } from '@api/types.ts';
+import { postAction } from '../../lib/api';
+import { ago } from '../../lib/format';
+import { ConfirmDialog } from '../ConfirmDialog';
+import { useSession } from '../LiveProvider';
+import { State } from '../State';
+import { useApi } from '../useApi';
+import { useNow } from '../useNow';
+
+const CARD = 'flex flex-col gap-3 rounded-lg border border-line bg-panel p-4';
+const H2 = 'text-sm font-semibold';
+const BTN = 'rounded-md border border-line px-3 py-1.5 text-sm hover:bg-raise disabled:opacity-50';
+const PRIMARY = 'rounded-md border border-st-run px-3 py-1.5 text-sm text-st-run hover:bg-st-run/10 disabled:opacity-50';
+const INPUT = 'rounded-md border border-line bg-bg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-st-run/40';
+const short = (m: string) => m.replace(/:\s*\{[\s\S]*$/, '').slice(0, 200);
+
+type Pending = { title: string; body: string; label: string; danger?: boolean; run: () => Promise<void> } | null;
+
+/** Starts GitHub's create-an-App flow with the bot name the person chose. */
+export function ConnectGitHub({ csrf, onDone }: { csrf: string; onDone: () => void }) {
+  const [name, setName] = useState('');
+  const [org, setOrg] = useState('');
+  const [existing, setExisting] = useState(false);
+  const [appId, setAppId] = useState('');
+  const [keyFile, setKeyFile] = useState('');
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const q = new URLSearchParams();
+  if (name.trim()) q.set('name', name.trim());
+  if (org.trim()) q.set('org', org.trim());
+  const href = `/github-app/new${q.size ? `?${q}` : ''}`;
+  const badName = name.trim() !== '' && !/^[A-Za-z0-9][A-Za-z0-9 ._-]{1,33}$/.test(name.trim());
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm">
+        Give the factory its own bot on GitHub. It then reads, comments, pushes, opens PRs and merges as that bot on every project, never as you. You do this once; it works on your personal repos and on any organisation you install it on.
+      </p>
+      <div className="grid gap-2 sm:grid-cols-[10rem_1fr] sm:items-center">
+        <label htmlFor="bot-name" className="text-sm font-medium">
+          Bot name
+        </label>
+        <div className="flex flex-col gap-1">
+          <input id="bot-name" className={INPUT} value={name} onChange={(e) => setName(e.target.value)} placeholder="software-factory (a free name is picked if empty)" maxLength={34} />
+          <span className={`text-xs ${badName ? 'text-st-stuck' : 'text-dim'}`}>
+            {badName ? '2 to 34 letters, digits, spaces, dots, dashes or underscores.' : 'Shown on GitHub as <name>[bot]. Must be unused on GitHub; you can rename it later.'}
+          </span>
+        </div>
+        <label htmlFor="bot-org" className="text-sm font-medium">
+          Owned by
+        </label>
+        <input id="bot-org" className={INPUT} value={org} onChange={(e) => setOrg(e.target.value)} placeholder="your account (or an organisation you administer)" />
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        {badName ? (
+          <span className={`${PRIMARY} opacity-50`}>Connect GitHub</span>
+        ) : (
+          <a href={href} className={PRIMARY}>
+            Connect GitHub
+          </a>
+        )}
+        <span className="text-xs text-dim">GitHub asks you to confirm, then brings you back here to install it. The key stays on this machine.</span>
+      </div>
+
+      <details open={existing} onToggle={(e) => setExisting((e.target as HTMLDetailsElement).open)} className="text-sm">
+        <summary className="cursor-pointer text-dim">Use an App that already exists</summary>
+        <div className="mt-2 grid gap-2 sm:grid-cols-[10rem_1fr] sm:items-center">
+          <label htmlFor="app-id" className="text-sm font-medium">
+            App ID
+          </label>
+          <input id="app-id" className={INPUT} inputMode="numeric" value={appId} onChange={(e) => setAppId(e.target.value)} placeholder="123456 (on the App’s settings page)" />
+          <label htmlFor="app-key" className="text-sm font-medium">
+            Private key file
+          </label>
+          <input id="app-key" className={`${INPUT} mono`} value={keyFile} onChange={(e) => setKeyFile(e.target.value)} placeholder="~/Downloads/my-app.2026-12-17.private-key.pem" />
+        </div>
+        <p className="mt-1 text-xs text-dim">The path of the .pem file on this machine, never the key itself. The factory checks it with GitHub before saving.</p>
+        <button
+          type="button"
+          className={`${BTN} mt-2`}
+          disabled={busy || !appId.trim() || !keyFile.trim()}
+          onClick={async () => {
+            setBusy(true);
+            const r = await postAction('/api/factory/app/existing', { appId: appId.trim(), keyFile: keyFile.trim() }, csrf);
+            setBusy(false);
+            setNote({ ok: r.ok, text: r.ok ? (r.note ?? 'Connected.') : (r.error ?? 'Not connected.') });
+            if (r.ok) onDone();
+          }}
+        >
+          Connect this App
+        </button>
+        {note && (
+          <p role="status" className={`mt-1 text-sm ${note.ok ? 'text-dim' : 'text-st-stuck'}`}>
+            {note.text}
+          </p>
+        )}
+      </details>
+    </div>
+  );
+}
+
+export function FactorySettings() {
+  const { session } = useSession();
+  const now = useNow(30_000);
+  const { data, error, reload } = useApi<FactoryView>('/api/factory', { jobs: true });
+  const [pending, setPending] = useState<Pending>(null);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [newId, setNewId] = useState('');
+  const [newRepo, setNewRepo] = useState('');
+
+  if (error && !data) return <State kind="error" text={error} />;
+  if (!data) return <State kind="loading" text="Loading settings…" />;
+
+  const can = session?.can;
+  const edit = Boolean(can?.config && session);
+  const send = async (path: string, body: object, okText: string) => {
+    if (!session) return false;
+    setBusy(true);
+    const r = await postAction(path, body, session.csrf);
+    setBusy(false);
+    setNote({ ok: r.ok, text: r.ok ? (r.note ?? okText) : `${r.title ? `${r.title}: ` : ''}${r.error ?? 'The factory refused.'}` });
+    if (r.ok) reload();
+    return r.ok;
+  };
+  const app = data.github.app;
+  const needed = data.credentials.filter((c) => c.needed);
+  const unused = data.credentials.filter((c) => !c.needed);
+
+  return (
+    <div className="mx-auto flex max-w-4xl flex-col gap-5">
+      <div>
+        <h1 className="text-lg font-semibold">Factory settings</h1>
+        <p className="text-sm text-dim">
+          {data.deployment === 'individual' ? 'Individual factory' : 'Team factory'} · <span className="mono">{data.home}/factory.yml</span>
+        </p>
+      </div>
+      {note && (
+        <p role="status" className={`text-sm ${note.ok ? 'text-dim' : 'text-st-stuck'}`}>
+          {note.text}
+        </p>
+      )}
+
+      <section id="github" aria-labelledby="gh-h" className={CARD}>
+        <h2 id="gh-h" className={H2}>
+          GitHub
+        </h2>
+        {app ? (
+          <>
+            {app.error ? (
+              <p role="alert" className="text-sm text-st-stuck">
+                The factory has GitHub App {app.slug ?? app.appId}, but GitHub did not answer for it: {short(app.error)}
+              </p>
+            ) : (
+              <p className="text-sm">
+                The factory acts on GitHub as <span className="mono font-medium">{app.slug}[bot]</span>
+                {app.owner ? (
+                  <>
+                    {' '}
+                    (App “{app.name}”, owned by <span className="mono">{app.owner}</span>)
+                  </>
+                ) : null}
+                . Everything it does on GitHub shows as this bot, never as you.
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              {app.installUrl && (
+                <a href={app.installUrl} target="_blank" rel="noreferrer" className={BTN}>
+                  Install on more accounts or repos
+                </a>
+              )}
+              {app.settingsUrl && (
+                <a href={app.settingsUrl} target="_blank" rel="noreferrer" className={BTN} title="Rename the bot or change its picture on GitHub; the factory picks the new name up by itself.">
+                  Rename the bot or change its picture
+                </a>
+              )}
+              {edit && app.source === 'factory.yml' && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  className={BTN}
+                  onClick={() =>
+                    setPending({
+                      title: 'Stop using this GitHub App?',
+                      body: 'The factory goes back to each project’s tokens, so what it does shows under their account. The App and its key file stay, so you can connect it again.',
+                      label: 'Stop using it',
+                      danger: true,
+                      run: async () => void (await send('/api/factory/app/disconnect', {}, 'Disconnected.')),
+                    })
+                  }
+                >
+                  Disconnect
+                </button>
+              )}
+            </div>
+            {app.source === 'environment' && <p className="text-xs text-dim">Set by FACTORY_APP_ID and FACTORY_APP_PRIVATE_KEY in the factory’s environment, so it is changed there.</p>}
+            <ul className="divide-y divide-line rounded-md border border-line text-sm">
+              {data.github.projects.map((p) => (
+                <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                  <Link href={`/p/${encodeURIComponent(p.id)}/settings`} className="mono hover:underline">
+                    {p.id}
+                  </Link>
+                  <span className="mono text-xs text-dim">{p.repo}</span>
+                  <span className={`ml-auto text-xs ${p.installed ? 'text-st-done' : 'text-st-needs'}`}>
+                    {p.installed ? 'installed' : p.installed === false ? 'not installed' : `could not check${p.error ? `: ${short(p.error)}` : ''}`}
+                  </span>
+                  {p.installed === false && app.installUrl && (
+                    <a href={app.installUrl} target="_blank" rel="noreferrer" className="text-xs underline underline-offset-2">
+                      Install on {p.repo.split('/')[0]}
+                    </a>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : edit ? (
+          <ConnectGitHub csrf={session!.csrf} onDone={reload} />
+        ) : (
+          <>
+            <p className="text-sm">The factory uses each project’s token, so what it does shows under that token’s account.</p>
+            <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 mono text-xs">factory github-app create</pre>
+          </>
+        )}
+      </section>
+
+      <section aria-labelledby="who-h" className={CARD}>
+        <h2 id="who-h" className={H2}>
+          You
+        </h2>
+        <p className="text-sm">
+          {data.actor ? (
+            <>
+              Plans you approve here are signed as <span className="mono">{data.actor}</span>. It comes from FACTORY_USER, or your git user.email.
+            </>
+          ) : (
+            'The factory does not know who you are, so plans cannot be approved here. Set FACTORY_USER to your email, or set git user.email, and restart the factory.'
+          )}
+        </p>
+        <p className="text-xs text-dim">
+          {data.serve.pollSeconds ? `Checks GitHub every ${data.serve.pollSeconds}s` : 'Does not poll GitHub'} · webhooks {data.serve.webhooks ? 'on' : 'off'} · dashboard password {data.serve.password ? 'on' : 'off (localhost only)'}
+        </p>
+      </section>
+
+      <section aria-labelledby="cred-h" className={CARD}>
+        <h2 id="cred-h" className={H2}>
+          Credentials
+        </h2>
+        <p className="text-xs text-dim">The factory reads these from its environment. Only their names are shown here; their values never leave the factory.</p>
+        <ul className="divide-y divide-line rounded-md border border-line text-sm">
+          {needed.map((c) => (
+            <li key={c.name} className="grid gap-1 px-3 py-2 sm:grid-cols-[16rem_1fr_auto] sm:items-center">
+              <span className="mono">{c.name}</span>
+              <span className="text-dim">
+                {c.purpose}
+                {c.projects.length ? ` · ${c.projects.join(', ')}` : ''}
+              </span>
+              <span className={`text-xs ${c.set ? 'text-st-done' : 'text-st-stuck'}`}>{c.set ? 'set' : 'not set'}</span>
+            </li>
+          ))}
+          {needed.length === 0 && <li className="px-3 py-2 text-dim">Nothing is needed yet.</li>}
+        </ul>
+        {unused.length > 0 && (
+          <details className="text-sm">
+            <summary className="cursor-pointer text-xs text-dim">Not needed now ({unused.length})</summary>
+            <ul className="mt-1 flex flex-col gap-0.5">
+              {unused.map((c) => (
+                <li key={c.name}>
+                  <span className="mono">{c.name}</span> <span className="text-dim">{c.purpose}</span> <span className="text-xs text-dim">({c.set ? 'set' : 'not set'})</span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </section>
+
+      {data.kill && (
+        <section aria-labelledby="kill-h" className={CARD}>
+          <h2 id="kill-h" className={H2}>
+            Auto-merging, every project
+          </h2>
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <p className="flex-1">
+              {data.kill.on
+                ? data.kill.scope === 'env'
+                  ? 'Stopped by FACTORY_KILL_SWITCH. Every PR needs a person until it is unset.'
+                  : `Stopped${data.kill.by ? ` by ${data.kill.by}` : ''}${data.kill.at ? ` ${ago(data.kill.at, now)}` : ''}. Every PR needs a person.`
+                : 'On where a project switched tiers on. Stop it here to send every PR, in every project, to a person.'}
+            </p>
+            {data.kill.on
+              ? data.kill.scope !== 'env' &&
+                can?.killOff && (
+                  <button type="button" disabled={busy} className={BTN} onClick={() => send('/api/kill', { project: '*', on: false }, 'Auto-merging resumed.')}>
+                    Resume auto-merging
+                  </button>
+                )
+              : can?.killOn && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="rounded-md border border-st-stuck px-3 py-1.5 text-sm text-st-stuck hover:bg-st-stuck/10"
+                    onClick={() =>
+                      setPending({
+                        title: 'Stop auto-merging everywhere?',
+                        body: 'Every PR in every project then needs a person, until you resume it.',
+                        label: 'Stop auto-merging',
+                        danger: true,
+                        run: async () => void (await send('/api/kill', { project: '*', on: true }, 'Auto-merging is stopped everywhere.')),
+                      })
+                    }
+                  >
+                    Stop auto-merging everywhere
+                  </button>
+                )}
+          </div>
+        </section>
+      )}
+
+      <section aria-labelledby="proj-h" className={CARD}>
+        <h2 id="proj-h" className={H2}>
+          Projects
+        </h2>
+        <ul className="divide-y divide-line rounded-md border border-line text-sm">
+          {data.projects.map((p) => (
+            <li key={p.id} className="flex flex-wrap items-center gap-x-3 px-3 py-2">
+              <Link href={`/p/${encodeURIComponent(p.id)}/settings`} className="mono hover:underline">
+                {p.id}
+              </Link>
+              <span className="mono text-xs text-dim">{p.repo}</span>
+              <span className="ml-auto text-xs text-dim">
+                {p.mode}
+                {p.pipeline ? ' · pipeline on' : ''}
+              </span>
+            </li>
+          ))}
+          {data.projects.length === 0 && <li className="px-3 py-2 text-dim">No projects yet.</li>}
+        </ul>
+        {edit && (
+          <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (await send('/api/factory/projects', { id: newId.trim(), repo: newRepo.trim() }, 'Added.')) {
+                setNewId('');
+                setNewRepo('');
+              }
+            }}
+          >
+            <label className="flex flex-col gap-1 text-xs text-dim">
+              Name
+              <input className={`${INPUT} mono w-36`} value={newId} onChange={(e) => setNewId(e.target.value.toLowerCase())} placeholder="web" />
+            </label>
+            <label className="flex flex-1 flex-col gap-1 text-xs text-dim">
+              Repo
+              <input className={`${INPUT} mono`} value={newRepo} onChange={(e) => setNewRepo(e.target.value)} placeholder="owner/name" />
+            </label>
+            <button type="submit" disabled={busy || !newId.trim() || !newRepo.trim()} className={BTN}>
+              Add project
+            </button>
+          </form>
+        )}
+        {edit && <p className="text-xs text-dim">New projects start in observe mode: the factory judges their PRs and writes nothing to GitHub until you change it on the project’s Settings page.</p>}
+      </section>
+
+      <ConfirmDialog
+        open={pending !== null}
+        title={pending?.title ?? ''}
+        body={pending?.body ?? ''}
+        confirmLabel={pending?.label ?? 'Confirm'}
+        danger={pending?.danger}
+        onConfirm={async () => {
+          const p = pending;
+          setPending(null);
+          await p?.run();
+        }}
+        onCancel={() => setPending(null)}
+      />
+    </div>
+  );
+}

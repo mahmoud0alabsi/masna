@@ -95,6 +95,7 @@ export interface Conversion {
   pem: string;
   htmlUrl: string;
   owner: string;
+  orgOwned: boolean;
   webhookSecret: string | null;
 }
 
@@ -108,7 +109,7 @@ export async function convertCode(apiUrl: string, code: string, fetchFn: FetchFn
   if (!res.ok) throw new Error(`GitHub ${res.status} creating the App: ${(await res.text()).slice(0, 200)}`);
   const j = (await res.json()) as any;
   if (!j.id || !j.slug || typeof j.pem !== 'string') throw new Error('GitHub\'s answer had no App id, slug or key');
-  return { id: Number(j.id), slug: String(j.slug), pem: j.pem, htmlUrl: String(j.html_url ?? ''), owner: String(j.owner?.login ?? ''), webhookSecret: j.webhook_secret ?? null };
+  return { id: Number(j.id), slug: String(j.slug), pem: j.pem, htmlUrl: String(j.html_url ?? ''), owner: String(j.owner?.login ?? ''), orgOwned: j.owner?.type === 'Organization', webhookSecret: j.webhook_secret ?? null };
 }
 
 /** Writes the key (0600) and returns the github_app block for factory.yml. */
@@ -119,7 +120,7 @@ export function saveApp(home: string, c: Conversion): GitHubAppConfig {
   fs.writeFileSync(path.join(home, keyFile), c.pem, { mode: 0o600 });
   fs.chmodSync(path.join(home, keyFile), 0o600);
   if (c.webhookSecret) fs.writeFileSync(path.join(dir, `${c.slug}.webhook-secret`), c.webhookSecret, { mode: 0o600 });
-  return { appId: c.id, slug: c.slug, keyFile, ...(c.owner ? { owner: c.owner } : {}), ...(c.htmlUrl ? { htmlUrl: c.htmlUrl } : {}) };
+  return { appId: c.id, slug: c.slug, keyFile, ...(c.owner ? { owner: c.owner } : {}), ...(c.orgOwned ? { orgOwned: true } : {}), ...(c.htmlUrl ? { htmlUrl: c.htmlUrl } : {}) };
 }
 
 /**

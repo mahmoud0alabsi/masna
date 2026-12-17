@@ -7,6 +7,7 @@ export type Route =
   | { kind: 'home' }
   | { kind: 'login' }
   | { kind: 'ledger' }
+  | { kind: 'factory' }
   | { kind: 'tasks'; project?: string }
   | { kind: 'newTask'; project?: string }
   | { kind: 'project'; project: string; tab: ProjectTab }
@@ -31,6 +32,7 @@ export function parseRoute(path: string): Route {
   if (!a) return { kind: 'home' };
   if (a === 'login' && !b) return { kind: 'login' };
   if (a === 'ledger' && !b) return { kind: 'ledger' };
+  if (a === 'settings' && !b) return { kind: 'factory' };
   if (a === 'tasks') {
     if (!b) return { kind: 'tasks' };
     if (b === 'new' && !c) return { kind: 'newTask' };

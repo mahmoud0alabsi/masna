@@ -28,6 +28,7 @@ export function buildCommands(ctx: { projects: ProjectSummary[]; session: Sessio
   const out: Command[] = [
     { id: 'jump:home', group: 'Jump', label: 'Home', keywords: ['projects', 'overview'], href: '/' },
     { id: 'jump:ledger', group: 'Jump', label: 'Ledger', keywords: ['events', 'audit', 'jobs'], href: '/ledger' },
+    { id: 'jump:settings', group: 'Jump', label: 'Factory settings', keywords: ['github', 'app', 'bot', 'credentials', 'tokens', 'projects'], href: '/settings' },
     { id: 'jump:tasks', group: 'Jump', label: 'All tasks', keywords: ['board'], href: '/tasks' },
   ];
 

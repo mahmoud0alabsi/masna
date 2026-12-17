@@ -1,0 +1,202 @@
+// The factory's own settings, for its Settings page: who it is on GitHub, which credentials
+// it reads (names and whether they are set, never values), who approves plans, the global
+// kill switch, and its projects. Changes here are individual-deployment only.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { projectWorkspace, saveConfig, validateProject, type GitHubAppConfig, type ProjectConfig } from '../config.ts';
+import { AppTokens, readPem } from '../hosts/github-app.ts';
+import type { FetchFn } from '../hosts/github.ts';
+import { APP_ID_ENV, APP_KEY_ENV, appConfigured, appTokens, factoryAppEnv } from '../hosts/identity.ts';
+import type { FactoryService } from '../service.ts';
+import { appApiUrl } from './app-routes.ts';
+import type { CredentialRow, FactoryView } from './types.ts';
+
+type Env = Record<string, string | undefined>;
+
+/** Where the running App came from: factory.yml (removable here) or the shell. */
+export function appSource(service: FactoryService, env: Env = process.env): 'factory.yml' | 'environment' | null {
+  if (!appConfigured(env)) return null;
+  const a = service.cfg.githubApp;
+  if (a && env[APP_ID_ENV] === String(a.appId) && a.keyFile && env[APP_KEY_ENV] === path.resolve(service.cfg.home, a.keyFile)) return 'factory.yml';
+  return 'environment';
+}
+
+export async function factoryView(service: FactoryService, o: { actor: string | null; pollSeconds: number; webhooks: boolean; password: boolean; env?: Env; fetchFn?: FetchFn }): Promise<FactoryView> {
+  const env = o.env ?? process.env;
+  const cfg = service.cfg;
+  const source = appSource(service, env);
+  const tokens = source ? appTokens(appApiUrl(service), env, o.fetchFn) : null;
+  let app: FactoryView['github']['app'] = null;
+  if (tokens && source) {
+    app = { appId: env[APP_ID_ENV]!, slug: cfg.githubApp?.slug ?? null, name: null, owner: cfg.githubApp?.owner ?? null, settingsUrl: null, installUrl: null, source, error: null };
+    try {
+      const info = await tokens.info();
+      Object.assign(app, { slug: info.slug, name: info.name, owner: info.owner, settingsUrl: tokens.settingsUrl(info), installUrl: await tokens.installUrl() });
+      // A rename on GitHub changes the slug: keep factory.yml in step so its links stay right.
+      const a = cfg.githubApp;
+      if (source === 'factory.yml' && a && (a.slug !== info.slug || a.owner !== info.owner || Boolean(a.orgOwned) !== info.orgOwned)) {
+        cfg.githubApp = { ...a, slug: info.slug, owner: info.owner, ...(info.orgOwned ? { orgOwned: true } : { orgOwned: undefined }), htmlUrl: info.htmlUrl || a.htmlUrl };
+        if (!cfg.githubApp.orgOwned) delete cfg.githubApp.orgOwned;
+        saveConfig(cfg);
+      }
+    } catch (e) {
+      app.error = (e as Error).message.slice(0, 200);
+    }
+  }
+  const projects = await Promise.all(
+    cfg.projects.map(async (p) => {
+      const t = source ? appTokens(p.apiUrl, env, o.fetchFn) : null;
+      if (!t) return { id: p.id, repo: p.repo, installed: null, error: null };
+      try {
+        await t.token(p.repo);
+        return { id: p.id, repo: p.repo, installed: true, error: null };
+      } catch (e) {
+        const m = (e as Error).message;
+        return { id: p.id, repo: p.repo, installed: /not installed/.test(m) ? false : null, error: /not installed/.test(m) ? null : m.slice(0, 200) };
+      }
+    }),
+  );
+
+  let kill: FactoryView['kill'] = null;
+  const st = service.enforce?.state;
+  if (st) {
+    const k = await st.killed('*');
+    kill = { on: k.on && k.scope !== 'project', ...(k.scope ? { scope: k.scope } : {}), ...(k.by ? { by: k.by } : {}), ...(k.at ? { at: k.at } : {}) };
+  }
+
+  return {
+    deployment: cfg.deployment,
+    home: cfg.home,
+    actor: o.actor,
+    github: { app, projects },
+    credentials: credentialRows(cfg.projects, Boolean(source), env),
+    kill,
+    serve: { pollSeconds: o.pollSeconds, webhooks: o.webhooks, password: o.password },
+    projects: cfg.projects.map((p) => ({ id: p.id, repo: p.repo, mode: p.mode, pipeline: Boolean(p.pipeline) })),
+  };
+}
+
+/** Every credential the factory reads, by env var name; the values never leave the process. */
+export function credentialRows(projects: ProjectConfig[], app: boolean, env: Env): CredentialRow[] {
+  const rows = new Map<string, CredentialRow & { parts: { text: string; needed: boolean }[] }>();
+  const add = (name: string | undefined, purpose: string, project: string | null, needed = true) => {
+    if (!name) return;
+    const r = rows.get(name) ?? { name, purpose, set: Boolean(env[name]), projects: [], needed: false, parts: [] };
+    rows.set(name, r);
+    if (!r.parts.some((x) => x.text === purpose)) r.parts.push({ text: purpose, needed });
+    else if (needed) r.parts.find((x) => x.text === purpose)!.needed = true;
+    if (project && !r.projects.includes(project)) r.projects.push(project);
+    r.needed ||= needed;
+  };
+  const ghNote = app ? ' (not used: the factory’s GitHub App is)' : '';
+  for (const p of projects) {
+    add(p.tokenEnv, `read GitHub${ghNote}`, p.id, !app);
+    if (p.writeTokenEnv) add(p.writeTokenEnv, `comment on PRs${ghNote}`, p.id, !app && p.mode === 'advisory');
+    if (p.pushTokenEnv) add(p.pushTokenEnv, `push branches and open PRs${ghNote}`, p.id, !app && Boolean(p.pipeline));
+    if (p.enforce?.identity === 'token') add(p.enforce.tokenEnv, 'merge in enforce mode (enforce.identity: token)', p.id, p.mode === 'enforce');
+    if (p.pipeline) {
+      const runner = p.agent?.runner ?? 'claude-code';
+      add(p.agent?.credentialEnv ?? (runner === 'codex' ? 'OPENAI_API_KEY' : 'CLAUDE_CODE_OAUTH_TOKEN'), `the ${runner === 'codex' ? 'Codex' : 'Claude Code'} agent`, p.id);
+      const reviewer = p.agent?.reviewer ?? runner;
+      if (reviewer !== runner) add(reviewer === 'codex' ? 'OPENAI_API_KEY' : 'CLAUDE_CODE_OAUTH_TOKEN', `the ${reviewer === 'codex' ? 'Codex' : 'Claude Code'} reviewer`, p.id);
+    }
+    if (p.linear) add(p.linear.apiKeyEnv, 'Linear', p.id);
+  }
+  add('FACTORY_ANTHROPIC_API_KEY', 'the optional LLM risk classifier (or ANTHROPIC_API_KEY)', null, false);
+  // A name used for several things says only what it is still needed for.
+  return [...rows.values()].map(({ parts, ...r }) => ({ ...r, purpose: parts.filter((x) => x.needed || !r.needed).map((x) => x.text).join('; ') }));
+}
+
+/** Changes the factory's settings can take from the dashboard. Each returns an error in words, or null. */
+export class FactorySettings {
+  private readonly service: FactoryService;
+  private readonly env: Env;
+  private readonly fetchFn?: FetchFn;
+
+  constructor(service: FactoryService, o: { env?: Env; fetchFn?: FetchFn } = {}) {
+    this.service = service;
+    this.env = o.env ?? process.env;
+    this.fetchFn = o.fetchFn;
+  }
+
+  /**
+   * Uses an App that already exists (made by you before, or by your organisation): its id and the
+   * path of its key file on this machine. The key is checked against the App before anything is saved.
+   */
+  async useExistingApp(appIdRaw: unknown, keyFileRaw: unknown): Promise<{ error: string } | { app: GitHubAppConfig }> {
+    if (appSource(this.service, this.env) === 'environment') return { error: 'FACTORY_APP_ID and FACTORY_APP_PRIVATE_KEY are set in the environment the factory started with. Change them there.' };
+    const appId = Number(typeof appIdRaw === 'string' ? appIdRaw.trim() : appIdRaw);
+    if (!Number.isInteger(appId) || appId <= 0) return { error: 'The App ID is the number on the App’s settings page on GitHub.' };
+    if (typeof keyFileRaw !== 'string' || !keyFileRaw.trim()) return { error: 'Give the path of the App’s private key file (.pem) on this machine.' };
+    if (keyFileRaw.includes('-----BEGIN')) return { error: 'Give the path of the key file, not the key itself: the key never goes into a web form or factory.yml.' };
+    const home = this.service.cfg.home;
+    const given = keyFileRaw.trim().replace(/^~(?=\/)/, process.env.HOME ?? '~');
+    const abs = path.resolve(home, given);
+    let pem: string;
+    try {
+      if (!fs.statSync(abs).isFile()) return { error: `${abs} is not a file.` };
+      pem = readPem(abs);
+    } catch {
+      return { error: `Could not read ${abs}.` };
+    }
+    if (!/-----BEGIN (RSA )?PRIVATE KEY-----/.test(pem)) return { error: `${abs} is not a private key (.pem) file.` };
+    let info;
+    const tokens = new AppTokens({ apiUrl: appApiUrl(this.service), appId: String(appId), pem, fetch: this.fetchFn });
+    try {
+      info = await tokens.info();
+    } catch (e) {
+      return { error: `GitHub did not accept this key for App ${appId}: ${(e as Error).message.slice(0, 160)}` };
+    }
+    // Keep the key private, wherever it lives.
+    try {
+      if ((fs.statSync(abs).mode & 0o077) !== 0) fs.chmodSync(abs, 0o600);
+    } catch {
+      // not ours to change; it still works
+    }
+    const inHome = !path.relative(home, abs).startsWith('..') && !path.isAbsolute(path.relative(home, abs));
+    const app: GitHubAppConfig = { appId, slug: info.slug, keyFile: inHome ? path.relative(home, abs) : abs, ...(info.owner ? { owner: info.owner } : {}), ...(info.orgOwned ? { orgOwned: true } : {}), ...(info.htmlUrl ? { htmlUrl: info.htmlUrl } : {}) };
+    this.connect(app);
+    return { app };
+  }
+
+  /** Makes the running factory, and factory.yml, use this App. */
+  connect(app: GitHubAppConfig): void {
+    const cfg = this.service.cfg;
+    cfg.githubApp = app;
+    saveConfig(cfg);
+    delete this.env[APP_ID_ENV];
+    delete this.env[APP_KEY_ENV];
+    Object.assign(this.env, factoryAppEnv(cfg, this.env));
+  }
+
+  /** Stops using the App (the factory goes back to each project's tokens). The App and its key file stay. */
+  disconnect(): { error: string } | { ok: true } {
+    const src = appSource(this.service, this.env);
+    if (src === 'environment') return { error: 'The App comes from FACTORY_APP_ID and FACTORY_APP_PRIVATE_KEY in the factory’s environment. Unset them there and restart.' };
+    if (!this.service.cfg.githubApp) return { error: 'The factory has no GitHub App.' };
+    delete this.service.cfg.githubApp;
+    saveConfig(this.service.cfg);
+    delete this.env[APP_ID_ENV];
+    delete this.env[APP_KEY_ENV];
+    return { ok: true };
+  }
+
+  /** Adds a project in observe mode: it reads the repo's PRs and judges them, writing nothing to GitHub. */
+  addProject(idRaw: unknown, repoRaw: unknown): { error: string } | { project: ProjectConfig } {
+    const id = typeof idRaw === 'string' ? idRaw.trim() : '';
+    const repo = typeof repoRaw === 'string' ? repoRaw.trim().replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '') : '';
+    const cfg = this.service.cfg;
+    if (cfg.projects.some((p) => p.id === id)) return { error: `There is already a project called ${id}.` };
+    const p: ProjectConfig = { id, host: 'github', repo, apiUrl: 'https://api.github.com', tokenEnv: 'GITHUB_TOKEN', advisoryChannel: 'comment', policyPath: '.factory/policy.yml', mode: 'observe' };
+    try {
+      validateProject(p);
+    } catch (e) {
+      return { error: (e as Error).message.replace(/^project [^:]*: /, '') };
+    }
+    cfg.projects.push(p);
+    saveConfig(cfg);
+    projectWorkspace(cfg, id);
+    return { project: p };
+  }
+}

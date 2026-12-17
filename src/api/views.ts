@@ -43,6 +43,8 @@ export interface ApiDeps {
   service: FactoryService;
   spend: SpendStore;
   now?: () => number;
+  /** How the server runs, for the factory Settings page. */
+  serve?: { webhooks: boolean; password: boolean };
 }
 
 const MIN = 60_000;
