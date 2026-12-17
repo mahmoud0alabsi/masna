@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /* One set of tokens for both themes. Colour language: teal running, amber needs a person,
-   coral broke main / failed, green done. Every state also carries a label. */
+   coral broke main / failed, green done, violet an agent's step. Every state also carries a label. */
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -15,6 +15,7 @@
   --coral: #f2766b;
   --green: #4cc38a;
   --raise: #171d23;
+  --violet: #a78bfa;
   /* Status lights. Every light also carries a text label. */
   --st-done: #4cc38a;
   --st-working: #58a6ff;
@@ -35,6 +36,7 @@
   --coral: #c4453a;
   --green: #1f8a5b;
   --raise: #efede6;
+  --violet: #6d4fd8;
   --st-done: #1f8a5b;
   --st-working: #1f6feb;
   --st-needs: #9a5b00;
@@ -76,6 +78,7 @@
   --color-coral: var(--coral);
   --color-green: var(--green);
   --color-raise: var(--raise);
+  --color-violet: var(--violet);
   --color-st-done: var(--st-done);
   --color-st-working: var(--st-working);
   --color-st-needs: var(--st-needs);

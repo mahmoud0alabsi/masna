@@ -6,7 +6,7 @@ import type { OrchestrationView, Task } from '@api/types.ts';
 import { postAction } from '../lib/api';
 import { buildCommands, type Command } from '../lib/commands';
 import { useProjects, useSession } from './LiveProvider';
-import { PALETTE_EVENT, setTheme } from './Shell';
+import { PALETTE_EVENT, setTheme } from './shellEvents';
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from './ui/command';
 import { useApi } from './useApi';
 import { useRoute } from './useRoute';

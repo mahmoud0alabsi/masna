@@ -1,174 +1,84 @@
 'use client';
 
-import Link from 'next/link';
+// Every page: the sidebar on the left (a drawer on phones), the top bar, then the page.
+
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
-import { applyTheme, storedChoice, type ThemeChoice } from '../lib/theme';
-import { isLoginPage, type ProjectTab } from '../lib/route';
-import { postAction } from '../lib/api';
+import { readCollapsed, SIDEBAR_KEY } from '../lib/nav';
+import { isLoginPage } from '../lib/route';
 import { NotFound } from './NotFound';
-import { useProjects, useSession } from './LiveProvider';
+import { useProjects } from './LiveProvider';
 import { Palette } from './Palette';
-import { QueueIndicator } from './QueueIndicator';
-import { StatusLight } from './StatusLight';
-import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group';
-import { useNow } from './useNow';
-import { factoryLive } from '../lib/projects';
+import { Sidebar } from './Sidebar';
+import { TopBar } from './TopBar';
+import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
 import { useRoute } from './useRoute';
 
-const TABS: { tab: ProjectTab; label: string; path: string }[] = [
-  { tab: 'orchestration', label: 'Orchestration', path: '' },
-  { tab: 'pipeline', label: 'Pipeline', path: '/pipeline' },
-  { tab: 'prs', label: 'Pull requests', path: '/prs' },
-  { tab: 'tasks', label: 'Tasks', path: '/tasks' },
-  { tab: 'settings', label: 'Settings', path: '/settings' },
-  { tab: 'spend', label: 'Spend', path: '/spend' },
-];
+export { openPalette, PALETTE_EVENT, setTheme, THEME_EVENT } from './shellEvents';
 
-/** Opens the ⌘K palette. */
-export const PALETTE_EVENT = 'sf:palette';
-export const openPalette = () => window.dispatchEvent(new Event(PALETTE_EVENT));
-/** Tells the theme switch that something else (the palette) changed the theme. */
-export const THEME_EVENT = 'sf:theme';
-export const setTheme = (c: ThemeChoice) => {
-  applyTheme(c);
-  window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: c }));
-};
-
-function ThemeSwitch() {
-  const [choice, setChoice] = useState<ThemeChoice>('system');
-  useEffect(() => {
-    const c = storedChoice();
-    setChoice(c);
-    applyTheme(c); // re-attaches the OS listener for "system"
-    const sync = (e: Event) => setChoice((e as CustomEvent<ThemeChoice>).detail);
-    window.addEventListener(THEME_EVENT, sync);
-    return () => window.removeEventListener(THEME_EVENT, sync);
-  }, []);
-  const pick = (c: ThemeChoice) => {
-    setChoice(c);
-    applyTheme(c);
-  };
-  return (
-    <ToggleGroup
-      type="single"
-      value={choice}
-      onValueChange={(v) => v && pick(v as ThemeChoice)}
-      aria-label="Theme"
-      className="rounded-md border border-line p-0.5"
-    >
-      {(['dark', 'light', 'system'] as const).map((c) => (
-        <ToggleGroupItem key={c} value={c} className="h-6 rounded px-2 text-xs capitalize text-dim hover:bg-transparent hover:text-ink data-[state=on]:bg-raise data-[state=on]:text-ink">
-          {c}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
-  );
-}
-
-/** When the factory last heard from GitHub, across all projects. Breathes while checks are fresh. */
-function LiveLight() {
-  const projects = useProjects();
-  const now = useNow(15_000);
-  const live = projects ? factoryLive(projects, now) : null;
-  if (!live) return null;
-  return <StatusLight tone={live.tone} pulse={live.pulse} label={live.label} className={`mono text-xs ${live.tone === 'stuck' ? 'text-st-stuck' : 'text-dim'}`} />;
-}
-
-function SignOut() {
-  const { session } = useSession();
-  if (!session?.passwordSet || !session.authed) return null;
-  const out = async () => {
-    await postAction('/api/logout', {}, session.csrf);
-    location.href = '/login';
-  };
-  return (
-    <button type="button" onClick={out} className="whitespace-nowrap text-sm text-dim hover:text-ink">
-      Sign out
-    </button>
-  );
-}
+const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
 
 export function Shell({ children }: { children: ReactNode }) {
   const route = useRoute();
   const pathname = usePathname();
   const projects = useProjects();
   const project = route && 'project' in route && route.project ? route.project : null;
-  const tab: ProjectTab | null =
-    route?.kind === 'project' ? route.tab : route?.kind === 'pr' ? 'prs' : route?.kind === 'task' || (route?.kind === 'newTask' && project) || (route?.kind === 'tasks' && project) ? 'tasks' : null;
+  const [collapsed, setCollapsed] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+
+  useEffect(() => {
+    try {
+      setCollapsed(readCollapsed(localStorage.getItem(SIDEBAR_KEY)));
+    } catch {
+      /* storage blocked: stay open */
+    }
+  }, []);
+  const toggle = () =>
+    setCollapsed((c) => {
+      try {
+        localStorage.setItem(SIDEBAR_KEY, c ? 'open' : 'collapsed');
+      } catch {
+        /* storage blocked: this page only */
+      }
+      return !c;
+    });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === '[' && !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e.target)) toggle();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  useEffect(() => setDrawer(false), [pathname]);
 
   if (isLoginPage(route, pathname)) return <main className="mx-auto max-w-md px-4 py-16">{children}</main>;
 
+  const unknown = project && projects && !projects.some((p) => p.id === project);
+  const shownProject = unknown ? null : project;
+
   return (
-    <div className="flex min-h-screen flex-col">
-      <header className="sticky top-0 z-30 border-b border-line bg-bg/95 backdrop-blur">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
-          <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
-            <svg width="22" height="22" viewBox="100 100 312 324" aria-hidden className="text-teal">
-              <g fill="none" stroke="currentColor" strokeWidth="26" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="120" y="120" width="104" height="104" rx="24" fill="currentColor" />
-                <rect x="288" y="120" width="104" height="104" rx="24" />
-                <rect x="204" y="300" width="104" height="104" rx="24" />
-                <path d="M172 224v44h84v32M340 224v44h-84" />
-              </g>
-            </svg>
-            Software Factory
-          </Link>
-          {project && (
-            <>
-              <span className="text-dim" aria-hidden>
-                /
-              </span>
-              <Link href={`/p/${encodeURIComponent(project)}`} className="mono text-sm">
-                {project}
-              </Link>
-            </>
-          )}
-          <div className="ml-auto flex flex-wrap items-center gap-3">
-            <LiveLight />
-            <QueueIndicator active={route?.kind === 'queue'} />
-            <Link href="/ledger" className={`text-sm ${route?.kind === 'ledger' ? 'text-ink' : 'text-dim hover:text-ink'}`}>
-              Ledger
-            </Link>
-            <Link href="/settings" className={`text-sm ${route?.kind === 'factory' ? 'text-ink' : 'text-dim hover:text-ink'}`}>
-              Settings
-            </Link>
-            <button
-              type="button"
-              onClick={openPalette}
-              className="flex items-center gap-2 whitespace-nowrap rounded-md border border-line px-2.5 py-1 text-sm text-dim hover:text-ink"
-            >
-              Jump or act
-              <kbd className="mono text-xs">⌘K</kbd>
-            </button>
-            <ThemeSwitch />
-            <SignOut />
-          </div>
-        </div>
-        {project && (
-          <nav aria-label="Project" className="flex gap-1 overflow-x-auto px-3">
-            {TABS.map((t) => (
-              <Link
-                key={t.tab}
-                href={`/p/${encodeURIComponent(project)}${t.path}`}
-                aria-current={tab === t.tab ? 'page' : undefined}
-                className={`whitespace-nowrap border-b-2 px-2.5 py-2 text-sm ${tab === t.tab ? 'border-teal text-ink' : 'border-transparent text-dim hover:text-ink'}`}
-              >
-                {t.label}
-              </Link>
-            ))}
-          </nav>
-        )}
-      </header>
-      <main className="flex-1 px-4 py-5">
-        {route?.kind === 'notFound' ? (
-          <NotFound />
-        ) : project && projects && !projects.some((p) => p.id === project) ? (
-          <NotFound what={`No project called ${project}.`} />
-        ) : (
-          children
-        )}
-      </main>
+    <div className="flex min-h-screen">
+      <aside
+        aria-label="Sidebar"
+        className={`sticky top-0 hidden h-screen shrink-0 border-r border-line bg-panel transition-[width] duration-150 md:block ${collapsed ? 'w-16' : 'w-60'}`}
+      >
+        <Sidebar route={route} project={shownProject} projects={projects} collapsed={collapsed} onToggle={toggle} />
+      </aside>
+      <Dialog open={drawer} onOpenChange={setDrawer}>
+        <DialogContent
+          showCloseButton={false}
+          className="top-0 left-0 h-full max-w-64 translate-x-0 translate-y-0 gap-0 rounded-none border-0 border-r p-0 sm:max-w-64 data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100"
+        >
+          <DialogTitle className="sr-only">Menu</DialogTitle>
+          <Sidebar route={route} project={shownProject} projects={projects} collapsed={false} onNavigate={() => setDrawer(false)} />
+        </DialogContent>
+      </Dialog>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopBar route={route} project={shownProject} projects={projects} onMenu={() => setDrawer(true)} />
+        <main className="flex-1 px-4 py-6 md:px-8">
+          {route?.kind === 'notFound' ? <NotFound /> : unknown ? <NotFound what={`No project called ${project}.`} /> : children}
+        </main>
+      </div>
       <Palette />
     </div>
   );
