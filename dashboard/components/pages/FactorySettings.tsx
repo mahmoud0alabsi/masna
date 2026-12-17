@@ -274,6 +274,12 @@ export function FactorySettings() {
                 {c.projects.length ? ` · ${c.projects.join(', ')}` : ''}
               </span>
               <span className={`text-xs ${c.set ? 'text-st-done' : 'text-st-stuck'}`}>{c.set ? 'set' : 'not set'}</span>
+              {c.howTo && (
+                <details className="text-xs text-dim sm:col-span-3" open={!c.set}>
+                  <summary className="cursor-pointer">How to make it with only the access the factory needs</summary>
+                  <p className="mt-1">{c.howTo}</p>
+                </details>
+              )}
             </li>
           ))}
           {needed.length === 0 && <li className="px-3 py-2 text-dim">Nothing is needed yet.</li>}

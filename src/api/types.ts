@@ -308,6 +308,8 @@ export interface CredentialRow {
   projects: string[];
   /** False when the factory does not need it now (e.g. a GitHub token while the App is used). */
   needed: boolean;
+  /** How to make it with only the access the factory needs, when the factory knows. */
+  howTo?: string;
 }
 
 export interface FactoryView {
