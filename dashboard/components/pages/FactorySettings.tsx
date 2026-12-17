@@ -345,7 +345,7 @@ export function FactorySettings() {
         </section>
       )}
 
-      <section aria-labelledby="proj-h" className={CARD}>
+      <section id="projects" aria-labelledby="proj-h" className={CARD}>
         <h2 id="proj-h" className={H2}>
           Projects
         </h2>
