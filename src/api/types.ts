@@ -372,3 +372,42 @@ export interface QueueView {
   last24h: { kind: string; done: number; failed: number }[];
   counts: { running: number; waiting: number; failed: number };
 }
+
+export type PipelineStageId = 'request' | 'plan' | 'approve' | 'build' | 'review' | 'pr' | 'gate' | 'merge' | 'watch';
+
+/** A task or PR sitting at a stage now. */
+export interface PipelineItem {
+  kind: 'task' | 'pr';
+  ref: number;
+  title: string;
+  since: string | null;
+  /** Why it is stuck, when it is. */
+  stuck: string | null;
+  note?: string;
+}
+
+export interface PipelineStage {
+  id: PipelineStageId;
+  title: string;
+  /** 'task': only work the factory builds; 'both': every PR, the factory's and ones opened by hand. */
+  path: 'task' | 'both';
+  actor: 'you' | 'agent' | 'factory';
+  does: string;
+  on: boolean;
+  off: string | null;
+  /** This project's settings for the stage. edit: a dashboard link, 'policy' (.factory/policy.yml, by PR), or null. */
+  config: { label: string; value: string; edit: string | null }[];
+  now: PipelineItem[];
+  /** The last `days`: how many went through, how many succeeded, typical time, cost. */
+  stats: { runs: number; ok: number; stuck: number; medianMs: number | null; costUsd: number | null; label: string };
+  breakdown: { label: string; n: number }[];
+  recent: { kind: 'task' | 'pr'; ref: number; title: string; at: string; ok: boolean | null; note: string }[];
+}
+
+export interface PipelineView {
+  project: string;
+  repo: string;
+  days: number;
+  policyError: string | null;
+  stages: PipelineStage[];
+}

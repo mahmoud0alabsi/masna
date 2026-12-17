@@ -146,6 +146,12 @@ dashboard ──────┘   (dedup, retry with   └─> outcome sync (mer
   factory Settings page (it suggests counts for your machine and Docker's limits) or in `factory.yml`:
   `workers: { jobs: 4, agents: 1, container_cpus: 2, container_memory_gb: 4 }`.
 - **One job per PR or task at a time.** A job waits while another job for the same PR or task runs.
+- **The Pipeline tab** of each project draws its pipeline as a map: the task path (request, plan,
+  approve, build, review, pull request) and the path every PR takes (gate, merge, watch after merge).
+  Each stage shows who acts (you, an agent, or the factory), the project's settings for it with an
+  Edit link to the field (or a note that it lives in `.factory/policy.yml`), what sits there now
+  (stuck tasks where they will resume), and the last 30 days: how many, success rate, typical time,
+  cost. Stages a project does not use show as off, with why.
 - **The Queue page** (`/queue`) shows each slot, the agents running, what waits and why, what gave up
   (grouped by cause, with Retry), and the last 24 hours. The header shows running and waiting counts.
 

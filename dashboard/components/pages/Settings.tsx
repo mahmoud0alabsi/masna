@@ -12,6 +12,7 @@ import { ProjectConfig } from '../ProjectConfig';
 import { useSession } from '../LiveProvider';
 import { State } from '../State';
 import { useApi } from '../useApi';
+import { useHashTarget } from '../useHashTarget';
 import { useNow } from '../useNow';
 import { useRoute } from '../useRoute';
 
@@ -36,6 +37,7 @@ export function Settings() {
   const { session } = useSession();
   const now = useNow(30_000);
   const { data, error, reload } = useApi<SettingsView>(project ? `/api/projects/${enc}/settings` : null, { project: project ?? undefined, jobs: true });
+  useHashTarget(Boolean(data));
   const [pending, setPending] = useState<Pending>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);

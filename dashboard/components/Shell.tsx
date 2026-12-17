@@ -18,6 +18,7 @@ import { useRoute } from './useRoute';
 
 const TABS: { tab: ProjectTab; label: string; path: string }[] = [
   { tab: 'orchestration', label: 'Orchestration', path: '' },
+  { tab: 'pipeline', label: 'Pipeline', path: '/pipeline' },
   { tab: 'prs', label: 'Pull requests', path: '/prs' },
   { tab: 'tasks', label: 'Tasks', path: '/tasks' },
   { tab: 'settings', label: 'Settings', path: '/settings' },

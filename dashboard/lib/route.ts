@@ -1,7 +1,7 @@
 // Every page of the app, parsed from the browser path. Pages read their ids from
 // here, never from Next's params: dynamic routes are exported once with a `_` placeholder.
 
-export type ProjectTab = 'orchestration' | 'prs' | 'tasks' | 'settings' | 'spend';
+export type ProjectTab = 'orchestration' | 'pipeline' | 'prs' | 'tasks' | 'settings' | 'spend';
 
 export type Route =
   | { kind: 'home' }
@@ -16,7 +16,7 @@ export type Route =
   | { kind: 'task'; project: string; task: number }
   | { kind: 'notFound' };
 
-const TABS: ProjectTab[] = ['prs', 'tasks', 'settings', 'spend'];
+const TABS: ProjectTab[] = ['pipeline', 'prs', 'tasks', 'settings', 'spend'];
 const NOT_FOUND: Route = { kind: 'notFound' };
 
 const id = (s: string): number | null => (/^[1-9]\d{0,9}$/.test(s) ? Number(s) : null);

@@ -12,6 +12,7 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { useSession } from '../LiveProvider';
 import { State } from '../State';
 import { useApi } from '../useApi';
+import { useHashTarget } from '../useHashTarget';
 import { WorkersSettings } from '../WorkersSettings';
 import { useNow } from '../useNow';
 
@@ -111,6 +112,7 @@ export function FactorySettings() {
   const { session } = useSession();
   const now = useNow(30_000);
   const { data, error, reload } = useApi<FactoryView>('/api/factory', { jobs: true });
+  useHashTarget(Boolean(data));
   const [pending, setPending] = useState<Pending>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);

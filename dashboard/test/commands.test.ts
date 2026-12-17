@@ -42,7 +42,7 @@ describe('palette commands', () => {
 
   it('jump commands cover every project tab and canvas PR with its number as keyword', () => {
     const cs = buildCommands({ projects: [project()], session: session(), current, tasks });
-    for (const tab of ['Orchestration', 'Pull requests', 'Tasks', 'Settings', 'Spend']) assert.ok(labels(cs).includes(`web · ${tab}`), tab);
+    for (const tab of ['Orchestration', 'Pipeline', 'Pull requests', 'Tasks', 'Settings', 'Spend']) assert.ok(labels(cs).includes(`web · ${tab}`), tab);
     const pr = cs.find((c) => c.label === 'web #41 · Upgrade payment SDK');
     assert.equal(pr?.href, '/p/web/prs/41');
     assert.ok(pr?.keywords?.includes('41'));

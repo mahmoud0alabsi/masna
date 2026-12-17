@@ -8,6 +8,7 @@ import { header, readBody, sameOrigin } from './http.ts';
 import type { ActionResult, SessionView } from './types.ts';
 import { factoryView } from './factory-settings.ts';
 import { cachedMachine, queueView } from './queue.ts';
+import { pipelineView } from './pipeline.ts';
 import { realExec } from '../agents/runner.ts';
 import { ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, spendView, taskDetail, taskRows, type ApiDeps } from './views.ts';
 
@@ -119,7 +120,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
   }
   let m = /^\/api\/tasks\/(\d+)$/.exec(path);
   if (m) return send(await taskDetail(deps, Number(m[1]), c.session.actor)), true;
-  m = /^\/api\/projects\/([^/]+)\/(orchestration|prs|tasks|settings|spend)$/.exec(path);
+  m = /^\/api\/projects\/([^/]+)\/(orchestration|prs|tasks|settings|spend|pipeline)$/.exec(path);
   if (m) {
     const [, id, what] = m;
     if (!deps.service.project(id)) return notFound(), true;
@@ -127,6 +128,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     else if (what === 'prs') send(await prList(deps, id, url.searchParams.get('filter') ?? 'needs_you'));
     else if (what === 'tasks') send(await taskRows(deps, id));
     else if (what === 'settings') send(await settingsView(deps, id));
+    else if (what === 'pipeline') send(await pipelineView(deps, id));
     else send(await spendView(deps, id));
     return true;
   }
