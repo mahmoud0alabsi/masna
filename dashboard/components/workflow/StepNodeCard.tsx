@@ -43,7 +43,7 @@ export function StepNodeCard({ node, selected, onSelect, note }: { node: StepNod
   const body = (
     <>
       <span className="flex items-center gap-1.5 text-xs font-medium">
-        <span aria-hidden className={`grid size-4 place-items-center rounded text-[10px] font-bold text-white ${node.id === 'byhand' ? 'bg-st-idle' : t.dot}`}>
+        <span aria-hidden className={`grid size-4 place-items-center rounded text-[10px] font-bold text-on-accent ${node.id === 'byhand' ? 'bg-st-idle' : t.dot}`}>
           {node.id === 'byhand' ? 'S' : t.letter}
         </span>
         <span className={t.chip}>{node.id === 'byhand' ? 'Source' : t.label}</span>

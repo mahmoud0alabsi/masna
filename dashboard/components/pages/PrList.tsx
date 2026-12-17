@@ -280,7 +280,7 @@ export function PrList() {
           <button type="button" onClick={() => setPicked(new Set())} className="rounded-md px-2.5 py-1.5 text-bg/80 hover:text-bg">
             Clear
           </button>
-          <button type="button" onClick={() => setConfirm(chosen.map(itemOf))} className="rounded-md bg-amber px-3 py-1.5 font-semibold text-white hover:opacity-90">
+          <button type="button" onClick={() => setConfirm(chosen.map(itemOf))} className="rounded-md bg-amber px-3 py-1.5 font-semibold text-on-accent hover:opacity-90">
             Approve and merge {chosen.length}
           </button>
         </div>

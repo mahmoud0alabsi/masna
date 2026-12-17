@@ -83,7 +83,7 @@ export function ApproveMergeDialog({ project, items, open, onOpenChange, onDone 
               <button type="button" disabled={busy} onClick={() => close(false)} className="rounded-md border border-line bg-panel px-3 py-1.5 text-sm font-medium hover:bg-raise disabled:opacity-50">
                 Cancel
               </button>
-              <button type="button" disabled={busy} onClick={run} className="rounded-md bg-amber px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-60">
+              <button type="button" disabled={busy} onClick={run} className="rounded-md bg-amber px-3 py-1.5 text-sm font-semibold text-on-accent hover:opacity-90 disabled:opacity-60">
                 {busy ? 'Approving…' : n === 1 ? 'Approve and merge' : `Approve and merge ${n}`}
               </button>
             </>

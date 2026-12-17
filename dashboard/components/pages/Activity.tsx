@@ -25,10 +25,10 @@ const WHOS: { key: WhoFilter; label: string }[] = [
 
 // The same letters and colours as the workflow cards: You, Agent, Factory, Source.
 export const BADGE: Record<Who, { letter: string; cls: string; label: string }> = {
-  you: { letter: 'Y', cls: 'bg-amber text-white', label: 'You' },
-  agent: { letter: 'A', cls: 'bg-violet text-white', label: 'An agent' },
-  factory: { letter: 'F', cls: 'bg-st-working text-white', label: 'The factory' },
-  source: { letter: 'S', cls: 'bg-st-idle text-white', label: 'GitHub or Linear' },
+  you: { letter: 'Y', cls: 'bg-amber text-on-accent', label: 'You' },
+  agent: { letter: 'A', cls: 'bg-violet text-on-accent', label: 'An agent' },
+  factory: { letter: 'F', cls: 'bg-st-working text-on-accent', label: 'The factory' },
+  source: { letter: 'S', cls: 'bg-st-idle text-on-accent', label: 'GitHub or Linear' },
 };
 
 const PILL = 'h-8 rounded-full border px-3.5 text-sm';
@@ -61,7 +61,7 @@ function Row({ item }: { item: ActivityItem }) {
       <span
         aria-label={item.good ? `${b.label}, done` : b.label}
         title={b.label}
-        className={`grid size-6 place-items-center rounded-md text-xs font-bold ${item.good ? 'bg-st-done text-white' : b.cls}`}
+        className={`grid size-6 place-items-center rounded-md text-xs font-bold ${item.good ? 'bg-st-done text-on-accent' : b.cls}`}
       >
         {item.good ? <Check className="size-3.5" strokeWidth={3} /> : b.letter}
       </span>

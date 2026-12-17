@@ -17,31 +17,32 @@
   src: url("/fonts/JetBrainsMono-latin.woff2") format("woff2");
 }
 
-/* One set of tokens for both themes. Colour language: teal running, amber needs a person,
-   coral broke main / failed, green done, violet an agent's step. Every state also carries a label. */
 /* One set of tokens for both themes, from the Direction B mockups: a cool grey canvas with white
    panels. Who does a step has one colour everywhere: amber you, violet an agent, blue the factory.
    Green done, red broke or failed. Every state also carries a label. */
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0e1116;
-  --panel: #13171d;
-  --line: #2a313b;
-  --ink: #e8ecf1;
-  --dim: #9aa4b1;
-  --teal: #e8ecf1;
-  --amber: #f0a03a;
-  --coral: #f2666b;
-  --green: #2fbf86;
-  --raise: #1c222a;
-  --violet: #9d85ff;
-  --grid: #1f252d;
-  --st-done: #2fbf86;
-  --st-working: #4d9bf0;
-  --st-needs: #f0a03a;
-  --st-stuck: #f2666b;
-  --st-idle: #6b7582;
+  /* Three clear steps from canvas to panel to raised, so cards read as cards. */
+  --bg: #0b0e13;
+  --panel: #151a21;
+  --line: #2c3440;
+  --ink: #eef1f5;
+  --dim: #a3adba;
+  --teal: #eef1f5;
+  --amber: #f5a742;
+  --coral: #f47176;
+  --green: #3ccb91;
+  --raise: #1f252e;
+  --violet: #a68fff;
+  --grid: #20262f;
+  --st-done: #3ccb91;
+  --st-working: #5ea6f5;
+  --st-needs: #f5a742;
+  --st-stuck: #f47176;
+  --st-idle: #808b98;
+  /* Text on a solid status colour: dark here, because the dark theme's colours are bright. */
+  --on-accent: #0b0e13;
 }
 
 :root[data-theme="light"] {
@@ -63,6 +64,7 @@
   --st-needs: #b25c00;
   --st-stuck: #d93a40;
   --st-idle: #8b939e;
+  --on-accent: #ffffff;
 }
 
 /* shadcn/ui reads these names; they all point at the control-room tokens above. */
@@ -98,6 +100,7 @@
   --color-amber: var(--amber);
   --color-coral: var(--coral);
   --color-green: var(--green);
+  --color-on-accent: var(--on-accent);
   --color-raise: var(--raise);
   --color-violet: var(--violet);
   --color-grid: var(--grid);

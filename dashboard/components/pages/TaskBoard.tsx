@@ -32,7 +32,7 @@ const FILTERS: { key: Exclude<TaskFilter, 'default'>; label: string }[] = [
 const INNER = 'relative z-10 hover:text-ink hover:underline underline-offset-2';
 
 const NOW: Record<Tone, string> = { done: 'text-st-done', working: 'text-st-working', needs: 'text-st-needs', stuck: 'text-st-stuck', idle: 'text-dim' };
-const STEP_BTN = { needs: 'bg-amber text-white hover:opacity-90', stuck: 'border border-st-stuck/50 text-st-stuck hover:bg-st-stuck/10', plain: 'border border-line bg-panel text-ink hover:bg-raise', link: 'text-dim hover:text-ink hover:underline underline-offset-2' };
+const STEP_BTN = { needs: 'bg-amber text-on-accent hover:opacity-90', stuck: 'border border-st-stuck/50 text-st-stuck hover:bg-st-stuck/10', plain: 'border border-line bg-panel text-ink hover:bg-raise', link: 'text-dim hover:text-ink hover:underline underline-offset-2' };
 const COLS = 'md:grid-cols-[3rem_minmax(0,1fr)_auto_11rem_7rem_4rem]';
 
 function Row({ t, showProject, now }: { t: TaskRow; showProject: boolean; now: number }) {
