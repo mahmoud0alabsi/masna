@@ -388,15 +388,55 @@ export class Ledger {
     }, QUEUE_LOCK);
   }
 
-  async claimNext(): Promise<Job | null> {
+  /**
+   * Claims the oldest due job of a lane ('agents': task jobs, which may run an agent for minutes;
+   * 'jobs': everything else; omitted: any). A job whose PR or task already has a job running waits,
+   * so two workers never act on the same PR or task at once.
+   */
+  async claimNext(lane?: 'jobs' | 'agents'): Promise<Job | null> {
+    const laneSql = lane === 'agents' ? " AND j.kind = 'task'" : lane === 'jobs' ? " AND j.kind <> 'task'" : '';
     return this.db.transaction(async (tx) => {
       const r = (
-        await tx.query("SELECT * FROM jobs WHERE status = 'queued' AND run_after <= $1 ORDER BY run_after, id LIMIT 1", [now()])
+        await tx.query(
+          `SELECT j.* FROM jobs j WHERE j.status = 'queued' AND j.run_after <= $1${laneSql}
+             AND NOT EXISTS (SELECT 1 FROM jobs b WHERE b.status = 'running' AND b.project = j.project AND b.pr = j.pr
+                             AND (CASE WHEN b.kind = 'task' THEN 1 ELSE 0 END) = (CASE WHEN j.kind = 'task' THEN 1 ELSE 0 END))
+           ORDER BY j.run_after, j.id LIMIT 1`,
+          [now()],
+        )
       )[0];
       if (!r) return null;
       await tx.query("UPDATE jobs SET status = 'running', attempts = attempts + 1, updated_at = $1 WHERE id = $2", [now(), r.id]);
       return this.toJob({ ...r, status: 'running', attempts: Number(r.attempts) + 1 });
     }, QUEUE_LOCK);
+  }
+
+  /** Jobs that are waiting or gave up, oldest due first, for the Queue page. */
+  async jobsIn(status: 'queued' | 'failed' | 'running', limit = 200): Promise<(Job & { lastError: string | null; runAfter: string; createdAt: string; updatedAt: string })[]> {
+    const rows = await this.db.query(`SELECT * FROM jobs WHERE status = $1 ORDER BY ${status === 'failed' ? 'updated_at DESC' : 'run_after, id'} LIMIT $2`, [status, limit]);
+    return rows.map((r: any) => ({ ...this.toJob(r), lastError: r.last_error ?? null, runAfter: r.run_after, createdAt: r.created_at, updatedAt: r.updated_at }));
+  }
+
+  /** Jobs finished or given up since a time, by kind, with how long they waited to start (ms, average). */
+  async jobStats(since: string): Promise<{ kind: string; done: number; failed: number }[]> {
+    const rows = await this.db.query<{ kind: string; status: string; n: number }>(
+      "SELECT kind, status, COUNT(*) AS n FROM jobs WHERE updated_at >= $1 AND status IN ('done', 'failed') GROUP BY kind, status",
+      [since],
+    );
+    const by = new Map<string, { kind: string; done: number; failed: number }>();
+    for (const r of rows) {
+      const k = by.get(r.kind) ?? { kind: r.kind, done: 0, failed: 0 };
+      if (r.status === 'done') k.done = Number(r.n);
+      else k.failed = Number(r.n);
+      by.set(r.kind, k);
+    }
+    return [...by.values()].sort((a, b) => b.done + b.failed - (a.done + a.failed));
+  }
+
+  /** Agent runs that have not ended (a container is building or reviewing a task). */
+  async openAgentRuns(): Promise<{ id: number; taskId: number; role: string; runner: string; startedAt: string }[]> {
+    const rows = await this.db.query('SELECT id, task_id, role, runner, started_at FROM agent_runs WHERE ended_at IS NULL ORDER BY started_at');
+    return rows.map((r: any) => ({ id: Number(r.id), taskId: Number(r.task_id), role: r.role, runner: r.runner, startedAt: r.started_at }));
   }
 
   async completeJob(id: number): Promise<void> {

@@ -73,17 +73,38 @@ for (const [name, makeDb] of BACKENDS) {
       // While running, a new event for the same PR can queue again (the PR may have changed).
       assert.ok(await ledger.enqueue('web', 1, 'gate', 'webhook: synchronize'));
 
+      // PR 1 already has a job running, so its other jobs wait; PR 2 is not due.
+      assert.equal(await ledger.claimNext(), null);
+
+      await ledger.failJob(j1!, 'GitHub 502', 2); // attempt 1 of 2 → requeued with delay
       const j2 = await ledger.claimNext();
       assert.equal(j2?.kind, 'outcome');
       await ledger.completeJob(j2!.id);
-
-      await ledger.failJob(j1!, 'GitHub 502', 2); // attempt 1 of 2 → requeued with delay
       const counts = await ledger.jobCounts();
       assert.equal(counts.done, 1);
       assert.equal(counts.queued, 3);
       await ledger.failJob({ ...j1!, attempts: 2 }, 'GitHub 502', 2); // out of attempts
       assert.equal((await ledger.jobCounts()).failed, 1);
       assert.equal((await ledger.recentJobs()).find((j) => j.id === a)?.lastError, 'GitHub 502');
+      await ledger.close();
+    });
+
+    it('claims by lane: task jobs only in the agents lane, never two at once for the same task or PR', async () => {
+      const ledger = await open();
+      await ledger.enqueue('web', 7, 'task', 'new task');
+      await ledger.enqueue('web', 7, 'gate', 'PR 7'); // PR 7 and task 7 are different things
+      await ledger.enqueue('web', 8, 'gate', 'PR 8');
+      const agent = await ledger.claimNext('agents');
+      assert.equal(agent?.kind, 'task');
+      assert.equal(await ledger.claimNext('agents'), null);
+      const a = await ledger.claimNext('jobs');
+      const b = await ledger.claimNext('jobs');
+      assert.deepEqual([a?.prNumber, b?.prNumber].sort(), [7, 8]);
+      await ledger.enqueue('web', 7, 'task', 'changed again');
+      assert.equal(await ledger.claimNext('agents'), null, 'task 7 is still running');
+      await ledger.completeJob(agent!.id);
+      assert.equal((await ledger.claimNext('agents'))?.prNumber, 7);
+      assert.equal((await ledger.jobsIn('running')).length, 3);
       await ledger.close();
     });
 

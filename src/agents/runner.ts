@@ -67,6 +67,9 @@ export interface SandboxRun {
   mounts?: { host: string; container: string; readOnly: boolean }[];
 }
 
+/** What each agent container may use; the factory's workers settings set it (live). */
+export const containerLimits = { cpus: 2, memoryGb: 4 };
+
 export class Sandbox {
   private exec: Exec;
   readonly image: string;
@@ -91,7 +94,7 @@ export class Sandbox {
     const args = [
       'run', '--rm', '-i', '--name', name,
       '--network', o.network ? 'bridge' : 'none',
-      '--memory', '4g', '--cpus', '2', '--pids-limit', '1024',
+      '--memory', `${Math.round(containerLimits.memoryGb * 1024)}m`, '--cpus', String(containerLimits.cpus), '--pids-limit', '1024',
       '--user', uid, '-e', 'HOME=/tmp/home',
       '-v', `${o.workdir}:/work`, '-w', '/work',
     ];

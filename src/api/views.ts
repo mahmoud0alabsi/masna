@@ -12,6 +12,7 @@ import type { LedgerEvent, Outcome, StoredDecision } from '../ledger.ts';
 import { buildReport, type TierStats } from '../outcomes.ts';
 import { ProofStore } from '../proof/store.ts';
 import { RevertStore, type MergeWatch, type WatchStatus } from '../revert/store.ts';
+import type { MachineInfo } from '../machine.ts';
 import type { FactoryService } from '../service.ts';
 import { TaskStore } from '../tasks/store.ts';
 import { buildHistory } from './history.ts';
@@ -45,6 +46,8 @@ export interface ApiDeps {
   now?: () => number;
   /** How the server runs, for the factory Settings page. */
   serve?: { webhooks: boolean; password: boolean };
+  /** What this machine can give the factory (Docker's limits); tests pass a fixed one. */
+  machine?: () => Promise<MachineInfo>;
 }
 
 const MIN = 60_000;
