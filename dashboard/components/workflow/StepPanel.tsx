@@ -6,18 +6,20 @@
 import Link from 'next/link';
 import type { PipelineStage } from '@api/types.ts';
 import { ago, durationText, usd } from '../../lib/format';
+import { prUrl } from '../../lib/words';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { TONE } from './StepNodeCard';
 
 const LINK = 'underline decoration-line underline-offset-2 hover:decoration-ink';
 const H3 = 'text-sm font-semibold';
+const BTN = 'inline-flex h-7 items-center rounded-md border border-line bg-panel px-2.5 text-xs font-medium hover:bg-raise';
 
 function href(project: string, kind: 'task' | 'pr', ref: number) {
   return `/p/${encodeURIComponent(project)}/${kind === 'task' ? 'tasks' : 'prs'}/${ref}`;
 }
 const ref = (kind: 'task' | 'pr', n: number) => (kind === 'task' ? `Task #${n}` : `#${n}`);
 
-export function StepPanel({ s, project, days, now, mine }: { s: PipelineStage; project: string; days: number; now: number; mine: boolean }) {
+export function StepPanel({ s, project, repo, days, now, mine }: { s: PipelineStage; project: string; repo: string; days: number; now: number; mine: boolean }) {
   const t = TONE[s.on ? s.actor : 'off'];
   const rate = s.stats.runs && s.stats.ok !== s.stats.runs ? Math.round((s.stats.ok / s.stats.runs) * 100) : null;
   return (
@@ -48,13 +50,30 @@ export function StepPanel({ s, project, days, now, mine }: { s: PipelineStage; p
           ) : (
             <ul className="flex flex-col divide-y divide-line rounded-md border border-line">
               {s.now.map((i) => (
-                <li key={`${i.kind}-${i.ref}`} className="flex flex-col gap-0.5 px-3 py-2">
-                  <Link href={href(project, i.kind, i.ref)} className={`break-words text-sm ${LINK}`}>
-                    <span className="text-dim">{ref(i.kind, i.ref)}</span> {i.title}
-                  </Link>
-                  <span className={`text-xs ${i.stuck ? 'text-st-stuck' : 'text-dim'}`}>
-                    {i.stuck ? `Stuck: ${i.stuck}` : [i.note, i.since ? ago(i.since, now) : ''].filter(Boolean).join(', ')}
-                  </span>
+                <li key={`${i.kind}-${i.ref}`} className="flex items-center gap-3 px-3 py-2.5">
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <Link href={href(project, i.kind, i.ref)} className="break-words text-sm font-medium hover:underline">
+                      {i.title}
+                    </Link>
+                    <span className={`text-xs ${i.stuck ? 'text-st-stuck' : 'text-dim'}`}>
+                      {ref(i.kind, i.ref)} · {i.stuck ? `stuck: ${i.stuck}` : [i.note, i.since ? ago(i.since, now) : ''].filter(Boolean).join(', ')}
+                    </span>
+                  </div>
+                  {s.id === 'merge' && i.kind === 'pr' && prUrl(repo, i.ref) && (
+                    <span className="flex shrink-0 gap-1.5">
+                      <a href={`${prUrl(repo, i.ref)}/files`} target="_blank" rel="noreferrer" className={BTN}>
+                        Diff
+                      </a>
+                      <a href={prUrl(repo, i.ref)!} target="_blank" rel="noreferrer" className={BTN} title="Approve and merge it on GitHub">
+                        Review
+                      </a>
+                    </span>
+                  )}
+                  {s.id === 'approve' && i.kind === 'task' && (
+                    <Link href={`${href(project, 'task', i.ref)}?tab=plan`} className={`${BTN} shrink-0 border-amber bg-amber text-white hover:bg-amber`}>
+                      Review plan
+                    </Link>
+                  )}
                 </li>
               ))}
             </ul>

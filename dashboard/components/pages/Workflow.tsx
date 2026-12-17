@@ -65,7 +65,7 @@ export function Workflow() {
         <WorkflowGraph view={data} selected={selected.id} onSelect={pick} />
       </section>
       <aside aria-label="Selected step" className="rounded-xl border border-line bg-panel xl:w-[26rem] xl:shrink-0 xl:overflow-y-auto xl:rounded-none xl:border-0 xl:border-l">
-        <StepPanel key={selected.id} s={selected} project={project} days={data.days} now={now} mine={data.prs === 'mine'} />
+        <StepPanel key={selected.id} s={selected} project={project} repo={data.repo} days={data.days} now={now} mine={data.prs === 'mine'} />
       </aside>
     </div>
   );

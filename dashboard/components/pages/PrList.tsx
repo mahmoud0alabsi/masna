@@ -7,9 +7,9 @@ import { postAction } from '../../lib/api';
 import { ago } from '../../lib/format';
 import type { Tone } from '../../lib/projects';
 import { reasonText, RISK_LABEL, whyItWaits } from '../../lib/reasons';
-import { plural, VERDICT_LABELS } from '../../lib/words';
+import { plural, safeHttp } from '../../lib/words';
 import { Graduation } from '../Graduation';
-import { useSession } from '../LiveProvider';
+import { useProjects, useSession } from '../LiveProvider';
 import { State } from '../State';
 import { StatusLight } from '../StatusLight';
 import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group';
@@ -78,7 +78,9 @@ function Ci({ r }: { r: PrRow }) {
   );
 }
 
-const CELL = 'text-xs text-dim md:text-sm';
+const COLS = 'md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_4rem_6rem_4.5rem_9rem]';
+const RISK_PILL: Record<string, string> = { high: 'bg-st-stuck/10 text-st-stuck', medium: 'bg-amber/15 text-st-needs', low: 'bg-st-done/10 text-st-done' };
+const BTN = 'relative z-10 inline-flex h-8 items-center rounded-md border border-line bg-panel px-3 text-sm font-medium hover:bg-raise';
 
 function Row({ r, project, now }: { r: PrRow; project: string; now: number }) {
   const d = r.decision;
@@ -86,46 +88,56 @@ function Row({ r, project, now }: { r: PrRow; project: string; now: number }) {
   const enc = encodeURIComponent(project);
   const why = whyItWaits(r);
   const all = r.reasons.map(reasonText).filter(Boolean).join('\n');
+  const gh = safeHttp(d.url);
+  const open = !r.outcome || r.outcome.state === 'open';
   return (
-    <li className="relative grid grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-1.5 border-b border-line px-4 py-3 last:border-b-0 hover:bg-raise/50 md:grid-cols-[8rem_minmax(0,1.2fr)_3rem_6rem_7.5rem_minmax(0,1fr)_4.5rem] md:items-center">
-      <StatusLight tone={s.tone} label={s.label} pulse={s.tone === 'working'} className="text-xs md:text-sm" />
+    <li className={`relative grid grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-1.5 border-b border-line px-5 py-3.5 last:border-b-0 hover:bg-raise/60 md:items-center ${COLS}`}>
       <div className="flex min-w-0 flex-col">
         <Link
           href={`/p/${enc}/prs/${d.prNumber}`}
-          className="truncate text-sm font-medium text-ink after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-st-working"
+          className="truncate font-semibold text-ink after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-st-working"
         >
-          <span className="mono text-dim">#{d.prNumber}</span> {d.title}
+          {d.title}
         </Link>
-        <span className="flex flex-wrap gap-x-2 text-xs text-dim">
+        <span className="mono flex flex-wrap gap-x-2 text-xs text-dim">
+          #{d.prNumber} ·{' '}
           {r.taskId !== null ? (
-            <Link href={`/p/${enc}/tasks/${r.taskId}`} className={`mono ${INNER}`}>
-              Task #{r.taskId}
+            <Link href={`/p/${enc}/tasks/${r.taskId}`} className={INNER}>
+              task #{r.taskId}
             </Link>
           ) : (
             <span>by {d.author}</span>
           )}
         </span>
       </div>
+      <span className="truncate text-sm" title={all || undefined}>
+        <span className="sr-only">Why: </span>
+        {open ? why : <StatusLight tone={s.tone} label={s.label} />}
+      </span>
       <span className="flex flex-wrap items-center gap-x-4 gap-y-1 md:contents">
-        <span className={CELL}>
-          <span className="md:sr-only">Risk </span>
-          {RISK_LABEL[d.finalTier as keyof typeof RISK_LABEL] ?? d.finalTier}
+        <span>
+          <span className="sr-only">Risk: </span>
+          <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${RISK_PILL[d.finalTier] ?? 'bg-raise'}`}>{RISK_LABEL[d.finalTier as keyof typeof RISK_LABEL] ?? d.finalTier}</span>
         </span>
-        <span className={CELL}>
+        <span className="text-sm">
           <span className="sr-only">CI: </span>
           <Ci r={r} />
         </span>
-        <span className={CELL}>
-          <span className="sr-only">Gate: </span>
-          {VERDICT_LABELS[d.verdict as keyof typeof VERDICT_LABELS] ?? d.verdict}
+        <span className="text-sm text-dim" title={`Decided for commit ${d.headSha.slice(0, 7)}`}>
+          {ago(d.createdAt, now)}
         </span>
       </span>
-      <span className="truncate text-xs text-ink md:text-sm" title={all || undefined}>
-        <span className="sr-only">Why it waits: </span>
-        {why}
-      </span>
-      <span className="mono text-xs text-dim md:text-right" title={`Decided for commit ${d.headSha.slice(0, 7)}`}>
-        {ago(d.createdAt, now)}
+      <span className="flex gap-2 md:justify-end">
+        {gh && (
+          <a href={`${gh}/files`} target="_blank" rel="noreferrer" className={BTN}>
+            Diff
+          </a>
+        )}
+        {gh && open && d.verdict === 'needs_human' && (
+          <a href={gh} target="_blank" rel="noreferrer" className={BTN} title="Approve and merge it on GitHub">
+            Review
+          </a>
+        )}
       </span>
     </li>
   );
@@ -136,6 +148,7 @@ export function PrList() {
   const project = route?.kind === 'project' ? route.project : null;
   const [filter, setFilter] = useQueryParam('filter', 'needs_you');
   const { session } = useSession();
+  const projects = useProjects();
   const now = useNow(30_000);
   const enc = project ? encodeURIComponent(project) : '';
   const { data, error } = useApi<PrListView>(project ? `/api/projects/${enc}/prs?filter=${encodeURIComponent(filter)}` : null, { project: project ?? undefined, jobs: true });
@@ -150,18 +163,20 @@ export function PrList() {
     const r = await postAction('/api/poll', { project }, session.csrf);
     setNote({ ok: r.ok, text: r.ok ? 'Checking now.' : (r.error ?? 'The factory refused.') });
   };
+  const projectRepo = projects?.find((p) => p.id === project)?.repo;
   const anyStale = data.rows.some((r) => r.ci && !r.ciLive);
 
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <h1 className="text-lg font-semibold">Pull requests</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Pull requests</h1>
+          <p className="text-sm text-dim">Every open PR on {projectRepo ?? 'the repository'} and what the gate decided.</p>
           <HealthLine health={data.health} now={now} />
         </div>
         <div className="flex flex-col items-end gap-1">
-          <button type="button" onClick={pollNow} disabled={data.health.inFlight > 0} className="rounded-md border border-line px-3 py-1.5 text-sm hover:bg-raise disabled:opacity-50">
-            {data.health.inFlight ? 'Checking…' : 'Check now'}
+          <button type="button" onClick={pollNow} disabled={data.health.inFlight > 0} className="rounded-md border border-line bg-panel px-3 py-1.5 text-sm font-medium hover:bg-raise disabled:opacity-50">
+            {data.health.inFlight ? 'Checking…' : 'Check GitHub now'}
           </button>
           {note && <span className={`text-xs ${note.ok ? 'text-dim' : 'text-st-stuck'}`}>{note.text}</span>}
         </div>
@@ -172,9 +187,9 @@ export function PrList() {
           <ToggleGroupItem
             key={f.key}
             value={f.key}
-            className="h-7 rounded-full border border-line px-3 text-sm text-dim hover:bg-transparent hover:text-ink data-[state=on]:border-st-working data-[state=on]:bg-st-working/10 data-[state=on]:text-ink"
+            className="h-8 rounded-full border border-line bg-panel px-3.5 text-sm text-ink hover:bg-raise data-[state=on]:border-ink data-[state=on]:bg-ink data-[state=on]:text-bg"
           >
-            {f.label} <span className="mono text-xs">{data.counts[f.key]}</span>
+            {f.label} {data.counts[f.key]}
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
@@ -182,15 +197,14 @@ export function PrList() {
       {data.rows.length === 0 ? (
         <State kind="empty" text="No PRs match this filter." />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-line bg-panel">
-          <div aria-hidden className="hidden grid-cols-[8rem_minmax(0,1.2fr)_3rem_6rem_7.5rem_minmax(0,1fr)_4.5rem] gap-x-4 border-b border-line px-4 py-2 text-xs text-dim md:grid">
-            <span>Status</span>
+        <div className="overflow-hidden rounded-xl border border-line bg-panel">
+          <div aria-hidden className={`hidden gap-x-4 border-b border-line px-5 py-2.5 text-xs font-medium text-dim md:grid ${COLS}`}>
             <span>Pull request</span>
+            <span>{data.filter === 'needs_you' ? 'Why it waits for you' : 'Where it stands'}</span>
             <span>Risk</span>
             <span>CI</span>
-            <span>Gate</span>
-            <span>Why it waits</span>
-            <span className="text-right">Age</span>
+            <span>Age</span>
+            <span />
           </div>
           <ul aria-label="Pull requests">
             {data.rows.map((r) => (
@@ -201,7 +215,7 @@ export function PrList() {
       )}
       {anyStale && <p className="text-xs text-dim">* Checks unavailable, showing the last known result.</p>}
 
-      <section aria-labelledby="grad-h" className="flex flex-col gap-2 rounded-lg border border-line bg-panel p-4">
+      <section aria-labelledby="grad-h" className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-5">
         <h2 id="grad-h" className="text-sm font-semibold">
           Towards real auto-merge
         </h2>
