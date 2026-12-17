@@ -8,29 +8,32 @@ import { useApi } from '../useApi';
 import { useRoute } from '../useRoute';
 
 type Total = SpendView['summary']['total'];
-const CARD = 'flex flex-col gap-2 rounded-lg border border-line bg-panel p-4';
-const H2 = 'text-sm font-semibold';
+const PANEL = 'overflow-hidden rounded-xl border border-line bg-panel';
+const HEAD = 'flex items-baseline justify-between gap-3 border-b border-line px-5 py-3';
 
-function Rows({ head, rows }: { head: string; rows: { key: string; name: React.ReactNode; total: Total }[] }) {
+const monthName = (m: string, style: 'long' | 'short' = 'long') => new Date(`${m}-01T00:00:00Z`).toLocaleString('en-GB', { month: style, timeZone: 'UTC' });
+const dayName = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+function Stat({ label, value, sub, dim }: { label: string; value: string; sub: string; dim?: boolean }) {
   return (
-    <table className="w-full text-sm">
-      <thead className="text-left text-xs text-dim">
-        <tr>
-          <th scope="col" className="py-1 font-medium">{head}</th>
-          <th scope="col" className="py-1 text-right font-medium">Spend</th>
-          <th scope="col" className="hidden py-1 text-right font-medium sm:table-cell">Calls</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.key} className="border-t border-line">
-            <td className="py-1.5 pr-3">{r.name}</td>
-            <td className={`py-1.5 text-right mono text-xs ${r.total.unknownCalls ? 'text-st-needs' : ''}`}>{spendText(r.total)}</td>
-            <td className="hidden py-1.5 text-right mono text-xs text-dim sm:table-cell">{r.total.calls}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div className="flex flex-col gap-1 rounded-xl border border-line bg-panel px-5 py-4">
+      <span className="text-sm text-dim">{label}</span>
+      <span className={`text-3xl font-semibold tracking-tight ${dim ? 'text-dim' : ''}`}>{value}</span>
+      <span className="text-sm text-dim">{sub}</span>
+    </div>
+  );
+}
+
+/** A labelled bar, scaled against the largest in its list. */
+function Bar({ total, max }: { total: Total; max: number }) {
+  const pct = max ? Math.max(total.usd > 0 ? 3 : 0, (total.usd / max) * 100) : 0;
+  return (
+    <>
+      <span className="h-2 overflow-hidden rounded-full bg-raise" aria-hidden="true">
+        <span className="block h-full rounded-full bg-st-working" style={{ width: `${pct}%` }} />
+      </span>
+      <span className={`text-right mono text-sm ${total.unknownCalls ? 'text-st-needs' : ''}`}>{spendText(total)}</span>
+    </>
   );
 }
 
@@ -45,82 +48,129 @@ export function Spend() {
   if (!data) return <State kind="loading" text="Loading spend…" />;
 
   const s = data.summary;
-  const max = Math.max(...s.months.map((m) => m.total.usd), 0);
+  const month = monthName(s.month);
+  const tasks = s.byTask.filter((t) => t.project === project || !project);
+  const doneTasks = tasks.length;
+  const perTask = doneTasks ? { ...s.total, usd: tasks.reduce((n, t) => n + t.total.usd, 0) / doneTasks, unknownCalls: 0 } : null;
+  const sources = Object.entries(s.bySource).sort((a, b) => b[1].usd - a[1].usd);
+  const srcMax = Math.max(0, ...sources.map(([, t]) => t.usd));
+  const taskMax = Math.max(0, ...tasks.map((t) => t.total.usd));
+  const days = s.days ?? [];
+  const dayMax = Math.max(0, ...days.map((d) => d.total.usd));
+  const peak = days.reduce<(typeof days)[number] | null>((a, d) => (d.total.usd > (a?.total.usd ?? 0) ? d : a), null);
+  const prev = s.months.length > 1 ? s.months[s.months.length - 2] : null;
+
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-5">
+    <div className="mx-auto flex max-w-6xl flex-col gap-6">
       <div>
-        <h1 className="text-lg font-semibold">Spend</h1>
-        <p className="text-xs text-dim">Model spend recorded by the factory. Show only: no limits, no alerts.</p>
+        <h1 className="text-2xl font-semibold tracking-tight">Spend</h1>
+        <p className="mt-1 text-dim">What agents cost in {project}. Only agent model calls cost money. The factory shows spend; it does not cap it.</p>
       </div>
 
-      <section aria-labelledby="month-h" className={CARD}>
-        <h2 id="month-h" className={H2}>
-          This month <span className="mono text-xs font-normal text-dim">{s.month}</span>
-        </h2>
-        {s.total.calls === 0 ? (
-          <p className="text-sm text-dim">No model spend recorded this month.</p>
-        ) : (
-          <>
-            <p className="mono text-2xl">{spendText(s.total)}</p>
-            <p className="text-xs text-dim">{s.total.calls} calls</p>
-          </>
-        )}
-      </section>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Stat label={`This month (${month})`} value={s.total.calls ? spendText(s.total) : '$0'} sub={`${s.total.calls} agent call${s.total.calls === 1 ? '' : 's'}`} />
+        <Stat
+          label="Per task"
+          value={perTask ? spendText(perTask) : 'None yet'}
+          dim={!perTask}
+          sub={doneTasks ? `average over ${doneTasks} task${doneTasks === 1 ? '' : 's'}` : 'no task spend this month'}
+        />
+        <Stat
+          label={prev ? `${monthName(prev.month)}` : 'Last month'}
+          value={prev?.total.calls ? spendText(prev.total) : '$0'}
+          dim={!prev?.total.calls}
+          sub={prev?.total.calls ? `${prev.total.calls} agent calls` : 'nothing recorded'}
+        />
+      </div>
 
-      {s.total.calls > 0 && (
-        <div className="grid gap-4 md:grid-cols-2">
-          <section aria-labelledby="kind-h" className={CARD}>
-            <h2 id="kind-h" className={H2}>
-              By kind
-            </h2>
-            <Rows
-              head="Kind"
-              rows={Object.entries(s.bySource)
-                .sort((a, b) => b[1].usd - a[1].usd)
-                .map(([k, t]) => ({ key: k, name: sourceLabel(k), total: t }))}
-            />
-          </section>
-          <section aria-labelledby="task-h" className={CARD}>
-            <h2 id="task-h" className={H2}>
-              By task
-            </h2>
-            {s.byTask.length === 0 ? (
-              <p className="text-sm text-dim">No task spend this month.</p>
+      {s.total.calls === 0 ? (
+        <div className={`${PANEL} px-5 py-10 text-center`}>
+          <p className="font-medium">No agent spend in {month} yet.</p>
+          <p className="mt-1 text-sm text-dim">Each plan, build, review and fix run shows here with what it cost.</p>
+        </div>
+      ) : (
+        <>
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
+            <section aria-labelledby="day-h" className={PANEL}>
+              <div className={HEAD}>
+                <h2 id="day-h" className="font-semibold">
+                  By day
+                </h2>
+                <span className="text-sm text-dim">{month}</span>
+              </div>
+              <div className="px-5 pb-4 pt-5">
+                <ol className="flex h-36 items-end gap-[3px]" aria-label={`Spend per day in ${month}`}>
+                  {days.map((d) => {
+                    const h = dayMax ? (d.total.usd / dayMax) * 100 : 0;
+                    return (
+                      <li key={d.day} className="group relative flex h-full flex-1 items-end" title={`${dayName(d.day)}: ${d.total.calls ? spendText(d.total) : 'nothing'}`}>
+                        <span className="sr-only">
+                          {dayName(d.day)}: {d.total.calls ? spendText(d.total) : 'nothing'}
+                        </span>
+                        <span className={`block w-full rounded-sm ${d.total.calls ? 'bg-st-working group-hover:opacity-80' : 'bg-raise'}`} style={{ height: d.total.calls ? `${Math.max(h, 4)}%` : '3px' }} />
+                      </li>
+                    );
+                  })}
+                </ol>
+                <div className="mt-2 flex justify-between text-xs text-dim">
+                  <span>{days[0] ? dayName(days[0].day) : ''}</span>
+                  {peak && (
+                    <span>
+                      Busiest: {dayName(peak.day)}, {spendText(peak.total)}
+                    </span>
+                  )}
+                  <span>{days.length ? dayName(days[days.length - 1].day) : ''}</span>
+                </div>
+              </div>
+            </section>
+
+            <section aria-labelledby="step-h" className={PANEL}>
+              <div className={HEAD}>
+                <h2 id="step-h" className="font-semibold">
+                  By workflow step
+                </h2>
+              </div>
+              <ul className="flex flex-col gap-3 px-5 py-4">
+                {sources.map(([k, t]) => (
+                  <li key={k} className="grid grid-cols-[6.5rem_minmax(0,1fr)_4.5rem] items-center gap-3 text-sm">
+                    <span className="truncate">{sourceLabel(k)}</span>
+                    <Bar total={t} max={srcMax} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+
+          <section aria-labelledby="task-h" className={PANEL}>
+            <div className={HEAD}>
+              <h2 id="task-h" className="font-semibold">
+                By task
+              </h2>
+              <span className="text-sm text-dim">{month}</span>
+            </div>
+            {tasks.length === 0 ? (
+              <p className="px-5 py-4 text-sm text-dim">No task spend this month. Spend outside a task, such as the gate’s risk check, is in the totals above.</p>
             ) : (
-              <Rows
-                head="Task"
-                rows={s.byTask.slice(0, 20).map((t) => ({
-                  key: String(t.taskId),
-                  name: (
-                    <Link href={`/p/${encodeURIComponent(t.project)}/tasks/${t.taskId}`} className="hover:underline">
-                      <span className="mono text-dim">#{t.taskId}</span> {t.title}
+              <ul className="divide-y divide-line">
+                {tasks.slice(0, 30).map((t) => (
+                  <li key={t.taskId} className="grid grid-cols-[3rem_minmax(0,1fr)_4.5rem] items-center gap-3 px-5 py-3 text-sm md:grid-cols-[3rem_minmax(0,1fr)_minmax(8rem,16rem)_4.5rem]">
+                    <span className="mono text-dim">#{t.taskId}</span>
+                    <Link href={`/p/${encodeURIComponent(t.project)}/tasks/${t.taskId}`} className="truncate hover:underline">
+                      {t.title}
                     </Link>
-                  ),
-                  total: t.total,
-                }))}
-              />
+                    <span className="hidden md:contents">
+                      <Bar total={t.total} max={taskMax} />
+                    </span>
+                    <span className="text-right mono text-sm md:hidden">{spendText(t.total)}</span>
+                  </li>
+                ))}
+              </ul>
             )}
           </section>
-        </div>
+        </>
       )}
 
-      <section aria-labelledby="months-h" className={CARD}>
-        <h2 id="months-h" className={H2}>
-          Last 6 months
-        </h2>
-        <ul className="flex flex-col gap-1.5">
-          {s.months.map((m) => (
-            <li key={m.month} className="grid grid-cols-[4.5rem_1fr_auto] items-center gap-3 text-sm">
-              <span className="mono text-xs text-dim">{m.month}</span>
-              <span className="h-2 overflow-hidden rounded-full bg-line" aria-hidden="true">
-                <span className="block h-full rounded-full bg-st-working" style={{ width: `${max ? Math.max(m.total.usd > 0 ? 2 : 0, (m.total.usd / max) * 100) : 0}%` }} />
-              </span>
-              <span className={`text-right mono text-xs ${m.total.unknownCalls ? 'text-st-needs' : ''}`}>{m.total.calls ? spendText(m.total) : <span className="text-dim">none</span>}</span>
-            </li>
-          ))}
-        </ul>
-        <p className="text-xs text-dim">Dollars come from the agent runner or the price table in factory.yml. Calls with no known price show their tokens instead.</p>
-      </section>
+      <p className="text-xs text-dim">Dollars come from the agent runner or the price table in factory.yml. Calls with no known price show their tokens instead.</p>
     </div>
   );
 }
