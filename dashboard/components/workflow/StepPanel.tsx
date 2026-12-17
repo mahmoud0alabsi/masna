@@ -64,9 +64,9 @@ export function StepPanel({ s, project, repo, days, now, mine }: { s: PipelineSt
                       <a href={`${prUrl(repo, i.ref)}/files`} target="_blank" rel="noreferrer" className={BTN}>
                         Diff
                       </a>
-                      <a href={prUrl(repo, i.ref)!} target="_blank" rel="noreferrer" className={BTN} title="Approve and merge it on GitHub">
+                      <Link href={href(project, i.kind, i.ref)} className={`${BTN} border-amber text-st-needs hover:bg-amber/10`} title="Review it, then approve and merge">
                         Review
-                      </a>
+                      </Link>
                     </span>
                   )}
                   {s.id === 'approve' && i.kind === 'task' && (

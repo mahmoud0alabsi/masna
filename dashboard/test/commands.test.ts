@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { OrchestrationView, ProjectSummary, SessionView, Task } from '@api/types.ts';
 import { buildCommands } from '../lib/commands.ts';
 
-const all = { killOn: true, killOff: true, tiers: true, approve: true, tasks: true, recheck: true, retryJobs: true, config: true };
+const all = { killOn: true, killOff: true, tiers: true, approve: true, merge: true, tasks: true, recheck: true, retryJobs: true, config: true };
 const session = (can: Partial<SessionView['can']> = {}): SessionView => ({ authed: true, passwordSet: true, deployment: 'team', actor: 'ana', csrf: 'c', can: { ...all, ...can } });
 const project = (p: Partial<ProjectSummary> = {}): ProjectSummary =>
   ({ id: 'web', repo: 'o/web', mode: 'enforce', pipeline: true, tiersOn: [], killed: false, ...p }) as ProjectSummary;

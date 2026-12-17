@@ -6,6 +6,7 @@ import type { PrDetail, Signal } from '@api/types.ts';
 import { postAction } from '../../lib/api';
 import { ago } from '../../lib/format';
 import type { Tone } from '../../lib/projects';
+import { approveBlocked } from '../../lib/approve';
 import { gateChain, type GateTone } from '../../lib/gateChain';
 import { reasonText, RISK_LABEL } from '../../lib/reasons';
 import { outcomeText, prUrl, safeHttp, VERDICT_LABELS, verdictSignal } from '../../lib/words';
@@ -16,6 +17,7 @@ import { useApi } from '../useApi';
 import { useNow } from '../useNow';
 import { useRoute } from '../useRoute';
 import { WatchBlock } from '../WatchBlock';
+import { ApproveMergeDialog } from '../pr/ApproveMergeDialog';
 
 const H2 = 'text-sm font-semibold';
 const CARD = 'flex flex-col gap-2 rounded-xl border border-line bg-panel p-5';
@@ -37,6 +39,7 @@ export function PrPage() {
   const { data, error } = useApi<PrDetail>(project && pr ? `/api/projects/${enc}/prs/${pr}` : null, { project: project ?? undefined, pr: pr ?? undefined, jobs: true });
   const [noteFor, setNoteFor] = useState<{ key: string; ok: boolean; text: string } | null>(null);
   const note = noteFor && noteFor.key === `${project}#${pr}` ? noteFor : null; // a note never follows you to another PR
+  const [confirming, setConfirming] = useState(false);
 
   if (!route) return <State kind="loading" />;
   if (error && !data) {
@@ -72,6 +75,10 @@ export function PrPage() {
   const chain = gateChain(data);
   const open = !data.outcome || data.outcome.state === 'open';
   const needsYou = open && d.verdict === 'needs_human';
+  // Approve here when the project allows it and this PR is ready; otherwise point to GitHub.
+  const prBlocked = approveBlocked({ open, verdict: d.verdict, ci: data.ci });
+  const canMerge = Boolean(session?.can.merge) && !data.mergeBlocked && !data.approvedBy;
+  const mergeWhy = data.mergeBlocked ?? prBlocked;
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
@@ -108,14 +115,36 @@ export function PrPage() {
               Open on GitHub
             </a>
           )}
-          {gh && needsYou && (
-            <a href={`${gh}/files`} target="_blank" rel="noreferrer" className="rounded-md bg-amber px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90">
-              Review on GitHub
-            </a>
+          {data.approvedBy && open ? (
+            <span className="rounded-md bg-st-done/10 px-3 py-1.5 text-sm font-semibold text-st-done">Approved by {data.approvedBy}, merging</span>
+          ) : canMerge && open && (d.verdict === 'needs_human' || d.verdict === 'would_auto_merge') ? (
+            <button
+              type="button"
+              onClick={() => setConfirming(true)}
+              disabled={prBlocked !== null}
+              title={prBlocked ?? undefined}
+              className="rounded-md bg-amber px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Approve and merge
+            </button>
+          ) : (
+            gh &&
+            needsYou && (
+              <a href={`${gh}/files`} target="_blank" rel="noreferrer" title={mergeWhy ?? undefined} className="rounded-md bg-amber px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90">
+                Review on GitHub
+              </a>
+            )
           )}
         </div>
       </header>
       {note && <p className={`-mt-3 text-xs ${note.ok ? 'text-dim' : 'text-st-stuck'}`}>{note.text}</p>}
+      {canMerge && open && prBlocked && needsYou && <p className="-mt-3 text-right text-xs text-dim">{prBlocked} Approve and merge works once CI passes.</p>}
+      <ApproveMergeDialog
+        project={data.project}
+        items={[{ pr, title: d.title, headSha: d.headSha, risk: risk.toLowerCase() }]}
+        open={confirming}
+        onOpenChange={setConfirming}
+      />
 
       <section aria-labelledby="dec-h" className="flex flex-col rounded-xl border border-line bg-panel">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-5 py-3">

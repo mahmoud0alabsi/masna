@@ -155,6 +155,8 @@ export interface PrDetail {
   report: Report | null;
   inFlight: boolean;
   watch: MergeWatch | null;
+  ci: CiState;
+  ciLive: boolean;
   /** Why this PR's project cannot merge from the dashboard, or null when it can. */
   mergeBlocked: string | null;
   /** The person who approved the current head in the dashboard, if anyone. */
