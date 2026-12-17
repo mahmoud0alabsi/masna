@@ -70,7 +70,7 @@ export function StepPanel({ s, project, repo, days, now, mine }: { s: PipelineSt
                     </span>
                   )}
                   {s.id === 'approve' && i.kind === 'task' && (
-                    <Link href={`${href(project, 'task', i.ref)}?tab=plan`} className={`${BTN} shrink-0 border-amber bg-amber text-white hover:bg-amber`}>
+                    <Link href={`${href(project, 'task', i.ref)}?tab=plan`} className={`${BTN} shrink-0 border-amber bg-amber text-on-accent hover:bg-amber`}>
                       Review plan
                     </Link>
                   )}

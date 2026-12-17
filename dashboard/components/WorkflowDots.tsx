@@ -10,7 +10,7 @@ import { pipelineSummary } from './PipelineBar';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 
 const DOT: Record<StageState, string> = {
-  done: 'border-st-done bg-st-done text-bg',
+  done: 'border-st-done bg-st-done text-on-accent',
   now: 'border-st-working bg-st-working/15 sf-pulse',
   needs: 'border-st-needs bg-st-needs',
   stuck: 'border-st-stuck bg-st-stuck',

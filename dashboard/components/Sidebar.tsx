@@ -42,7 +42,7 @@ function Item({ item, active, collapsed, onNavigate }: { item: NavItem; active: 
       {!collapsed && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
       {item.badge &&
         (collapsed ? (
-          <span className="absolute top-1 right-1 grid h-4 min-w-4 place-items-center rounded-full bg-st-needs px-1 text-[10px] font-semibold text-bg">{item.badge.n}</span>
+          <span className="absolute top-1 right-1 grid h-4 min-w-4 place-items-center rounded-full bg-st-needs px-1 text-[10px] font-semibold text-on-accent">{item.badge.n}</span>
         ) : (
           <span className="rounded-full bg-st-needs/15 px-1.5 text-xs font-semibold text-st-needs">{item.badge.n}</span>
         ))}

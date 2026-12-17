@@ -123,14 +123,14 @@ export function PrPage() {
               onClick={() => setConfirming(true)}
               disabled={prBlocked !== null}
               title={prBlocked ?? undefined}
-              className="rounded-md bg-amber px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-md bg-amber px-3 py-1.5 text-sm font-semibold text-on-accent hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Approve and merge
             </button>
           ) : (
             gh &&
             needsYou && (
-              <a href={`${gh}/files`} target="_blank" rel="noreferrer" title={mergeWhy ?? undefined} className="rounded-md bg-amber px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90">
+              <a href={`${gh}/files`} target="_blank" rel="noreferrer" title={mergeWhy ?? undefined} className="rounded-md bg-amber px-3 py-1.5 text-sm font-semibold text-on-accent hover:opacity-90">
                 Review on GitHub
               </a>
             )

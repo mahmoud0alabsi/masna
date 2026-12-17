@@ -8,10 +8,10 @@ import type { Stage, StageState } from '../../lib/pipeline';
 import { stageLabel } from '../../lib/pipeline';
 
 const ICON: Record<StageState, string> = {
-  done: 'bg-st-done text-white',
-  now: 'bg-st-working text-white',
-  needs: 'bg-amber text-white',
-  stuck: 'bg-st-stuck text-white',
+  done: 'bg-st-done text-on-accent',
+  now: 'bg-st-working text-on-accent',
+  needs: 'bg-amber text-on-accent',
+  stuck: 'bg-st-stuck text-on-accent',
   skipped: 'border-2 border-dashed border-st-idle',
   todo: 'bg-raise',
 };
