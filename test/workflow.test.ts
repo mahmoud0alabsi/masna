@@ -10,6 +10,7 @@ import { SqliteDb } from '../src/db.ts';
 import { Ledger } from '../src/ledger.ts';
 import { FactoryService } from '../src/service.ts';
 import { TaskStore } from '../src/tasks/store.ts';
+import { applyWorkflowFlags } from '../src/cli-tasks.ts';
 import {
   parseWorkflow, PRESET_SETTINGS, PRESETS, resolveWorkflow, serializeWorkflow, severityLabel, stagesOf, validateWorkflow, workflowProblems,
 } from '../src/workflow/workflow.ts';
@@ -170,5 +171,40 @@ describe('workflows', () => {
     const ok = await actions.createTask('web', 'Add CSV', '');
     assert.equal(ok.ok, true, ok.error);
     assert.equal((await store.workflow((ok as any).id)).preset, 'fast', 'the task keeps the workflow it was created with');
+  });
+
+  it('refuses to change the workflow while tasks are on their way to a PR, and names them', async () => {
+    const h = home();
+    const ledger = await Ledger.open(new SqliteDb(':memory:'));
+    const store = new TaskStore(ledger);
+    const service = new FactoryService({ home: h, deployment: 'individual', projects: [project('web', { pipeline: true })] }, ledger, {
+      hostFor: () => new FakeHost(), log: () => {}, tasks: { store, pipeline: {} as any, linearFor: () => null },
+    });
+    const actions = new Actions({ service, actor: 'me@x', passwordSet: false });
+    const t = await store.create({ project: 'web', source: 'dashboard', title: 'Add CSV', body: '' });
+    await store.transition(t.id, ['new'], 'building', {}, { type: 't' });
+    const r = await actions.editConfig('web', { workflow: { preset: 'fast' } });
+    assert.equal(r.status, 409);
+    assert.match(r.error!, /1 task is still running under the current workflow: #1 Add CSV \(building\)/);
+    assert.equal(service.project('web')!.workflow, undefined, 'nothing changed');
+    const other = await actions.editConfig('web', { mode: 'advisory' });
+    assert.equal(other.ok, true, 'other settings still save');
+
+    await store.transition(t.id, ['building'], 'pr_open', {}, { type: 't' });
+    const ok = await actions.editConfig('web', { workflow: { preset: 'fast' } });
+    assert.equal(ok.ok, true, 'a task with an open PR keeps its own workflow and does not hold the project');
+  });
+
+  it('sets the workflow from CLI flags, with "preset" putting a setting back', () => {
+    const p = applyWorkflowFlags(project('web'), { workflow: 'careful', 'fix-rounds': '4', screenshots: 'off' });
+    assert.deepEqual(p.workflow, { preset: 'careful', overrides: { fixRounds: 4, screenshots: false } });
+    const back = applyWorkflowFlags(p, { 'fix-rounds': 'preset' });
+    assert.deepEqual(back.workflow, { preset: 'careful', overrides: { screenshots: false } });
+    assert.deepEqual(applyWorkflowFlags(p, { 'workflow-reset': true }).workflow, { preset: 'careful', overrides: {} });
+    assert.equal(applyWorkflowFlags(project('web'), { 'block-at': 'P4' }).workflow, undefined, 'Standard with nothing changed stores nothing');
+    assert.throws(() => applyWorkflowFlags(project('web'), { 'fix-rounds': '9' }), /0 to 5/);
+    assert.throws(() => applyWorkflowFlags(project('web'), { workflow: 'yolo' }), /preset must be one of/);
+    const same = project('web');
+    assert.equal(applyWorkflowFlags(same, {}), same);
   });
 });

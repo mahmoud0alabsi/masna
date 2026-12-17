@@ -9,6 +9,8 @@ export type TaskState = (typeof TASK_STATES)[number];
 /** States the pipeline moves through on its own (a queued job advances them). */
 export const AUTOMATIC_STATES: TaskState[] = ['new', 'planning', 'approved', 'building', 'reviewing', 'fixing'];
 /** States that hold the project's single build slot. */
+/** States where a task is still on its way to a PR. A project's workflow cannot change while any task is here. */
+export const IN_FLIGHT_STATES: TaskState[] = ['new', 'planning', 'plan_review', 'approved', 'building', 'reviewing', 'fixing'];
 export const BUILD_SLOT_STATES: TaskState[] = ['building', 'reviewing', 'fixing'];
 
 export type AgentRole = 'plan' | 'build' | 'review' | 'fix' | 'test' | 'install';

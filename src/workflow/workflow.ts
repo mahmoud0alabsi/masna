@@ -294,3 +294,12 @@ export function stagesOf(s: WorkflowSettings): StageState[] {
     return { ...st, on: isOn, ...(note ?? off ? { note: (note ?? off)! } : {}) };
   });
 }
+
+/** Why a workflow cannot change now, or null. `running` are the project's tasks still on their way to a PR. */
+export function workflowLockReason(running: { id: number; title: string; state: string }[]): string | null {
+  if (!running.length) return null;
+  const list = running.slice(0, 5).map((t) => `#${t.id} ${t.title} (${t.state.replace('_', ' ')})`).join(', ');
+  const more = running.length > 5 ? ` and ${running.length - 5} more` : '';
+  const n = running.length === 1 ? '1 task is' : `${running.length} tasks are`;
+  return `${n} still running under the current workflow: ${list}${more}. Let them reach a pull request, or cancel them, then change the workflow. Tasks with an open PR or stuck keep the workflow they started with.`;
+}

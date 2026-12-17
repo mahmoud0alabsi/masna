@@ -9,7 +9,7 @@ import type { ActionResult, SessionView } from './types.ts';
 import { applyConfigPatch } from './config-edit.ts';
 import { FactorySettings } from './factory-settings.ts';
 import { saveConfig, workflowOf } from '../config.ts';
-import { PRESET_INFO } from '../workflow/workflow.ts';
+import { PRESET_INFO, workflowLockReason } from '../workflow/workflow.ts';
 import { parseWorkerPatch } from './queue.ts';
 import { mergeBlocked } from './merge-here.ts';
 
@@ -145,6 +145,10 @@ export class Actions {
     const imageBefore = JSON.stringify([p.agent?.stack, p.agent?.baseImage, p.agent?.image]);
     if ('error' in r) return fail(400, 'Not saved', r.error);
     if (!r.changed.length) return ok({ note: 'Nothing changed.' });
+    if (r.changed.includes('workflow') && service.tasks) {
+      const locked = workflowLockReason(await service.tasks.store.inFlight(p.id));
+      if (locked) return fail(409, 'Not saved', locked);
+    }
     // Change the live project object in place: the service, pipeline and enforcer all hold it.
     for (const k of Object.keys(p) as (keyof typeof p)[]) if (!(k in r.next)) delete p[k];
     Object.assign(p, r.next);

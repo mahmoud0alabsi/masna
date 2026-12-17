@@ -2,7 +2,8 @@
 // project's settings for it, what sits there now, and the last 30 days.
 
 import { agentSettings, enforceSettings, prScope, workerSettings, workflowOf, yourLogin, type ProjectConfig } from '../config.ts';
-import { PRESET_INFO } from '../workflow/workflow.ts';
+import { PRESET_INFO, PRESET_SETTINGS, PRESETS, stagesOf, workflowLockReason } from '../workflow/workflow.ts';
+import { IN_FLIGHT_STATES } from '../tasks/types.ts';
 import { loadPolicy } from '../gate.ts';
 import type { Policy } from '../policy.ts';
 import type { Task, TaskState } from '../tasks/types.ts';
@@ -268,6 +269,14 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     recent: watches.slice(0, 6).map((x) => ({ kind: 'pr' as const, ref: x.pr, title: x.title, at: x.mergedAt, ok: x.status === 'clean' ? true : x.status === 'watching' ? null : !['reverting', 'revert_open', 'reverted', 'reported'].includes(x.status), note: x.status.replace(/_/g, ' ') })),
   });
 
-  const workflow = { preset: wf.preset, name: wfName, summary: PRESET_INFO[wf.preset].summary, customized: wf.customized, hash: wf.hash };
+  const running = tasks.filter((t) => IN_FLIGHT_STATES.includes(t.state));
+  const workflow = {
+    preset: wf.preset, name: wfName, summary: PRESET_INFO[wf.preset].summary, customized: wf.customized, hash: wf.hash, settings: wf.settings,
+    stages: stagesOf(wf.settings).map(({ id, name, path, locked, on, note }) => ({ id, name, path, locked: locked ?? null, on, note: note ?? null })),
+    presets: PRESETS.map((id) => ({ id, ...PRESET_INFO[id], settings: PRESET_SETTINGS[id] })),
+    lockedBy: running.map((t) => ({ id: t.id, title: t.title, state: t.state })),
+    lockReason: workflowLockReason(running),
+    editable: d.service.cfg.deployment === 'individual',
+  };
   return { project: p.id, repo: p.repo, days: PIPELINE_DAYS, policyError, prs: mine ? 'mine' : 'all', workflow, stages };
 }
