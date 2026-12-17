@@ -50,7 +50,7 @@ export function Settings() {
     setBusy(true);
     const r = await postAction(path, body, session.csrf);
     setBusy(false);
-    setNote({ ok: r.ok, text: r.ok ? okText : `${r.title ? `${r.title}: ` : ''}${r.error ?? 'The factory refused.'}` });
+    setNote({ ok: r.ok, text: r.ok ? (r.note ?? okText) : `${r.title ? `${r.title}: ` : ''}${r.error ?? 'The factory refused.'}` });
   };
   const tierSwitch = (tier: 'low' | 'medium', on: boolean, force = false) =>
     setPending({
@@ -74,7 +74,8 @@ export function Settings() {
   if (h.poll && !h.poll.ok) warnings.push(`Could not read ${data.repo} from GitHub ${ago(h.poll.at, now)}: ${shortError(h.poll.error ?? '')}.${gh.via === 'app' ? '' : ` Check that ${data.tokenEnv} holds a token with read access to this repo.`}`);
   if (gh.via === 'tokens' && !h.readTokenSet) warnings.push(`${data.tokenEnv} is not set, so GitHub is read without a token: public repos only, 60 requests an hour.`);
   if (h.writeTokenSet === false) warnings.push(`Advisory mode is on but ${data.writeTokenEnv ?? 'write_token_env'} is not set, so nothing is posted to PRs.`);
-  if (h.failedJobs) warnings.push(`${plural(h.failedJobs, 'job')} gave up after 5 tries. See the ledger’s job queue for the errors.`);
+  if (h.failedJobs) warnings.push(`${plural(h.failedJobs, 'job')} gave up after 5 tries. See the ledger’s job queue for the errors, fix the cause, then retry them.`);
+  const enforceToken = data.config.enforce.identity === 'token' && gh.via === 'app' && (data.mode === 'enforce' || data.enforce);
   const reverts = data.reverts.filter((w) => BROKE_STATUSES.includes(w.status));
 
   return (
@@ -91,6 +92,28 @@ export function Settings() {
           {warnings.map((w) => (
             <li key={w}>{w}</li>
           ))}
+          {(h.failedJobs > 0 || enforceToken) && (
+            <li className="flex flex-wrap gap-2 pt-1">
+              {enforceToken && can?.config && session && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  className={BTN}
+                  onClick={async () => {
+                    await send(`/api/projects/${enc}/config`, { patch: { enforce: { identity: 'app' } } }, 'Enforce mode now merges as the factory’s bot.');
+                    reload();
+                  }}
+                >
+                  Merge as the factory’s bot instead of {data.config.enforce.tokenEnv}
+                </button>
+              )}
+              {h.failedJobs > 0 && can?.retryJobs && (
+                <button type="button" disabled={busy} className={BTN} onClick={async () => { await send('/api/jobs/retry', { project: data.project }, 'Retrying.'); reload(); }}>
+                  Retry the {plural(h.failedJobs, 'job')}
+                </button>
+              )}
+            </li>
+          )}
         </ul>
       )}
       {note && (

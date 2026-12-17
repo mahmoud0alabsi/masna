@@ -276,7 +276,7 @@ export interface SessionView {
   deployment: 'individual' | 'team';
   actor: string | null;
   csrf: string;
-  can: { killOn: boolean; killOff: boolean; tiers: boolean; approve: boolean; tasks: boolean; recheck: boolean; config: boolean };
+  can: { killOn: boolean; killOff: boolean; tiers: boolean; approve: boolean; tasks: boolean; recheck: boolean; retryJobs: boolean; config: boolean };
 }
 
 export interface ActionResult {

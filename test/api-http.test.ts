@@ -84,7 +84,7 @@ describe('dashboard JSON API', () => {
     assert.equal(s.can.approve, true);
     assert.equal(typeof s.csrf, 'string');
     const anon = await session(anonTeamBase);
-    assert.deepEqual(anon.can, { killOn: true, killOff: false, tiers: false, approve: false, tasks: true, recheck: true, config: false });
+    assert.deepEqual(anon.can, { killOn: true, killOff: false, tiers: false, approve: false, tasks: true, recheck: true, retryJobs: false, config: false });
   });
 
   it('read routes answer JSON', async () => {
