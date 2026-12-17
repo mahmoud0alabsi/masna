@@ -12,6 +12,8 @@ import { safeHttp } from '../../lib/words';
 import { readTasksView, TASKS_VIEW_KEY, type TasksView } from '../../lib/viewPref';
 import { useProjects } from '../LiveProvider';
 import { WorkflowDots } from '../WorkflowDots';
+import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
+import { NewTaskForm } from './NewTask';
 import { State } from '../State';
 import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group';
 import { useApi } from '../useApi';
@@ -263,7 +265,9 @@ function ViewSwitch({ view, onChange }: { view: TasksView; onChange(v: TasksView
 
 export function TaskBoard() {
   const route = useRoute();
-  const project = route?.kind === 'project' ? route.project : undefined;
+  const project = route?.kind === 'project' || route?.kind === 'newTask' ? route.project : undefined;
+  const [creating, setCreating] = useState(false);
+  useEffect(() => setCreating(route?.kind === 'newTask' && Boolean(route.project)), [route]);
   const projects = useProjects();
   const now = useNow(30_000);
   const [view, setView] = useState<TasksView>('list');
@@ -302,7 +306,16 @@ export function TaskBoard() {
         <div className="flex flex-wrap items-center gap-2">
           {data.length > 0 && <ViewSwitch view={view} onChange={pickView} />}
           {canCreate && (
-            <Link href={newHref} className="rounded-md bg-teal px-3 py-1.5 text-sm font-medium text-bg hover:opacity-90">
+            <Link
+              href={newHref}
+              onClick={(e) => {
+                if (!project) return; // the all-projects list goes to /tasks/new
+                e.preventDefault();
+                history.pushState(null, '', newHref);
+                setCreating(true);
+              }}
+              className="rounded-md bg-teal px-3 py-1.5 text-sm font-medium text-bg hover:opacity-90"
+            >
               New task
             </Link>
           )}
@@ -315,6 +328,23 @@ export function TaskBoard() {
         <BoardView data={data} project={project} now={now} />
       ) : (
         <ListView data={data} project={project} now={now} />
+      )}
+      {project && (
+        <Dialog
+          open={creating}
+          onOpenChange={(o) => {
+            setCreating(o);
+            if (!o) history.replaceState(null, '', `/p/${encodeURIComponent(project)}/tasks`);
+          }}
+        >
+          <DialogContent className="sm:max-w-xl">
+            <DialogTitle>New task in {project}</DialogTitle>
+            <NewTaskForm fixedProject={project} onCancel={() => {
+              setCreating(false);
+              history.replaceState(null, '', `/p/${encodeURIComponent(project)}/tasks`);
+            }} />
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   );
