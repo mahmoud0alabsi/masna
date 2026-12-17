@@ -89,7 +89,7 @@ export function ConnectGitHub({ csrf, onDone }: { csrf: string; onDone: () => vo
           <label htmlFor="app-key" className="text-sm font-medium">
             Private key file
           </label>
-          <input id="app-key" className={`${INPUT} mono`} value={keyFile} onChange={(e) => setKeyFile(e.target.value)} placeholder="~/Downloads/my-app.2026-12-17.private-key.pem" />
+          <input id="app-key" className={`${INPUT} code`} value={keyFile} onChange={(e) => setKeyFile(e.target.value)} placeholder="~/Downloads/my-app.2026-12-17.private-key.pem" />
         </div>
         <p className="mt-1 text-xs text-dim">The path of the .pem file on this machine, never the key itself. The factory checks it with GitHub before saving.</p>
         <button
@@ -150,7 +150,7 @@ export function FactorySettings() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Factory settings</h1>
         <p className="mt-1 text-dim">
-          Apply to every project on this machine. Saved to <span className="mono text-sm">{data.home}/factory.yml</span>.
+          Apply to every project on this machine. Saved to <span className="code text-sm">{data.home}/factory.yml</span>.
         </p>
       </div>
       {note && (
@@ -183,11 +183,11 @@ export function FactorySettings() {
               </p>
             ) : (
               <p className="text-sm">
-                The factory acts on GitHub as <span className="mono font-medium">{app.slug}[bot]</span>
+                The factory acts on GitHub as <span className="code font-medium">{app.slug}[bot]</span>
                 {app.owner ? (
                   <>
                     {' '}
-                    (App “{app.name}”, owned by <span className="mono">{app.owner}</span>)
+                    (App “{app.name}”, owned by <span className="code">{app.owner}</span>)
                   </>
                 ) : null}
                 . Everything it does on GitHub shows as this bot, never as you.
@@ -240,7 +240,7 @@ export function FactorySettings() {
                   <Link href={`/p/${encodeURIComponent(p.id)}/settings`} className="mono hover:underline">
                     {p.id}
                   </Link>
-                  <span className="mono text-xs text-dim">{p.repo}</span>
+                  <span className="code text-xs text-dim">{p.repo}</span>
                   <span className={`ml-auto text-xs ${p.installed ? 'text-st-done' : 'text-st-needs'}`}>
                     {p.installed ? 'installed' : p.installed === false ? 'not installed' : `could not check${p.error ? `: ${short(p.error)}` : ''}`}
                   </span>
@@ -258,7 +258,7 @@ export function FactorySettings() {
         ) : (
           <>
             <p className="text-sm">The factory uses each project’s token, so what it does shows under that token’s account.</p>
-            <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 mono text-xs">factory github-app create</pre>
+            <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 code text-xs">factory github-app create</pre>
           </>
         )}
         </div>
@@ -269,7 +269,7 @@ export function FactorySettings() {
         <p className="text-sm">
           {data.actor ? (
             <>
-              Plans you approve here are signed as <span className="mono">{data.actor}</span>. It comes from FACTORY_USER, or your git user.email.
+              Plans you approve here are signed as <span className="code">{data.actor}</span>. It comes from FACTORY_USER, or your git user.email.
             </>
           ) : (
             'The factory does not know who you are, so plans cannot be approved here. Set FACTORY_USER to your email, or set git user.email, and restart the factory.'
@@ -285,13 +285,13 @@ export function FactorySettings() {
 
       <SettingsSection id="credentials" title="Credentials" aside="Names only; values stay on this machine">
         <p className="border-b border-line px-6 py-3 text-xs text-dim">
-          Put the missing ones in <span className="mono">{data.home}/.env</span>, one <span className="mono">NAME=value</span> per line, then restart the factory. That file stays on this machine, only you can read it, and variables exported in your shell win over it. Only names are shown here; values never leave the factory.
+          Put the missing ones in <span className="code">{data.home}/.env</span>, one <span className="code">NAME=value</span> per line, then restart the factory. That file stays on this machine, only you can read it, and variables exported in your shell win over it. Only names are shown here; values never leave the factory.
         </p>
         <ul className="divide-y divide-line text-sm">
           {needed.map((c) => (
             <li key={c.name} className="grid gap-x-6 gap-y-2 px-6 py-4 md:grid-cols-[17rem_minmax(0,1fr)]">
               <span className="flex flex-col gap-0.5">
-                <span className="mono font-medium">{c.name}</span>
+                <span className="code font-medium">{c.name}</span>
                 <span className="text-dim">
                   {c.purpose}
                   {c.projects.length ? ` · ${c.projects.join(', ')}` : ''}
@@ -316,7 +316,7 @@ export function FactorySettings() {
             <ul className="mt-1 flex flex-col gap-0.5">
               {unused.map((c) => (
                 <li key={c.name}>
-                  <span className="mono">{c.name}</span> <span className="text-dim">{c.purpose}</span> <span className="text-xs text-dim">({c.set ? 'set' : 'not set'})</span>
+                  <span className="code">{c.name}</span> <span className="text-dim">{c.purpose}</span> <span className="text-xs text-dim">({c.set ? 'set' : 'not set'})</span>
                 </li>
               ))}
             </ul>
@@ -332,7 +332,7 @@ export function FactorySettings() {
               <Link href={`/p/${encodeURIComponent(p.id)}/settings`} className="mono hover:underline">
                 {p.id}
               </Link>
-              <span className="mono text-xs text-dim">{p.repo}</span>
+              <span className="code text-xs text-dim">{p.repo}</span>
               <span className="ml-auto text-xs text-dim">
                 {p.mode}
                 {p.pipeline ? ' · pipeline on' : ''}
@@ -354,11 +354,11 @@ export function FactorySettings() {
           >
             <label className="flex flex-col gap-1 text-xs text-dim">
               Name
-              <input className={`${INPUT} mono w-36`} value={newId} onChange={(e) => setNewId(e.target.value.toLowerCase())} placeholder="web" />
+              <input className={`${INPUT} code w-36`} value={newId} onChange={(e) => setNewId(e.target.value.toLowerCase())} placeholder="web" />
             </label>
             <label className="flex flex-1 flex-col gap-1 text-xs text-dim">
               Repo
-              <input className={`${INPUT} mono`} value={newRepo} onChange={(e) => setNewRepo(e.target.value)} placeholder="owner/name" />
+              <input className={`${INPUT} code`} value={newRepo} onChange={(e) => setNewRepo(e.target.value)} placeholder="owner/name" />
             </label>
             <button type="submit" disabled={busy || !newId.trim() || !newRepo.trim()} className={BTN}>
               Add project

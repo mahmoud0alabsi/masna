@@ -191,13 +191,13 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
             </span>
           </div>
           {custom && (
-            <input aria-label="Base image" className={`${INPUT} mono w-full max-w-md`} placeholder="ghcr.io/acme/ci-base:3.2" value={c.agent.baseImage ?? ''} onChange={(e) => agent({ baseImage: e.target.value })} />
+            <input aria-label="Base image" className={`${INPUT} code w-full max-w-md`} placeholder="ghcr.io/acme/ci-base:3.2" value={c.agent.baseImage ?? ''} onChange={(e) => agent({ baseImage: e.target.value })} />
           )}
           <p className="text-xs text-dim">
             {custom
               ? 'Pinned to a version tag or @sha256 digest, never :latest, and Debian or Ubuntu based.'
               : `${data.stacks.find((s) => s.name === (c.agent.stack ?? 'node'))?.tools ?? ''}.`}{' '}
-            After a toolchain change, run <code className="mono">factory agent build-image</code>.
+            After a toolchain change, run <code className="code">factory agent build-image</code>.
           </p>
           {c.agent.handSetImage && <p className="text-xs text-st-needs">This project runs the hand-set image {c.agent.handSetImage}. Saving a toolchain here replaces it with one the factory builds.</p>}
         </Row>
@@ -247,7 +247,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
             <option value="token">A token in an environment variable</option>
           </select>
           {c.enforce.identity === 'token' && (
-            <input aria-label="Token variable" className={`${INPUT} mono`} placeholder="MY_MERGE_TOKEN" value={c.enforce.tokenEnv ?? ''} onChange={(e) => enforce({ tokenEnv: e.target.value })} />
+            <input aria-label="Token variable" className={`${INPUT} code`} placeholder="MY_MERGE_TOKEN" value={c.enforce.tokenEnv ?? ''} onChange={(e) => enforce({ tokenEnv: e.target.value })} />
           )}
         </Row>
         <Row title="Style" hint="Gate: GitHub requires only the factory’s check, and the factory merges. Reviews: GitHub’s required approvals stay on, and the factory turns on GitHub auto-merge.">
@@ -276,7 +276,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
         <Row title="CI that must pass" htmlFor="cfg-ci" hint="Check names as GitHub shows them, separated by commas.">
           <input
             id="cfg-ci"
-            className={`${INPUT} mono w-full max-w-md`}
+            className={`${INPUT} code w-full max-w-md`}
             value={c.enforce.ciChecks.join(', ')}
             onChange={(e) => enforce({ ciChecks: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })}
           />
@@ -298,7 +298,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
         )}
         {c.linear && (
           <Row title="API key variable" htmlFor="cfg-lin-key" hint="The name of the environment variable that holds your Linear key, never the key.">
-            <input id="cfg-lin-key" className={`${INPUT} mono`} value={c.linear.apiKeyEnv} onChange={(e) => setC({ ...c, linear: { ...c.linear!, apiKeyEnv: e.target.value } })} />
+            <input id="cfg-lin-key" className={`${INPUT} code`} value={c.linear.apiKeyEnv} onChange={(e) => setC({ ...c, linear: { ...c.linear!, apiKeyEnv: e.target.value } })} />
           </Row>
         )}
       </SettingsSection>

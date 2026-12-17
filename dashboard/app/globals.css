@@ -150,10 +150,14 @@ body {
   }
 }
 
-/* Times, money, counts and numbers line up in columns. */
+/* Times, money, counts and numbers: the body face with figures that line up in columns. */
 .mono {
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+/* Things you would type or copy: commit hashes, file paths, commands, variable names, repos. */
+.code {
+  font-family: var(--font-mono);
 }
 
 :focus-visible {

@@ -29,10 +29,10 @@ const FILTERS: { key: Exclude<TaskFilter, 'default'>; label: string }[] = [
   { key: 'cancelled', label: 'Cancelled' },
   { key: 'all', label: 'All' },
 ];
-const INNER = 'relative z-10 underline underline-offset-2 hover:text-ink';
+const INNER = 'relative z-10 hover:text-ink hover:underline underline-offset-2';
 
 const NOW: Record<Tone, string> = { done: 'text-st-done', working: 'text-st-working', needs: 'text-st-needs', stuck: 'text-st-stuck', idle: 'text-dim' };
-const STEP_BTN = { needs: 'bg-amber text-white hover:opacity-90', stuck: 'border border-st-stuck/50 text-st-stuck hover:bg-st-stuck/10', plain: 'border border-line text-ink hover:bg-raise' };
+const STEP_BTN = { needs: 'bg-amber text-white hover:opacity-90', stuck: 'border border-st-stuck/50 text-st-stuck hover:bg-st-stuck/10', plain: 'border border-line bg-panel text-ink hover:bg-raise', link: 'text-dim hover:text-ink hover:underline underline-offset-2' };
 const COLS = 'md:grid-cols-[3rem_minmax(0,1fr)_auto_11rem_7rem_4rem]';
 
 function Row({ t, showProject, now }: { t: TaskRow; showProject: boolean; now: number }) {
@@ -57,11 +57,11 @@ function Row({ t, showProject, now }: { t: TaskRow; showProject: boolean; now: n
           {showProject && <span>{t.project}</span>}
           {t.linearKey ? (
             linear ? (
-              <a href={linear} target="_blank" rel="noreferrer" className={`mono ${INNER}`}>
+              <a href={linear} target="_blank" rel="noreferrer" className={INNER}>
                 Linear {t.linearKey}
               </a>
             ) : (
-              <span className="mono">Linear {t.linearKey}</span>
+              <span>Linear {t.linearKey}</span>
             )
           ) : (
             <span>Dashboard</span>
@@ -76,7 +76,7 @@ function Row({ t, showProject, now }: { t: TaskRow; showProject: boolean; now: n
       </span>
       <span className="relative z-10 justify-self-start md:justify-self-end">
         {step && (
-          <Link href={step.href} className={`inline-flex h-8 items-center whitespace-nowrap rounded-md px-3 text-sm font-medium ${STEP_BTN[step.tone]}`}>
+          <Link href={step.href} className={`inline-flex h-8 items-center whitespace-nowrap rounded-lg px-3 text-sm font-medium ${STEP_BTN[step.tone]}`}>
             {step.label}
           </Link>
         )}
@@ -206,14 +206,14 @@ function ListView({ data, project, now }: { data: TaskRow[]; project?: string; n
   const hidden = filter === 'default' ? data.length - rows.length : 0;
   return (
     <>
-      <ToggleGroup type="single" value={filter === 'default' ? '' : filter} onValueChange={(v) => setShow(v)} aria-label="Show tasks" className="flex flex-wrap justify-start gap-1">
+      <ToggleGroup type="single" spacing={1} value={filter === 'default' ? '' : filter} onValueChange={(v) => setShow(v)} aria-label="Show tasks" className="flex flex-wrap justify-start gap-1.5">
         {FILTERS.map((f) => (
           <ToggleGroupItem
             key={f.key}
             value={f.key}
-            className="h-7 rounded-full border border-line px-3 text-sm text-dim hover:bg-transparent hover:text-ink data-[state=on]:border-st-working data-[state=on]:bg-st-working/10 data-[state=on]:text-ink"
+            className="h-8 rounded-full border border-line bg-panel px-3.5 text-sm text-ink hover:bg-raise data-[state=on]:border-ink data-[state=on]:bg-ink data-[state=on]:text-bg"
           >
-            {f.label} <span className="mono text-xs">{data.filter((t) => matchesFilter(t, f.key, now)).length}</span>
+            {f.label} <span className="mono">{data.filter((t) => matchesFilter(t, f.key, now)).length}</span>
           </ToggleGroupItem>
         ))}
       </ToggleGroup>

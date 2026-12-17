@@ -12,7 +12,7 @@ const C: Components = {
   ol: ({ node: _n, ...p }) => <ol className="my-2 list-decimal space-y-1 pl-5" {...p} />,
   a: ({ node: _n, href, ...p }) =>
     href ? <a href={href} target="_blank" rel="noreferrer" className="text-st-working underline underline-offset-2" {...p} /> : <span {...p} />,
-  code: ({ node: _n, className, ...p }) => <code className={`mono rounded bg-raise px-1 py-0.5 text-[0.85em] ${className ?? ''}`} {...p} />,
+  code: ({ node: _n, className, ...p }) => <code className={`code rounded bg-raise px-1 py-0.5 text-[0.85em] ${className ?? ''}`} {...p} />,
   pre: ({ node: _n, ...p }) => <pre className="my-3 overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs [&_code]:bg-transparent [&_code]:p-0" {...p} />,
   blockquote: ({ node: _n, ...p }) => <blockquote className="my-2 border-l-2 border-line pl-3 text-dim" {...p} />,
   table: ({ node: _n, ...p }) => (

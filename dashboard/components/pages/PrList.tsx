@@ -223,7 +223,7 @@ export function PrList() {
         </div>
       </div>
 
-      <ToggleGroup type="single" value={data.filter} onValueChange={(v) => v && setFilter(v)} aria-label="Show pull requests" className="flex flex-wrap justify-start gap-1">
+      <ToggleGroup type="single" value={data.filter} onValueChange={(v) => v && setFilter(v)} spacing={1} aria-label="Show pull requests" className="flex flex-wrap justify-start gap-1.5">
         {FILTERS.map((f) => (
           <ToggleGroupItem
             key={f.key}

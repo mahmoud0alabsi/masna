@@ -57,7 +57,7 @@ export function NewTaskForm({ fixedProject, onCancel }: { fixedProject?: string;
     return (
       <div className="flex flex-col gap-3">
         <p className="text-sm">{fixedProject ? `The pipeline is off for ${fixedProject}, so the factory has nowhere to build a task.` : 'No project has the pipeline on, so the factory has nowhere to build a task.'} Turn it on:</p>
-        <pre className="mono overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs">factory project set {fixedProject ?? '<id>'} --pipeline on --push-token-env NAME</pre>
+        <pre className="code overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs">factory project set {fixedProject ?? '<id>'} --pipeline on --push-token-env NAME</pre>
         <p className="text-xs text-dim">NAME is the env var that holds a token allowed to push branches. Then run factory agent build-image and factory doctor.</p>
       </div>
     );

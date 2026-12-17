@@ -127,7 +127,7 @@ export function Sidebar({
             {!collapsed && (
               <>
                 <span className="flex-1 text-left">Collapse sidebar</span>
-                <kbd className="mono text-xs">[</kbd>
+                <kbd className="code text-xs">[</kbd>
               </>
             )}
           </button>

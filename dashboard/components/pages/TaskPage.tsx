@@ -51,7 +51,7 @@ function ProofSection({ taskId, p }: { taskId: number; p: Proof }) {
     <section aria-labelledby="proof-h" className={CARD}>
       <h2 id="proof-h" className={H2}>
         Proof of work{' '}
-        {p.commit ? <span className="mono text-xs font-normal text-dim">for commit {p.commit.slice(0, 7)}</span> : <span className="text-xs font-normal text-st-stuck">the tests did not run on the pushed commit</span>}
+        {p.commit ? <span className="code text-xs font-normal text-dim">for commit {p.commit.slice(0, 7)}</span> : <span className="text-xs font-normal text-st-stuck">the tests did not run on the pushed commit</span>}
       </h2>
       {!r || !r.command ? (
         <p className="text-sm text-dim">No test_command in the policy, so no tests ran.</p>
@@ -61,7 +61,7 @@ function ProofSection({ taskId, p }: { taskId: number; p: Proof }) {
             <strong className={r.ok ? 'text-st-done' : 'text-st-stuck'}>{r.ok ? 'Tests passed' : 'Tests failed'}</strong>:{' '}
             {r.counts ? `${r.counts.passed} passed, ${r.counts.failed} failed${r.counts.skipped ? `, ${r.counts.skipped} skipped` : ''}` : 'counts not recognised'}{' '}
             <span className="text-xs text-dim">
-              (<code className="mono">{r.command}</code>, {Math.round(r.seconds)}s, exit {r.exitCode})
+              (<code className="code">{r.command}</code>, {Math.round(r.seconds)}s, exit {r.exitCode})
             </span>
           </p>
           {r.changedTests.names.length > 0 && <p className="text-xs text-dim">New or changed tests: {r.changedTests.names.map((n) => `“${n}”`).join(', ')}</p>}
@@ -149,7 +149,7 @@ function ProofSection({ taskId, p }: { taskId: number; p: Proof }) {
                       className="rounded border border-line"
                     />
                     <figcaption className="text-xs text-dim">
-                      {x.side} <code className="mono">{x.page}</code> {x.width}px
+                      {x.side} <code className="code">{x.page}</code> {x.width}px
                     </figcaption>
                   </figure>
                 );
@@ -182,7 +182,7 @@ function PlanSection({ t }: { t: TaskDetail['task'] }) {
       {stale && <p className="text-xs text-st-needs">The request changed after this plan was written. The factory writes a new plan before building.</p>}
       {t.planFiles.length > 0 && (
         <p className="text-xs text-dim">
-          Files it expects to touch: <span className="mono">{t.planFiles.join(', ')}</span>
+          Files it expects to touch: <span className="code">{t.planFiles.join(', ')}</span>
         </p>
       )}
       <div className="mt-1 border-t border-line pt-3">
@@ -248,7 +248,7 @@ function focus(t: TaskDetail['task'], at: { title: string } | undefined, outcome
   if (t.state === 'done') return { badge: 'Done', cls: 'bg-st-done/10 text-st-done', title: outcome, text: 'Everything below is the record of how it got there.' };
   return { badge: 'Running', cls: 'bg-st-working/10 text-st-working', title: at?.title ?? 'Running', text: 'The factory is working on it. This page updates on its own.' };
 }
-const TAB_LABEL: Record<TaskTab, string> = { timeline: 'Timeline', plan: 'Plan', request: 'Request', proof: 'Proof of work', runs: 'Agent runs' };
+const TAB_LABEL: Record<TaskTab, string> = { timeline: 'Timeline', plan: 'Plan', request: 'Request', proof: 'Proof', runs: 'Runs' };
 
 export function TaskPage() {
   const route = useRoute();
@@ -302,32 +302,27 @@ export function TaskPage() {
       <div className="flex min-w-0 flex-col gap-5 xl:flex-1 xl:overflow-y-auto xl:p-6 xl:sf-dots">
       <header className="flex flex-col gap-2">
         <h1 className="text-xl font-semibold tracking-tight">
-          <span className="mono text-dim">#{t.id}</span> {t.title}
+          <span className="text-dim">#{t.id}</span> {t.title}
         </h1>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-dim">
           <StatusLight tone={tone} label={taskOutcome({ ...t, mergedBy: data.pr?.mergedBy })} pulse={tone === 'working'} className="font-medium text-ink" />
           {t.linearKey &&
             (linear ? (
-              <a href={linear} target="_blank" rel="noreferrer" className="mono underline underline-offset-2 hover:text-ink">
-                {t.linearKey}
+              <a href={linear} target="_blank" rel="noreferrer" className="hover:text-ink hover:underline underline-offset-2">
+                Linear {t.linearKey}
               </a>
             ) : (
-              <span className="mono">{t.linearKey}</span>
+              <span>Linear {t.linearKey}</span>
             ))}
           {t.prNumber && (
-            <span>
-              <Link href={`/p/${p}/prs/${t.prNumber}`} className="mono underline underline-offset-2 hover:text-ink">
-                PR #{t.prNumber}
-              </Link>
-              {prLink && (
-                <>
-                  {' '}
-                  <a href={prLink} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-ink">
-                    GitHub
-                  </a>
-                </>
-              )}
-            </span>
+            <Link href={`/p/${p}/prs/${t.prNumber}`} className="hover:text-ink hover:underline underline-offset-2">
+              PR #{t.prNumber}
+            </Link>
+          )}
+          {t.prNumber && prLink && (
+            <a href={prLink} target="_blank" rel="noreferrer" className="hover:text-ink hover:underline underline-offset-2">
+              Open on GitHub
+            </a>
           )}
           <span>
             {finished ? 'Took ' : 'Running for '}

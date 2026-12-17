@@ -142,7 +142,7 @@ function Tests({ d }: { d: TaskDetail }) {
             )}
           </p>
           <p className="text-xs text-dim">
-            <code className="mono text-ink">{r.command}</code> in <span className="mono">{Math.round(r.seconds)}s</span>
+            <code className="code text-ink">{r.command}</code> in <span className="code">{Math.round(r.seconds)}s</span>
           </p>
         </>
       )}
@@ -163,7 +163,7 @@ function ChangedFiles({ d }: { d: TaskDetail }) {
         <ul className="flex max-h-72 flex-col gap-1 overflow-y-auto text-xs">
           {files.map((f) => (
             <li key={f.path} className="flex min-w-0 justify-between gap-3">
-              <span className="mono truncate" title={f.path}>
+              <span className="code truncate" title={f.path}>
                 {f.path}
               </span>
               <span className="mono shrink-0">
@@ -196,7 +196,7 @@ function ReviewerNotes({ d }: { d: TaskDetail }) {
                 label={f.severity === 'blocking' ? 'Blocking' : f.severity.charAt(0).toUpperCase() + f.severity.slice(1)}
                 className="text-xs text-dim"
               />
-              {f.file && <code className="mono block truncate text-xs text-dim">{f.file}</code>}
+              {f.file && <code className="code block truncate text-xs text-dim">{f.file}</code>}
               <p>{f.message.split('\n')[0]}</p>
             </li>
           ))}

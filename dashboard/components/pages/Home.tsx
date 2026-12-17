@@ -85,22 +85,28 @@ export function Home() {
   const live = factoryLive(projects, nowMs);
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-6">
+    <div className="flex flex-col gap-6">
       <section aria-labelledby="projects-h" className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-            <h1 id="projects-h" className="text-lg font-semibold">
-              Projects <span className="mono text-dim">{projects.length}</span>
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+          <div className="flex min-w-0 flex-1 basis-80 flex-col gap-1">
+            <h1 id="projects-h" className="text-2xl font-semibold tracking-tight">
+              Projects
             </h1>
-            {live && <span className={`mono text-xs ${live.tone === 'stuck' ? 'text-st-stuck' : 'text-dim'}`}>{live.label}</span>}
-            <span className="mono text-xs text-dim">
-              {spend.error ? '—' : s ? usd(s.total.usd) : '…'} spent in {s?.month ?? 'this month'}
-            </span>
-            {(jc.running ?? 0) + (jc.failed ?? 0) > 0 && (
-              <Link href="/ledger" className="mono text-xs text-dim hover:text-ink">
-                {jc.running ?? 0} jobs running · <span className={jc.failed ? 'text-st-stuck' : ''}>{jc.failed ?? 0} failed</span>
-              </Link>
-            )}
+            <p className="text-dim">
+              Pick a project to see its workflow, tasks and pull requests.{' '}
+              <span className="mono">
+                {spend.error ? '' : s ? `${usd(s.total.usd)} spent this month` : ''}
+              </span>
+              {live && <span className={live.tone === 'stuck' ? 'text-st-stuck' : ''}>{s ? ' · ' : ''}{live.label}</span>}
+              {(jc.running ?? 0) + (jc.failed ?? 0) > 0 && (
+                <>
+                  {' · '}
+                  <Link href="/queue" className="hover:text-ink">
+                    {jc.running ?? 0} jobs running, <span className={jc.failed ? 'text-st-stuck' : ''}>{jc.failed ?? 0} gave up</span>
+                  </Link>
+                </>
+              )}
+            </p>
           </div>
           <div className="flex flex-wrap items-start gap-2">
             <div className="flex flex-col items-end gap-1">
@@ -108,7 +114,7 @@ export function Home() {
                 type="button"
                 disabled={busy}
                 onClick={() => send('poll', '/api/poll', {}, 'Checking every project now.')}
-                className="h-8 rounded-md border border-line px-3 text-sm hover:bg-raise disabled:opacity-50"
+                className="h-9 rounded-lg border border-line bg-panel px-3.5 text-sm font-medium hover:bg-raise disabled:opacity-50"
               >
                 Check all projects now
               </button>
@@ -117,7 +123,7 @@ export function Home() {
             <div className="flex flex-col items-end gap-1">
               {!enforcing ? null : globalOn ? (
                 can?.killOff ? (
-                  <button type="button" disabled={busy} onClick={() => setConfirm(false)} className="h-8 rounded-md bg-teal px-3 text-sm font-medium text-bg disabled:opacity-50">
+                  <button type="button" disabled={busy} onClick={() => setConfirm(false)} className="h-9 rounded-lg bg-teal px-3.5 text-sm font-medium text-bg disabled:opacity-50">
                     Resume auto-merging
                   </button>
                 ) : (
@@ -127,7 +133,7 @@ export function Home() {
                 <span className="max-w-xs text-right text-xs text-dim">Stopped by the FACTORY_KILL_SWITCH env var.</span>
               ) : (
                 can?.killOn && (
-                  <button type="button" disabled={busy} onClick={() => setConfirm(true)} className="h-8 rounded-md border border-st-stuck/60 px-3 text-sm font-medium text-st-stuck hover:bg-st-stuck/10 disabled:opacity-50">
+                  <button type="button" disabled={busy} onClick={() => setConfirm(true)} className="h-9 rounded-lg border border-st-stuck/50 bg-panel px-3.5 text-sm font-medium text-st-stuck hover:bg-st-stuck/10 disabled:opacity-50">
                     Stop all auto-merging
                   </button>
                 )
@@ -142,7 +148,7 @@ export function Home() {
           <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed border-line bg-panel px-5 py-8">
             <h2 className="text-base font-semibold">Add your first project</h2>
             <p className="text-sm text-dim">Point the factory at a GitHub repository, then reload this page.</p>
-            <code className="mono rounded-md border border-line bg-bg px-3 py-2 text-sm text-ink">factory project add &lt;id&gt; --repo owner/name</code>
+            <code className="code rounded-md border border-line bg-bg px-3 py-2 text-sm text-ink">factory project add &lt;id&gt; --repo owner/name</code>
           </div>
         ) : view === 'cards' ? (
           <ProjectCards projects={sorted} nowMs={nowMs} />
