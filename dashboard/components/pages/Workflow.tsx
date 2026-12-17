@@ -3,6 +3,7 @@
 // A project's home: its workflow as a graph. Click a step to see what waits there, what it does,
 // this project's settings for it and its last days. The open step is kept in ?step=.
 
+import { RightPanel } from '../RightPanel';
 import { useEffect, useState } from 'react';
 import type { PipelineStageId, PipelineView } from '@api/types.ts';
 import { defaultStep } from '../../lib/workflowGraph';
@@ -64,9 +65,9 @@ export function Workflow() {
         )}
         <WorkflowGraph view={data} selected={selected.id} onSelect={pick} />
       </section>
-      <aside aria-label="Selected step" className="rounded-xl border border-line bg-panel xl:w-[26rem] xl:shrink-0 xl:overflow-y-auto xl:rounded-none xl:border-0 xl:border-l">
+      <RightPanel id="workflow" label="Selected step" defaultWidth={416} className="rounded-xl border border-line bg-panel xl:overflow-y-auto xl:rounded-none xl:border-0 xl:border-l">
         <StepPanel key={selected.id} s={selected} project={project} repo={data.repo} days={data.days} now={now} mine={data.prs === 'mine'} />
-      </aside>
+      </RightPanel>
     </div>
   );
 }
