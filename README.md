@@ -200,8 +200,11 @@ new → planning → plan_review ⇢ a person approves → building → reviewin
   moves the issue back and asks for `/approve`, which always carries its author.
 - **Agents:** Claude Code (default) or Codex, each run in its own Docker container that sees only that
   task's working copy and the one credential the project names. The GitHub and Linear tokens never
-  enter a container. The factory runs the repo's `test_command` itself; failing tests count as a
-  blocking finding.
+  enter a container. The factory runs the repo's `install_command` and `test_command` itself, in the
+  same container; failing tests count as a blocking finding.
+- **Stacks:** the container carries the repo's language toolchain. Pick one per project with
+  `--stack` (`node` by default), or name your own base image with `--base-image`. See
+  [Stacks](#stacks-the-toolchain-agents-and-tests-run-with).
 - **Limits:** one task building per project, a 20-minute timeout per run, two tries per step, two fix
   rounds. After that the task opens a draft PR and stops as **Stuck**; Retry grants two more rounds.
 - **Branches:** the factory only pushes `factory/*` branches and never merges. `factory doctor`
@@ -217,8 +220,9 @@ new → planning → plan_review ⇢ a person approves → building → reviewin
 
 ```bash
 factory project set web --pipeline on --push-token-env WEB_PUSH_TOKEN \
+  --stack python \
   --linear-team ENG --linear-key-env LINEAR_API_KEY      # Linear is optional
-factory agent build-image
+factory agent build-image                                # one image per stack in use
 factory doctor                                           # says exactly what is missing
 ```
 
@@ -253,6 +257,41 @@ pipeline:
 Set both. Every task starts from a fresh checkout, so without `install_command` tests that need
 dependencies fail with "not found"; without `test_command` the factory runs no tests and the reviewer
 has nothing to go on. `factory doctor` flags either one missing.
+
+### Stacks: the toolchain agents and tests run with
+
+Each project's agents, install command and test command run in one image, and the factory builds that
+image itself. A base image supplies the language toolchain; the factory always adds the same layer on
+top: git, build tools, the Claude Code and Codex CLIs (with their own Node, in `/opt/sf`, so any base can
+run them), and a writable `HOME`. Nobody hands the factory a finished image, so it knows what runs.
+
+| `--stack` | Toolchain | Base image |
+|---|---|---|
+| `node` (default) | Node.js 24 LTS, npm, corepack (pnpm, yarn) | `node:24-bookworm-slim` |
+| `python` | Python 3.13, pip, uv, poetry | `python:3.13-slim-bookworm` |
+| `go` | Go 1.25 | `golang:1.25-bookworm` |
+| `java` | JDK 21 (Temurin), Maven 3.9; Gradle through `./gradlew` | `maven:3.9-eclipse-temurin-21` |
+| `rust` | Rust stable, cargo | `rust:1-slim-bookworm` |
+| `dotnet` | .NET 10 SDK | `mcr.microsoft.com/dotnet/sdk:10.0` |
+| `ruby` | Ruby 3.4, Bundler | `ruby:3.4-slim-bookworm` |
+| `php` | PHP 8.4, Composer 2 | `php:8.4-cli-bookworm` |
+
+Every stack also has Node and npm, so a Python or Go repo with a JavaScript front end still installs.
+
+**Your own toolchain:** `factory project set api --base-image ghcr.io/acme/ci-base:3.2`. The factory
+writes the Dockerfile with your image on the `FROM` line and its own layer after it. The base must be
+pinned (a version tag or `@sha256:` digest, never `:latest` or no tag) and Debian or Ubuntu based; the
+build stops with a clear message if `apt-get` is missing. Use this for a language or version the list
+lacks, or for your CI's base image so tasks build exactly as CI does.
+
+- `factory agent stacks` lists the stacks and which project uses each.
+- `factory agent build-image` builds one image per stack or base in use, tagged
+  `software-factory-agent:<stack>-<hash>`. The hash covers the whole Dockerfile, so a new base or a
+  factory upgrade gives a new tag, and `factory doctor` says to build it.
+- The container runs as your user with `HOME=/tmp/home`. Package caches live there (Maven, Cargo,
+  npm, Composer), and the Python and Ruby stacks let that user install packages.
+- Configs from before stacks that set `agent.image` by hand still run, but doctor flags them: the
+  factory cannot build or vouch for that image. `--stack` or `--base-image` replaces it.
 
 ## Phase 3: enforce
 
@@ -356,7 +395,7 @@ dashboard shows them on each PR page ("After the merge") and on the project's Se
 - Each decision is keyed by (project, PR, head SHA, policy hash); a new push or policy re-judges.
 - Event log is SHA-256 hash-chained; `factory ledger verify` detects edits.
 
-`npm test` runs 475 tests (plus a Docker test that runs when Docker is up); `npm run typecheck` type-checks.
+`npm test` runs 600 tests (plus a Docker test that runs when Docker is up); `npm run typecheck` type-checks.
 
 ## Roadmap
 

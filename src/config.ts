@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
+import { agentImageTag, baseImageProblem, isStack, DEFAULT_STACK, STACK_NAMES, type StackName } from './agents/stacks.ts';
 import { DEFAULT_PRICES, type Price } from './cost/spend.ts';
 import { TASK_STATES, type TaskState } from './tasks/types.ts';
 
@@ -31,6 +32,14 @@ export interface AgentSettings {
   reviewer: AgentKind;
   credentialEnv: string;
   reviewerCredentialEnv: string;
+  /** Predefined toolchain the factory builds the image from (default node). */
+  stack?: StackName;
+  /** Or a pinned, Debian/Ubuntu-based image the factory builds its own layer on. */
+  baseImage?: string;
+  /**
+   * The image the containers run. Filled in from stack or base_image; set by hand only
+   * in configs from before stacks, and then the factory cannot build or vouch for it.
+   */
   image: string;
   timeoutMinutes: number;
 }
@@ -108,8 +117,6 @@ export function enforceEnvMissing(p: Pick<ProjectConfig, 'enforce'>, env: Record
   return need.filter((n) => !env[n]);
 }
 
-const DEFAULT_AGENT_IMAGE = 'software-factory-agent:1';
-
 /** The project's agent settings with defaults filled in. */
 export function agentSettings(p: Pick<ProjectConfig, 'agent'>): AgentSettings {
   const a = p.agent ?? {};
@@ -121,7 +128,8 @@ export function agentSettings(p: Pick<ProjectConfig, 'agent'>): AgentSettings {
     reviewer,
     credentialEnv,
     reviewerCredentialEnv: a.reviewerCredentialEnv ?? (reviewer === runner ? credentialEnv : reviewer === 'codex' ? 'OPENAI_API_KEY' : 'CLAUDE_CODE_OAUTH_TOKEN'),
-    image: a.image ?? DEFAULT_AGENT_IMAGE,
+    ...(a.baseImage ? { baseImage: a.baseImage } : { stack: a.stack ?? DEFAULT_STACK }),
+    image: a.image ?? agentImageTag(a.baseImage ? { baseImage: a.baseImage } : { stack: a.stack ?? DEFAULT_STACK }),
     timeoutMinutes: a.timeoutMinutes ?? 20,
   };
 }
@@ -227,6 +235,8 @@ export function saveConfig(cfg: FactoryConfig): void {
               ...(p.agent.reviewer ? { reviewer: p.agent.reviewer } : {}),
               ...(p.agent.credentialEnv ? { credential_env: p.agent.credentialEnv } : {}),
               ...(p.agent.reviewerCredentialEnv ? { reviewer_credential_env: p.agent.reviewerCredentialEnv } : {}),
+              ...(p.agent.stack ? { stack: p.agent.stack } : {}),
+              ...(p.agent.baseImage ? { base_image: p.agent.baseImage } : {}),
               ...(p.agent.image ? { image: p.agent.image } : {}),
               ...(p.agent.timeoutMinutes ? { timeout_minutes: p.agent.timeoutMinutes } : {}),
             },
@@ -290,6 +300,8 @@ function normalizeProject(p: any): ProjectConfig {
           reviewer: p.agent.reviewer,
           credentialEnv: p.agent.credential_env,
           reviewerCredentialEnv: p.agent.reviewer_credential_env,
+          stack: p.agent.stack,
+          baseImage: p.agent.base_image === undefined ? undefined : String(p.agent.base_image),
           image: p.agent.image,
           timeoutMinutes: p.agent.timeout_minutes === undefined ? undefined : Number(p.agent.timeout_minutes),
         }
@@ -358,6 +370,12 @@ export function validateProject(p: ProjectConfig): void {
       if (v && !ENV_RE.test(v)) throw new Error(`project ${p.id}: agent credential must be an env var name`);
     }
     if (p.agent.timeoutMinutes !== undefined && !(p.agent.timeoutMinutes > 0)) throw new Error(`project ${p.id}: agent.timeout_minutes must be positive`);
+    if (p.agent.stack !== undefined && !isStack(p.agent.stack)) throw new Error(`project ${p.id}: agent.stack must be one of ${STACK_NAMES.join(', ')}`);
+    if (p.agent.stack && p.agent.baseImage) throw new Error(`project ${p.id}: set agent.stack or agent.base_image, not both`);
+    if (p.agent.baseImage) {
+      const problem = baseImageProblem(p.agent.baseImage);
+      if (problem) throw new Error(`project ${p.id}: agent.base_image ${problem}`);
+    }
   }
   if (p.linear) {
     if (!p.linear.team) throw new Error(`project ${p.id}: linear.team is required (the Linear team key)`);

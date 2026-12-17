@@ -6,7 +6,6 @@ import { formatReverts } from './revert/render.ts';
 import { RevertStore } from './revert/store.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { classifierFromEnv } from './classifiers/llm.ts';
 import {
@@ -33,6 +32,7 @@ import { parsePolicy } from './policy.ts';
 import { createServer } from './server.ts';
 import { FactoryService } from './service.ts';
 import { realExec, Sandbox } from './agents/runner.ts';
+import { agentDockerfile, agentImageTag, describeSource, DEFAULT_STACK, STACK_NAMES, STACKS, type ImageSource } from './agents/stacks.ts';
 import { applyEnforceFlags, enforceDoctor, enforceSummary, parseEnforceCommand, parseKillCommand, runEnforce, type EnforceProbe } from './cli-enforce.ts';
 import { EnforceState, graduationReport } from './enforce/state.ts';
 import { enforceClientFor } from './hosts/github-enforce.ts';
@@ -59,10 +59,13 @@ Setup:
         [--linear-team KEY --linear-key-env VAR [--linear-label factory]]
         [--agent claude-code|codex] [--reviewer claude-code|codex]
         [--agent-credential-env VAR] [--reviewer-credential-env VAR] [--agent-timeout MIN]
+        [--stack node|python|go|java|rust|dotnet|ruby|php]   toolchain the agents and tests run with (default node)
+        [--base-image IMAGE:TAG]   or your own pinned Debian/Ubuntu image; the factory adds its layer on top
   Enforce flags for project set (phase 3; needs the identity's env vars set):
         [--enforce-style gate|reviews] [--identity app|token] [--app-id-env VAR --app-key-env VAR]
         [--enforce-token-env VAR] [--merge-method squash|merge|rebase] [--ci-check NAME ...]
-  factory agent build-image             Build the Docker image the coding agents run in
+  factory agent stacks                  List the predefined stacks and which projects use each
+  factory agent build-image             Build the images the coding agents run in, one per stack in use
   factory doctor                        Check the pipeline (Docker, tokens, Linear) and enforce (identity, branch rules, CI)
   factory enforce <project>             Show each tier: graduated?, auto or person, drop-backs, kill switch
   factory enforce <project> --auto low|medium [--force]   Let a graduated tier auto-merge (--force: before graduating; recorded)
@@ -160,6 +163,8 @@ async function main(): Promise<void> {
       'agent-credential-env': { type: 'string' },
       'reviewer-credential-env': { type: 'string' },
       'agent-timeout': { type: 'string' },
+      stack: { type: 'string' },
+      'base-image': { type: 'string' },
       'enforce-style': { type: 'string' },
       identity: { type: 'string' },
       'app-id-env': { type: 'string' },
@@ -460,15 +465,38 @@ async function main(): Promise<void> {
     }
 
     case 'agent': {
-      if (sub !== 'build-image') die('usage: factory agent build-image');
-      const images = [...new Set(cfg.projects.filter((p) => p.pipeline).map((p) => agentSettings(p).image))];
-      const image = images[0] ?? agentSettings({}).image;
-      const dockerfile = fileURLToPath(new URL('../docker/agent.Dockerfile', import.meta.url));
-      console.log(`building ${image} from ${dockerfile} (a few minutes the first time)…`);
-      const r = await realExec('docker', ['build', '-t', image, '-f', dockerfile, path.dirname(dockerfile)], { timeoutMs: 30 * 60_000 });
-      if (r.code !== 0) die(`docker build failed:\n${(r.stderr || r.stdout).slice(-2000)}`);
-      for (const extra of images.slice(1)) await realExec('docker', ['tag', image, extra]);
-      console.log(`built ${images.join(', ') || image}.`);
+      const piped = cfg.projects.filter((p) => p.pipeline);
+      if (sub === 'stacks') {
+        for (const name of STACK_NAMES) {
+          const users = piped.filter((p) => !p.agent?.image && !p.agent?.baseImage && (p.agent?.stack ?? DEFAULT_STACK) === name).map((p) => p.id);
+          console.log(`${name.padEnd(7)} ${STACKS[name].tools}  [${STACKS[name].base}]${users.length ? `  used by: ${users.join(', ')}` : ''}`);
+        }
+        for (const p of piped.filter((x) => x.agent?.baseImage)) console.log(`custom  ${p.id}: ${p.agent!.baseImage}`);
+        for (const p of piped.filter((x) => x.agent?.image)) console.log(`by hand ${p.id}: ${p.agent!.image} (not built or checked by the factory)`);
+        return;
+      }
+      if (sub !== 'build-image') die('usage: factory agent stacks | factory agent build-image');
+      // One image per distinct stack or base image; hand-set images are the owner's to build.
+      const wanted = new Map<string, { tag: string; src: ImageSource; projects: string[] }>();
+      const sources: ImageSource[] = piped.length ? [] : [{ stack: DEFAULT_STACK }];
+      for (const p of piped) {
+        if (p.agent?.image) {
+          console.log(`skipping ${p.id}: agent.image ${p.agent.image} is set by hand.`);
+          continue;
+        }
+        const a = agentSettings(p);
+        const src: ImageSource = a.baseImage ? { baseImage: a.baseImage } : { stack: a.stack };
+        const w = wanted.get(a.image) ?? { tag: a.image, src, projects: [] };
+        w.projects.push(p.id);
+        wanted.set(a.image, w);
+      }
+      for (const src of sources) wanted.set(agentImageTag(src), { tag: agentImageTag(src), src, projects: [] });
+      for (const w of wanted.values()) {
+        console.log(`building ${w.tag}: ${describeSource(w.src)}${w.projects.length ? ` for ${w.projects.join(', ')}` : ''} (a few minutes the first time)…`);
+        const r = await realExec('docker', ['build', '-t', w.tag, '-'], { input: agentDockerfile(w.src), timeoutMs: 30 * 60_000 });
+        if (r.code !== 0) die(`docker build failed for ${w.tag}:\n${(r.stderr || r.stdout).slice(-2000)}`);
+      }
+      console.log(`built ${[...wanted.keys()].join(', ') || 'nothing'}.`);
       return;
     }
 

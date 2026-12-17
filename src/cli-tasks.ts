@@ -5,6 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { agentSettings, DEFAULT_LINEAR_STATES, type AgentKind, type FactoryConfig, type ProjectConfig } from './config.ts';
 import type { TaskState } from './tasks/types.ts';
+import { describeSource, isStack, STACK_NAMES } from './agents/stacks.ts';
 
 const STATE_LABEL: Record<TaskState, string> = {
   new: 'Queued',
@@ -76,6 +77,8 @@ export interface PipelineFlags {
   'agent-credential-env'?: string;
   'reviewer-credential-env'?: string;
   'agent-timeout'?: string;
+  stack?: string;
+  'base-image'?: string;
 }
 
 /** Applies the pipeline flags of `factory project set` to a project (config validation happens after). */
@@ -107,6 +110,18 @@ export function applyPipelineFlags(p: ProjectConfig, f: PipelineFlags): ProjectC
   if (f['agent-credential-env']) agent.credentialEnv = f['agent-credential-env'];
   if (f['reviewer-credential-env']) agent.reviewerCredentialEnv = f['reviewer-credential-env'];
   if (f['agent-timeout']) agent.timeoutMinutes = Number(f['agent-timeout']);
+  if (f.stack && f['base-image']) throw new Error('use --stack or --base-image, not both');
+  if (f.stack) {
+    if (!isStack(f.stack)) throw new Error(`--stack must be one of ${STACK_NAMES.join(', ')}`);
+    agent.stack = f.stack;
+    delete agent.baseImage;
+    delete agent.image; // a hand-set image from before stacks gives way to the managed one
+  }
+  if (f['base-image']) {
+    agent.baseImage = f['base-image'];
+    delete agent.stack;
+    delete agent.image;
+  }
   if (Object.keys(agent).length) out.agent = agent;
   return out;
 }
@@ -168,7 +183,11 @@ export async function pipelineDoctor(
     const a = agentSettings(p);
     if (docker) {
       const img = await probe.imagePresent(a.image);
-      add(p.id, img, img ? `Agent image ${a.image} is built.` : `Agent image ${a.image} is missing: run factory agent build-image.`);
+      const what = p.agent?.image ? 'set by hand' : describeSource(a);
+      add(p.id, img, img ? `Agent image ${a.image} (${what}) is built.` : `Agent image ${a.image} (${what}) is missing: run factory agent build-image.`);
+    }
+    if (p.agent?.image) {
+      add(p.id, false, `agent.image is set by hand, so the factory cannot build or vouch for it: pick one with --stack ${STACK_NAMES.join('|')}, or --base-image <pinned image>.`);
     }
     for (const name of new Set([a.credentialEnv, a.reviewerCredentialEnv])) {
       add(p.id, Boolean(env[name]), env[name] ? `${name} is set (agent credential).` : `${name} is not set: the agents cannot sign in.`);
