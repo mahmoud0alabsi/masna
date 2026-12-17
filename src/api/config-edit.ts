@@ -1,0 +1,183 @@
+// Editing a project's factory.yml entry from the dashboard (individual deployments).
+//
+// Only the fields listed here can change, each checked on its own and then the whole
+// project through validateProject, the same check `factory project set` and loading
+// factory.yml use. Token fields are env var names, never values. The repo policy is
+// not here: it changes through a reviewed PR to .factory/policy.yml.
+
+import { isStack, STACK_NAMES } from '../agents/stacks.ts';
+import { DEFAULT_LINEAR_STATES, validateProject, type AgentKind, type ProjectConfig } from '../config.ts';
+
+export interface EditableConfig {
+  mode: ProjectConfig['mode'];
+  advisoryChannel: ProjectConfig['advisoryChannel'];
+  tokenEnv: string;
+  writeTokenEnv: string | null;
+  pipeline: boolean;
+  pushTokenEnv: string | null;
+  allowUnprotectedBranch: boolean;
+  agent: { stack: string | null; baseImage: string | null; runner: AgentKind; reviewer: AgentKind; credentialEnv: string | null; timeoutMinutes: number | null; handSetImage: string | null };
+  enforce: { style: 'gate' | 'reviews' | null; mergeMethod: 'squash' | 'merge' | 'rebase' | null; ciChecks: string[]; revert: 'auto' | 'ask' | 'off' | null; revertWatchHours: number | null };
+  linear: { team: string; label: string; project: string | null; apiKeyEnv: string } | null;
+}
+
+/** What the settings form starts from. */
+export function editableOf(p: ProjectConfig): EditableConfig {
+  return {
+    mode: p.mode,
+    advisoryChannel: p.advisoryChannel,
+    tokenEnv: p.tokenEnv,
+    writeTokenEnv: p.writeTokenEnv ?? null,
+    pipeline: Boolean(p.pipeline),
+    pushTokenEnv: p.pushTokenEnv ?? null,
+    allowUnprotectedBranch: Boolean(p.allowUnprotectedBranch),
+    agent: {
+      stack: p.agent?.baseImage ? null : (p.agent?.stack ?? null),
+      baseImage: p.agent?.baseImage ?? null,
+      runner: p.agent?.runner ?? 'claude-code',
+      reviewer: p.agent?.reviewer ?? 'claude-code',
+      credentialEnv: p.agent?.credentialEnv ?? null,
+      timeoutMinutes: p.agent?.timeoutMinutes ?? null,
+      handSetImage: p.agent?.image ?? null,
+    },
+    enforce: {
+      style: p.enforce?.style ?? null,
+      mergeMethod: p.enforce?.mergeMethod ?? null,
+      ciChecks: p.enforce?.ciChecks ?? [],
+      revert: p.enforce?.revert ?? null,
+      revertWatchHours: p.enforce?.revertWatchHours ?? null,
+    },
+    linear: p.linear ? { team: p.linear.team, label: p.linear.label, project: p.linear.project ?? null, apiKeyEnv: p.linear.apiKeyEnv } : null,
+  };
+}
+
+const ENV_RE = /^[A-Z_][A-Z0-9_]*$/;
+
+class Refused extends Error {}
+
+const oneOf = <T extends string>(v: unknown, allowed: readonly T[], what: string): T => {
+  if (typeof v !== 'string' || !allowed.includes(v as T)) throw new Refused(`${what} must be one of ${allowed.join(', ')}`);
+  return v as T;
+};
+const bool = (v: unknown, what: string): boolean => {
+  if (typeof v !== 'boolean') throw new Refused(`${what} must be true or false`);
+  return v;
+};
+const envName = (v: unknown, what: string): string => {
+  if (typeof v !== 'string' || !ENV_RE.test(v)) throw new Refused(`${what} must be an env var name like MY_TOKEN (the name, never the token)`);
+  return v;
+};
+const optEnv = (v: unknown, what: string): string | undefined => (v === null || v === '' ? undefined : envName(v, what));
+const text = (v: unknown, what: string, max = 100): string => {
+  if (typeof v !== 'string' || !v.trim() || v.length > max || /[\r\n]/.test(v)) throw new Refused(`${what} must be a short line of text`);
+  return v.trim();
+};
+const posNumber = (v: unknown, what: string, max: number): number | undefined => {
+  if (v === null || v === '') return undefined;
+  if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0 || v > max) throw new Refused(`${what} must be a number from 1 to ${max}`);
+  return v;
+};
+
+const isObj = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * The project after the patch, and the names of the fields that changed. Unknown fields are
+ * refused rather than ignored, so a typo never looks like a saved change.
+ */
+export function applyConfigPatch(p: ProjectConfig, patch: unknown): { next: ProjectConfig; changed: string[] } | { error: string } {
+  try {
+    if (!isObj(patch)) throw new Refused('send the changed settings as an object');
+    const next: ProjectConfig = structuredClone(p);
+    const changed: string[] = [];
+    const known = new Set(['mode', 'advisoryChannel', 'tokenEnv', 'writeTokenEnv', 'pipeline', 'pushTokenEnv', 'allowUnprotectedBranch', 'agent', 'enforce', 'linear']);
+    for (const k of Object.keys(patch)) if (!known.has(k)) throw new Refused(`${k} cannot be changed from the dashboard`);
+
+    if ('mode' in patch) next.mode = oneOf(patch.mode, ['observe', 'advisory', 'enforce'] as const, 'mode');
+    if ('advisoryChannel' in patch) next.advisoryChannel = oneOf(patch.advisoryChannel, ['comment', 'check_run'] as const, 'advisory channel');
+    if ('tokenEnv' in patch) next.tokenEnv = envName(patch.tokenEnv, 'read token');
+    if ('writeTokenEnv' in patch) next.writeTokenEnv = optEnv(patch.writeTokenEnv, 'write token');
+    if ('pipeline' in patch) next.pipeline = bool(patch.pipeline, 'pipeline');
+    if ('pushTokenEnv' in patch) next.pushTokenEnv = optEnv(patch.pushTokenEnv, 'push token');
+    if ('allowUnprotectedBranch' in patch) {
+      if (bool(patch.allowUnprotectedBranch, 'allow unprotected branch')) next.allowUnprotectedBranch = true;
+      else delete next.allowUnprotectedBranch;
+    }
+
+    if ('agent' in patch) {
+      const a = patch.agent;
+      if (!isObj(a)) throw new Refused('agent must be an object');
+      const agent = { ...(next.agent ?? {}) };
+      for (const k of Object.keys(a)) if (!['stack', 'baseImage', 'runner', 'reviewer', 'credentialEnv', 'timeoutMinutes'].includes(k)) throw new Refused(`agent.${k} cannot be changed from the dashboard`);
+      if ('stack' in a || 'baseImage' in a) {
+        const stack = a.stack === null || a.stack === '' ? undefined : a.stack;
+        const base = a.baseImage === null || a.baseImage === '' ? undefined : a.baseImage;
+        if (stack !== undefined && base !== undefined) throw new Refused('pick a stack or a custom base image, not both');
+        if (stack !== undefined && !isStack(stack)) throw new Refused(`stack must be one of ${STACK_NAMES.join(', ')}`);
+        if (base !== undefined && typeof base !== 'string') throw new Refused('base image must be text');
+        delete agent.stack;
+        delete agent.baseImage;
+        delete agent.image; // the factory builds the image now
+        if (stack !== undefined) agent.stack = stack;
+        if (base !== undefined) agent.baseImage = base;
+      }
+      if ('runner' in a) agent.runner = oneOf(a.runner, ['claude-code', 'codex'] as const, 'agent');
+      if ('reviewer' in a) agent.reviewer = oneOf(a.reviewer, ['claude-code', 'codex'] as const, 'reviewer');
+      if ('credentialEnv' in a) {
+        const v = optEnv(a.credentialEnv, 'agent credential');
+        if (v) agent.credentialEnv = v;
+        else delete agent.credentialEnv;
+      }
+      if ('timeoutMinutes' in a) {
+        const v = posNumber(a.timeoutMinutes, 'agent timeout (minutes)', 240);
+        if (v) agent.timeoutMinutes = v;
+        else delete agent.timeoutMinutes;
+      }
+      if (Object.keys(agent).length) next.agent = agent;
+      else delete next.agent;
+    }
+
+    if ('enforce' in patch) {
+      const e = patch.enforce;
+      if (!isObj(e)) throw new Refused('enforce must be an object');
+      const enforce = { ...(next.enforce ?? {}) };
+      for (const k of Object.keys(e)) if (!['style', 'mergeMethod', 'ciChecks', 'revert', 'revertWatchHours'].includes(k)) throw new Refused(`enforce.${k} cannot be changed from the dashboard`);
+      if ('style' in e) enforce.style = oneOf(e.style, ['gate', 'reviews'] as const, 'enforce style');
+      if ('mergeMethod' in e) enforce.mergeMethod = oneOf(e.mergeMethod, ['squash', 'merge', 'rebase'] as const, 'merge method');
+      if ('revert' in e) enforce.revert = oneOf(e.revert, ['auto', 'ask', 'off'] as const, 'revert');
+      if ('revertWatchHours' in e) {
+        const v = posNumber(e.revertWatchHours, 'watch hours', 168);
+        if (v) enforce.revertWatchHours = v;
+        else delete enforce.revertWatchHours;
+      }
+      if ('ciChecks' in e) {
+        if (!Array.isArray(e.ciChecks) || e.ciChecks.length > 30) throw new Refused('CI checks must be a list of check names');
+        enforce.ciChecks = [...new Set(e.ciChecks.map((c) => text(c, 'a CI check name', 200)))];
+      }
+      next.enforce = enforce;
+    }
+
+    if ('linear' in patch) {
+      const l = patch.linear;
+      if (l === null) delete next.linear;
+      else {
+        if (!isObj(l)) throw new Refused('linear must be an object or null');
+        for (const k of Object.keys(l)) if (!['team', 'label', 'project', 'apiKeyEnv'].includes(k)) throw new Refused(`linear.${k} cannot be changed from the dashboard`);
+        const prev = next.linear;
+        const project = 'project' in l ? (l.project === null || l.project === '' ? undefined : text(l.project, 'Linear project')) : prev?.project;
+        next.linear = {
+          apiKeyEnv: 'apiKeyEnv' in l ? envName(l.apiKeyEnv, 'Linear key') : (prev?.apiKeyEnv ?? 'LINEAR_API_KEY'),
+          team: 'team' in l ? text(l.team, 'Linear team', 20) : (prev?.team ?? ''),
+          label: 'label' in l ? text(l.label, 'Linear label', 50) : (prev?.label ?? 'factory'),
+          states: prev?.states ?? { ...DEFAULT_LINEAR_STATES },
+          ...(project ? { project } : {}),
+        };
+      }
+    }
+
+    validateProject(next);
+    for (const k of known) if (JSON.stringify((p as any)[k] ?? null) !== JSON.stringify((next as any)[k] ?? null)) changed.push(k);
+    return { next, changed };
+  } catch (e) {
+    return { error: (e as Error).message.replace(/^project [^:]+: /, '') };
+  }
+}

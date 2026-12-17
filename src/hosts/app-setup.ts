@@ -1,0 +1,184 @@
+// `factory github-app create`: makes the factory's own GitHub App with GitHub's
+// manifest flow, so nobody fills in the App form by hand.
+//
+// The factory serves a one-page form on 127.0.0.1 that posts a manifest to GitHub.
+// The person names the App and presses Create on github.com; GitHub sends them back
+// to the factory with a one-time code, which the factory trades for the App's id and
+// private key. The key goes into a 0600 file under the factory home, never into
+// factory.yml. The App is installable on any account, so one App serves the person's
+// own repos and every organisation they install it on.
+
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import type { GitHubAppConfig } from '../config.ts';
+import type { FetchFn } from './github.ts';
+
+/** What the factory needs on every repo: read code and CI, push factory/* branches, open and merge PRs, comment, post its check. */
+export const APP_PERMISSIONS = {
+  checks: 'write',
+  statuses: 'write',
+  contents: 'write',
+  pull_requests: 'write',
+  actions: 'write',
+  administration: 'read',
+  members: 'read',
+  metadata: 'read',
+} as const;
+
+export const APP_EVENTS = ['pull_request', 'pull_request_review', 'check_run', 'check_suite', 'status', 'push', 'merge_group'];
+
+export interface ManifestOptions {
+  name: string;
+  /** Where GitHub sends the person back with the code. */
+  redirectUrl: string;
+  /** The factory's public URL; without one there is no webhook and the factory polls. */
+  publicUrl?: string;
+}
+
+export function appManifest(o: ManifestOptions): Record<string, unknown> {
+  const hooks = o.publicUrl
+    ? { hook_attributes: { url: `${o.publicUrl.replace(/\/+$/, '')}/webhook/github`, active: true }, default_events: APP_EVENTS }
+    : { hook_attributes: { url: 'https://example.com/software-factory-polls', active: false } };
+  return {
+    name: o.name,
+    url: 'https://github.com/apps',
+    description: 'The software factory: reads pull requests, pushes factory/* branches, opens and merges pull requests, and posts its software-factory/gate check.',
+    // Public only means other accounts may install it: you can then use it on your own repos and on any organisation you belong to.
+    // It does nothing without the private key, which stays on this machine.
+    public: true,
+    redirect_url: o.redirectUrl,
+    default_permissions: APP_PERMISSIONS,
+    ...hooks,
+  };
+}
+
+/** github.com (or GitHub Enterprise Server) web address for an API URL. */
+export function webUrl(apiUrl: string): string {
+  const a = apiUrl.replace(/\/+$/, '');
+  return a === 'https://api.github.com' ? 'https://github.com' : a.replace(/\/api\/v3$/, '');
+}
+
+/** The GitHub page that creates an App from a manifest, for a person or an organisation. */
+export function newAppUrl(apiUrl: string, state: string, org?: string): string {
+  const base = webUrl(apiUrl);
+  const where = org ? `/organizations/${encodeURIComponent(org)}/settings/apps/new` : '/settings/apps/new';
+  return `${base}${where}?state=${encodeURIComponent(state)}`;
+}
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** The page that hands the manifest to GitHub. It submits itself; the button is there if scripts are off. */
+export function startPage(action: string, manifest: Record<string, unknown>): string {
+  return `<!doctype html><meta charset="utf-8"><title>Create the factory's GitHub App</title>
+<body style="font:16px system-ui;max-width:560px;margin:60px auto;padding:0 16px">
+<h1 style="font-size:24px">Create the factory's GitHub App</h1>
+<p>GitHub will ask you to confirm the App's name, then send you back here. Nothing is installed yet.</p>
+<form id="f" method="post" action="${esc(action)}"><input type="hidden" name="manifest" value="${esc(JSON.stringify(manifest))}">
+<button style="font:inherit;padding:10px 18px">Continue to GitHub</button></form>
+<script>document.getElementById('f').submit()</script>`;
+}
+
+export function donePage(o: { slug: string; installUrl: string }): string {
+  return `<!doctype html><meta charset="utf-8"><title>GitHub App created</title>
+<body style="font:16px system-ui;max-width:560px;margin:60px auto;padding:0 16px">
+<h1 style="font-size:24px">${esc(o.slug)} is ready</h1>
+<p>Last step: install it on your account and on each organisation whose repos the factory works on. Pick only the repos you want.</p>
+<p><a href="${esc(o.installUrl)}" style="font-size:18px">Install ${esc(o.slug)} →</a></p>
+<p style="color:#666">You can close this tab when you're done. The factory uses the App from now on.</p>`;
+}
+
+export interface Conversion {
+  id: number;
+  slug: string;
+  pem: string;
+  htmlUrl: string;
+  owner: string;
+  webhookSecret: string | null;
+}
+
+/** Trades the one-time code GitHub sent back for the App's id and private key (no sign-in needed; the code is the proof). */
+export async function convertCode(apiUrl: string, code: string, fetchFn: FetchFn = fetch): Promise<Conversion> {
+  if (!/^[A-Za-z0-9_-]{1,200}$/.test(code)) throw new Error('GitHub sent back an invalid code');
+  const res = await fetchFn(`${apiUrl.replace(/\/+$/, '')}/app-manifests/${code}/conversions`, {
+    method: 'POST',
+    headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'software-factory' },
+  });
+  if (!res.ok) throw new Error(`GitHub ${res.status} creating the App: ${(await res.text()).slice(0, 200)}`);
+  const j = (await res.json()) as any;
+  if (!j.id || !j.slug || typeof j.pem !== 'string') throw new Error('GitHub\'s answer had no App id, slug or key');
+  return { id: Number(j.id), slug: String(j.slug), pem: j.pem, htmlUrl: String(j.html_url ?? ''), owner: String(j.owner?.login ?? ''), webhookSecret: j.webhook_secret ?? null };
+}
+
+/** Writes the key (0600) and returns the github_app block for factory.yml. */
+export function saveApp(home: string, c: Conversion): GitHubAppConfig {
+  const dir = path.join(home, 'github-app');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const keyFile = path.join('github-app', `${c.slug}.pem`);
+  fs.writeFileSync(path.join(home, keyFile), c.pem, { mode: 0o600 });
+  fs.chmodSync(path.join(home, keyFile), 0o600);
+  if (c.webhookSecret) fs.writeFileSync(path.join(dir, `${c.slug}.webhook-secret`), c.webhookSecret, { mode: 0o600 });
+  return { appId: c.id, slug: c.slug, keyFile, ...(c.owner ? { owner: c.owner } : {}), ...(c.htmlUrl ? { htmlUrl: c.htmlUrl } : {}) };
+}
+
+export interface SetupFlow {
+  /** The local address to open in a browser. */
+  url: string;
+  /** Resolves when GitHub has sent the person back and the App is saved. */
+  done: Promise<{ app: GitHubAppConfig; installUrl: string }>;
+  close(): void;
+}
+
+/** Serves the flow on 127.0.0.1 until GitHub sends the person back, or the timeout passes. */
+export async function runSetupFlow(o: {
+  apiUrl: string;
+  home: string;
+  name: string;
+  org?: string;
+  publicUrl?: string;
+  timeoutMs?: number;
+  fetchFn?: FetchFn;
+  port?: number;
+}): Promise<SetupFlow> {
+  const state = crypto.randomBytes(16).toString('hex');
+  let resolve!: (v: { app: GitHubAppConfig; installUrl: string }) => void;
+  let reject!: (e: Error) => void;
+  const done = new Promise<{ app: GitHubAppConfig; installUrl: string }>((res, rej) => ((resolve = res), (reject = rej)));
+  const server = http.createServer(async (req, res) => {
+    const u = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const page = (code: number, body: string) => {
+      res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+      res.end(body);
+    };
+    if (req.method !== 'GET') return page(405, 'Method not allowed');
+    if (u.pathname === '/') {
+      const manifest = appManifest({ name: o.name, redirectUrl: `http://127.0.0.1:${port}/callback`, publicUrl: o.publicUrl });
+      return page(200, startPage(newAppUrl(o.apiUrl, state, o.org), manifest));
+    }
+    if (u.pathname === '/callback') {
+      if (u.searchParams.get('state') !== state) return page(400, 'This link is not from the setup you started. Run factory github-app create again.');
+      try {
+        const c = await convertCode(o.apiUrl, u.searchParams.get('code') ?? '', o.fetchFn);
+        const app = saveApp(o.home, c);
+        const installUrl = `${webUrl(o.apiUrl)}/apps/${c.slug}/installations/new`;
+        page(200, donePage({ slug: c.slug, installUrl }));
+        resolve({ app, installUrl });
+      } catch (e) {
+        page(500, `Could not create the App: ${esc((e as Error).message)}`);
+        reject(e as Error);
+      }
+      return;
+    }
+    page(404, 'Not found');
+  });
+  await new Promise<void>((r) => server.listen(o.port ?? 0, '127.0.0.1', r));
+  const port = (server.address() as { port: number }).port;
+  const timer = setTimeout(() => reject(new Error('timed out waiting for GitHub (nothing was created on this machine)')), o.timeoutMs ?? 15 * 60_000);
+  const close = () => {
+    clearTimeout(timer);
+    server.close();
+  };
+  done.then(close, close);
+  return { url: `http://127.0.0.1:${port}/`, done, close };
+}

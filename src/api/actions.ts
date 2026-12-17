@@ -6,6 +6,8 @@ import { graduationReport } from '../enforce/state.ts';
 import { loadPolicy } from '../gate.ts';
 import type { FactoryService } from '../service.ts';
 import type { ActionResult, SessionView } from './types.ts';
+import { applyConfigPatch } from './config-edit.ts';
+import { saveConfig } from '../config.ts';
 
 const ok = (extra: Partial<ActionResult> = {}): ActionResult => ({ ok: true, status: 200, ...extra });
 const fail = (status: number, title: string, error: string): ActionResult & { title: string } => ({ ok: false, status, title, error });
@@ -34,6 +36,8 @@ export class Actions {
       approve: this.d.service.cfg.deployment !== 'team' && Boolean(this.d.actor),
       tasks: true,
       recheck: true,
+      // Individual only: one person on localhost. A team dashboard cannot tell who changed what yet.
+      config: this.d.service.cfg.deployment === 'individual',
     };
   }
 
@@ -83,6 +87,31 @@ export class Actions {
     }
     void service.poll([p.id]).then(() => service.drain());
     return this.done(ok());
+  }
+
+  /** Changes a project's settings in factory.yml, live. Restart-only effects are named in the answer. */
+  async editConfig(project: string, patch: unknown): Promise<ActionResult> {
+    const { service } = this.d;
+    if (service.cfg.deployment !== 'individual') return fail(403, 'Not allowed', 'A team deployment changes settings in factory.yml or with factory project set.');
+    const p = service.project(project);
+    if (!p) return fail(404, 'Not found', 'No such project.');
+    const r = applyConfigPatch(p, patch);
+    const imageBefore = JSON.stringify([p.agent?.stack, p.agent?.baseImage, p.agent?.image]);
+    if ('error' in r) return fail(400, 'Not saved', r.error);
+    if (!r.changed.length) return ok({ note: 'Nothing changed.' });
+    // Change the live project object in place: the service, pipeline and enforcer all hold it.
+    for (const k of Object.keys(p) as (keyof typeof p)[]) if (!(k in r.next)) delete p[k];
+    Object.assign(p, r.next);
+    saveConfig(service.cfg);
+    await service.ledger.recordEvent(p.id, 'config.changed', { by: this.d.actor ?? 'dashboard', fields: r.changed });
+    const restart: string[] = [];
+    if (p.pipeline && !service.tasks) restart.push('the task pipeline');
+    if ((p.mode === 'enforce' || p.enforce) && !service.enforce) restart.push('enforce mode');
+    const notes = [`Saved: ${r.changed.join(', ')}.`];
+    if (restart.length) notes.push(`Restart the factory to start ${restart.join(' and ')}.`);
+    if (imageBefore !== JSON.stringify([p.agent?.stack, p.agent?.baseImage, p.agent?.image])) notes.push('Build the new agent image with: factory agent build-image');
+    void service.poll([p.id]).then(() => service.drain());
+    return this.done(ok({ note: notes.join(' ') }));
   }
 
   async createTask(project: string, title: string, body: string): Promise<ActionResult> {

@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
+import { agentImageTag, baseImageProblem, isStack, DEFAULT_STACK, STACK_NAMES, type StackName } from './agents/stacks.ts';
 import { DEFAULT_PRICES, type Price } from './cost/spend.ts';
 import { TASK_STATES, type TaskState } from './tasks/types.ts';
 
@@ -31,6 +32,14 @@ export interface AgentSettings {
   reviewer: AgentKind;
   credentialEnv: string;
   reviewerCredentialEnv: string;
+  /** Predefined toolchain the factory builds the image from (default node). */
+  stack?: StackName;
+  /** Or a pinned, Debian/Ubuntu-based image the factory builds its own layer on. */
+  baseImage?: string;
+  /**
+   * The image the containers run. Filled in from stack or base_image; set by hand only
+   * in configs from before stacks, and then the factory cannot build or vouch for it.
+   */
   image: string;
   timeoutMinutes: number;
 }
@@ -108,8 +117,6 @@ export function enforceEnvMissing(p: Pick<ProjectConfig, 'enforce'>, env: Record
   return need.filter((n) => !env[n]);
 }
 
-const DEFAULT_AGENT_IMAGE = 'software-factory-agent:1';
-
 /** The project's agent settings with defaults filled in. */
 export function agentSettings(p: Pick<ProjectConfig, 'agent'>): AgentSettings {
   const a = p.agent ?? {};
@@ -121,7 +128,8 @@ export function agentSettings(p: Pick<ProjectConfig, 'agent'>): AgentSettings {
     reviewer,
     credentialEnv,
     reviewerCredentialEnv: a.reviewerCredentialEnv ?? (reviewer === runner ? credentialEnv : reviewer === 'codex' ? 'OPENAI_API_KEY' : 'CLAUDE_CODE_OAUTH_TOKEN'),
-    image: a.image ?? DEFAULT_AGENT_IMAGE,
+    ...(a.baseImage ? { baseImage: a.baseImage } : { stack: a.stack ?? DEFAULT_STACK }),
+    image: a.image ?? agentImageTag(a.baseImage ? { baseImage: a.baseImage } : { stack: a.stack ?? DEFAULT_STACK }),
     timeoutMinutes: a.timeoutMinutes ?? 20,
   };
 }
@@ -164,6 +172,36 @@ export interface FactoryConfig {
   projects: ProjectConfig[];
   /** Model prices in USD per million tokens, over the shipped defaults (see pricesOf). */
   prices?: Record<string, Price>;
+  /**
+   * The factory's own GitHub App, written by `factory github-app create`. The key stays in a file
+   * (keyFile, relative to home); FACTORY_APP_ID and FACTORY_APP_PRIVATE_KEY override both.
+   */
+  githubApp?: GitHubAppConfig;
+}
+
+export interface GitHubAppConfig {
+  appId: number;
+  slug?: string;
+  keyFile?: string;
+  /** The account that owns the App (a person or an organisation), for links. */
+  owner?: string;
+  htmlUrl?: string;
+}
+
+function parseGitHubApp(raw: any): GitHubAppConfig | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const appId = Number(raw.app_id);
+  if (!Number.isInteger(appId) || appId <= 0) throw new Error('github_app.app_id must be the App\'s numeric id');
+  if (raw.key_file !== undefined && (typeof raw.key_file !== 'string' || raw.key_file.includes('-----BEGIN'))) {
+    throw new Error('github_app.key_file must be a path to the .pem file, never the key itself');
+  }
+  return {
+    appId,
+    ...(raw.slug ? { slug: String(raw.slug) } : {}),
+    ...(raw.key_file ? { keyFile: String(raw.key_file) } : {}),
+    ...(raw.owner ? { owner: String(raw.owner) } : {}),
+    ...(raw.html_url ? { htmlUrl: String(raw.html_url) } : {}),
+  };
 }
 
 /** Shipped default prices, overridden by the config's `prices:`. */
@@ -199,7 +237,8 @@ export function loadConfig(home = factoryHome()): FactoryConfig {
   if (deployment !== 'individual' && deployment !== 'team') throw new Error(`deployment must be individual or team, got "${deployment}"`);
   const projects: ProjectConfig[] = (raw.projects ?? []).map((p: any) => normalizeProject(p));
   const prices = parsePrices(raw.prices);
-  return { home, deployment, projects, ...(prices ? { prices } : {}) };
+  const githubApp = parseGitHubApp(raw.github_app);
+  return { home, deployment, projects, ...(prices ? { prices } : {}), ...(githubApp ? { githubApp } : {}) };
 }
 
 export function saveConfig(cfg: FactoryConfig): void {
@@ -227,6 +266,8 @@ export function saveConfig(cfg: FactoryConfig): void {
               ...(p.agent.reviewer ? { reviewer: p.agent.reviewer } : {}),
               ...(p.agent.credentialEnv ? { credential_env: p.agent.credentialEnv } : {}),
               ...(p.agent.reviewerCredentialEnv ? { reviewer_credential_env: p.agent.reviewerCredentialEnv } : {}),
+              ...(p.agent.stack ? { stack: p.agent.stack } : {}),
+              ...(p.agent.baseImage ? { base_image: p.agent.baseImage } : {}),
               ...(p.agent.image ? { image: p.agent.image } : {}),
               ...(p.agent.timeoutMinutes ? { timeout_minutes: p.agent.timeoutMinutes } : {}),
             },
@@ -260,6 +301,17 @@ export function saveConfig(cfg: FactoryConfig): void {
         : {}),
     })),
     ...(cfg.prices && Object.keys(cfg.prices).length ? { prices: cfg.prices } : {}),
+    ...(cfg.githubApp
+      ? {
+          github_app: {
+            app_id: cfg.githubApp.appId,
+            ...(cfg.githubApp.slug ? { slug: cfg.githubApp.slug } : {}),
+            ...(cfg.githubApp.owner ? { owner: cfg.githubApp.owner } : {}),
+            ...(cfg.githubApp.htmlUrl ? { html_url: cfg.githubApp.htmlUrl } : {}),
+            ...(cfg.githubApp.keyFile ? { key_file: cfg.githubApp.keyFile } : {}),
+          },
+        }
+      : {}),
   };
   fs.writeFileSync(
     path.join(cfg.home, CONFIG_FILE),
@@ -290,6 +342,8 @@ function normalizeProject(p: any): ProjectConfig {
           reviewer: p.agent.reviewer,
           credentialEnv: p.agent.credential_env,
           reviewerCredentialEnv: p.agent.reviewer_credential_env,
+          stack: p.agent.stack,
+          baseImage: p.agent.base_image === undefined ? undefined : String(p.agent.base_image),
           image: p.agent.image,
           timeoutMinutes: p.agent.timeout_minutes === undefined ? undefined : Number(p.agent.timeout_minutes),
         }
@@ -344,9 +398,7 @@ export function validateProject(p: ProjectConfig): void {
     if (e.revertWatchHours !== undefined && !(Number.isFinite(e.revertWatchHours) && e.revertWatchHours > 0)) throw new Error(`project ${p.id}: enforce.revert_watch_hours must be a positive number of hours`);
     if (e.ciChecks?.includes(GATE_CHECK)) throw new Error(`project ${p.id}: enforce.ci_checks cannot list ${GATE_CHECK}: it is the factory's own check, and it would wait for itself`);
   }
-  if (p.pipeline && !p.pushTokenEnv) {
-    throw new Error(`project ${p.id}: pipeline: on needs push_token_env (a token allowed to push factory/* branches and open PRs)`);
-  }
+  // pipeline: on needs a way to push: the factory's GitHub App, or push_token_env. Doctor checks which (it knows the env).
   if (p.pushTokenEnv && !ENV_RE.test(p.pushTokenEnv)) throw new Error(`project ${p.id}: push_token_env must be an env var name`);
   if (p.agent) {
     for (const k of ['runner', 'reviewer'] as const) {
@@ -358,15 +410,20 @@ export function validateProject(p: ProjectConfig): void {
       if (v && !ENV_RE.test(v)) throw new Error(`project ${p.id}: agent credential must be an env var name`);
     }
     if (p.agent.timeoutMinutes !== undefined && !(p.agent.timeoutMinutes > 0)) throw new Error(`project ${p.id}: agent.timeout_minutes must be positive`);
+    if (p.agent.stack !== undefined && !isStack(p.agent.stack)) throw new Error(`project ${p.id}: agent.stack must be one of ${STACK_NAMES.join(', ')}`);
+    if (p.agent.stack && p.agent.baseImage) throw new Error(`project ${p.id}: set agent.stack or agent.base_image, not both`);
+    if (p.agent.baseImage) {
+      const problem = baseImageProblem(p.agent.baseImage);
+      if (problem) throw new Error(`project ${p.id}: agent.base_image ${problem}`);
+    }
   }
   if (p.linear) {
     if (!p.linear.team) throw new Error(`project ${p.id}: linear.team is required (the Linear team key)`);
     if (!ENV_RE.test(p.linear.apiKeyEnv)) throw new Error(`project ${p.id}: linear.api_key_env must be an env var name`);
     for (const k of Object.keys(p.linear.states)) if (!TASK_STATES.includes(k as TaskState)) throw new Error(`project ${p.id}: linear.states has unknown state "${k}"`);
   }
-  if (p.mode === 'advisory' && !p.writeTokenEnv) {
-    throw new Error(`project ${p.id}: advisory mode needs write_token_env (a separate token allowed to comment / create check runs)`);
-  }
+  // Advisory mode writes with the factory's GitHub App, or with write_token_env when there is
+  // no App. Which one is there is checked at run time (doctor, the dashboard's warnings).
 }
 
 export function getProject(cfg: FactoryConfig, id: string): ProjectConfig {

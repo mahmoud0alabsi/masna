@@ -5,9 +5,9 @@
 import { enforceSettings, GATE_CHECK, type EnforceIdentity, type MergeMethod, type ProjectConfig } from '../config.ts';
 import type { CheckResult, CheckRunInfo, ReviewInfo, StatusInfo } from '../enforce/check.ts';
 import type { BranchRules } from '../enforce/protection.ts';
-import crypto from 'node:crypto';
-import { AppTokens, readPem } from './github-app.ts';
+
 import type { FetchFn } from './github.ts';
+import { appTokens } from './identity.ts';
 
 export interface PrMergeState {
   mergeable: boolean | null;
@@ -380,9 +380,6 @@ class GitHubEnforceClient implements EnforceClient {
   }
 }
 
-/** Installation tokens per App, kept across clients (a client is built per action). Keyed by fetch so tests stay apart. */
-const appTokenCache = new WeakMap<FetchFn, Map<string, AppTokens>>();
-
 /** The project's enforce client. Throws naming the env var that is missing. */
 export function enforceClientFor(p: ProjectConfig, env: Record<string, string | undefined> = process.env, fetchFn: FetchFn = fetch): EnforceClient {
   const s = enforceSettings(p);
@@ -390,12 +387,9 @@ export function enforceClientFor(p: ProjectConfig, env: Record<string, string | 
   const need = (name: string) => env[name] || (() => { throw new Error(`${name} is not set (the ${s.identity === 'app' ? 'GitHub App' : 'enforce token'} for ${p.id})`); })();
   if (s.identity === 'app') {
     const appId = need(s.appIdEnv);
-    const pem = readPem(need(s.appKeyEnv));
-    const byFetch = appTokenCache.get(fetchFn) ?? new Map<string, AppTokens>();
-    appTokenCache.set(fetchFn, byFetch);
-    const key = `${apiUrl}|${appId}|${crypto.createHash('sha256').update(pem).digest('hex')}`;
-    const tokens = byFetch.get(key) ?? new AppTokens({ apiUrl, appId, pem, fetch: fetchFn });
-    byFetch.set(key, tokens);
+    need(s.appKeyEnv);
+    // Shared with every other GitHub client, so the factory's App mints one installation token per repo.
+    const tokens = appTokens(apiUrl, env, fetchFn, { idEnv: s.appIdEnv, keyEnv: s.appKeyEnv })!;
     return new GitHubEnforceClient('app', { apiUrl, repo: p.repo, fetch: fetchFn, token: () => tokens.token(p.repo), appIdValue: Number(appId), slug: () => tokens.slug(), permissions: () => tokens.permissions(p.repo) });
   }
   const token = need(s.tokenEnv ?? 'token_env');

@@ -2,6 +2,7 @@
 // GitHub webhooks and/or a poller. Same code for individual and team
 // deployments; only the database and the front door differ.
 
+import { githubAccess } from './hosts/identity.ts';
 import type { CheckState } from './api/types.ts';
 import type { ActivityEntry, PollStatus } from './types.ts';
 import path from 'node:path';
@@ -150,7 +151,7 @@ export class FactoryService {
 
     if (project.mode === 'advisory') {
       const reporter = this.deps.reporterFor(project);
-      if (!reporter) this.note(project.id, pr, `advisory skipped: ${project.writeTokenEnv} not set`);
+      if (!reporter) this.note(project.id, pr, `advisory skipped: no GitHub App and ${project.writeTokenEnv ?? 'write_token_env'} not set`);
       else {
         const r = await reportDecision({ project, decision: d, ledger: this.ledger, reporter, dashboardUrl: this.deps.dashboardUrl });
         if (r === 'posted') this.note(project.id, pr, `advisory ${project.advisoryChannel} posted`);
@@ -509,10 +510,12 @@ export class FactoryService {
 }
 
 function defaultHost(p: ProjectConfig): GitHost {
-  return new GitHubHost({ apiUrl: p.apiUrl, repo: p.repo, token: process.env[p.tokenEnv] });
+  const access = githubAccess(p);
+  return new GitHubHost({ apiUrl: p.apiUrl, repo: p.repo, token: () => access.token('read') });
 }
 
 function defaultReporter(p: ProjectConfig): GitHubReporter | null {
-  const token = p.writeTokenEnv ? process.env[p.writeTokenEnv] : undefined;
-  return token ? new GitHubReporter({ apiUrl: p.apiUrl, repo: p.repo, token }) : null;
+  const access = githubAccess(p);
+  if (access.via === 'tokens' && !(p.writeTokenEnv && process.env[p.writeTokenEnv])) return null;
+  return new GitHubReporter({ apiUrl: p.apiUrl, repo: p.repo, token: async () => (await access.token('write')) ?? '' });
 }

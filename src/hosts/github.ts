@@ -10,13 +10,17 @@ import type { GitHost, PullRequestSummary } from './host.ts';
 
 export type FetchFn = typeof fetch;
 
+/** A token, or a function that gets one (a GitHub App installation token, refreshed before it expires). */
+export type TokenLike = string | undefined | (() => Promise<string | undefined>);
+export const resolveToken = async (t: TokenLike): Promise<string | undefined> => (typeof t === 'function' ? t() : t);
+
 export class GitHubHost implements GitHost {
   private apiUrl: string;
   private repo: string;
-  private token: string | undefined;
+  private token: TokenLike;
   private fetchFn: FetchFn;
 
-  constructor(opts: { apiUrl: string; repo: string; token?: string; fetchFn?: FetchFn }) {
+  constructor(opts: { apiUrl: string; repo: string; token?: TokenLike; fetchFn?: FetchFn }) {
     this.apiUrl = opts.apiUrl.replace(/\/+$/, '');
     this.repo = opts.repo;
     this.token = opts.token;
@@ -29,7 +33,8 @@ export class GitHubHost implements GitHost {
       'X-GitHub-Api-Version': '2022-11-28',
       'User-Agent': 'software-factory',
     };
-    if (this.token) headers.Authorization = `Bearer ${this.token}`;
+    const token = await resolveToken(this.token);
+    if (token) headers.Authorization = `Bearer ${token}`;
     const res = await this.fetchFn(`${this.apiUrl}${path}`, { headers });
     return res;
   }
@@ -184,10 +189,10 @@ export class GitHubHost implements GitHost {
 export class GitHubWriter {
   private apiUrl: string;
   private repo: string;
-  private token: string;
+  private token: TokenLike;
   private fetchFn: FetchFn;
 
-  constructor(opts: { apiUrl: string; repo: string; token: string; fetchFn?: FetchFn }) {
+  constructor(opts: { apiUrl: string; repo: string; token: TokenLike; fetchFn?: FetchFn }) {
     this.apiUrl = opts.apiUrl.replace(/\/+$/, '');
     this.repo = opts.repo;
     this.token = opts.token;
@@ -201,7 +206,7 @@ export class GitHubWriter {
         Accept: 'application/vnd.github+json',
         'X-GitHub-Api-Version': '2022-11-28',
         'User-Agent': 'software-factory',
-        Authorization: `Bearer ${this.token}`,
+        Authorization: `Bearer ${await resolveToken(this.token)}`,
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
@@ -230,7 +235,7 @@ export class GitHubWriter {
     const url = /\/api\/v3$/.test(this.apiUrl) ? this.apiUrl.replace(/\/v3$/, '/graphql') : `${this.apiUrl}/graphql`;
     const res = await this.fetchFn(url, {
       method: 'POST',
-      headers: { 'User-Agent': 'software-factory', Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
+      headers: { 'User-Agent': 'software-factory', Authorization: `Bearer ${await resolveToken(this.token)}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ query: mutation, variables: { id: pr.node_id } }),
     });
     if (!res.ok) throw new Error(`GitHub ${res.status} GraphQL draft change on #${number}: ${(await res.text()).slice(0, 200)}`);

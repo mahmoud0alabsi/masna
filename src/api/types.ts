@@ -1,3 +1,4 @@
+import type { EditableConfig } from './config-edit.ts';
 // JSON shapes of the dashboard API. The Next.js app imports these through a path alias,
 // so a change here breaks the build on both sides. Type-only imports keep this file free of runtime code.
 
@@ -233,6 +234,22 @@ export interface SettingsView {
   enforce: EnforceViewJson | null;
   graduation: ProjectReport | null;
   reverts: MergeWatch[];
+  /** The settings the dashboard can change (individual deployments), as they are now. */
+  config: EditableConfig;
+  github: GitHubIdentityView;
+  /** The predefined agent stacks, for the picker. */
+  stacks: { name: string; tools: string; base: string }[];
+}
+
+/** Who the factory is on GitHub for this project. */
+export interface GitHubIdentityView {
+  via: 'app' | 'tokens';
+  /** The App's bot name, when the factory has an App. */
+  bot: string | null;
+  /** Whether the App is installed on this repo (null when there is no App or it could not be checked). */
+  installed: boolean | null;
+  installUrl: string | null;
+  error: string | null;
 }
 
 export interface SpendView {
@@ -259,7 +276,7 @@ export interface SessionView {
   deployment: 'individual' | 'team';
   actor: string | null;
   csrf: string;
-  can: { killOn: boolean; killOff: boolean; tiers: boolean; approve: boolean; tasks: boolean; recheck: boolean };
+  can: { killOn: boolean; killOff: boolean; tiers: boolean; approve: boolean; tasks: boolean; recheck: boolean; config: boolean };
 }
 
 export interface ActionResult {
@@ -269,6 +286,8 @@ export interface ActionResult {
   /** Short heading for the HTML message page. */
   title?: string;
   id?: number;
+  /** What a successful action means for the person (e.g. a restart it needs). */
+  note?: string;
 }
 
 /** A "something changed" nudge on the live stream; the app refetches what it shows. */

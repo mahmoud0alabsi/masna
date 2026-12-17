@@ -8,8 +8,8 @@ import { parsePolicy, PolicyError } from '../src/policy.ts';
 import { project } from './helpers.ts';
 
 describe('pipeline config', () => {
-  it('refuses pipeline: on without push_token_env', () => {
-    assert.throws(() => validateProject(project('web', { pipeline: true })), /push_token_env/);
+  it('allows pipeline: on without push_token_env (the factory\'s GitHub App can push instead; doctor checks)', () => {
+    assert.doesNotThrow(() => validateProject(project('web', { pipeline: true })));
     assert.doesNotThrow(() => validateProject(project('web', { pipeline: true, pushTokenEnv: 'WEB_PUSH_TOKEN' })));
   });
 

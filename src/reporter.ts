@@ -4,6 +4,7 @@
 //  - check_run: a neutral check run on the head commit (needs a GitHub App token).
 // Uses its OWN write token, separate from the read token the gate uses.
 
+import { resolveToken, type TokenLike } from './hosts/github.ts';
 import type { AdvisoryChannel, ProjectConfig } from './config.ts';
 import type { GateDecision } from './gate.ts';
 import type { Ledger } from './ledger.ts';
@@ -43,10 +44,10 @@ export function renderComment(d: GateDecision, dashboardUrl?: string): string {
 export class GitHubReporter {
   private apiUrl: string;
   private repo: string;
-  private token: string;
+  private token: TokenLike;
   private fetchFn: typeof fetch;
 
-  constructor(opts: { apiUrl: string; repo: string; token: string; fetchFn?: typeof fetch }) {
+  constructor(opts: { apiUrl: string; repo: string; token: TokenLike; fetchFn?: typeof fetch }) {
     this.apiUrl = opts.apiUrl.replace(/\/+$/, '');
     this.repo = opts.repo;
     this.token = opts.token;
@@ -58,7 +59,7 @@ export class GitHubReporter {
       method,
       headers: {
         Accept: 'application/vnd.github+json',
-        Authorization: `Bearer ${this.token}`,
+        Authorization: `Bearer ${await resolveToken(this.token)}`,
         'X-GitHub-Api-Version': '2022-11-28',
         'User-Agent': 'software-factory',
         ...(body ? { 'Content-Type': 'application/json' } : {}),

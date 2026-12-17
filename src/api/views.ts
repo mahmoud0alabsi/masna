@@ -1,6 +1,9 @@
 // Read views for the dashboard API. Each one gathers what a screen shows from the engine's
 // own stores; nothing here writes.
 
+import { editableOf } from './config-edit.ts';
+import { STACK_NAMES, STACKS } from '../agents/stacks.ts';
+import { appConfigured, appTokens } from '../hosts/identity.ts';
 import { enforceSettings, type EnforceSettings, type ProjectConfig } from '../config.ts';
 import { currentMonth, type SpendStore } from '../cost/spend.ts';
 import { EnforceState, graduationReport, type DropBack, type KillState } from '../enforce/state.ts';
@@ -17,7 +20,7 @@ import type { Task, TaskState } from '../tasks/types.ts';
 import type {
   NowKind, CiState, PrFilter, PrRow,
   AgentNow, CanvasEdge, CanvasItem, EnforceViewJson, FeedEntry, LedgerView, OrchestrationView, PrDetail, PrListView,
-  ProjectHealthView, ProjectSummary, SettingsView, Signal, SpendView, Stage, TaskDetail, TaskPr, TaskRow,
+  ProjectHealthView, ProjectSummary, SettingsView, GitHubIdentityView, Signal, SpendView, Stage, TaskDetail, TaskPr, TaskRow,
 } from './types.ts';
 
 /** Everything the Settings page shows about enforcement for one project. */
@@ -291,8 +294,8 @@ export async function healthOf(d: ApiDeps, p: ProjectConfig): Promise<ProjectHea
   const jobs = (await d.service.ledger.recentJobs(500)).filter((j) => j.project === p.id);
   return {
     poll: d.service.pollStatus.get(p.id),
-    readTokenSet: Boolean(process.env[p.tokenEnv]),
-    writeTokenSet: p.mode === 'advisory' ? Boolean(p.writeTokenEnv && process.env[p.writeTokenEnv]) : null,
+    readTokenSet: appConfigured() || Boolean(process.env[p.tokenEnv]),
+    writeTokenSet: p.mode === 'advisory' ? appConfigured() || Boolean(p.writeTokenEnv && process.env[p.writeTokenEnv]) : null,
     failedJobs: jobs.filter((j) => j.status === 'failed').length,
     inFlight: jobs.filter((j) => j.status === 'queued' || j.status === 'running').length,
   };
@@ -542,7 +545,28 @@ export async function settingsView(d: ApiDeps, project: string): Promise<Setting
     enforce: enforced ? enforceJson(await enforceViewOf(d.service, p)) : null,
     graduation: d.service.enforce ? await graduationReport(d.service.ledger, d.service.enforce.state, p.id) : null,
     reverts: await revertsOf(d).recent(p.id, 10),
+    config: editableOf(p),
+    github: await githubIdentityOf(p),
+    stacks: STACK_NAMES.map((name) => ({ name, tools: STACKS[name].tools, base: STACKS[name].base })),
   };
+}
+
+/** Whether the factory acts as its App on this repo; never a token value. */
+export async function githubIdentityOf(p: ProjectConfig): Promise<GitHubIdentityView> {
+  const tokens = appConfigured() ? appTokens(p.apiUrl) : null;
+  if (!tokens) return { via: 'tokens', bot: null, installed: null, installUrl: null, error: null };
+  const view: GitHubIdentityView = { via: 'app', bot: null, installed: null, installUrl: null, error: null };
+  try {
+    view.bot = `${await tokens.slug()}[bot]`;
+    view.installUrl = await tokens.installUrl();
+    await tokens.token(p.repo);
+    view.installed = true;
+  } catch (e) {
+    const m = (e as Error).message;
+    if (/not installed/.test(m)) view.installed = false;
+    else view.error = m.slice(0, 200);
+  }
+  return view;
 }
 
 export async function spendView(d: ApiDeps, project?: string): Promise<SpendView> {

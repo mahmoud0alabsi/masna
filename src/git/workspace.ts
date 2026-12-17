@@ -88,9 +88,11 @@ export class Workspace {
     return { files: names.split('\n').filter(Boolean), patch };
   }
 
-  async commitAll(dir: string, message: string): Promise<string> {
+  /** Commits everything; the author defaults to the generic factory name (the App's bot user when the factory has one). */
+  async commitAll(dir: string, message: string, author?: { name: string; email: string }): Promise<string> {
     await this.git(dir, ['add', '-A']);
-    await this.git(dir, ['commit', '--no-verify', '-q', '-m', message]);
+    const who = author ? ['-c', `user.name=${author.name}`, '-c', `user.email=${author.email}`] : [];
+    await this.git(dir, [...who, 'commit', '--no-verify', '-q', '-m', message]);
     return this.head(dir);
   }
 

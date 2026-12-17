@@ -7,6 +7,7 @@
 // Agents only ever run inside the sandbox; git and GitHub writes happen here,
 // on the host, with tokens the agents never see.
 
+import { githubAccess, type GitHubAccess, type TokenKind } from '../hosts/identity.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AgentRunner, ExecResult, SandboxRun } from '../agents/runner.ts';
@@ -45,6 +46,8 @@ export interface PipelineDeps {
   log: (m: string) => void;
   /** Where tokens are read from (default: process.env). */
   env?: Record<string, string | undefined>;
+  /** How the factory reaches GitHub for a project (default: the factory's App when set up, else the project's token env vars). */
+  access?: (p: ProjectConfig) => GitHubAccess;
 }
 
 /** A step failed in a way a retry might fix. */
@@ -76,8 +79,31 @@ export class Pipeline {
     this.d = deps;
   }
 
-  private env(name: string | undefined): string | undefined {
-    return name ? (this.d.env ?? process.env)[name] : undefined;
+  private access(p: ProjectConfig): GitHubAccess {
+    return this.d.access ? this.d.access(p) : githubAccess(p, this.d.env ?? process.env);
+  }
+
+  /** A token, or null when there is none or it cannot be had (logged); for housekeeping that can wait. */
+  private async tokenOrNull(p: ProjectConfig, kind: TokenKind): Promise<string | null> {
+    try {
+      return (await this.access(p).token(kind)) ?? null;
+    } catch (e) {
+      this.d.log(`[${p.id}] no GitHub ${kind} token: ${(e as Error).message}`);
+      return null;
+    }
+  }
+
+  /** A token the step cannot go on without: a person has to set it up, so the task stops as stuck. */
+  private async tokenOrStuck(p: ProjectConfig, kind: TokenKind): Promise<string> {
+    const a = this.access(p);
+    let token: string | undefined;
+    try {
+      token = await a.token(kind);
+    } catch (e) {
+      throw new StuckError(`the factory cannot reach ${p.repo} on GitHub: ${(e as Error).message}`);
+    }
+    if (!token) throw new StuckError(`${a.source(kind)} is not set, so the factory cannot ${kind === 'push' ? 'push the branch' : 'read the repository'}`);
+    return token;
   }
 
   private project(task: Task): ProjectConfig {
@@ -206,7 +232,7 @@ export class Pipeline {
     const { repo } = this.dirs(p, task);
     fs.rmSync(repo, { recursive: true, force: true });
     fs.mkdirSync(path.dirname(repo), { recursive: true });
-    await this.d.workspace.clone({ apiUrl: p.apiUrl, repo: p.repo, branch: defaultBranch, token: this.env(p.tokenEnv), dir: repo });
+    await this.d.workspace.clone({ apiUrl: p.apiUrl, repo: p.repo, branch: defaultBranch, token: (await this.tokenOrNull(p, 'read')) ?? undefined, dir: repo });
     // The proof diffs against this, so later rounds (adopted commits, a committed draft) still show the whole change.
     await this.proofStep(p, task, 'base commit', async () => this.d.store.setCursor(`proof_base:${task.id}`, await this.d.workspace.head(repo)), undefined);
     const output = await this.agent(p, task, 'plan', planPrompt(task, task.reviseNotes), true);
@@ -335,7 +361,7 @@ export class Pipeline {
     try {
       for (const d of [before, after, out]) fs.rmSync(d, { recursive: true, force: true });
       const { defaultBranch } = await this.d.loadPolicy(p);
-      await this.d.workspace.clone({ apiUrl: p.apiUrl, repo: p.repo, branch: defaultBranch, token: this.env(p.tokenEnv), dir: before });
+      await this.d.workspace.clone({ apiUrl: p.apiUrl, repo: p.repo, branch: defaultBranch, token: (await this.tokenOrNull(p, 'read')) ?? undefined, dir: before });
       copyTree(repo, after);
       return await takeScreenshots({ sandbox: this.d.sandbox, before, after, out, settings, installCommand: policy.pipeline.installCommand, pages });
     } catch (e) {
@@ -382,7 +408,7 @@ export class Pipeline {
 
   /** Removes a finished task's images from factory/proof. */
   private async dropShots(p: ProjectConfig, taskId: number): Promise<void> {
-    const token = this.env(p.pushTokenEnv);
+    const token = await this.tokenOrNull(p, 'push');
     if (!token) return;
     try {
       await this.publish({ apiUrl: p.apiUrl, repo: p.repo, dir: this.proofDir(p, `task-${taskId}`), token, add: {}, remove: [`${taskId}/`], squash: false, message: `Remove proof for task ${taskId}` });
@@ -398,7 +424,7 @@ export class Pipeline {
     if (Number.isFinite(last) && now - last < PROOF_COMPACT_MS) return;
     await this.d.store.setCursor('proof_compacted_at', new Date(now).toISOString());
     for (const p of this.d.cfg.projects.filter((x) => x.pipeline)) {
-      const token = this.env(p.pushTokenEnv);
+      const token = await this.tokenOrNull(p, 'push');
       if (!token) continue;
       try {
         await this.publish({ apiUrl: p.apiUrl, repo: p.repo, dir: this.proofDir(p, 'compact'), token, add: {}, remove: [], squash: true, message: 'Proof images (compacted)' });
@@ -422,8 +448,9 @@ export class Pipeline {
 
   /** If a person pushed to the task's branch since the factory did, carry on from their commits. */
   private async adopt(p: ProjectConfig, task: Task, repo: string): Promise<void> {
-    const token = this.env(p.pushTokenEnv);
-    if (!task.branch || !token) return;
+    if (!task.branch) return;
+    const token = await this.tokenOrNull(p, 'push');
+    if (!token) return;
     const remote = await this.d.workspace.fetchBranch({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch: task.branch, token });
     if (remote && !(await this.d.workspace.isAncestor(repo, remote))) {
       await this.d.workspace.resetTo(repo, remote);
@@ -479,8 +506,7 @@ export class Pipeline {
   }
 
   private async openPr(p: ProjectConfig, task: Task, draft: boolean, summary: string, findings: Finding[], parts: ProofParts): Promise<Pick<Task, 'branch' | 'prNumber' | 'prUrl'>> {
-    const token = this.env(p.pushTokenEnv);
-    if (!token) throw new StuckError(`${p.pushTokenEnv} is not set, so the factory cannot push the branch`);
+    const token = await this.tokenOrStuck(p, 'push');
     const { defaultBranch } = await this.d.loadPolicy(p);
     const writer = this.d.writerFor(p, token);
     // The push token could push anywhere it is allowed to; a protected default branch is what stops that.
@@ -495,7 +521,10 @@ export class Pipeline {
     const { repo } = this.dirs(p, task);
     const branch = task.branch ?? branchName(task);
     const diff = await this.d.workspace.diff(repo);
-    if (diff.files.length) await this.d.workspace.commitAll(repo, `${task.title}\n\nFactory task ${task.linearKey ?? `#${task.id}`}.`);
+    if (diff.files.length) {
+      const author = await this.access(p).author().catch(() => undefined);
+      await this.d.workspace.commitAll(repo, `${task.title}\n\nFactory task ${task.linearKey ?? `#${task.id}`}.`, author);
+    }
     const remote = await this.d.workspace.fetchBranch({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch, token });
     if (remote && !(await this.d.workspace.isAncestor(repo, remote))) {
       throw new StuckError(`someone pushed to ${branch} after the factory did. Press Retry to carry on from their commits.`);
