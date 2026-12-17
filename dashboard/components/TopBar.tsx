@@ -95,7 +95,18 @@ export function TopBar({ route, project, projects, onMenu }: { route: Route | nu
       </button>
       {c && (
         <p className="min-w-0 truncate text-sm">
-          <span className="text-dim">{c[0]} / </span>
+          {c[0] === 'All projects' || c[0] === 'Factory' ? (
+            <Link href="/" className="text-dim hover:text-ink hover:underline">
+              {c[0]}
+            </Link>
+          ) : project ? (
+            <Link href={`/p/${encodeURIComponent(project)}`} className="text-dim hover:text-ink hover:underline">
+              {c[0]}
+            </Link>
+          ) : (
+            <span className="text-dim">{c[0]}</span>
+          )}
+          <span className="text-dim"> / </span>
           <span className="font-semibold">{c[1]}</span>
         </p>
       )}

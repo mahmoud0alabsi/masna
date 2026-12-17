@@ -22,6 +22,7 @@ describe('sidebar', () => {
     assert.deepEqual(
       factoryNav().map((i) => [i.key, i.href]),
       [
+        ['home', '/'],
         ['queue', '/queue'],
         ['factory', '/settings'],
       ],
@@ -40,7 +41,7 @@ describe('sidebar', () => {
     assert.equal(activeKey({ kind: 'project', project: 'w', tab: 'ledger' }), 'ledger');
     assert.equal(activeKey({ kind: 'ledger' }), null); // the old all-projects ledger is no longer in the sidebar
     assert.equal(activeKey({ kind: 'factory' }), 'factory');
-    assert.equal(activeKey({ kind: 'home' }), null);
+    assert.equal(activeKey({ kind: 'home' }), 'home');
     assert.equal(activeKey(null), null);
   });
 
