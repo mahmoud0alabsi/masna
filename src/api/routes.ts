@@ -76,6 +76,8 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     if (path === '/api/tasks') return answer(await actions.createTask(str(body.project), str(body.title), str(body.body)));
     let m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)\/recheck$/.exec(path);
     if (m) return answer(await actions.recheck(m[1], Number(m[2])));
+    m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)\/merge$/.exec(path);
+    if (m) return answer(await actions.approveAndMerge(m[1], Number(m[2]), str(body.headSha)));
     m = /^\/api\/projects\/([^/]+)\/config$/.exec(path);
     if (m) return answer(await actions.editConfig(m[1], body.patch));
     m = /^\/api\/projects\/([^/]+)\/tier$/.exec(path);
@@ -125,7 +127,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     const [, id, what] = m;
     if (!deps.service.project(id)) return notFound(), true;
     if (what === 'orchestration') send(await orchestration(deps, id));
-    else if (what === 'prs') send(await prList(deps, id, url.searchParams.get('filter') ?? 'needs_you'));
+    else if (what === 'prs') send(await prList(deps, id, url.searchParams.get('filter') ?? 'needs_you', c.session.actor));
     else if (what === 'tasks') send(await taskRows(deps, id));
     else if (what === 'settings') send(await settingsView(deps, id));
     else if (what === 'pipeline') send(await pipelineView(deps, id));
@@ -133,6 +135,6 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     return true;
   }
   m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)$/.exec(path);
-  if (m) return send(await prDetail(deps, m[1], Number(m[2]))), true;
+  if (m) return send(await prDetail(deps, m[1], Number(m[2]), c.session.actor)), true;
   return false; // the server's older /api routes (decisions, report) answer next
 }

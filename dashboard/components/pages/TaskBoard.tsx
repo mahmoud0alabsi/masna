@@ -4,13 +4,16 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Columns3, Rows3 } from 'lucide-react';
 import type { TaskRow } from '@api/types.ts';
-import { ago, durationText, usd } from '../../lib/format';
+import { ago } from '../../lib/format';
 import { matchesFilter, stagesFor, stageTone, taskOutcome, type TaskFilter } from '../../lib/pipeline';
 import type { Tone } from '../../lib/projects';
+import { nextStep } from '../../lib/tasks';
 import { safeHttp } from '../../lib/words';
 import { readTasksView, TASKS_VIEW_KEY, type TasksView } from '../../lib/viewPref';
 import { useProjects } from '../LiveProvider';
-import { PipelineBar } from '../PipelineBar';
+import { WorkflowDots } from '../WorkflowDots';
+import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
+import { NewTaskForm } from './NewTask';
 import { State } from '../State';
 import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group';
 import { useApi } from '../useApi';
@@ -26,9 +29,11 @@ const FILTERS: { key: Exclude<TaskFilter, 'default'>; label: string }[] = [
   { key: 'cancelled', label: 'Cancelled' },
   { key: 'all', label: 'All' },
 ];
-const DOT: Record<Tone, string> = { done: 'bg-st-done', working: 'bg-st-working', needs: 'bg-st-needs', stuck: 'bg-st-stuck', idle: 'bg-st-idle' };
-const FINISHED = new Set(['done', 'cancelled']);
 const INNER = 'relative z-10 underline underline-offset-2 hover:text-ink';
+
+const NOW: Record<Tone, string> = { done: 'text-st-done', working: 'text-st-working', needs: 'text-st-needs', stuck: 'text-st-stuck', idle: 'text-dim' };
+const STEP_BTN = { needs: 'bg-amber text-white hover:opacity-90', stuck: 'border border-st-stuck/50 text-st-stuck hover:bg-st-stuck/10', plain: 'border border-line text-ink hover:bg-raise' };
+const COLS = 'md:grid-cols-[3rem_minmax(0,1fr)_auto_11rem_7rem_4rem]';
 
 function Row({ t, showProject, now }: { t: TaskRow; showProject: boolean; now: number }) {
   const p = encodeURIComponent(t.project);
@@ -36,46 +41,48 @@ function Row({ t, showProject, now }: { t: TaskRow; showProject: boolean; now: n
   const stages = stagesFor(t);
   const at = stages.find((s) => s.state === 'now' || s.state === 'needs' || s.state === 'stuck');
   const tone: Tone = at ? stageTone(at.state) : t.state === 'done' ? 'done' : 'idle';
-  const took = FINISHED.has(t.state) ? t.elapsedMs : now - Date.parse(t.createdAt);
+  const step = nextStep(t);
   return (
-    <li className="relative grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-3 last:border-b-0 hover:bg-raise/50 md:grid-cols-[auto_minmax(0,1fr)_auto_11rem_7rem]">
-      <span aria-hidden className={`size-2 rounded-full ${DOT[tone]} ${tone === 'working' ? 'sf-pulse' : ''}`} />
+    <li className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-b border-line px-4 py-3 last:border-b-0 hover:bg-raise/50 ${COLS}`}>
+      <span className="mono hidden text-sm text-dim md:block">#{t.id}</span>
       <div className="flex min-w-0 flex-col">
         <Link
           href={`/p/${p}/tasks/${t.id}`}
           className="truncate text-sm font-medium text-ink after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-st-working"
         >
-          <span className="mono text-dim">#{t.id}</span> {t.title}
+          <span className="mono text-dim md:hidden">#{t.id} </span>
+          {t.title}
         </Link>
         <span className="flex flex-wrap gap-x-2 text-xs text-dim">
           {showProject && <span>{t.project}</span>}
-          {t.linearKey &&
-            (linear ? (
+          {t.linearKey ? (
+            linear ? (
               <a href={linear} target="_blank" rel="noreferrer" className={`mono ${INNER}`}>
-                {t.linearKey}
+                Linear {t.linearKey}
               </a>
             ) : (
-              <span className="mono">{t.linearKey}</span>
-            ))}
-          {t.prNumber ? (
-            <Link href={`/p/${p}/prs/${t.prNumber}`} className={`mono ${INNER}`}>
-              PR #{t.prNumber}
-            </Link>
-          ) : null}
-          <span>updated {ago(t.updatedAt, now)}</span>
+              <span className="mono">Linear {t.linearKey}</span>
+            )
+          ) : (
+            <span>Dashboard</span>
+          )}
         </span>
       </div>
-      <span className="col-start-2 flex min-w-0 items-center gap-3 md:contents">
-        <span className="relative z-10">
-          <PipelineBar stages={stages} size="mini" />
-        </span>
-        <span className={`truncate text-sm ${t.state === 'stuck' ? 'text-st-stuck' : 'text-ink'}`} title={taskOutcome(t)}>
-          {taskOutcome(t)}
-        </span>
+      <span className="relative z-10 col-span-2 md:col-span-1">
+        <WorkflowDots stages={stages} />
       </span>
-      <span className="mono col-start-2 flex gap-3 text-xs text-dim md:col-start-auto md:flex-col md:gap-0 md:text-right">
-        <span>{durationText(took)}</span>
-        <span title={t.costUsd === undefined ? 'No priced agent runs' : undefined}>{usd(t.costUsd)}</span>
+      <span className={`truncate text-sm font-medium ${NOW[tone]}`} title={taskOutcome(t)}>
+        {taskOutcome(t)}
+      </span>
+      <span className="relative z-10 justify-self-start md:justify-self-end">
+        {step && (
+          <Link href={step.href} className={`inline-flex h-8 items-center whitespace-nowrap rounded-md px-3 text-sm font-medium ${STEP_BTN[step.tone]}`}>
+            {step.label}
+          </Link>
+        )}
+      </span>
+      <span className="hidden text-right text-sm text-dim md:block" title={`Updated ${ago(t.updatedAt, now)}`}>
+        {ago(t.createdAt, now)}
       </span>
     </li>
   );
@@ -115,7 +122,7 @@ function Card({ t, showProject, now, tone }: { t: TaskRow; showProject: boolean;
         {t.title}
       </Link>
       <span className="relative z-10 self-start">
-        <PipelineBar stages={stagesFor(t)} size="mini" />
+        <WorkflowDots stages={stagesFor(t)} size="sm" />
       </span>
       <span className={`text-xs ${t.state === 'stuck' ? 'text-st-stuck' : 'text-dim'}`}>{taskOutcome(t)}</span>
       <span className="flex flex-wrap gap-x-2 text-xs text-dim">
@@ -221,7 +228,15 @@ function ListView({ data, project, now }: { data: TaskRow[]; project?: string; n
       {rows.length === 0 ? (
         <State kind="empty" text="No tasks match this filter." />
       ) : (
-        <ul aria-label="Tasks" className="overflow-hidden rounded-lg border border-line bg-panel">
+        <ul aria-label="Tasks" className="overflow-hidden rounded-xl border border-line bg-panel">
+          <li aria-hidden className={`hidden gap-x-4 border-b border-line px-4 py-2 text-xs text-dim md:grid ${COLS}`}>
+            <span>Task</span>
+            <span>Title</span>
+            <span>Workflow</span>
+            <span>Now</span>
+            <span />
+            <span className="text-right">Age</span>
+          </li>
           {rows.map((t) => (
             <Row key={t.id} t={t} showProject={!project} now={now} />
           ))}
@@ -250,10 +265,12 @@ function ViewSwitch({ view, onChange }: { view: TasksView; onChange(v: TasksView
 
 export function TaskBoard() {
   const route = useRoute();
-  const project = route?.kind === 'project' ? route.project : undefined;
+  const project = route?.kind === 'project' || route?.kind === 'newTask' ? route.project : undefined;
+  const [creating, setCreating] = useState(false);
+  useEffect(() => setCreating(route?.kind === 'newTask' && Boolean(route.project)), [route]);
   const projects = useProjects();
   const now = useNow(30_000);
-  const [view, setView] = useState<TasksView>('board');
+  const [view, setView] = useState<TasksView>('list');
   useEffect(() => {
     try {
       setView(readTasksView(localStorage.getItem(TASKS_VIEW_KEY)));
@@ -280,16 +297,25 @@ export function TaskBoard() {
   const newHref = project ? `/p/${encodeURIComponent(project)}/tasks/new` : '/tasks/new';
 
   return (
-    <div className={`mx-auto flex flex-col gap-4 ${view === 'list' ? 'max-w-6xl' : ''}`}>
+    <div className={`mx-auto flex w-full flex-col gap-4 ${view === 'list' ? 'max-w-6xl' : ''}`}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold">Tasks</h1>
-          <p className="text-xs text-dim">{project ? `Work the factory carries from a request to a merged PR in ${project}.` : 'Every project’s tasks, from request to merged PR.'}</p>
+          <h1 className="text-2xl font-semibold tracking-tight">Tasks</h1>
+          <p className="text-sm text-dim">{project ? 'Each task runs the workflow from your request to a merged PR.' : 'Every project’s tasks, from request to merged PR.'}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {data.length > 0 && <ViewSwitch view={view} onChange={pickView} />}
           {canCreate && (
-            <Link href={newHref} className="rounded-md bg-teal px-3 py-1.5 text-sm font-medium text-bg hover:opacity-90">
+            <Link
+              href={newHref}
+              onClick={(e) => {
+                if (!project) return; // the all-projects list goes to /tasks/new
+                e.preventDefault();
+                history.pushState(null, '', newHref);
+                setCreating(true);
+              }}
+              className="rounded-md bg-teal px-3 py-1.5 text-sm font-medium text-bg hover:opacity-90"
+            >
               New task
             </Link>
           )}
@@ -302,6 +328,23 @@ export function TaskBoard() {
         <BoardView data={data} project={project} now={now} />
       ) : (
         <ListView data={data} project={project} now={now} />
+      )}
+      {project && (
+        <Dialog
+          open={creating}
+          onOpenChange={(o) => {
+            setCreating(o);
+            if (!o) history.replaceState(null, '', `/p/${encodeURIComponent(project)}/tasks`);
+          }}
+        >
+          <DialogContent className="sm:max-w-xl">
+            <DialogTitle>New task in {project}</DialogTitle>
+            <NewTaskForm fixedProject={project} onCancel={() => {
+              setCreating(false);
+              history.replaceState(null, '', `/p/${encodeURIComponent(project)}/tasks`);
+            }} />
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   );

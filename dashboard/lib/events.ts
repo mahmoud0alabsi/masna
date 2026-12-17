@@ -3,6 +3,7 @@ const LABELS: Record<string, string> = {
   'gate.decision': 'Gate decided',
   'pr.outcome': 'PR closed or merged',
   'report.posted': 'Verdict posted to GitHub',
+  'enforce.approved': 'Approved in the dashboard',
   'enforce.merged': 'Merged by factory',
   'enforce.merge_refused': 'GitHub refused the merge',
   'enforce.enqueued': 'Added to the merge queue',
@@ -46,6 +47,12 @@ const LABELS: Record<string, string> = {
   'task.stuck': 'Task stuck',
   'task.cancelled': 'Task cancelled',
   'task.done': 'Task done',
+  'config.changed': 'Settings changed',
+  'config.project_added': 'Project added',
+  'config.workers_changed': 'Workers changed',
+  'github_app.created': 'GitHub app created',
+  'github_app.connected': 'GitHub app connected',
+  'github_app.disconnected': 'GitHub app disconnected',
 };
 
 export function eventLabel(type: string): string {

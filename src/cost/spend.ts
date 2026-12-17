@@ -54,6 +54,8 @@ export interface SpendSummary {
   byTask: { taskId: number; title: string; project: string; total: SpendTotal }[];
   /** The 6 months ending at `month`, oldest first, zero-filled. */
   months: { month: string; total: SpendTotal }[];
+  /** Every UTC day of `month`, zero-filled. */
+  days: { day: string; total: SpendTotal }[];
 }
 
 const round = (n: number) => Math.round(n * 1e9) / 1e9;
@@ -184,7 +186,10 @@ export class SpendStore {
       project ? [first, end, project] : [first, end],
     );
     const months = Array.from({ length: 6 }, (_, i) => ({ month: shiftMonth(first, i), total: zero() }));
-    const s: SpendSummary = { month, total: zero(), byProject: {}, bySource: {}, byTask: [], months };
+    const [y, mo] = month.split('-').map(Number);
+    const daysIn = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+    const days = Array.from({ length: daysIn }, (_, i) => ({ day: `${month}-${String(i + 1).padStart(2, '0')}`, total: zero() }));
+    const s: SpendSummary = { month, total: zero(), byProject: {}, bySource: {}, byTask: [], months, days };
     const tasks = new Map<number, SpendSummary['byTask'][number]>();
     for (const r of rows) {
       const m = String(r.at).slice(0, 7);
@@ -192,6 +197,8 @@ export class SpendStore {
       if (slot) add(slot.total, r);
       if (m !== month) continue;
       add(s.total, r);
+      const d = days[Number(String(r.at).slice(8, 10)) - 1];
+      if (d) add(d.total, r);
       add((s.byProject[r.project] ??= zero()), r);
       add((s.bySource[r.source] ??= zero()), r);
       if (r.task_id != null) {

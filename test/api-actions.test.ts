@@ -11,7 +11,7 @@ import { Pipeline } from '../src/tasks/pipeline.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import type { TaskSystem } from '../src/tasks/wiring.ts';
 import { FakeEnforceClient } from './fakes.ts';
-import { examplePolicyText, FakeHost, project } from './helpers.ts';
+import { examplePolicyText, FakeHost, file, pr, project } from './helpers.ts';
 
 function taskSystem(store: TaskStore, cfg: FactoryConfig): TaskSystem {
   const policy = parsePolicy('version: 1\n');
@@ -59,7 +59,7 @@ describe('actions', () => {
 
   it('anonymous team dashboard: kill on allowed, kill off and tiers refused', async () => {
     const a = new Actions({ service: team, actor: null, passwordSet: false });
-    assert.deepEqual(a.can(), { killOn: true, killOff: false, tiers: false, approve: false, tasks: true, recheck: true, retryJobs: false, config: false });
+    assert.deepEqual(a.can(), { killOn: true, killOff: false, tiers: false, approve: false, merge: false, tasks: true, recheck: true, retryJobs: false, config: false });
     assert.equal((await a.kill('web', true)).status, 200);
     assert.equal((await team.enforce!.state.killed('web')).on, true);
     assert.equal((await a.kill('web', false)).status, 403);
@@ -69,7 +69,7 @@ describe('actions', () => {
 
   it('a team dashboard with a password may switch tiers and the kill switch', () => {
     const a = new Actions({ service: team, actor: null, passwordSet: true });
-    assert.deepEqual(a.can(), { killOn: true, killOff: true, tiers: true, approve: false, tasks: true, recheck: true, retryJobs: true, config: false });
+    assert.deepEqual(a.can(), { killOn: true, killOff: true, tiers: true, approve: false, merge: false, tasks: true, recheck: true, retryJobs: true, config: false });
   });
 
   it('approve: refused in team mode, refused without FACTORY_USER, binds to the plan hash', async () => {
@@ -136,5 +136,59 @@ describe('actions', () => {
     assert.equal(n, 1);
     await a.recheck('web', 5);
     assert.equal(n, 2);
+  });
+});
+
+describe('actions: approve and merge', () => {
+  const head = 'abc123';
+  async function setup(over: Partial<FactoryConfig> = {}) {
+    const ledger = await Ledger.open(new SqliteDb(':memory:'));
+    const host = new FakeHost();
+    host.files.set('main:.factory/policy.yml', examplePolicyText);
+    const client = new FakeEnforceClient();
+    const cfg: FactoryConfig = { home: '/tmp', deployment: 'individual', projects: [project('web', { mode: 'enforce', enforce: { ciChecks: ['test'] } })], ...over };
+    const service = new FactoryService(cfg, ledger, { hostFor: () => host, enforceClientFor: () => client, log: () => {} } as any);
+    let drained = 0;
+    (service as any).drain = async () => void drained++;
+    await ledger.recordDecision({ project: 'web', prNumber: 7, headSha: head, baseSha: 'b', policyHash: 'ph', policySource: 's', mode: 'enforce', deterministicTier: 'high', finalTier: 'high', verdict: 'needs_human', reasons: ['r'], tripwires: [], facts: pr([file('src/a.ts')], { number: 7, headSha: head, baseRef: 'main', author: 'me' }) });
+    const me = new Actions({ service, actor: 'me@example.com', passwordSet: false });
+    return { ledger, service, client, me, drained: () => drained };
+  }
+
+  it('records the approval for the head the person saw and queues the merge', async () => {
+    const s = await setup();
+    s.client.pr(7, head);
+    const r = await s.me.approveAndMerge('web', 7, head);
+    assert.equal(r.ok, true, r.error);
+    const a = (await s.service.enforce!.state.approval('web', 7))!;
+    assert.deepEqual([a.sha, a.by], [head, 'me@example.com']);
+    const events = await s.ledger.events({ project: 'web' });
+    assert.ok(events.some((e) => e.type === 'enforce.approved' && (e.payload as { by: string }).by === 'me@example.com'));
+    assert.ok((await s.ledger.recentJobs(10)).some((j) => j.prNumber === 7 && j.status === 'queued'));
+    assert.equal(s.drained(), 1);
+  });
+
+  it('refuses a stale head, red or pending CI, the kill switch, a team dashboard and an unknown person', async () => {
+    const s = await setup();
+    s.client.pr(7, head);
+    assert.equal((await s.me.approveAndMerge('web', 7, 'older')).status, 409);
+    s.client.runs.set(head, [{ name: 'test', status: 'completed', conclusion: 'failure', id: 1 }]);
+    assert.match((await s.me.approveAndMerge('web', 7, head)).error!, /failing: test/);
+    s.client.runs.set(head, [{ name: 'test', status: 'in_progress', id: 2 }]);
+    assert.match((await s.me.approveAndMerge('web', 7, head)).error!, /still running/);
+    s.client.pr(7, head);
+    await s.service.enforce!.state.setKill('web', true, 'me');
+    assert.match((await s.me.approveAndMerge('web', 7, head)).error!, /kill switch/);
+    await s.service.enforce!.state.setKill('web', false, 'me');
+    assert.match((await new Actions({ service: s.service, actor: null, passwordSet: false }).approveAndMerge('web', 7, head)).error!, /FACTORY_USER/);
+    assert.equal((await s.me.approveAndMerge('web', 99, head)).status, 404);
+    assert.equal(await s.service.enforce!.state.approval('web', 7), null);
+    const t = await setup({ deployment: 'team' });
+    assert.match((await new Actions({ service: t.service, actor: 'me@example.com', passwordSet: true }).approveAndMerge('web', 7, head)).error!, /team dashboard/);
+  });
+
+  it('refuses a project outside enforce mode', async () => {
+    const s = await setup({ projects: [project('web', { mode: 'observe' })] });
+    assert.match((await s.me.approveAndMerge('web', 7, head)).error!, /not in enforce mode/);
   });
 });

@@ -13,6 +13,7 @@ import { buildReport, type TierStats } from '../outcomes.ts';
 import { ProofStore } from '../proof/store.ts';
 import { RevertStore, type MergeWatch, type WatchStatus } from '../revert/store.ts';
 import type { MachineInfo } from '../machine.ts';
+import { mergeBlocked } from './merge-here.ts';
 import type { FactoryService } from '../service.ts';
 import { TaskStore } from '../tasks/store.ts';
 import { buildHistory } from './history.ts';
@@ -122,7 +123,8 @@ export function eventText(e: LedgerEvent): string {
     'enforce.kill_off': () => `Kill switch off (${pl.by})`,
     'enforce.tier_on': () => `${pl.tier} tier on (${pl.by})`,
     'enforce.tier_off': () => `${pl.tier} tier off (${pl.by})`,
-    'enforce.merged': () => `PR #${pl.pr} merged by the factory`,
+    'enforce.approved': () => `PR #${pl.pr} approved by ${pl.by}`,
+    'enforce.merged': () => (pl.approved_by ? `PR #${pl.pr} merged, approved by ${pl.approved_by}` : `PR #${pl.pr} merged by the factory`),
     'enforce.merge_refused': () => `PR #${pl.pr}: GitHub refused the merge`,
     'enforce.enqueued': () => `PR #${pl.pr} added to the merge queue`,
     'enforce.auto_merge_enabled': () => `PR #${pl.pr}: GitHub auto-merge turned on`,
@@ -367,7 +369,7 @@ function ciFrom(runs: { state: string }[] | null, verdict: string): { ci: CiStat
   return { ci: null, ciLive: false };
 }
 
-export async function prList(d: ApiDeps, project: string, filter: string): Promise<PrListView | null> {
+export async function prList(d: ApiDeps, project: string, filter: string, actor: string | null = null): Promise<PrListView | null> {
   const p = d.service.project(project);
   if (!p) return null;
   const f: PrFilter = (PR_FILTERS as string[]).includes(filter) ? (filter as PrFilter) : (OLD_FILTERS[filter] ?? 'needs_you');
@@ -395,10 +397,10 @@ export async function prList(d: ApiDeps, project: string, filter: string): Promi
       return { decision: dec, outcome, reasons: parseReasons(dec, policy), taskId: taskOfPr.get(dec.prNumber) ?? null, ...ciFrom(runs, dec.verdict) };
     }),
   );
-  return { project: p.id, filter: f, counts, rows, report: buildReport(p.id, decisions, outcomes), health: await healthOf(d, p) };
+  return { project: p.id, filter: f, counts, rows, report: buildReport(p.id, decisions, outcomes), health: await healthOf(d, p), mergeBlocked: await mergeBlocked(d.service, p, actor) };
 }
 
-export async function prDetail(d: ApiDeps, project: string, pr: number): Promise<PrDetail | null> {
+export async function prDetail(d: ApiDeps, project: string, pr: number, actor: string | null = null): Promise<PrDetail | null> {
   const p = d.service.project(project);
   if (!p) return null;
   const ledger = d.service.ledger;
@@ -406,6 +408,8 @@ export async function prDetail(d: ApiDeps, project: string, pr: number): Promise
   if (!history.length) return null;
   const facts = await ledger.decisionFacts(history[0].id);
   const task = (await tasksOf(d).list(p.id)).find((t) => t.prNumber === pr);
+  const outcome = (await ledger.outcomes(p.id)).get(`${p.id}#${pr}`) ?? null;
+  const runs = isOpen(outcome) ? await d.service.checkRunsFor(p.id, history[0].headSha) : null;
   return {
     project: p.id,
     repo: p.repo,
@@ -413,11 +417,19 @@ export async function prDetail(d: ApiDeps, project: string, pr: number): Promise
     reasons: parseReasons(history[0], await reasonsOf(d, p.id)),
     taskId: task?.id ?? null,
     files: facts?.files ?? [],
-    outcome: (await ledger.outcomes(p.id)).get(`${p.id}#${pr}`) ?? null,
+    outcome,
+    ...ciFrom(runs, history[0].verdict),
     report: await ledger.getReport(p.id, pr, p.advisoryChannel),
     inFlight: (await ledger.recentJobs(500)).some((j) => j.project === p.id && j.prNumber === pr && (j.status === 'queued' || j.status === 'running')),
     watch: await revertsOf(d).get(p.id, pr),
+    mergeBlocked: await mergeBlocked(d.service, p, actor),
+    approvedBy: await approvedBy(d, p.id, pr, history[0].headSha),
   };
+}
+
+async function approvedBy(d: ApiDeps, project: string, pr: number, head: string): Promise<string | null> {
+  const a = await d.service.enforce?.state.approval(project, pr);
+  return a && a.sha === head ? a.by : null;
 }
 
 export async function taskDetail(d: ApiDeps, id: number, actor: string | null): Promise<TaskDetail | null> {

@@ -13,7 +13,7 @@ export const TASKS_VIEW_KEY = 'sf:tasks-view';
 
 export type TasksView = 'board' | 'list';
 
-/** Anything other than a saved "list" means the default board. */
+/** Anything other than a saved "board" means the default list. */
 export function readTasksView(raw: string | null): TasksView {
-  return raw === 'list' ? 'list' : 'board';
+  return raw === 'board' ? 'board' : 'list';
 }

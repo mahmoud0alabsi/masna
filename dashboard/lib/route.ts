@@ -1,7 +1,7 @@
 // Every page of the app, parsed from the browser path. Pages read their ids from
 // here, never from Next's params: dynamic routes are exported once with a `_` placeholder.
 
-export type ProjectTab = 'orchestration' | 'pipeline' | 'prs' | 'tasks' | 'settings' | 'spend';
+export type ProjectTab = 'workflow' | 'prs' | 'tasks' | 'activity' | 'settings' | 'spend' | 'ledger';
 
 export type Route =
   | { kind: 'home' }
@@ -16,7 +16,7 @@ export type Route =
   | { kind: 'task'; project: string; task: number }
   | { kind: 'notFound' };
 
-const TABS: ProjectTab[] = ['pipeline', 'prs', 'tasks', 'settings', 'spend'];
+const TABS: ProjectTab[] = ['prs', 'tasks', 'activity', 'settings', 'spend', 'ledger'];
 const NOT_FOUND: Route = { kind: 'notFound' };
 
 const id = (s: string): number | null => (/^[1-9]\d{0,9}$/.test(s) ? Number(s) : null);
@@ -42,7 +42,8 @@ export function parseRoute(path: string): Route {
   }
   if (a !== 'p' || !b) return NOT_FOUND;
   const project = b;
-  if (!c) return { kind: 'project', project, tab: 'orchestration' };
+  if (!c) return { kind: 'project', project, tab: 'workflow' };
+  if (c === 'pipeline' && !d) return { kind: 'project', project, tab: 'workflow' }; // an old link
   if (!TABS.includes(c as ProjectTab)) return NOT_FOUND;
   if (!d) return { kind: 'project', project, tab: c as ProjectTab };
   if (c === 'prs') {

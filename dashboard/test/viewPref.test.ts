@@ -18,9 +18,9 @@ describe('home view preference', () => {
 describe('tasks view preference', () => {
   it('defaults to the board, and keeps the list when saved', () => {
     assert.equal(TASKS_VIEW_KEY, 'sf:tasks-view');
-    assert.equal(readTasksView(null), 'board');
+    assert.equal(readTasksView(null), 'list');
     assert.equal(readTasksView('list'), 'list');
     assert.equal(readTasksView('board'), 'board');
-    assert.equal(readTasksView('cards'), 'board');
+    assert.equal(readTasksView('cards'), 'list');
   });
 });

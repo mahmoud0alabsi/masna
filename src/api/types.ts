@@ -140,6 +140,8 @@ export interface PrListView {
   rows: PrRow[];
   report: ProjectReport;
   health: ProjectHealthView;
+  /** Why PRs here cannot be approved and merged from the dashboard, or null when they can. */
+  mergeBlocked: string | null;
 }
 
 export interface PrDetail {
@@ -153,6 +155,12 @@ export interface PrDetail {
   report: Report | null;
   inFlight: boolean;
   watch: MergeWatch | null;
+  ci: CiState;
+  ciLive: boolean;
+  /** Why this PR's project cannot merge from the dashboard, or null when it can. */
+  mergeBlocked: string | null;
+  /** The person who approved the current head in the dashboard, if anyone. */
+  approvedBy: string | null;
 }
 
 export type { WatchStatus };
@@ -278,7 +286,7 @@ export interface SessionView {
   deployment: 'individual' | 'team';
   actor: string | null;
   csrf: string;
-  can: { killOn: boolean; killOff: boolean; tiers: boolean; approve: boolean; tasks: boolean; recheck: boolean; retryJobs: boolean; config: boolean };
+  can: { killOn: boolean; killOff: boolean; tiers: boolean; approve: boolean; merge: boolean; tasks: boolean; recheck: boolean; retryJobs: boolean; config: boolean };
 }
 
 export interface ActionResult {

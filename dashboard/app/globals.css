@@ -1,45 +1,68 @@
 @import "tailwindcss";
 
+/* Bundled fonts (latin subset, variable weight 400 to 700), served from the dashboard itself
+   so the CSP can stay font-src 'self'. Both are SIL Open Font License 1.1: see public/fonts. */
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/InstrumentSans-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/JetBrainsMono-latin.woff2") format("woff2");
+}
+
 /* One set of tokens for both themes. Colour language: teal running, amber needs a person,
-   coral broke main / failed, green done. Every state also carries a label. */
+   coral broke main / failed, green done, violet an agent's step. Every state also carries a label. */
+/* One set of tokens for both themes, from the Direction B mockups: a cool grey canvas with white
+   panels. Who does a step has one colour everywhere: amber you, violet an agent, blue the factory.
+   Green done, red broke or failed. Every state also carries a label. */
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0c0f12;
-  --panel: #12171c;
-  --line: #24303a;
-  --ink: #e5ebee;
-  --dim: #83919a;
-  --teal: #5ad1c4;
-  --amber: #f2a93b;
-  --coral: #f2766b;
-  --green: #4cc38a;
-  --raise: #171d23;
-  /* Status lights. Every light also carries a text label. */
-  --st-done: #4cc38a;
-  --st-working: #58a6ff;
-  --st-needs: #f2a93b;
-  --st-stuck: #f2766b;
-  --st-idle: #5d6a73;
+  --bg: #0e1116;
+  --panel: #13171d;
+  --line: #2a313b;
+  --ink: #e8ecf1;
+  --dim: #9aa4b1;
+  --teal: #e8ecf1;
+  --amber: #f0a03a;
+  --coral: #f2666b;
+  --green: #2fbf86;
+  --raise: #1c222a;
+  --violet: #9d85ff;
+  --grid: #1f252d;
+  --st-done: #2fbf86;
+  --st-working: #4d9bf0;
+  --st-needs: #f0a03a;
+  --st-stuck: #f2666b;
+  --st-idle: #6b7582;
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f7f6f1;
+  --bg: #e9ecf0;
   --panel: #ffffff;
-  --line: #dfdbd0;
-  --ink: #191d20;
-  --dim: #687076;
-  --teal: #0e8a7f;
-  --amber: #b8700f;
-  --coral: #c4453a;
-  --green: #1f8a5b;
-  --raise: #efede6;
-  --st-done: #1f8a5b;
-  --st-working: #1f6feb;
-  --st-needs: #9a5b00;
-  --st-stuck: #c4453a;
-  --st-idle: #9aa3a8;
+  --line: #d3d8df;
+  --ink: #14171c;
+  --dim: #5d6672;
+  --teal: #14171c;
+  --amber: #e8890c;
+  --coral: #d93a40;
+  --green: #12a26b;
+  --raise: #f4f6f8;
+  --violet: #6a48f0;
+  --grid: #cfd5dc;
+  --st-done: #0d8a59;
+  --st-working: #1f6fd0;
+  --st-needs: #b25c00;
+  --st-stuck: #d93a40;
+  --st-idle: #8b939e;
 }
 
 /* shadcn/ui reads these names; they all point at the control-room tokens above. */
@@ -62,7 +85,7 @@
   --border: var(--line);
   --input: var(--line);
   --ring: var(--teal);
-  --radius: 6px;
+  --radius: 8px;
 }
 
 @theme {
@@ -76,6 +99,8 @@
   --color-coral: var(--coral);
   --color-green: var(--green);
   --color-raise: var(--raise);
+  --color-violet: var(--violet);
+  --color-grid: var(--grid);
   --color-st-done: var(--st-done);
   --color-st-working: var(--st-working);
   --color-st-needs: var(--st-needs);
@@ -103,8 +128,8 @@
   --radius-md: var(--radius);
   --radius-lg: calc(var(--radius) + 2px);
   --radius-xl: calc(var(--radius) + 4px);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 html,
@@ -118,8 +143,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-a {
-  color: inherit;
+/* In the base layer, so a utility such as text-white on a link still wins. */
+@layer base {
+  a {
+    color: inherit;
+  }
 }
 
 /* Times, money, counts and numbers line up in columns. */
@@ -168,4 +196,11 @@ a {
 }
 .react-flow__attribution {
   display: none;
+}
+
+/* The dotted canvas behind a workflow graph. A utility, so xl:sf-dots works. */
+@utility sf-dots {
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--grid) 1px, transparent 1.2px);
+  background-size: 18px 18px;
 }

@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { OrchestrationView, ProjectSummary, SessionView, Task } from '@api/types.ts';
 import { buildCommands } from '../lib/commands.ts';
 
-const all = { killOn: true, killOff: true, tiers: true, approve: true, tasks: true, recheck: true, retryJobs: true, config: true };
+const all = { killOn: true, killOff: true, tiers: true, approve: true, merge: true, tasks: true, recheck: true, retryJobs: true, config: true };
 const session = (can: Partial<SessionView['can']> = {}): SessionView => ({ authed: true, passwordSet: true, deployment: 'team', actor: 'ana', csrf: 'c', can: { ...all, ...can } });
 const project = (p: Partial<ProjectSummary> = {}): ProjectSummary =>
   ({ id: 'web', repo: 'o/web', mode: 'enforce', pipeline: true, tiersOn: [], killed: false, ...p }) as ProjectSummary;
@@ -42,7 +42,8 @@ describe('palette commands', () => {
 
   it('jump commands cover every project tab and canvas PR with its number as keyword', () => {
     const cs = buildCommands({ projects: [project()], session: session(), current, tasks });
-    for (const tab of ['Orchestration', 'Pipeline', 'Pull requests', 'Tasks', 'Settings', 'Spend']) assert.ok(labels(cs).includes(`web · ${tab}`), tab);
+    for (const tab of ['Workflow', 'Pull requests', 'Tasks', 'Settings', 'Spend']) assert.ok(labels(cs).includes(`web · ${tab}`), tab);
+    for (const gone of ['Orchestration', 'Pipeline']) assert.ok(!labels(cs).includes(`web · ${gone}`), gone);
     const pr = cs.find((c) => c.label === 'web #41 · Upgrade payment SDK');
     assert.equal(pr?.href, '/p/web/prs/41');
     assert.ok(pr?.keywords?.includes('41'));

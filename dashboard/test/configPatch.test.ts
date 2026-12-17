@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { configChanges, configPatch, type Config } from '../lib/configPatch.ts';
+
+const base: Config = {
+  mode: 'enforce', advisoryChannel: 'comment', tokenEnv: 'T', writeTokenEnv: null, pipeline: true, pushTokenEnv: null, allowUnprotectedBranch: false, prs: null,
+  agent: { stack: 'node', baseImage: null, runner: 'claude-code', reviewer: 'claude-code', credentialEnv: null, timeoutMinutes: null, handSetImage: null },
+  enforce: { identity: 'app', tokenEnv: null, style: 'gate', mergeMethod: 'squash', ciChecks: ['check'], revert: 'auto', revertWatchHours: null },
+  linear: null,
+};
+
+describe('configPatch', () => {
+  it('sends nothing when nothing changed', () => {
+    assert.deepEqual(configPatch(base, structuredClone(base)), {});
+    assert.deepEqual(configChanges(base, structuredClone(base)), []);
+  });
+
+  it('sends only the changed parts, from every section at once', () => {
+    const c = structuredClone(base);
+    c.mode = 'advisory';
+    c.agent.timeoutMinutes = 30;
+    c.enforce.revert = 'ask';
+    const p = configPatch(base, c);
+    assert.deepEqual(Object.keys(p).sort(), ['agent', 'enforce', 'mode']);
+    assert.deepEqual(p.agent, { runner: 'claude-code', reviewer: 'claude-code', timeoutMinutes: 30 }, 'the toolchain is left out when it did not change');
+    assert.equal((p.enforce as { revert: string }).revert, 'ask');
+    assert.deepEqual(configChanges(base, c), ['Mode Enforce → Advisory', 'Time limit 20 min → 30 min', 'When main breaks revert for me → open a revert PR']);
+  });
+
+  it('sends the toolchain when it changed', () => {
+    const c = structuredClone(base);
+    c.agent.stack = null;
+    c.agent.baseImage = 'ghcr.io/a/b:1';
+    assert.deepEqual((configPatch(base, c).agent as Record<string, unknown>).baseImage, 'ghcr.io/a/b:1');
+    assert.deepEqual(configChanges(base, c), ['Toolchain node → ghcr.io/a/b:1']);
+  });
+});

@@ -49,6 +49,10 @@ for (const [name, open] of [['sqlite', async () => new SqliteDb(':memory:')], ['
       assert.equal(s.total.calls, 4);
       assert.equal(s.total.usd, 3.7);
       assert.equal(s.bySource.risk_check.usd, 0.45);
+      assert.equal(s.days.length, 31);
+      assert.equal(s.days[4].day, '2026-12-05');
+      assert.equal(s.days[4].total.calls, 4);
+      assert.equal(s.days.filter((d) => d.total.calls).length, 1);
       const only = await spend.summary('2026-12', 'web');
       assert.equal(only.total.calls, 3);
       assert.deepEqual(Object.keys(only.byProject), ['web']);

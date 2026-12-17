@@ -7,7 +7,7 @@ import type { GateDecision } from '../gate.ts';
 import type { EnforceClient } from '../hosts/github-enforce.ts';
 import type { Ledger } from '../ledger.ts';
 import type { Policy } from '../policy.ts';
-import { approvalState, ciState, computeCheck, requiredGroups, type CheckResult } from './check.ts';
+import { approvalState, ciState, computeCheck, requiredGroups, type CheckResult, type CiState } from './check.ts';
 import { parseCodeowners, type OwnerRule } from './codeowners.ts';
 import { protectionProblems, type BranchRules } from './protection.ts';
 import type { AutoTier, EnforceState } from './state.ts';
@@ -20,6 +20,10 @@ const DISARM_TRIES = 5;
 /** CI checks the branch rules pin to one app: only runs from that app count. */
 const pinsOf = (rules: BranchRules): Record<string, number> =>
   Object.fromEntries(rules.requiredChecks.filter((c) => c.appId != null && c.context !== GATE_CHECK).map((c) => [c.context, c.appId as number]));
+
+/** The GitHub login of the policy person whose Linear email is `email`, if any. */
+const loginOf = (policy: Policy, email: string): string | undefined =>
+  Object.values(policy.people).find((v) => v.linear?.toLowerCase() === email.toLowerCase())?.github;
 
 const CODEOWNERS_PATHS = ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS'];
 
@@ -113,7 +117,10 @@ export class Enforcer {
     if (updated && updated !== d.headSha) {
       if (await client.baseOnlyUpdate(updated, d.headSha, ctx.defaultBranch)) factoryUpdate = { from: updated };
     }
-    const approval = approvalState({ reviews, headSha: d.headSha, author: d.facts.author, factoryLogin: await client.login(), writers, required, factoryUpdate });
+    // A dashboard approval counts only for the exact head the person approved.
+    const approved = await this.o.state.approval(p.id, d.prNumber);
+    const dashboard = approved && approved.sha === d.headSha ? { by: approved.by, login: loginOf(ctx.policy, approved.by) } : undefined;
+    const approval = approvalState({ reviews, headSha: d.headSha, author: d.facts.author, factoryLogin: await client.login(), writers, required, factoryUpdate, dashboard });
 
     const kill = await this.o.state.killed(p.id);
     const tiers = await this.o.state.tiersOn(p.id);
@@ -146,7 +153,7 @@ export class Enforcer {
 
     const m = await client.mergeable(d.prNumber);
     if (m.headSha !== d.headSha) return result; // a newer commit is coming; it gets judged on its own
-    const base = { pr: d.prNumber, sha: d.headSha, policy_hash: d.policyHash, auto: result.auto };
+    const base = { pr: d.prNumber, sha: d.headSha, policy_hash: d.policyHash, auto: result.auto, ...(dashboard && !result.auto ? { approved_by: dashboard.by } : {}) };
     if (s.style === 'reviews') {
       if (result.auto && armed?.sha !== d.headSha) {
         await client.enableAutoMerge(m.nodeId, s.mergeMethod, d.headSha);
@@ -183,6 +190,13 @@ export class Enforcer {
       await this.event(p, 'merge_refused', { ...base, message: merged.message });
     }
     return result;
+  }
+
+  /** CI for one commit, as the check judges it (listed checks, app pins). */
+  async ciNow(p: ProjectConfig, sha: string, defaultBranch: string): Promise<CiState> {
+    const client = this.o.clientFor(p);
+    const { rules } = await this.rules(p, defaultBranch);
+    return ciState(enforceSettings(p).ciChecks, await client.checkRuns(sha), await client.statuses(sha), pinsOf(rules));
   }
 
   private async post(p: ProjectConfig, client: EnforceClient, pr: number, sha: string, result: CheckResult, tier: string): Promise<void> {

@@ -1,6 +1,6 @@
 // Which buttons a task shows. The server enforces the same rules; this only hides what would be refused.
 
-import type { SessionView, Task } from '@api/types.ts';
+import type { PipelineStage, PipelineStageId, SessionView, Task, TaskRow } from '@api/types.ts';
 
 export type TaskAction = 'approve' | 'revise' | 'retry' | 'cancel';
 
@@ -30,3 +30,23 @@ export function defaultTaskTab(state: Task['state']): TaskTab {
 }
 
 export const ACTION_LABELS: Record<TaskAction, string> = { approve: 'Approve plan', revise: 'Ask for changes', retry: 'Retry', cancel: 'Cancel task' };
+
+const RUNNING = new Set<Task['state']>(['new', 'planning', 'approved', 'building', 'reviewing', 'fixing', 'pr_open']);
+
+/** The one thing to do next with a task, for its row in the list. */
+export function nextStep(t: Pick<TaskRow, 'id' | 'project' | 'state' | 'prNumber'>): { label: string; href: string; tone: 'needs' | 'stuck' | 'plain' } | null {
+  const base = `/p/${encodeURIComponent(t.project)}`;
+  const page = `${base}/tasks/${t.id}`;
+  if (t.state === 'plan_review') return { label: 'Review plan', href: `${page}?tab=plan`, tone: 'needs' };
+  if (t.state === 'stuck') return { label: 'See why', href: page, tone: 'stuck' };
+  if (RUNNING.has(t.state)) return { label: 'Watch', href: page, tone: 'plain' };
+  if (t.state === 'done' && t.prNumber) return { label: `PR #${t.prNumber}`, href: `${base}/prs/${t.prNumber}`, tone: 'plain' };
+  return null;
+}
+
+/** The steps a new task will go through in this project, for the New task dialog. */
+export function workflowChips(stages: PipelineStage[]): { id: PipelineStageId; label: string; actor: PipelineStage['actor'] }[] {
+  return stages
+    .filter((s) => s.on && s.id !== 'request' && s.id !== 'watch')
+    .map((s) => ({ id: s.id, label: s.id === 'approve' ? 'You approve' : s.title, actor: s.actor }));
+}

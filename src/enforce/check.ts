@@ -74,6 +74,12 @@ export interface ApprovalInput {
   required: string[][];
   /** The head is a factory-made update-branch commit whose first parent is `from`. */
   factoryUpdate?: { from: string };
+  /**
+   * The person approved this head in the dashboard (bound to headSha by the caller). It counts like a
+   * review, and fills an owner group when `login` is in it. GitHub never lets a solo developer review
+   * their own PR, so this is how they approve one.
+   */
+  dashboard?: { by: string; login?: string };
 }
 
 export interface ApprovalState {
@@ -98,7 +104,9 @@ export function approvalState(i: ApprovalInput): ApprovalState {
   const current = (sha?: string) => sha === i.headSha || (i.factoryUpdate !== undefined && sha === i.factoryUpdate.from);
   const approvers = [...latest].filter(([, r]) => r.state === 'APPROVED' && current(r.commitId)).map(([who]) => who);
   const changesRequestedBy = [...latest].filter(([, r]) => r.state === 'CHANGES_REQUESTED').map(([who]) => who);
-  const missing = i.required.filter((group) => !group.some((g) => approvers.includes(lc(g))));
+  const counted = i.dashboard?.login ? [...approvers, lc(i.dashboard.login)] : approvers;
+  const missing = i.required.filter((group) => !group.some((g) => counted.includes(lc(g))));
+  if (i.dashboard) approvers.push(`${i.dashboard.by} in the dashboard`);
   return { approved: approvers.length > 0 && !missing.length && !changesRequestedBy.length, changesRequestedBy, missing, approvers };
 }
 

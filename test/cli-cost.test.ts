@@ -14,6 +14,7 @@ function summary(over: Partial<SpendSummary> = {}): SpendSummary {
     byProject: { web: t(4, 3, 1500, 1), api: t(1.25, 1) },
     bySource: { build: t(3, 2, 1500, 1), risk_check: t(2.25, 2) },
     byTask: [{ taskId: 3, title: 'Add dark mode', project: 'web', total: t(3, 2, 1500, 1) }],
+    days: [],
     months,
     ...over,
   };

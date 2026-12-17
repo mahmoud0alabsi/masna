@@ -14,10 +14,18 @@ import { State } from '../State';
 import { useApi } from '../useApi';
 import { useHashTarget } from '../useHashTarget';
 import { WorkersSettings } from '../WorkersSettings';
+import { Row, SettingsSection } from '../ProjectConfig';
 import { useNow } from '../useNow';
 
-const CARD = 'flex flex-col gap-3 rounded-lg border border-line bg-panel p-4';
-const H2 = 'text-sm font-semibold';
+const PAD = 'flex flex-col gap-3 px-6 py-4';
+const NAV = [
+  { id: 'github', label: 'GitHub bot' },
+  { id: 'you', label: 'You' },
+  { id: 'workers', label: 'Workers' },
+  { id: 'credentials', label: 'Credentials' },
+  { id: 'projects', label: 'Projects' },
+  { id: 'stop', label: 'Stop everything' },
+];
 const BTN = 'rounded-md border border-line px-3 py-1.5 text-sm hover:bg-raise disabled:opacity-50';
 const PRIMARY = 'rounded-md border border-st-run px-3 py-1.5 text-sm text-st-run hover:bg-st-run/10 disabled:opacity-50';
 const INPUT = 'rounded-md border border-line bg-bg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-st-run/40';
@@ -138,11 +146,11 @@ export function FactorySettings() {
   const unused = data.credentials.filter((c) => !c.needed);
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-5">
+    <div className="mx-auto flex max-w-6xl flex-col gap-6">
       <div>
-        <h1 className="text-lg font-semibold">Factory settings</h1>
-        <p className="text-sm text-dim">
-          {data.deployment === 'individual' ? 'Individual factory' : 'Team factory'} · <span className="mono">{data.home}/factory.yml</span>
+        <h1 className="text-2xl font-semibold tracking-tight">Factory settings</h1>
+        <p className="mt-1 text-dim">
+          Apply to every project on this machine. Saved to <span className="mono text-sm">{data.home}/factory.yml</span>.
         </p>
       </div>
       {note && (
@@ -151,10 +159,22 @@ export function FactorySettings() {
         </p>
       )}
 
-      <section id="github" aria-labelledby="gh-h" className={CARD}>
-        <h2 id="gh-h" className={H2}>
-          GitHub
-        </h2>
+      <div className="grid gap-6 md:grid-cols-[11rem_minmax(0,1fr)]">
+        <nav aria-label="Settings sections" className="hidden md:block">
+          <ul className="sticky top-20 flex flex-col gap-0.5">
+            {NAV.filter((x) => x.id !== 'stop' || data.kill).map((x) => (
+              <li key={x.id}>
+                <a href={`#${x.id}`} className={`block rounded-md px-3 py-1.5 text-sm hover:bg-panel ${x.id === 'stop' ? 'text-st-stuck' : 'text-dim hover:text-ink'}`}>
+                  {x.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <div className="flex min-w-0 flex-col gap-6">
+
+      <SettingsSection id="github" title="GitHub bot">
+        <div className={PAD}>
         {app ? (
           <>
             {app.error ? (
@@ -241,12 +261,11 @@ export function FactorySettings() {
             <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 mono text-xs">factory github-app create</pre>
           </>
         )}
-      </section>
+        </div>
+      </SettingsSection>
 
-      <section aria-labelledby="who-h" className={CARD}>
-        <h2 id="who-h" className={H2}>
-          You
-        </h2>
+      <SettingsSection id="you" title="You">
+        <div className={PAD}>
         <p className="text-sm">
           {data.actor ? (
             <>
@@ -259,38 +278,40 @@ export function FactorySettings() {
         <p className="text-xs text-dim">
           {data.serve.pollSeconds ? `Checks GitHub every ${data.serve.pollSeconds}s` : 'Does not poll GitHub'} · webhooks {data.serve.webhooks ? 'on' : 'off'} · dashboard password {data.serve.password ? 'on' : 'off (localhost only)'}
         </p>
-      </section>
+        </div>
+      </SettingsSection>
 
       <WorkersSettings editable={Boolean(session?.can.config)} />
 
-      <section aria-labelledby="cred-h" className={CARD}>
-        <h2 id="cred-h" className={H2}>
-          Credentials
-        </h2>
-        <p className="text-xs text-dim">
+      <SettingsSection id="credentials" title="Credentials" aside="Names only; values stay on this machine">
+        <p className="border-b border-line px-6 py-3 text-xs text-dim">
           Put the missing ones in <span className="mono">{data.home}/.env</span>, one <span className="mono">NAME=value</span> per line, then restart the factory. That file stays on this machine, only you can read it, and variables exported in your shell win over it. Only names are shown here; values never leave the factory.
         </p>
-        <ul className="divide-y divide-line rounded-md border border-line text-sm">
+        <ul className="divide-y divide-line text-sm">
           {needed.map((c) => (
-            <li key={c.name} className="grid gap-1 px-3 py-2 sm:grid-cols-[16rem_1fr_auto] sm:items-center">
-              <span className="mono">{c.name}</span>
-              <span className="text-dim">
-                {c.purpose}
-                {c.projects.length ? ` · ${c.projects.join(', ')}` : ''}
+            <li key={c.name} className="grid gap-x-6 gap-y-2 px-6 py-4 md:grid-cols-[17rem_minmax(0,1fr)]">
+              <span className="flex flex-col gap-0.5">
+                <span className="mono font-medium">{c.name}</span>
+                <span className="text-dim">
+                  {c.purpose}
+                  {c.projects.length ? ` · ${c.projects.join(', ')}` : ''}
+                </span>
               </span>
-              <span className={`text-xs ${c.set ? 'text-st-done' : 'text-st-stuck'}`}>{c.set ? 'set' : 'not set'}</span>
-              {c.howTo && (
-                <details className="text-xs text-dim sm:col-span-3" open={!c.set}>
-                  <summary className="cursor-pointer">How to make it with only the access the factory needs</summary>
-                  <p className="mt-1">{c.howTo}</p>
-                </details>
-              )}
+              <span className="flex flex-col items-start gap-1.5">
+                <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${c.set ? 'bg-st-done/10 text-st-done' : 'bg-st-stuck/10 text-st-stuck'}`}>{c.set ? 'Set' : 'Not set'}</span>
+                {c.howTo && (
+                  <details className="text-xs text-dim" open={!c.set}>
+                    <summary className="cursor-pointer">How to make it with only the access the factory needs</summary>
+                    <p className="mt-1">{c.howTo}</p>
+                  </details>
+                )}
+              </span>
             </li>
           ))}
-          {needed.length === 0 && <li className="px-3 py-2 text-dim">Nothing is needed yet.</li>}
+          {needed.length === 0 && <li className="px-6 py-4 text-dim">Nothing is needed yet.</li>}
         </ul>
         {unused.length > 0 && (
-          <details className="text-sm">
+          <details className="border-t border-line px-6 py-3 text-sm">
             <summary className="cursor-pointer text-xs text-dim">Not needed now ({unused.length})</summary>
             <ul className="mt-1 flex flex-col gap-0.5">
               {unused.map((c) => (
@@ -301,54 +322,10 @@ export function FactorySettings() {
             </ul>
           </details>
         )}
-      </section>
+      </SettingsSection>
 
-      {data.kill && (
-        <section aria-labelledby="kill-h" className={CARD}>
-          <h2 id="kill-h" className={H2}>
-            Auto-merging, every project
-          </h2>
-          <div className="flex flex-wrap items-center gap-3 text-sm">
-            <p className="flex-1">
-              {data.kill.on
-                ? data.kill.scope === 'env'
-                  ? 'Stopped by FACTORY_KILL_SWITCH. Every PR needs a person until it is unset.'
-                  : `Stopped${data.kill.by ? ` by ${data.kill.by}` : ''}${data.kill.at ? ` ${ago(data.kill.at, now)}` : ''}. Every PR needs a person.`
-                : 'On where a project switched tiers on. Stop it here to send every PR, in every project, to a person.'}
-            </p>
-            {data.kill.on
-              ? data.kill.scope !== 'env' &&
-                can?.killOff && (
-                  <button type="button" disabled={busy} className={BTN} onClick={() => send('/api/kill', { project: '*', on: false }, 'Auto-merging resumed.')}>
-                    Resume auto-merging
-                  </button>
-                )
-              : can?.killOn && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className="rounded-md border border-st-stuck px-3 py-1.5 text-sm text-st-stuck hover:bg-st-stuck/10"
-                    onClick={() =>
-                      setPending({
-                        title: 'Stop auto-merging everywhere?',
-                        body: 'Every PR in every project then needs a person, until you resume it.',
-                        label: 'Stop auto-merging',
-                        danger: true,
-                        run: async () => void (await send('/api/kill', { project: '*', on: true }, 'Auto-merging is stopped everywhere.')),
-                      })
-                    }
-                  >
-                    Stop auto-merging everywhere
-                  </button>
-                )}
-          </div>
-        </section>
-      )}
-
-      <section aria-labelledby="proj-h" className={CARD}>
-        <h2 id="proj-h" className={H2}>
-          Projects
-        </h2>
+      <SettingsSection id="projects" title="Projects">
+        <div className={PAD}>
         <ul className="divide-y divide-line rounded-md border border-line text-sm">
           {data.projects.map((p) => (
             <li key={p.id} className="flex flex-wrap items-center gap-x-3 px-3 py-2">
@@ -389,7 +366,51 @@ export function FactorySettings() {
           </form>
         )}
         {edit && <p className="text-xs text-dim">New projects start in observe mode: the factory judges their PRs and writes nothing to GitHub until you change it on the project’s Settings page.</p>}
-      </section>
+        </div>
+      </SettingsSection>
+
+      {data.kill && (
+        <SettingsSection id="stop" title="Stop everything" danger>
+          <Row title="Auto-merging, every project" hint="Sends every PR, in every project, to a person until you resume it.">
+          <div className="flex flex-col items-start gap-3 text-sm">
+            <p>
+              {data.kill.on
+                ? data.kill.scope === 'env'
+                  ? 'Stopped by FACTORY_KILL_SWITCH. Every PR needs a person until it is unset.'
+                  : `Stopped${data.kill.by ? ` by ${data.kill.by}` : ''}${data.kill.at ? ` ${ago(data.kill.at, now)}` : ''}. Every PR needs a person.`
+                : 'On where a project switched tiers on. Stop it here to send every PR, in every project, to a person.'}
+            </p>
+            {data.kill.on
+              ? data.kill.scope !== 'env' &&
+                can?.killOff && (
+                  <button type="button" disabled={busy} className={BTN} onClick={() => send('/api/kill', { project: '*', on: false }, 'Auto-merging resumed.')}>
+                    Resume auto-merging
+                  </button>
+                )
+              : can?.killOn && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="rounded-md border border-st-stuck px-3 py-1.5 text-sm text-st-stuck hover:bg-st-stuck/10"
+                    onClick={() =>
+                      setPending({
+                        title: 'Stop auto-merging everywhere?',
+                        body: 'Every PR in every project then needs a person, until you resume it.',
+                        label: 'Stop auto-merging',
+                        danger: true,
+                        run: async () => void (await send('/api/kill', { project: '*', on: true }, 'Auto-merging is stopped everywhere.')),
+                      })
+                    }
+                  >
+                    Stop auto-merging everywhere
+                  </button>
+                )}
+          </div>
+          </Row>
+        </SettingsSection>
+      )}
+        </div>
+      </div>
 
       <ConfirmDialog
         open={pending !== null}

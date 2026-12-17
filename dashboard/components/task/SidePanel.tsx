@@ -28,7 +28,8 @@ function Missing({ why }: { why: string }) {
   );
 }
 
-function NextForYou({ d }: { d: TaskDetail }) {
+/** What the task waits for you to do, with its buttons. The task page shows it above everything else. */
+export function NextForYou({ d }: { d: TaskDetail }) {
   const { session } = useSession();
   const t = d.task;
   const blocked = t.state === 'plan_review' && !d.canApproveHere;
@@ -42,11 +43,11 @@ function NextForYou({ d }: { d: TaskDetail }) {
         ? `The task is stuck: ${t.stuckReason ?? 'no reason recorded'}.`
         : null;
   return (
-    <section aria-labelledby="next-h" className={`${BOX} border-st-needs/50`}>
-      <h2 id="next-h" className={H}>
-        Next for you
+    <section aria-labelledby="next-h" className={`${BOX} ${t.state === 'stuck' ? 'border-st-stuck/50 bg-st-stuck/5' : 'border-st-needs/60 bg-st-needs/5'}`}>
+      <h2 id="next-h" className="text-base font-semibold">
+        {t.state === 'plan_review' ? 'This plan waits for your approval' : t.state === 'stuck' ? 'This task is stuck' : 'Next for you'}
       </h2>
-      {reason && <p className="text-sm">{reason}</p>}
+      {reason && t.state !== 'plan_review' && <p className="text-sm">{reason}</p>}
       {t.state === 'plan_review' && (
         <p className={`text-xs ${d.need !== null && !Array.isArray(d.need) ? 'text-st-stuck' : 'text-dim'}`}>{whoMayApprove(d.need)}</p>
       )}
@@ -226,7 +227,6 @@ function Limits({ d }: { d: TaskDetail }) {
 export function SidePanel({ d }: { d: TaskDetail }) {
   return (
     <aside aria-label="Task details" className="flex flex-col gap-4">
-      <NextForYou d={d} />
       <PullRequest d={d} />
       <Tests d={d} />
       <ChangedFiles d={d} />

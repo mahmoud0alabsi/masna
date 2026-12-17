@@ -1,42 +1,63 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
+import type { PipelineView } from '@api/types.ts';
+import { workflowChips } from '../../lib/tasks';
+import { TONE } from '../workflow/StepNodeCard';
+import { useApi } from '../useApi';
 import { postAction } from '../../lib/api';
 import { useProjects, useSession } from '../LiveProvider';
 import { State } from '../State';
-import { useRoute } from '../useRoute';
 
 const FIELD = 'rounded-md border border-line bg-bg px-3 py-2 text-sm';
 
-export function NewTask() {
-  const route = useRoute();
+/** The steps a task in this project will go through, coloured by who does each one. */
+function WorkflowPath({ project }: { project: string }) {
+  const { data } = useApi<PipelineView>(`/api/projects/${encodeURIComponent(project)}/pipeline`, { project });
+  if (!data) return null;
+  const chips = workflowChips(data.stages);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p className="text-sm text-dim">It will run this workflow</p>
+      <ol className="flex flex-wrap items-center gap-1.5 text-sm" aria-label="Workflow">
+        {chips.map((c, i) => (
+          <li key={c.id} className="flex items-center gap-1.5">
+            {i > 0 && <span aria-hidden className="text-dim">→</span>}
+            <span className={`rounded-md border border-line bg-raise px-2 py-0.5 font-medium ${TONE[c.actor].chip}`}>{c.label}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+/** The form itself: in a project's dialog the project is fixed; on /tasks/new you pick one. */
+export function NewTaskForm({ fixedProject, onCancel }: { fixedProject?: string; onCancel?: () => void }) {
   const router = useRouter();
   const projects = useProjects();
   const { session } = useSession();
   const pipeline = (projects ?? []).filter((p) => p.pipeline);
-  const routeProject = route?.kind === 'newTask' ? route.project : undefined;
-  const [project, setProject] = useState('');
+  const [picked, setProject] = useState('');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const project = fixedProject ?? picked;
 
   useEffect(() => {
-    if (project || !pipeline.length) return;
-    const wanted = routeProject ?? new URLSearchParams(location.search).get('project') ?? '';
+    if (fixedProject || picked || !pipeline.length) return;
+    const wanted = new URLSearchParams(location.search).get('project') ?? '';
     setProject(pipeline.some((p) => p.id === wanted) ? wanted : pipeline[0].id);
-  }, [pipeline, project, routeProject]);
+  }, [pipeline, picked, fixedProject]);
 
-  if (!route || !projects) return <State kind="loading" />;
-  if (!session?.can.tasks) return <State kind="empty" text="You can read tasks here, but writing them is not open to you." />;
-  if (!pipeline.length) {
+  if (!projects) return <State kind="loading" />;
+  if (!session?.can.tasks) return <p className="text-sm text-dim">You can read tasks here, but writing them is not open to you.</p>;
+  if (fixedProject ? !pipeline.some((p) => p.id === fixedProject) : !pipeline.length) {
     return (
-      <div className="mx-auto flex max-w-2xl flex-col gap-3">
-        <h1 className="text-lg font-semibold">New task</h1>
-        <p className="text-sm">No project has the pipeline on, so the factory has nowhere to build a task. Turn it on for a project:</p>
-        <pre className="overflow-x-auto rounded-md border border-line bg-panel p-3 mono text-xs">factory project set &lt;id&gt; --pipeline on --push-token-env NAME</pre>
+      <div className="flex flex-col gap-3">
+        <p className="text-sm">{fixedProject ? `The pipeline is off for ${fixedProject}, so the factory has nowhere to build a task.` : 'No project has the pipeline on, so the factory has nowhere to build a task.'} Turn it on:</p>
+        <pre className="mono overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs">factory project set {fixedProject ?? '<id>'} --pipeline on --push-token-env NAME</pre>
         <p className="text-xs text-dim">NAME is the env var that holds a token allowed to push branches. Then run factory agent build-image and factory doctor.</p>
       </div>
     );
@@ -54,41 +75,54 @@ export function NewTask() {
   };
 
   return (
-    <form onSubmit={submit} className="mx-auto flex max-w-2xl flex-col gap-4">
-      <nav aria-label="Breadcrumb" className="text-xs text-dim">
-        <Link href={routeProject ? `/p/${encodeURIComponent(routeProject)}/tasks` : '/tasks'} className="hover:text-ink">
-          Tasks
-        </Link>{' '}
-        / New
-      </nav>
-      <h1 className="text-lg font-semibold">New task</h1>
-      <p className="text-sm text-dim">The factory writes a plan for it, waits for a person to approve the plan, then builds it and opens a PR.</p>
+    <form onSubmit={submit} className="flex flex-col gap-4">
+      {!fixedProject && (
+        <label className="flex flex-col gap-1 text-sm font-medium">
+          Project
+          <select value={picked} onChange={(e) => setProject(e.target.value)} className={FIELD}>
+            {pipeline.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.id} ({p.repo})
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label className="flex flex-col gap-1 text-sm font-medium">
-        Project
-        <select value={project} onChange={(e) => setProject(e.target.value)} className={FIELD}>
-          {pipeline.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.id} ({p.repo})
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="flex flex-col gap-1 text-sm font-medium">
-        Title
-        <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} className={FIELD} placeholder="What should change, in one line" />
+        What should be built?
+        <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} className={FIELD} placeholder="What should change, in one line" autoFocus />
       </label>
       <label className="flex flex-col gap-1 text-sm font-medium">
         Details <span className="font-normal text-dim">What it is for, what done looks like, anything to avoid.</span>
-        <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={20000} rows={10} className={FIELD} />
+        <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={20000} rows={6} className={FIELD} />
       </label>
+      {project && <WorkflowPath project={project} />}
       {err && (
         <p role="alert" className="text-sm text-st-stuck">
           {err}
         </p>
       )}
-      <button type="submit" disabled={busy || !title.trim()} className="self-start rounded-md bg-teal px-4 py-2 text-sm font-medium text-bg hover:opacity-90 disabled:opacity-50">
-        {busy ? 'Creating…' : 'Create task'}
-      </button>
+      <div className="flex justify-end gap-2 border-t border-line pt-4">
+        {onCancel && (
+          <button type="button" onClick={onCancel} className="rounded-md border border-line px-4 py-2 text-sm hover:bg-raise">
+            Cancel
+          </button>
+        )}
+        <button type="submit" disabled={busy || !title.trim()} className="rounded-md bg-teal px-4 py-2 text-sm font-medium text-bg hover:opacity-90 disabled:opacity-50">
+          {busy ? 'Creating…' : 'Create task'}
+        </button>
+      </div>
     </form>
+  );
+}
+
+/** /tasks/new: the form on its own page, with a project picker. */
+export function NewTask() {
+  return (
+    <div className="mx-auto flex max-w-2xl flex-col gap-4">
+      <h1 className="text-2xl font-semibold tracking-tight">New task</h1>
+      <p className="text-sm text-dim">The factory writes a plan for it, waits for you to approve the plan, then builds it and opens a PR.</p>
+      <NewTaskForm />
+    </div>
   );
 }

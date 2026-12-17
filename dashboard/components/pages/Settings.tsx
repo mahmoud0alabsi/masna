@@ -8,7 +8,7 @@ import { ago } from '../../lib/format';
 import { BROKE_STATUSES, enforceEventText, plural, WATCH_WORDS } from '../../lib/words';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { Graduation } from '../Graduation';
-import { ProjectConfig } from '../ProjectConfig';
+import { ProjectConfig, Row, SETTINGS_SECTIONS, SettingsSection } from '../ProjectConfig';
 import { useSession } from '../LiveProvider';
 import { State } from '../State';
 import { useApi } from '../useApi';
@@ -16,8 +16,7 @@ import { useHashTarget } from '../useHashTarget';
 import { useNow } from '../useNow';
 import { useRoute } from '../useRoute';
 
-const CARD = 'flex flex-col gap-3 rounded-lg border border-line bg-panel p-4';
-const H2 = 'text-sm font-semibold';
+const PAD = 'flex flex-col gap-3 px-6 py-4';
 const BTN = 'rounded-md border border-line px-3 py-1.5 text-sm hover:bg-raise disabled:opacity-50';
 const TIER_NAME = { low: 'Low risk', medium: 'Medium risk' } as const;
 const MODE_TEXT: Record<string, string> = {
@@ -80,54 +79,8 @@ export function Settings() {
   const enforceToken = data.config.enforce.identity === 'token' && gh.via === 'app' && (data.mode === 'enforce' || data.enforce);
   const reverts = data.reverts.filter((w) => BROKE_STATUSES.includes(w.status));
 
-  return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-5">
-      <div>
-        <h1 className="text-lg font-semibold">Settings</h1>
-        <p className="text-sm text-dim">
-          {data.repo} · {MODE_TEXT[data.mode] ?? data.mode}
-        </p>
-      </div>
-
-      {warnings.length > 0 && (
-        <ul role="alert" className="flex flex-col gap-1 rounded-lg border border-st-stuck/40 bg-st-stuck/10 p-3 text-sm">
-          {warnings.map((w) => (
-            <li key={w}>{w}</li>
-          ))}
-          {(h.failedJobs > 0 || enforceToken) && (
-            <li className="flex flex-wrap gap-2 pt-1">
-              {enforceToken && can?.config && session && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  className={BTN}
-                  onClick={async () => {
-                    await send(`/api/projects/${enc}/config`, { patch: { enforce: { identity: 'app' } } }, 'Enforce mode now merges as the factory’s bot.');
-                    reload();
-                  }}
-                >
-                  Merge as the factory’s bot instead of {data.config.enforce.tokenEnv}
-                </button>
-              )}
-              {h.failedJobs > 0 && can?.retryJobs && (
-                <button type="button" disabled={busy} className={BTN} onClick={async () => { await send('/api/jobs/retry', { project: data.project }, 'Retrying.'); reload(); }}>
-                  Retry the {plural(h.failedJobs, 'job')}
-                </button>
-              )}
-            </li>
-          )}
-        </ul>
-      )}
-      {note && (
-        <p role="status" className={`text-sm ${note.ok ? 'text-dim' : 'text-st-stuck'}`}>
-          {note.text}
-        </p>
-      )}
-
-      <section aria-labelledby="gh-h" className={CARD}>
-        <h2 id="gh-h" className={H2}>
-          GitHub identity
-        </h2>
+  const githubBlock = (
+    <div className={PAD}>
         {gh.via === 'app' ? (
           gh.installed ? (
             <p className="text-sm">
@@ -168,15 +121,14 @@ export function Settings() {
             )}
           </>
         )}
-      </section>
-
-      {can?.config && session && <ProjectConfig data={data} csrf={session.csrf} onSaved={reload} />}
+    </div>
+  );
+  const gateBlock = (
+    <>
 
       {!e ? (
-        <section aria-labelledby="enf-h" className={CARD}>
-          <h2 id="enf-h" className={H2}>
-            Enforcement
-          </h2>
+        <div className={PAD}>
+          <h3 className="font-semibold">Auto-merge</h3>
           <p className="text-sm">This project does not use enforce mode, so the factory merges nothing. The gate’s graduation report below shows how close each tier is.</p>
           {!can?.config && (
             <>
@@ -184,12 +136,10 @@ export function Settings() {
               <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 mono text-xs">factory project set {data.project} --mode enforce</pre>
             </>
           )}
-        </section>
+        </div>
       ) : (
-        <section aria-labelledby="enf-h" className={CARD}>
-          <h2 id="enf-h" className={H2}>
-            Enforcement
-          </h2>
+        <div className={PAD}>
+          <h3 className="font-semibold">Auto-merge</h3>
           <p className="text-xs text-dim">
             {[
               s.style === 'reviews' ? 'Reviews style (GitHub auto-merge)' : 'Gate style (the factory merges)',
@@ -229,24 +179,6 @@ export function Settings() {
                     ? ` for ${e.on.join(' and ')} risk PRs, but nothing merges until the branch rules below are fixed.`
                     : `: ${e.on.join(' and ')} risk PRs merge without a person when their checks pass.`}
               </p>
-              {can?.killOn && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="rounded-md border border-st-stuck px-3 py-1.5 text-sm text-st-stuck hover:bg-st-stuck/10"
-                  onClick={() =>
-                    setPending({
-                      title: `Stop auto-merging in ${data.project}?`,
-                      body: 'Every PR in this project then needs a person, until someone resumes it.',
-                      label: 'Stop auto-merging',
-                      danger: true,
-                      run: () => send('/api/kill', { project: data.project, on: true }, 'Auto-merging is stopped.'),
-                    })
-                  }
-                >
-                  Stop auto-merging
-                </button>
-              )}
             </div>
           )}
 
@@ -348,23 +280,19 @@ export function Settings() {
               </ul>
             </details>
           )}
-        </section>
+        </div>
       )}
 
       {data.graduation && (
-        <section aria-labelledby="grad-h" className={CARD}>
-          <h2 id="grad-h" className={H2}>
-            Towards real auto-merge
-          </h2>
+        <div className={PAD}>
+          <h3 className="font-semibold">Towards real auto-merge</h3>
           <Graduation tiers={data.graduation.tiers} missedAutomation={data.graduation.missedAutomation} />
-        </section>
+        </div>
       )}
 
       {reverts.length > 0 && (
-        <section aria-labelledby="rev-h" className={CARD}>
-          <h2 id="rev-h" className={H2}>
-            Recent reverts
-          </h2>
+        <div className={PAD}>
+          <h3 className="font-semibold">Recent reverts</h3>
           <ul className="flex flex-col divide-y divide-line text-sm">
             {reverts.map((w) => (
               <li key={`${w.pr}-${w.mergeSha}`} className="flex flex-wrap items-baseline gap-x-3 py-1.5">
@@ -382,8 +310,115 @@ export function Settings() {
               </li>
             ))}
           </ul>
-        </section>
+        </div>
       )}
+
+    </>
+  );
+  const sections = [
+    ...SETTINGS_SECTIONS.filter((x) => can?.config || x.id === 'gate' || x.id === 'github'),
+    { id: 'danger', label: 'Danger zone' },
+  ];
+
+  return (
+    <div className="mx-auto flex max-w-6xl flex-col gap-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+        <p className="mt-1 text-dim">
+          Saved to <code className="mono text-sm">factory.yml</code> for {data.repo}. {MODE_TEXT[data.mode] ?? data.mode}
+        </p>
+      </div>
+
+      {warnings.length > 0 && (
+        <ul role="alert" className="flex flex-col gap-1 rounded-lg border border-st-stuck/40 bg-st-stuck/10 p-3 text-sm">
+          {warnings.map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+          {(h.failedJobs > 0 || enforceToken) && (
+            <li className="flex flex-wrap gap-2 pt-1">
+              {enforceToken && can?.config && session && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  className={BTN}
+                  onClick={async () => {
+                    await send(`/api/projects/${enc}/config`, { patch: { enforce: { identity: 'app' } } }, 'Enforce mode now merges as the factory’s bot.');
+                    reload();
+                  }}
+                >
+                  Merge as the factory’s bot instead of {data.config.enforce.tokenEnv}
+                </button>
+              )}
+              {h.failedJobs > 0 && can?.retryJobs && (
+                <button type="button" disabled={busy} className={BTN} onClick={async () => { await send('/api/jobs/retry', { project: data.project }, 'Retrying.'); reload(); }}>
+                  Retry the {plural(h.failedJobs, 'job')}
+                </button>
+              )}
+            </li>
+          )}
+        </ul>
+      )}
+      {note && (
+        <p role="status" className={`text-sm ${note.ok ? 'text-dim' : 'text-st-stuck'}`}>
+          {note.text}
+        </p>
+      )}
+
+      <div className="grid gap-6 md:grid-cols-[11rem_minmax(0,1fr)]">
+        <nav aria-label="Settings sections" className="hidden md:block">
+          <ul className="sticky top-20 flex flex-col gap-0.5">
+            {sections.map((x) => (
+              <li key={x.id}>
+                <a href={`#${x.id}`} className={`block rounded-md px-3 py-1.5 text-sm hover:bg-panel ${x.id === 'danger' ? 'text-st-stuck' : 'text-dim hover:text-ink'}`}>
+                  {x.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+
+        <div className="flex min-w-0 flex-col gap-6">
+          {can?.config && session ? (
+            <ProjectConfig data={data} csrf={session.csrf} onSaved={reload} slots={{ gate: gateBlock, github: githubBlock }} />
+          ) : (
+            <>
+              <SettingsSection id="gate" title="Gate and auto-merge">
+                {gateBlock}
+              </SettingsSection>
+              <SettingsSection id="github" title="GitHub">
+                {githubBlock}
+              </SettingsSection>
+            </>
+          )}
+
+          <SettingsSection id="danger" title="Danger zone" danger>
+            <Row title="Stop auto-merging" hint="Every PR in this project then needs a person, until you resume it. Use it when something looks wrong.">
+              {k?.on ? (
+                <p className="text-sm text-dim">Auto-merging is already stopped. Resume it under Gate and auto-merge.</p>
+              ) : e && data.mode === 'enforce' && can?.killOn ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  className="rounded-md border border-st-stuck px-3 py-1.5 text-sm font-medium text-st-stuck hover:bg-st-stuck/10 disabled:opacity-50"
+                  onClick={() =>
+                    setPending({
+                      title: `Stop auto-merging in ${data.project}?`,
+                      body: 'Every PR in this project then needs a person, until someone resumes it.',
+                      label: 'Stop auto-merging',
+                      danger: true,
+                      run: () => send('/api/kill', { project: data.project, on: true }, 'Auto-merging is stopped.'),
+                    })
+                  }
+                >
+                  Stop auto-merging
+                </button>
+              ) : (
+                <p className="text-sm text-dim">Nothing to stop: in {data.mode} mode the factory merges nothing here.</p>
+              )}
+            </Row>
+          </SettingsSection>
+        </div>
+      </div>
 
       <ConfirmDialog
         open={pending !== null}

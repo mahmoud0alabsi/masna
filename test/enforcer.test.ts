@@ -377,3 +377,48 @@ describe('enforcer: verified reverts', () => {
     assert.equal((await s.enforcer.group(s.p, 'grp', [{ pr: 12, headSha: 'r7' }], 'main')).state, 'failure', 'never while killed');
   });
 });
+
+describe('enforcer: approve and merge from the dashboard', () => {
+  it('merges a needs-human PR the person approved at its head, and not after a new push', async () => {
+    const s = await setup();
+    s.client.pr(7, 'abc');
+    await s.state.setApproval('web', 7, { sha: 'abc', by: 'me@example.com', at: 'now' });
+    const r = await s.enforcer.act(s.p, decision(7, 'abc', 'needs_human'), s.ctx);
+    assert.equal(r.state, 'success');
+    assert.match(r.title, /approved by me@example.com in the dashboard/);
+    assert.deepEqual(s.client.merges, [{ pr: 7, sha: 'abc', method: 'squash' }]);
+    const merged = (await s.ledger.events({ project: 'web' })).find((e) => e.type === 'enforce.merged')!;
+    assert.equal((merged.payload as { approved_by?: string }).approved_by, 'me@example.com');
+    assert.ok(!(await s.state.autoMerged('web')).has(7), 'a person approved it: not merged without a person');
+
+    s.client.pr(8, 'new');
+    await s.state.setApproval('web', 8, { sha: 'old', by: 'me@example.com', at: 'now' });
+    assert.equal((await s.enforcer.act(s.p, decision(8, 'new', 'needs_human'), s.ctx)).state, 'pending');
+    assert.equal(s.client.merges.length, 1);
+  });
+
+  it('never merges an approved PR while CI is red or changes are requested', async () => {
+    const s = await setup();
+    s.client.pr(7, 'abc');
+    s.client.runs.set('abc', [{ name: 'test', status: 'completed', conclusion: 'failure', id: 1 }]);
+    await s.state.setApproval('web', 7, { sha: 'abc', by: 'me@example.com', at: 'now' });
+    assert.equal((await s.enforcer.act(s.p, decision(7, 'abc', 'needs_human'), s.ctx)).state, 'failure');
+    s.client.pr(9, 'def');
+    s.client.reviewList.set(9, [{ user: 'ann', state: 'CHANGES_REQUESTED', commitId: 'def', submittedAt: '1' }]);
+    await s.state.setApproval('web', 9, { sha: 'def', by: 'me@example.com', at: 'now' });
+    assert.equal((await s.enforcer.act(s.p, decision(9, 'def', 'needs_human'), s.ctx)).state, 'pending');
+    assert.deepEqual(s.client.merges, []);
+  });
+
+  it('fills an owner group only when the approver is that person in the policy', async () => {
+    const s = await setup();
+    const ctx = { ...s.ctx, policy: parsePolicy('version: 1\npeople:\n  sara: { github: sara, linear: sara@example.com }\napprovals:\n  - paths: ["src/billing/**"]\n    approvers: [sara]\n') };
+    s.client.pr(7, 'abc');
+    const d = decision(7, 'abc', 'needs_human', [file('src/billing/charge.ts')]);
+    await s.state.setApproval('web', 7, { sha: 'abc', by: 'me@example.com', at: 'now' });
+    assert.match((await s.enforcer.act(s.p, d, ctx)).title, /needs approval from sara/);
+    await s.state.setApproval('web', 7, { sha: 'abc', by: 'Sara@example.com', at: 'now' });
+    assert.equal((await s.enforcer.act(s.p, d, ctx)).state, 'success');
+    assert.equal(s.client.merges.length, 1);
+  });
+});

@@ -90,7 +90,8 @@ export const BROKE_STATUSES: WatchStatusKey[] = ['rerun_requested', 'reverting',
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const ENFORCE_TEXT: Record<string, (p: any) => string> = {
-  'enforce.merged': (p) => `merged #${p.pr} at ${String(p.sha).slice(0, 8)}${p.auto ? ' without a person' : ''}`,
+  'enforce.approved': (p) => `${p.by} approved #${p.pr} at ${String(p.sha).slice(0, 8)} to merge`,
+  'enforce.merged': (p) => `merged #${p.pr} at ${String(p.sha).slice(0, 8)}${p.auto ? ' without a person' : p.approved_by ? `, approved by ${p.approved_by}` : ''}`,
   'enforce.merge_refused': (p) => `GitHub refused to merge #${p.pr}: ${p.message ?? ''}`,
   'enforce.enqueued': (p) => `queued #${p.pr} in the merge queue`,
   'enforce.auto_merge_enabled': (p) => `turned on GitHub auto-merge for #${p.pr}`,

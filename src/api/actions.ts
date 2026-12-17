@@ -10,6 +10,7 @@ import { applyConfigPatch } from './config-edit.ts';
 import { FactorySettings } from './factory-settings.ts';
 import { saveConfig } from '../config.ts';
 import { parseWorkerPatch } from './queue.ts';
+import { mergeBlocked } from './merge-here.ts';
 
 const ok = (extra: Partial<ActionResult> = {}): ActionResult => ({ ok: true, status: 200, ...extra });
 const fail = (status: number, title: string, error: string): ActionResult & { title: string } => ({ ok: false, status, title, error });
@@ -36,6 +37,7 @@ export class Actions {
       killOff: !anon,
       tiers: !anon,
       approve: this.d.service.cfg.deployment !== 'team' && Boolean(this.d.actor),
+      merge: this.d.service.cfg.deployment !== 'team' && Boolean(this.d.actor),
       tasks: true,
       recheck: true,
       retryJobs: !anon,
@@ -71,6 +73,38 @@ export class Actions {
     await service.ledger.enqueue(p.id, pr, 'gate', 'dashboard: re-check');
     void service.drain();
     return this.done(ok());
+  }
+
+  /**
+   * A person approves one PR at the head they saw, and the factory merges it. Refused unless the
+   * gate judged that head, it is ready, and every listed CI check passes on it right now.
+   */
+  async approveAndMerge(project: string, pr: number, headSha: string): Promise<ActionResult> {
+    const { service, actor } = this.d;
+    const p = service.project(project);
+    if (!p || !Number.isInteger(pr) || pr <= 0) return fail(404, 'Not found', 'No such project.');
+    const blocked = await mergeBlocked(service, p, actor);
+    if (blocked) return fail(403, 'Not merged', blocked);
+    const [d] = await service.ledger.decisionHistory(p.id, pr);
+    if (!d) return fail(404, 'Not found', 'The gate has not judged this PR yet.');
+    if (!headSha || d.headSha !== headSha) return fail(409, 'Not merged', 'A newer commit arrived after you looked. Look at it again, then approve.');
+    if (d.verdict === 'blocked' || d.verdict === 'not_ready' || d.verdict === 'pending') return fail(409, 'Not merged', 'The gate does not let this PR merge yet (draft, blocked or still being judged).');
+    const enforce = service.enforce!;
+    let ci;
+    try {
+      ci = await enforce.enforcer.ciNow(p, headSha, await service.hostOf(p).getDefaultBranch());
+    } catch (e) {
+      return fail(502, 'Not merged', `Could not read CI from GitHub: ${(e as Error).message}`);
+    }
+    if (ci.state !== 'success') {
+      const why = ci.failed.length ? `failing: ${ci.failed.join(', ')}` : ci.unlisted ? 'the project lists no CI checks' : 'CI is still running';
+      return fail(409, 'Not merged', `Only PRs whose CI passes can be merged here (${why}).`);
+    }
+    await enforce.state.setApproval(p.id, pr, { sha: headSha, by: actor!, at: new Date().toISOString() });
+    await service.ledger.recordEvent(p.id, 'enforce.approved', { pr, sha: headSha, by: actor });
+    await service.ledger.enqueue(p.id, pr, 'gate', `dashboard: approved by ${actor}`);
+    void service.drain();
+    return this.done(ok({ note: `Approved #${pr}. The factory merges it in a moment.` }));
   }
 
   async kill(target: string, on: boolean): Promise<ActionResult> {
