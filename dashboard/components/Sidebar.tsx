@@ -3,7 +3,7 @@
 // The left sidebar: the current project, its pages, and the pages that cover the whole factory.
 // Folds to icons; the choice is remembered.
 
-import { BookText, CircleDollarSign, Factory, GitPullRequest, Layers, ListChecks, PanelLeftClose, PanelLeftOpen, SlidersHorizontal, Workflow, type LucideIcon } from 'lucide-react';
+import { Activity, BookText, CircleDollarSign, Factory, GitPullRequest, Layers, ListChecks, PanelLeftClose, PanelLeftOpen, SlidersHorizontal, Workflow, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import type { ProjectSummary } from '@api/types.ts';
 import { factoryLive } from '../lib/projects';
@@ -18,7 +18,7 @@ const ICONS: Record<NavKey, LucideIcon> = {
   workflow: Workflow,
   tasks: ListChecks,
   prs: GitPullRequest,
-  activity: Layers,
+  activity: Activity,
   spend: CircleDollarSign,
   settings: SlidersHorizontal,
   queue: Layers,

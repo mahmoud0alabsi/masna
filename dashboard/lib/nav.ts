@@ -23,6 +23,7 @@ export function projectNav(project: string, counts: { tasksNeedYou: number; prsN
     { key: 'workflow', label: 'Workflow', href: base },
     { key: 'tasks', label: 'Tasks', href: `${base}/tasks`, ...needs(counts.tasksNeedYou) },
     { key: 'prs', label: 'Pull requests', href: `${base}/prs`, ...needs(counts.prsNeedYou) },
+    { key: 'activity', label: 'Activity', href: `${base}/activity` },
     { key: 'spend', label: 'Spend', href: `${base}/spend` },
     { key: 'ledger', label: 'Ledger', href: `${base}/ledger` },
     { key: 'settings', label: 'Settings', href: `${base}/settings` },
