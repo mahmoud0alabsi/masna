@@ -240,6 +240,12 @@ body {
   --xy-controls-button-border-color: var(--line);
   --xy-controls-button-background-color-hover: var(--raise);
 }
+.sf-flow .react-flow__pane {
+  cursor: grab;
+}
+.sf-flow .react-flow__pane.dragging {
+  cursor: grabbing;
+}
 .react-flow__attribution {
   display: none;
 }

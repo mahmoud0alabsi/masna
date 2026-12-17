@@ -47,7 +47,7 @@ export function Workflow() {
             <h1 id="wf-h" className="text-xl font-semibold tracking-tight">
               Workflow
             </h1>
-            <p className="text-sm text-dim">How work moves through {project}, from your request to a merge that stays green. Click a step.</p>
+            <p className="text-sm text-dim">How work moves through {project}, from your request to a merge that stays green. Click a step to see it. Drag to move around; pinch or hold Ctrl and scroll to zoom.</p>
           </div>
           <ul className="flex flex-wrap gap-4 rounded-lg border border-line bg-panel px-3 py-1.5 text-sm" aria-label="Who does each step">
             {(['you', 'agent', 'factory'] as const).map((k) => (
