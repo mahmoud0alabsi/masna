@@ -13,7 +13,8 @@ import { Markdown } from '../Markdown';
 import { State } from '../State';
 import { StatusLight } from '../StatusLight';
 import { NextForYou, SidePanel } from '../task/SidePanel';
-import { RunSteps } from '../task/RunSteps';
+import { RunGraph } from '../task/RunGraph';
+import { TaskList } from '../task/TaskList';
 import { WorkflowDots } from '../WorkflowDots';
 import { Timeline } from '../task/Timeline';
 import { useApi } from '../useApi';
@@ -238,6 +239,15 @@ function Runs({ d, now }: { d: TaskDetail; now: number }) {
 }
 
 const FINISHED = new Set(['done', 'cancelled']);
+
+/** What the right-hand panel leads with: where the task is and what that means for you. */
+function focus(t: TaskDetail['task'], at: { title: string } | undefined, outcome: string): { badge: string; cls: string; title: string; text: string } {
+  if (t.state === 'plan_review') return { badge: 'Waiting for you', cls: 'bg-amber/15 text-st-needs', title: 'Approve plan', text: 'Once approved, an agent builds it in a container and opens a PR.' };
+  if (t.state === 'stuck') return { badge: 'Stuck', cls: 'bg-st-stuck/10 text-st-stuck', title: `Stuck at ${at?.title ?? 'a step'}`, text: t.stuckReason ?? 'No reason recorded.' };
+  if (t.state === 'cancelled') return { badge: 'Cancelled', cls: 'bg-raise text-dim', title: 'Cancelled', text: 'The factory stopped working on this task.' };
+  if (t.state === 'done') return { badge: 'Done', cls: 'bg-st-done/10 text-st-done', title: outcome, text: 'Everything below is the record of how it got there.' };
+  return { badge: 'Running', cls: 'bg-st-working/10 text-st-working', title: at?.title ?? 'Running', text: 'The factory is working on it. This page updates on its own.' };
+}
 const TAB_LABEL: Record<TaskTab, string> = { timeline: 'Timeline', plan: 'Plan', request: 'Request', proof: 'Proof of work', runs: 'Agent runs' };
 
 export function TaskPage() {
@@ -260,7 +270,7 @@ export function TaskPage() {
   if (error && !data) {
     return /not found|no such/i.test(error) ? (
       <State kind="empty" text={`No task #${id}.`}>
-        <Link href="/tasks" className="mt-2 block underline underline-offset-2 hover:text-ink">
+        <Link href={route.kind === 'task' ? `/p/${encodeURIComponent(route.project)}/tasks` : '/tasks'} className="mt-2 block underline underline-offset-2 hover:text-ink">
           Back to tasks
         </Link>
       </State>
@@ -282,19 +292,16 @@ export function TaskPage() {
   const tabs = TASK_TABS.filter((k) => (k === 'proof' ? Boolean(data.proof) : k === 'runs' ? data.runs.length > 0 : true));
   const activeTab: TaskTab = (tabs as readonly string[]).includes(tab) ? (tab as TaskTab) : defaultTaskTab(t.state);
 
+  const f = focus(t, current, taskOutcome({ ...t, mergedBy: data.pr?.mergedBy }));
+
   return (
-    <div className="mx-auto grid w-full max-w-7xl grid-cols-1 gap-6 xl:grid-cols-[13rem_minmax(0,1fr)]">
-      <aside aria-label="Workflow run" className="hidden xl:block">
-        <div className="sticky top-20 flex flex-col gap-3">
-          <Link href={`/p/${p}/tasks`} className="text-sm text-dim hover:text-ink">
-            ← All tasks
-          </Link>
-          <RunSteps stages={stages} />
-        </div>
+    <div className="flex w-full flex-col gap-5 xl:min-h-0 xl:flex-1 xl:flex-row xl:gap-0">
+      <aside aria-label="Tasks" className="hidden w-72 shrink-0 overflow-y-auto border-r border-line bg-panel xl:block">
+        <TaskList project={t.project} current={t.id} now={now} />
       </aside>
-    <div className="flex min-w-0 flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5 xl:flex-1 xl:overflow-y-auto xl:p-6 xl:sf-dots">
       <header className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">
+        <h1 className="text-xl font-semibold tracking-tight">
           <span className="mono text-dim">#{t.id}</span> {t.title}
         </h1>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-dim">
@@ -334,57 +341,71 @@ export function TaskPage() {
           </span>
         </div>
       </header>
-
-      <div className="xl:hidden">
-        <WorkflowDots stages={stages} />
-      </div>
-
-      <NextForYou d={data} />
-
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
-        <div className="lg:order-2">
-          <SidePanel d={data} />
+        <div className="xl:hidden">
+          <WorkflowDots stages={stages} />
         </div>
-        <Tabs value={activeTab} onValueChange={(v) => setTab(v)} className="min-w-0 lg:order-1">
-          <TabsList aria-label="Task sections">
-            {tabs.map((k) => (
-              <TabsTrigger key={k} value={k}>
-                {TAB_LABEL[k]}
-                {k === 'timeline' && <span className="mono text-xs text-dim">{data.history.length}</span>}
-                {k === 'runs' && <span className="mono text-xs text-dim">{data.runs.length}</span>}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-          <TabsContent value="timeline">
-            <section aria-label="Timeline" className={CARD}>
-              <Timeline history={data.history} now={now} />
-            </section>
-          </TabsContent>
-          <TabsContent value="plan">
-            <PlanSection t={t} />
-          </TabsContent>
-          <TabsContent value="request">
-            <section aria-labelledby="req-h" className={CARD}>
-              <h2 id="req-h" className={H2}>
-                Request
-              </h2>
-              <p className="whitespace-pre-wrap text-sm">{t.body.trim() || '(no description)'}</p>
-              {t.reviseNotes && t.state !== 'plan_review' && <p className="text-xs text-dim">Last change request: {t.reviseNotes}</p>}
-            </section>
-          </TabsContent>
-          {data.proof && (
-            <TabsContent value="proof">
-              <ProofSection taskId={t.id} p={data.proof} />
-            </TabsContent>
-          )}
-          {data.runs.length > 0 && (
-            <TabsContent value="runs">
-              <Runs d={data} now={now} />
-            </TabsContent>
-          )}
-        </Tabs>
+        {!finished && (
+          <div className="xl:hidden">
+            <NextForYou d={data} />
+          </div>
+        )}
+        <div className="hidden py-2 xl:block">
+          <RunGraph stages={stages} />
+        </div>
+        <SidePanel d={data} />
       </div>
-    </div>
+      <aside aria-label="Where this task is" className="flex min-w-0 flex-col xl:w-[30rem] xl:shrink-0 xl:border-l xl:border-line xl:bg-panel">
+        <div className="flex flex-col gap-4 xl:flex-1 xl:overflow-y-auto xl:p-6">
+          <div className="hidden flex-col gap-2 xl:flex">
+            <span className={`self-start rounded-md px-2 py-0.5 text-xs font-semibold ${f.cls}`}>{f.badge}</span>
+            <h2 className="text-2xl font-semibold tracking-tight">{f.title}</h2>
+            <p className="text-sm text-dim">{f.text}</p>
+          </div>
+            <Tabs value={activeTab} onValueChange={(v) => setTab(v)} className="min-w-0 lg:order-1">
+              <TabsList aria-label="Task sections">
+                {tabs.map((k) => (
+                  <TabsTrigger key={k} value={k}>
+                    {TAB_LABEL[k]}
+                    {k === 'timeline' && <span className="mono text-xs text-dim">{data.history.length}</span>}
+                    {k === 'runs' && <span className="mono text-xs text-dim">{data.runs.length}</span>}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+              <TabsContent value="timeline">
+                <section aria-label="Timeline" className={CARD}>
+                  <Timeline history={data.history} now={now} />
+                </section>
+              </TabsContent>
+              <TabsContent value="plan">
+                <PlanSection t={t} />
+              </TabsContent>
+              <TabsContent value="request">
+                <section aria-labelledby="req-h" className={CARD}>
+                  <h2 id="req-h" className={H2}>
+                    Request
+                  </h2>
+                  <p className="whitespace-pre-wrap text-sm">{t.body.trim() || '(no description)'}</p>
+                  {t.reviseNotes && t.state !== 'plan_review' && <p className="text-xs text-dim">Last change request: {t.reviseNotes}</p>}
+                </section>
+              </TabsContent>
+              {data.proof && (
+                <TabsContent value="proof">
+                  <ProofSection taskId={t.id} p={data.proof} />
+                </TabsContent>
+              )}
+              {data.runs.length > 0 && (
+                <TabsContent value="runs">
+                  <Runs d={data} now={now} />
+                </TabsContent>
+              )}
+            </Tabs>
+        </div>
+        {!finished && (
+          <div className="hidden border-t border-line p-4 xl:block">
+            <NextForYou d={data} />
+          </div>
+        )}
+      </aside>
     </div>
   );
 }

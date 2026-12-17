@@ -110,7 +110,7 @@ export function WorkflowGraph({ view, selected, onSelect }: { view: PipelineView
         {graph.nodes
           .filter((n) => n.stage)
           .map((n) => (
-            <li key={n.id} style={{ height: WF.nodeH - 16 }}>
+            <li key={n.id}>
               <StepNodeCard node={n} selected={n.id === selected} onSelect={() => onSelect(n.stage!.id)} />
             </li>
           ))}

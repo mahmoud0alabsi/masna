@@ -126,8 +126,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-a {
-  color: inherit;
+/* In the base layer, so a utility such as text-white on a link still wins. */
+@layer base {
+  a {
+    color: inherit;
+  }
 }
 
 /* Times, money, counts and numbers line up in columns. */
@@ -178,8 +181,8 @@ a {
   display: none;
 }
 
-/* The dotted canvas behind a workflow graph. */
-.sf-dots {
+/* The dotted canvas behind a workflow graph. A utility, so xl:sf-dots works. */
+@utility sf-dots {
   background-color: var(--bg);
   background-image: radial-gradient(var(--grid) 1px, transparent 1.2px);
   background-size: 18px 18px;
