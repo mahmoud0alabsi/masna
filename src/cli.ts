@@ -40,6 +40,9 @@ import { applyPipelineFlags, localActor, parseTaskCommand, pipelineDoctor, state
 import { GitHubWriter } from './hosts/github.ts';
 import { LinearClient } from './linear/client.ts';
 import { agentSettings, pricesOf } from './config.ts';
+import { appConfigured, appTokens, factoryAppEnv, githubAccess } from './hosts/identity.ts';
+import { runSetupFlow } from './hosts/app-setup.ts';
+import crypto from 'node:crypto';
 import { createTaskSystem } from './tasks/wiring.ts';
 
 const HELP = `factory — software factory merge gate
@@ -64,6 +67,11 @@ Setup:
   Enforce flags for project set (phase 3; needs the identity's env vars set):
         [--enforce-style gate|reviews] [--identity app|token] [--app-id-env VAR --app-key-env VAR]
         [--enforce-token-env VAR] [--merge-method squash|merge|rebase] [--ci-check NAME ...]
+  factory github-app create [--org ORG] [--app-name NAME] [--api-url URL]
+                                        Give the factory its own GitHub identity: creates a GitHub App in
+                                        your browser, keeps its key in the factory home. Every read, comment,
+                                        push, PR and merge then shows as the App's bot, for every project.
+  factory github-app status             Which App the factory uses, and whether it is installed on each project's repo
   factory agent stacks                  List the predefined stacks and which projects use each
   factory agent build-image             Build the images the coding agents run in, one per stack in use
   factory doctor                        Check the pipeline (Docker, tokens, Linear) and enforce (identity, branch rules, CI)
@@ -114,9 +122,9 @@ function die(msg: string): never {
 }
 
 function hostFor(p: ProjectConfig): GitHubHost {
-  const token = process.env[p.tokenEnv];
-  if (!token) console.error(`warning: ${p.tokenEnv} is not set; using unauthenticated GitHub API (public repos, low rate limit)`);
-  return new GitHubHost({ apiUrl: p.apiUrl, repo: p.repo, token });
+  const access = githubAccess(p);
+  if (access.via === 'tokens' && !process.env[p.tokenEnv]) console.error(`warning: ${p.tokenEnv} is not set; using unauthenticated GitHub API (public repos, low rate limit)`);
+  return new GitHubHost({ apiUrl: p.apiUrl, repo: p.repo, token: () => access.token('read') });
 }
 
 async function openLedger(home: string): Promise<Ledger> {
@@ -176,6 +184,8 @@ async function main(): Promise<void> {
       human: { type: 'string' },
       force: { type: 'boolean', default: false },
       month: { type: 'string' },
+      org: { type: 'string' },
+      'app-name': { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
@@ -185,6 +195,8 @@ async function main(): Promise<void> {
     return;
   }
   const cfg = loadConfig();
+  // The App that github-app create saved: its id and key file become the env defaults every GitHub client reads.
+  Object.assign(process.env, factoryAppEnv(cfg, process.env));
 
   switch (cmd) {
     case 'init': {
@@ -273,9 +285,12 @@ async function main(): Promise<void> {
       await new SpendStore(ledger.db).backfill(); // agent runs from before cost tracking
       const publicUrl = process.env.FACTORY_PUBLIC_URL?.replace(/\/+$/, '');
       const service = new FactoryService(cfg, ledger, { dashboardUrl: publicUrl });
-      for (const p of cfg.projects) {
-        if (!process.env[p.tokenEnv]) console.error(`warning: ${p.id}: ${p.tokenEnv} is not set (unauthenticated, public repos only)`);
-        if (p.mode === 'advisory' && !process.env[p.writeTokenEnv!]) console.error(`warning: ${p.id}: advisory mode but ${p.writeTokenEnv} is not set; nothing will be posted`);
+      if (appConfigured()) console.log(`  github: the factory's GitHub App${cfg.githubApp?.slug ? ` (${cfg.githubApp.slug}[bot])` : ''} for every project`);
+      else {
+        for (const p of cfg.projects) {
+          if (!process.env[p.tokenEnv]) console.error(`warning: ${p.id}: ${p.tokenEnv} is not set (unauthenticated, public repos only). Run factory github-app create to give the factory its own GitHub identity.`);
+          if (p.mode === 'advisory' && !process.env[p.writeTokenEnv!]) console.error(`warning: ${p.id}: advisory mode but ${p.writeTokenEnv} is not set; nothing will be posted`);
+        }
       }
       const actor = cfg.deployment === 'individual' ? localActor() : undefined;
       const server = createServer({ ...settings, service, dbKind: db.kind, secureCookies: publicUrl?.startsWith('https://'), actor });
@@ -531,6 +546,48 @@ async function main(): Promise<void> {
       }
       if (checks.some((c) => !c.ok) || enforced.some((e) => e.fix.length)) process.exitCode = 1;
       return;
+    }
+
+    case 'github-app': {
+      if (sub === 'create') {
+        if (appConfigured() && cfg.githubApp === undefined) die('FACTORY_APP_ID and FACTORY_APP_PRIVATE_KEY are already set in this shell: unset them first, or keep using that App.');
+        if (cfg.githubApp) console.log(`note: this replaces the App ${cfg.githubApp.slug ?? cfg.githubApp.appId} in factory.yml (its key file stays where it is).`);
+        const apiUrl = values['api-url'] ?? 'https://api.github.com';
+        const name = values['app-name'] ?? `software-factory-${crypto.randomBytes(3).toString('hex')}`;
+        const flow = await runSetupFlow({ apiUrl, home: cfg.home, name, org: values.org, publicUrl: process.env.FACTORY_PUBLIC_URL });
+        console.log(`Opening ${flow.url} in your browser. If nothing opens, open it yourself.`);
+        console.log(`GitHub will ask you to confirm the App ${name}${values.org ? ` for ${values.org}` : ''}, then send you back here.`);
+        await realExec(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open', [flow.url], { timeoutMs: 10_000 }).catch(() => undefined);
+        try {
+          const { app, installUrl } = await flow.done;
+          cfg.githubApp = app;
+          saveConfig(cfg);
+          console.log(`created ${app.slug} (App id ${app.appId}). Key: ${path.join(cfg.home, app.keyFile!)} (only you can read it).`);
+          console.log(`Next: install it on your account and on any organisation, choosing the repos: ${installUrl}`);
+          console.log('Then: factory github-app status');
+        } catch (e) {
+          die((e as Error).message);
+        }
+        return;
+      }
+      if (sub === 'status') {
+        if (!appConfigured()) {
+          console.log('No GitHub App: projects use their token env vars. Run factory github-app create to give the factory its own identity.');
+          return;
+        }
+        for (const p of cfg.projects) {
+          const tokens = appTokens(p.apiUrl)!;
+          try {
+            await tokens.token(p.repo);
+            console.log(`${p.id}\t${p.repo}\tinstalled: acts as ${await tokens.slug()}[bot]`);
+          } catch (e) {
+            console.log(`${p.id}\t${p.repo}\t${(e as Error).message}`);
+          }
+        }
+        if (!cfg.projects.length) console.log(`App ${cfg.githubApp?.slug ?? process.env.FACTORY_APP_ID} is set up; no projects yet.`);
+        return;
+      }
+      die('usage: factory github-app create [--org ORG] [--app-name NAME] | factory github-app status');
     }
 
     case 'enforce': {

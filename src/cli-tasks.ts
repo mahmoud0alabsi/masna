@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { agentSettings, DEFAULT_LINEAR_STATES, type AgentKind, type FactoryConfig, type ProjectConfig } from './config.ts';
 import type { TaskState } from './tasks/types.ts';
 import { describeSource, isStack, STACK_NAMES } from './agents/stacks.ts';
+import { githubAccess, type GitHubAccess } from './hosts/identity.ts';
 
 const STATE_LABEL: Record<TaskState, string> = {
   new: 'Queued',
@@ -148,6 +149,8 @@ export interface DoctorProbe {
   testCommand(p: ProjectConfig): Promise<string | null>;
   /** The repo policy's pipeline.install_command, or null when it has none. */
   installCommand(p: ProjectConfig): Promise<string | null>;
+  /** How the factory reaches GitHub (default: githubAccess with the doctor's env). */
+  access?(p: ProjectConfig): GitHubAccess;
 }
 
 export interface DoctorCheck {
@@ -192,15 +195,20 @@ export async function pipelineDoctor(
     for (const name of new Set([a.credentialEnv, a.reviewerCredentialEnv])) {
       add(p.id, Boolean(env[name]), env[name] ? `${name} is set (agent credential).` : `${name} is not set: the agents cannot sign in.`);
     }
-    const push = p.pushTokenEnv ? env[p.pushTokenEnv] : undefined;
-    add(p.id, Boolean(push), push ? `${p.pushTokenEnv} is set (push token).` : `${p.pushTokenEnv} is not set: the factory cannot push branches or open PRs.`);
+    const access = probe.access ? probe.access(p) : githubAccess(p, env);
+    const pushed = await safe(() => access.token('push'));
+    const push = pushed instanceof Error ? undefined : pushed;
+    if (pushed instanceof Error) add(p.id, false, `The factory's GitHub App cannot reach ${p.repo}: ${pushed.message.slice(0, 200)}`);
+    else if (access.via === 'app') add(p.id, true, `GitHub: everything for ${p.repo} goes through the factory's GitHub App (shows as the bot, not you).`);
+    else if (push) add(p.id, true, `${p.pushTokenEnv} is set (push token). Tip: factory github-app create makes the factory act as its own bot instead.`);
+    else add(p.id, false, p.pushTokenEnv ? `${p.pushTokenEnv} is not set: the factory cannot push branches or open PRs.` : `No way to push branches or open PRs: run factory github-app create (recommended), or set --push-token-env.`);
     if (push) {
       const prot = await safe(() => probe.branchProtected(p, push));
       if (prot instanceof Error) add(p.id, false, `Could not check branch protection on ${p.repo}: ${prot.message.slice(0, 160)}`);
       else if (prot) add(p.id, true, `The default branch of ${p.repo} is protected.`);
       else if (p.allowUnprotectedBranch) {
-        add(p.id, true, `WARNING: the default branch of ${p.repo} is not protected, allowed for testing only. The push token could push there. Protect it, then run factory project set ${p.id} --allow-unprotected-branch off.`);
-      } else add(p.id, false, `The default branch of ${p.repo} is not protected. Protect it (require a PR) before turning the pipeline on: the push token could otherwise push there. For a test repo that cannot be protected: factory project set ${p.id} --allow-unprotected-branch on.`);
+        add(p.id, true, `WARNING: the default branch of ${p.repo} is not protected, allowed for testing only. The factory could push there. Protect it, then run factory project set ${p.id} --allow-unprotected-branch off.`);
+      } else add(p.id, false, `The default branch of ${p.repo} is not protected. Protect it (require a PR) before turning the pipeline on: the factory could otherwise push there. For a test repo that cannot be protected: factory project set ${p.id} --allow-unprotected-branch on.`);
     }
     const tc = await safe(() => probe.testCommand(p));
     if (tc instanceof Error) add(p.id, false, `Could not read the policy of ${p.repo}: ${tc.message.slice(0, 160)}`);
