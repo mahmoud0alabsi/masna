@@ -37,6 +37,7 @@ export class Actions {
       approve: this.d.service.cfg.deployment !== 'team' && Boolean(this.d.actor),
       tasks: true,
       recheck: true,
+      retryJobs: !anon,
       // Individual only: one person on localhost. A team dashboard cannot tell who changed what yet.
       config: this.d.service.cfg.deployment === 'individual',
     };
@@ -52,6 +53,14 @@ export class Actions {
     if (project !== undefined && !service.project(project)) return fail(404, 'Not found', 'No such project.');
     void service.poll(project === undefined ? undefined : [project]).then(() => service.drain());
     return this.done(ok());
+  }
+
+  async retryFailedJobs(project?: string): Promise<ActionResult> {
+    const { service } = this.d;
+    if (project !== undefined && !service.project(project)) return fail(404, 'Not found', 'No such project.');
+    const n = await service.ledger.retryFailed(project);
+    void service.drain();
+    return this.done(ok({ note: n ? `${n} job${n === 1 ? '' : 's'} back in the queue.` : 'No jobs had given up.' }));
   }
 
   async recheck(project: string, pr: number): Promise<ActionResult> {

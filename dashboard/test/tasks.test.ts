@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { defaultTaskTab, taskActions, TASK_TABS, whoMayApprove } from '../lib/tasks.ts';
 
-const all = { killOn: true, killOff: true, tiers: true, approve: true, tasks: true, recheck: true, config: true };
+const all = { killOn: true, killOff: true, tiers: true, approve: true, tasks: true, recheck: true, retryJobs: true, config: true };
 
 describe('task actions', () => {
   it('offers approve and revise only in plan review, and only when allowed', () => {

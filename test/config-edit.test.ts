@@ -35,6 +35,20 @@ describe('editing project settings from the dashboard', () => {
     assert.match(err({ linear: { team: 'ENG', apiKeyEnv: 'lin_api_secret' } }), /env var name/);
   });
 
+  it('switches enforce mode between the factory\'s bot and a named token', () => {
+    const p = project('web', { mode: 'enforce', enforce: { identity: 'token', tokenEnv: 'WEB_MERGE', ciChecks: ['test'] } });
+    assert.equal(editableOf(p).enforce.identity, 'token');
+    const toApp = applyConfigPatch(p, { enforce: { identity: 'app' } });
+    assert.ok('next' in toApp);
+    assert.equal(toApp.next.enforce?.identity, undefined, 'the bot is the default');
+    assert.equal(toApp.next.enforce?.tokenEnv, undefined);
+    assert.deepEqual(toApp.next.enforce?.ciChecks, ['test'], 'other enforce settings stay');
+    assert.equal(editableOf(toApp.next).enforce.identity, 'app');
+    const back = applyConfigPatch(toApp.next, { enforce: { identity: 'token', tokenEnv: 'OTHER_TOKEN' } });
+    assert.ok('next' in back && back.next.enforce?.tokenEnv === 'OTHER_TOKEN');
+    assert.ok('error' in applyConfigPatch(p, { enforce: { identity: 'token', tokenEnv: 'ghp_secret' } }));
+  });
+
   it('turns Linear on with defaults and off again', () => {
     const p = project('web');
     const on = applyConfigPatch(p, { linear: { team: 'ENG', label: 'factory' } });
@@ -62,6 +76,15 @@ describe('editing project settings from the dashboard', () => {
     assert.ok((await ledger.events({ project: 'web', limit: 5 })).some((e) => e.type === 'config.changed'));
     assert.equal((await actions.editConfig('web', { mode: 'nope' })).status, 400);
     assert.equal(loadConfig(home).projects[0].mode, 'advisory', 'a refused change saves nothing');
+
+    // Jobs that gave up go back in the queue once the cause is fixed.
+    const id = await ledger.enqueue('web', 999, 'outcome', 'test');
+    await ledger.db.query("UPDATE jobs SET status = 'failed', attempts = 5, last_error = 'NEST_EGG_WRITE_TOKEN is not set' WHERE id = $1", [id]);
+    assert.equal((await ledger.jobCounts()).failed, 1);
+    const retried = await actions.retryFailedJobs('web');
+    assert.equal(retried.ok, true);
+    assert.equal(retried.note, '1 job back in the queue.');
+    assert.equal((await ledger.jobCounts()).failed ?? 0, 0);
 
     const team = new FactoryService({ ...cfg, deployment: 'team' }, ledger, { hostFor: () => new FakeHost(), log: () => {}, tasks: null });
     const teamActions = new Actions({ service: team, actor: null, passwordSet: true });

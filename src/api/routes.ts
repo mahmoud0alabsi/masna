@@ -65,6 +65,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
       if (typeof body.on !== 'boolean') return json(400, { ok: false, error: 'on must be true or false' }), true;
       return answer(await actions.kill(str(body.project) || '*', body.on));
     }
+    if (path === '/api/jobs/retry') return answer(await actions.retryFailedJobs(typeof body.project === 'string' ? body.project : undefined));
     if (path === '/api/factory/app/existing') return answer(await actions.useExistingApp(body.appId, body.keyFile));
     if (path === '/api/factory/app/disconnect') return answer(await actions.disconnectApp());
     if (path === '/api/factory/projects') return answer(await actions.addProject(body.id, body.repo));

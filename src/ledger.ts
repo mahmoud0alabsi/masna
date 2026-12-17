@@ -415,6 +415,15 @@ export class Ledger {
     ]);
   }
 
+  /** Puts jobs that gave up back in the queue, with fresh tries (after the cause was fixed). */
+  async retryFailed(project?: string): Promise<number> {
+    const rows = await this.db.query<{ id: number }>(
+      `UPDATE jobs SET status = 'queued', attempts = 0, run_after = $1, updated_at = $1 WHERE status = 'failed'${project ? ' AND project = $2' : ''} RETURNING id`,
+      project ? [now(), project] : [now()],
+    );
+    return rows.length;
+  }
+
   /** Jobs left 'running' by a crashed worker go back to the queue. */
   async requeueStale(olderThanMs = 10 * 60_000): Promise<void> {
     await this.db.query("UPDATE jobs SET status = 'queued', updated_at = $1 WHERE status = 'running' AND updated_at < $2", [

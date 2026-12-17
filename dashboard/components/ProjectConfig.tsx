@@ -190,6 +190,8 @@ export function ProjectConfig({ data, csrf, onSaved }: { data: SettingsView; csr
         onSave={() =>
           save({
             enforce: {
+              identity: c.enforce.identity,
+              ...(c.enforce.identity === 'token' ? { tokenEnv: c.enforce.tokenEnv ?? '' } : {}),
               style: c.enforce.style ?? 'gate',
               mergeMethod: c.enforce.mergeMethod ?? 'squash',
               revert: c.enforce.revert ?? 'auto',
@@ -199,6 +201,15 @@ export function ProjectConfig({ data, csrf, onSaved }: { data: SettingsView; csr
           })
         }
       >
+        <Field label="Merges as" id="cfg-ident" hint="The factory's bot (its GitHub App) is recommended: GitHub then lets only the bot post a passing gate check. A token merges as that token's account.">
+          <select id="cfg-ident" className={INPUT} value={c.enforce.identity} onChange={(e) => setC({ ...c, enforce: { ...c.enforce, identity: e.target.value as 'app' | 'token' } })}>
+            <option value="app">The factory’s bot</option>
+            <option value="token">A token in an environment variable</option>
+          </select>
+          {c.enforce.identity === 'token' && (
+            <input aria-label="Token variable" className={`${INPUT} mono`} placeholder="MY_MERGE_TOKEN" value={c.enforce.tokenEnv ?? ''} onChange={(e) => setC({ ...c, enforce: { ...c.enforce, tokenEnv: e.target.value } })} />
+          )}
+        </Field>
         <Field label="Style" id="cfg-style" hint="Gate: GitHub requires only the factory's check, and the factory merges. Reviews: GitHub's required approvals stay on, and the factory turns on GitHub auto-merge.">
           <select id="cfg-style" className={INPUT} value={c.enforce.style ?? 'gate'} onChange={(e) => setC({ ...c, enforce: { ...c.enforce, style: e.target.value as 'gate' | 'reviews' } })}>
             <option value="gate">Gate (the factory merges)</option>

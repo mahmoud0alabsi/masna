@@ -17,7 +17,7 @@ export interface EditableConfig {
   pushTokenEnv: string | null;
   allowUnprotectedBranch: boolean;
   agent: { stack: string | null; baseImage: string | null; runner: AgentKind; reviewer: AgentKind; credentialEnv: string | null; timeoutMinutes: number | null; handSetImage: string | null };
-  enforce: { style: 'gate' | 'reviews' | null; mergeMethod: 'squash' | 'merge' | 'rebase' | null; ciChecks: string[]; revert: 'auto' | 'ask' | 'off' | null; revertWatchHours: number | null };
+  enforce: { identity: 'app' | 'token'; tokenEnv: string | null; style: 'gate' | 'reviews' | null; mergeMethod: 'squash' | 'merge' | 'rebase' | null; ciChecks: string[]; revert: 'auto' | 'ask' | 'off' | null; revertWatchHours: number | null };
   linear: { team: string; label: string; project: string | null; apiKeyEnv: string } | null;
 }
 
@@ -41,6 +41,8 @@ export function editableOf(p: ProjectConfig): EditableConfig {
       handSetImage: p.agent?.image ?? null,
     },
     enforce: {
+      identity: p.enforce?.identity ?? 'app',
+      tokenEnv: p.enforce?.tokenEnv ?? null,
       style: p.enforce?.style ?? null,
       mergeMethod: p.enforce?.mergeMethod ?? null,
       ciChecks: p.enforce?.ciChecks ?? [],
@@ -140,7 +142,17 @@ export function applyConfigPatch(p: ProjectConfig, patch: unknown): { next: Proj
       const e = patch.enforce;
       if (!isObj(e)) throw new Refused('enforce must be an object');
       const enforce = { ...(next.enforce ?? {}) };
-      for (const k of Object.keys(e)) if (!['style', 'mergeMethod', 'ciChecks', 'revert', 'revertWatchHours'].includes(k)) throw new Refused(`enforce.${k} cannot be changed from the dashboard`);
+      for (const k of Object.keys(e)) if (!['identity', 'tokenEnv', 'style', 'mergeMethod', 'ciChecks', 'revert', 'revertWatchHours'].includes(k)) throw new Refused(`enforce.${k} cannot be changed from the dashboard`);
+      if ('identity' in e) {
+        // 'app' is the default: the factory's bot (FACTORY_APP_ID). A token needs its env var name.
+        if (oneOf(e.identity, ['app', 'token'] as const, 'merges as') === 'app') {
+          delete enforce.identity;
+          delete enforce.tokenEnv;
+        } else {
+          enforce.identity = 'token';
+          enforce.tokenEnv = envName('tokenEnv' in e ? e.tokenEnv : enforce.tokenEnv, 'enforce token');
+        }
+      } else if ('tokenEnv' in e) throw new Refused('send tokenEnv together with identity');
       if ('style' in e) enforce.style = oneOf(e.style, ['gate', 'reviews'] as const, 'enforce style');
       if ('mergeMethod' in e) enforce.mergeMethod = oneOf(e.mergeMethod, ['squash', 'merge', 'rebase'] as const, 'merge method');
       if ('revert' in e) enforce.revert = oneOf(e.revert, ['auto', 'ask', 'off'] as const, 'revert');

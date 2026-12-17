@@ -59,7 +59,7 @@ describe('actions', () => {
 
   it('anonymous team dashboard: kill on allowed, kill off and tiers refused', async () => {
     const a = new Actions({ service: team, actor: null, passwordSet: false });
-    assert.deepEqual(a.can(), { killOn: true, killOff: false, tiers: false, approve: false, tasks: true, recheck: true, config: false });
+    assert.deepEqual(a.can(), { killOn: true, killOff: false, tiers: false, approve: false, tasks: true, recheck: true, retryJobs: false, config: false });
     assert.equal((await a.kill('web', true)).status, 200);
     assert.equal((await team.enforce!.state.killed('web')).on, true);
     assert.equal((await a.kill('web', false)).status, 403);
@@ -69,7 +69,7 @@ describe('actions', () => {
 
   it('a team dashboard with a password may switch tiers and the kill switch', () => {
     const a = new Actions({ service: team, actor: null, passwordSet: true });
-    assert.deepEqual(a.can(), { killOn: true, killOff: true, tiers: true, approve: false, tasks: true, recheck: true, config: false });
+    assert.deepEqual(a.can(), { killOn: true, killOff: true, tiers: true, approve: false, tasks: true, recheck: true, retryJobs: true, config: false });
   });
 
   it('approve: refused in team mode, refused without FACTORY_USER, binds to the plan hash', async () => {
