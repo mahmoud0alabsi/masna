@@ -1,6 +1,5 @@
-import { TaskBoard } from '../../components/pages/TaskBoard';
-
+import { TasksMoved } from '../../components/pages/TasksMoved';
 
 export default function Page() {
-  return <TaskBoard />;
+  return <TasksMoved kind="tasks" />;
 }
