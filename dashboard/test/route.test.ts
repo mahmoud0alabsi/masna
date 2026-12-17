@@ -11,8 +11,9 @@ describe('routes', () => {
     assert.deepEqual(parseRoute('/ledger'), { kind: 'ledger' });
     assert.deepEqual(parseRoute('/tasks'), { kind: 'tasks' });
     assert.deepEqual(parseRoute('/tasks/new'), { kind: 'newTask' });
-    assert.deepEqual(parseRoute('/p/web'), { kind: 'project', project: 'web', tab: 'orchestration' });
-    assert.deepEqual(parseRoute('/p/web/'), { kind: 'project', project: 'web', tab: 'orchestration' });
+    assert.deepEqual(parseRoute('/p/web'), { kind: 'project', project: 'web', tab: 'workflow' });
+    assert.deepEqual(parseRoute('/p/web/'), { kind: 'project', project: 'web', tab: 'workflow' });
+    assert.deepEqual(parseRoute('/p/web/pipeline'), { kind: 'project', project: 'web', tab: 'workflow' }); // an old link
     for (const tab of ['prs', 'tasks', 'settings', 'spend'] as const) assert.deepEqual(parseRoute(`/p/web/${tab}`), { kind: 'project', project: 'web', tab });
     assert.deepEqual(parseRoute('/p/web/prs/9'), { kind: 'pr', project: 'web', pr: 9 });
     assert.deepEqual(parseRoute('/p/web/tasks/new'), { kind: 'newTask', project: 'web' });
