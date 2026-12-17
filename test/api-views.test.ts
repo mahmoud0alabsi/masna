@@ -506,6 +506,21 @@ describe('api views', () => {
     assert.match(st('merge').off!, /observe mode/);
     assert.equal(st('watch').on, false);
 
+    assert.equal(v.workflow?.name, 'Standard');
+    assert.ok(st('approve').config.some((c) => c.label === 'Plan approval' && c.value === 'always wait for a person'));
+    assert.ok(st('review').config.some((c) => c.label === 'Fix rounds' && c.value.startsWith('2,')));
+
+    cfg.projects[0].workflow = { preset: 'fast', overrides: { fixRounds: 3 } };
+    const fast = (await pipelineView(d, 'web'))!;
+    assert.deepEqual([fast.workflow?.name, fast.workflow?.customized], ['Fast', ['fixRounds']]);
+    assert.ok(fast.stages.find((s) => s.id === 'review')!.config.some((c) => c.label === 'Fix rounds' && c.value.startsWith('3,')));
+    assert.match(fast.stages.find((s) => s.id === 'approve')!.does, /low risk/);
+    cfg.projects[0].workflow = { preset: 'review-only', overrides: {} };
+    const ro = (await pipelineView(d, 'web'))!;
+    assert.ok(ro.stages.filter((s) => s.path === 'task').every((s) => !s.on && /does not build tasks/.test(s.off!)));
+    assert.ok(ro.stages.find((s) => s.id === 'gate')!.on !== undefined);
+    delete cfg.projects[0].workflow;
+
     const plain = (await pipelineView(d, 'api'))!;
     assert.ok(plain.stages.filter((s) => s.path === 'task').every((s) => !s.on && /pipeline is off/.test(s.off!)));
     assert.equal(await pipelineView(d, 'nope'), null);

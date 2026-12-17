@@ -6,7 +6,11 @@ import crypto from 'node:crypto';
 import type { Db } from '../db.ts';
 import { SpendStore } from '../cost/spend.ts';
 import { CHAIN_LOCK, type Ledger } from '../ledger.ts';
+import { resolveWorkflow, type ResolvedWorkflow } from '../workflow/workflow.ts';
 import type { AgentRun, Task, TaskExtras, TaskState } from './types.ts';
+
+/** The workflow a task runs under, fixed when it was created. */
+export type TaskWorkflow = Pick<ResolvedWorkflow, 'preset' | 'settings' | 'hash'>;
 
 export const hashText = (s: string): string => crypto.createHash('sha256').update(s).digest('hex');
 const now = () => new Date().toISOString();
@@ -51,6 +55,8 @@ export interface NewTask {
   linearId?: string;
   linearKey?: string;
   linearUrl?: string;
+  /** The project's workflow when the task is created (default Standard). The task keeps it to the end. */
+  workflow?: TaskWorkflow;
 }
 
 export class TaskStore {
@@ -78,18 +84,32 @@ export class TaskStore {
     );
   }
 
+  /** The workflow a task runs under. Tasks from before workflows existed ran Standard. */
+  async workflow(taskId: number): Promise<TaskWorkflow> {
+    const r = (await this.db.query<any>('SELECT preset, hash, settings FROM task_workflow WHERE task_id = $1', [taskId]))[0];
+    if (!r) {
+      const std = resolveWorkflow(undefined);
+      return { preset: std.preset, settings: std.settings, hash: std.hash };
+    }
+    return { preset: r.preset, hash: r.hash, settings: JSON.parse(r.settings) };
+  }
+
   async create(t: NewTask): Promise<Task> {
+    const wf: TaskWorkflow = t.workflow ?? resolveWorkflow(undefined);
     return this.db.transaction(async (tx) => {
       const ts = now();
       const [cols, vals] = toRow({
         project: t.project, source: t.source, linearId: t.linearId ?? null, linearKey: t.linearKey ?? null,
         linearUrl: t.linearUrl ?? null, title: t.title, body: t.body, bodyHash: hashText(t.body), state: 'new',
-        planFiles: [], fixRounds: 0, fixGrant: 2, findings: [], attempts: 0,
+        planFiles: [], fixRounds: 0, fixGrant: wf.settings.fixRounds, findings: [], attempts: 0,
       });
       const ph = [...vals, ts, ts].map((_, i) => `$${i + 1}`).join(', ');
       const rows = await tx.query(`INSERT INTO tasks (${[...cols, 'created_at', 'updated_at'].join(', ')}) VALUES (${ph}) RETURNING *`, [...vals, ts, ts]);
       const task = toTask(rows[0]);
-      await this.ledger.appendEvent(tx, t.project, 'task.created', { task: task.id, source: t.source, title: t.title, linear: t.linearKey ?? null });
+      await tx.query('INSERT INTO task_workflow (task_id, preset, hash, settings) VALUES ($1, $2, $3, $4)', [task.id, wf.preset, wf.hash, JSON.stringify(wf.settings)]);
+      await this.ledger.appendEvent(tx, t.project, 'task.created', {
+        task: task.id, source: t.source, title: t.title, linear: t.linearKey ?? null, workflow: wf.preset, workflow_hash: wf.hash,
+      });
       return task;
     }, CHAIN_LOCK);
   }

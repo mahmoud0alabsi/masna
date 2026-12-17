@@ -123,6 +123,9 @@ function schema(kind: Db['kind']): string {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS tasks_linear ON tasks (linear_id);
     CREATE INDEX IF NOT EXISTS tasks_project_state ON tasks (project, state);
+    CREATE TABLE IF NOT EXISTS task_workflow (
+      task_id INTEGER PRIMARY KEY, preset TEXT NOT NULL, hash TEXT NOT NULL, settings TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS task_extras (
       task_id INTEGER PRIMARY KEY, plan_steps TEXT NOT NULL, plan_pages TEXT NOT NULL, deviations TEXT NOT NULL
     );

@@ -24,7 +24,7 @@ import type { Outcome } from '../ledger.ts';
 import type { LinearSync } from '../linear/sync.ts';
 import type { Policy } from '../policy.ts';
 import { approveTask, cancelTask, reviseTask, type ApprovalResult } from './actions.ts';
-import { requiredApprovers, type Actor } from './approvals.ts';
+import { planIsLowRisk, requiredApprovers, type Actor } from './approvals.ts';
 import { hashText, type TaskStore } from './store.ts';
 import { AUTOMATIC_STATES, BUILD_SLOT_STATES, type AgentRole, type Deviation, type Finding, type Task, type TaskState } from './types.ts';
 
@@ -65,6 +65,9 @@ interface ProofParts {
 }
 
 const PROOF_COMPACT_MS = 7 * 24 * 3600_000;
+
+/** Fix rounds a Retry grants after the limit: the workflow's own number, and at least one. */
+export const retryRounds = (fixRounds: number): number => Math.max(1, fixRounds);
 
 export function branchName(t: Task): string {
   const slug = t.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'task';
@@ -252,6 +255,24 @@ export class Pipeline {
       { type: 'task.planned', payload: { files: plan.files.length, plan_hash: hashText(plan.markdown) } },
     );
     await this.moved(p, t, { plan: true });
+    if (t) await this.maybeStartWithoutApproval(p, t);
+  }
+
+  /** Under a workflow with plan approval "skip-low-risk", a low-risk plan goes straight to building. */
+  private async maybeStartWithoutApproval(p: ProjectConfig, task: Task): Promise<void> {
+    const wf = await this.d.store.workflow(task.id);
+    if (wf.settings.planApproval !== 'skip-low-risk') return;
+    const { policy } = await this.d.loadPolicy(p);
+    const risk = planIsLowRisk(policy, task.planFiles);
+    if (!risk.ok) {
+      this.d.log(`[${p.id}] task ${task.id}: the plan waits for approval (${risk.why})`);
+      return;
+    }
+    const t = await this.d.store.transition(task.id, ['plan_review'], 'approved', { approvedBy: 'the factory', approvedVia: 'workflow', attempts: 0 }, {
+      type: 'task.approved',
+      payload: { by: 'the factory', via: 'workflow', plan_hash: task.planHash, why: risk.why, workflow: wf.preset, workflow_hash: wf.hash },
+    });
+    await this.moved(p, t);
   }
 
   private async build(p: ProjectConfig, task: Task): Promise<void> {
@@ -313,9 +334,10 @@ export class Pipeline {
     if (drift) findings.push({ severity: 'minor', message: drift });
     const blocking = findings.filter((f) => f.severity === 'blocking');
     const s = this.d.store;
+    const wf = await s.workflow(task.id);
     // A person may have cancelled while the reviewer ran: never push or open a PR for a task that moved on.
     const stillReviewing = async () => (await s.get(task.id))?.state === 'reviewing';
-    if (!blocking.length || task.fixRounds >= task.fixGrant) parts.shots = await this.screenshots(p, task, policy, diff.files, extras.planPages);
+    if (wf.settings.screenshots && (!blocking.length || task.fixRounds >= task.fixGrant)) parts.shots = await this.screenshots(p, task, policy, diff.files, extras.planPages);
     if (!blocking.length) {
       if (!(await stillReviewing())) return;
       const pr = await this.openPr(p, task, false, review.summary, findings, parts);
@@ -330,7 +352,8 @@ export class Pipeline {
     }
     if (!(await stillReviewing())) return;
     const pr = await this.openPr(p, task, true, review.summary, findings, parts);
-    const reason = `review found blocking problems after ${task.fixRounds} fix rounds; a draft PR is open. Fix it by hand, or press Retry for 2 more rounds.`;
+    const more = retryRounds(wf.settings.fixRounds);
+    const reason = `review found blocking problems after ${task.fixRounds} fix round${task.fixRounds === 1 ? '' : 's'}; a draft PR is open. Fix it by hand, or press Retry for ${more} more round${more === 1 ? '' : 's'}.`;
     await this.moved(
       p,
       await s.transition(task.id, ['reviewing'], 'stuck', { ...pr, findings, stuckReason: reason, resumeState: 'fixing', attempts: 0 }, {
@@ -487,7 +510,9 @@ export class Pipeline {
   private prBody(task: Task, summary: string, findings: Finding[], draft: boolean): string {
     const lines = [
       `Opened by the software factory for ${task.linearUrl ? `[${task.linearKey}](${task.linearUrl})` : `task #${task.id}`}.`,
-      `Plan approved by ${task.approvedBy ?? 'unknown'} (${task.approvedVia ?? 'unknown'}).`,
+      task.approvedVia === 'workflow'
+        ? 'Plan started without waiting for approval: every file it names is low risk, and the workflow allows that.'
+        : `Plan approved by ${task.approvedBy ?? 'unknown'} (${task.approvedVia ?? 'unknown'}).`,
       '',
       draft ? '> **Draft:** the reviewer still has blocking findings after the fix rounds. A person needs to look.' : '',
       '## Plan',
@@ -616,13 +641,14 @@ export class Pipeline {
     return r;
   }
 
-  /** Resumes a stuck task. After the fix limit, a retry grants 2 more fix rounds. */
+  /** Resumes a stuck task. After the fix limit, a retry grants the workflow's fix rounds again (at least 1). */
   async retry(taskId: number, by = 'dashboard'): Promise<Task | null> {
     const task = await this.d.store.get(taskId);
     if (!task || task.state !== 'stuck') return null;
     const p = this.project(task);
     const resume: TaskState = task.resumeState && AUTOMATIC_STATES.includes(task.resumeState) ? task.resumeState : 'planning';
-    const grant = resume === 'fixing' && task.fixRounds >= task.fixGrant ? task.fixGrant + 2 : task.fixGrant;
+    const more = retryRounds((await this.d.store.workflow(task.id)).settings.fixRounds);
+    const grant = resume === 'fixing' && task.fixRounds >= task.fixGrant ? task.fixGrant + more : task.fixGrant;
     const t = await this.d.store.transition(task.id, ['stuck'], resume, { stuckReason: null, resumeState: null, attempts: 0, fixGrant: grant }, {
       type: 'task.retried',
       payload: { by, resume, fix_grant: grant },

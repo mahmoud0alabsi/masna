@@ -11,6 +11,7 @@ import { LinearSync } from '../src/linear/sync.ts';
 import { parsePolicy } from '../src/policy.ts';
 import { Pipeline } from '../src/tasks/pipeline.ts';
 import { TaskStore } from '../src/tasks/store.ts';
+import { resolveWorkflow } from '../src/workflow/workflow.ts';
 import type { AgentRole } from '../src/tasks/types.ts';
 import { FakeLinear } from './fakes.ts';
 import { project } from './helpers.ts';
@@ -40,6 +41,8 @@ async function setup(
     dockerUp?: boolean; testsPass?: boolean[]; noChanges?: boolean; linear?: boolean; policyError?: string;
     diffFiles?: string[]; unprotected?: boolean; allowUnprotected?: boolean; prState?: 'open' | 'merged' | 'closed'; remote?: { sha: string; ancestor: boolean };
     screenshots?: boolean; shotsTimeout?: boolean; treeOf?: string; changedByTests?: string[]; publishFailures?: number;
+    /** Policy marks src/** low risk (src/billing/** still has a named approver). */
+    lowRisk?: boolean;
   } = {},
 ) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-pipe-'));
@@ -65,6 +68,7 @@ async function setup(
   const api = new FakeLinear();
   const policy = parsePolicy(
     'version: 1\npeople:\n  sara: { linear: sara@example.com }\napprovals:\n  - paths: ["src/billing/**"]\n    approvers: [sara]\npipeline:\n  install_command: npm ci\n  test_command: npm test\n' +
+      (opts.lowRisk ? 'rules:\n  - name: app\n    paths: ["src/**"]\n    tier: low\n' : '') +
       (opts.screenshots ? 'proof:\n  screenshots:\n    ui_paths: ["src/app/**"]\n    start_command: npm run dev\n    port: 3000\n    image: shots:1\n' : ''),
   );
   const publishes: { add: Record<string, string>; remove: string[]; squash: boolean }[] = [];
@@ -550,5 +554,92 @@ describe('task pipeline: proof of work', () => {
     const id = await toPr(s);
     await s.pipe.cancel(id);
     assert.deepEqual(s.publishes.at(-1), { add: {}, remove: [`${id}/`], squash: false });
+  });
+});
+
+describe('task pipeline under a workflow', () => {
+  const wf = (preset: 'standard' | 'careful' | 'fast', overrides = {}) => resolveWorkflow({ preset, overrides });
+  const PLAN_BILLING = `### What will change\nFix rounding.\n## Steps\n1. Fix it\n\n${fence({ files: ['src/billing/total.ts'], steps: ['Fix it'] })}`;
+
+  it('a task keeps the workflow it was created with, and the ledger names it', async () => {
+    const s = await setup();
+    const careful = wf('careful', { fixRounds: 4 });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: careful });
+    assert.equal(t.fixGrant, 4, 'fix rounds come from the workflow');
+    assert.deepEqual(await s.store.workflow(t.id), { preset: 'careful', settings: careful.settings, hash: careful.hash });
+    const created = (await s.ledger.events({ project: 'web', limit: 5 })).find((e) => e.type === 'task.created')!;
+    assert.equal((created.payload as any).workflow_hash, careful.hash);
+    const plain = await s.store.create({ project: 'web', source: 'dashboard', title: 'y', body: '' });
+    assert.equal(plain.fixGrant, 2);
+    assert.equal((await s.store.workflow(plain.id)).hash, resolveWorkflow(undefined).hash, 'no workflow given means Standard');
+  });
+
+  it('starts a low-risk plan without waiting when the workflow allows it', async () => {
+    const s = await setup({ lowRisk: true });
+    const fast = wf('fast');
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: '', workflow: fast });
+    await s.runUntilIdle(t.id);
+    const cur = (await s.store.get(t.id))!;
+    assert.equal(cur.state, 'pr_open');
+    assert.deepEqual([cur.approvedBy, cur.approvedVia], ['the factory', 'workflow']);
+    assert.match(s.prs[0].body, /without waiting for approval/);
+    const ev = (await s.ledger.events({ project: 'web', limit: 50 })).find((e) => e.type === 'task.approved')!;
+    assert.deepEqual([(ev.payload as any).via, (ev.payload as any).workflow_hash], ['workflow', fast.hash]);
+  });
+
+  it('still waits for a person when the plan is not low risk or has named approvers', async () => {
+    const high = await setup();
+    const t1 = await high.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('fast') });
+    await high.runUntilIdle(t1.id);
+    assert.equal((await high.store.get(t1.id))!.state, 'plan_review', 'files with no rule are high risk');
+
+    const owned = await setup({ lowRisk: true });
+    owned.runner.scripts.plan = [PLAN_BILLING];
+    const t2 = await owned.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('fast') });
+    await owned.runUntilIdle(t2.id);
+    assert.equal((await owned.store.get(t2.id))!.state, 'plan_review', 'billing has a named approver');
+
+    const std = await setup({ lowRisk: true });
+    const t3 = await std.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('standard') });
+    await std.runUntilIdle(t3.id);
+    assert.equal((await std.store.get(t3.id))!.state, 'plan_review', 'Standard always waits');
+  });
+
+  it('stops after the workflow\'s fix rounds, and Retry grants that many again', async () => {
+    const s = await setup();
+    s.runner.scripts.review = [BLOCKING, BLOCKING, BLOCKING];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('standard', { fixRounds: 1 }) });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    const cur = (await s.store.get(t.id))!;
+    assert.deepEqual([cur.state, cur.fixRounds], ['stuck', 1]);
+    assert.match(cur.stuckReason!, /after 1 fix round;.*Retry for 1 more round\./);
+    await s.pipe.retry(t.id);
+    assert.equal((await s.store.get(t.id))!.fixGrant, 2);
+  });
+
+  it('with no fix rounds, a blocking review waits for a person at once, and Retry still grants one', async () => {
+    const s = await setup();
+    s.runner.scripts.review = [BLOCKING];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('standard', { fixRounds: 0 }) });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    assert.equal((await s.store.get(t.id))!.state, 'stuck');
+    assert.equal(s.runner.calls.filter((c) => c.role === 'fix').length, 0);
+    await s.pipe.retry(t.id);
+    assert.equal((await s.store.get(t.id))!.fixGrant, 1);
+  });
+
+  it('takes no screenshots when the workflow turns them off', async () => {
+    const s = await setup({ screenshots: true, diffFiles: ['src/app/history.tsx'] });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('fast', { planApproval: 'always' }) });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+    assert.equal(s.publishes.length, 0);
+    assert.ok(!s.sandboxCalls.some((c) => c.join(' ').includes('npm run dev')));
   });
 });

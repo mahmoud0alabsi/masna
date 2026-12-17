@@ -3,7 +3,8 @@
 // will touch. No matching rule means anyone may approve.
 
 import picomatch from 'picomatch';
-import type { Policy } from '../policy.ts';
+import { evaluateDeterministic, type Policy } from '../policy.ts';
+import type { PullRequestFacts } from '../types.ts';
 
 export interface Actor {
   linearEmail?: string;
@@ -35,4 +36,19 @@ export function checkApproval(policy: Policy, files: string[], actor: Actor): { 
     return id ? { ok: true, who: id } : { ok: false, need: [] };
   }
   return who && need.includes(who) ? { ok: true, who } : { ok: false, need };
+}
+
+/**
+ * Whether a plan may start without a person, when the workflow allows that: every file it names
+ * is low risk under the policy, no tripwire matches, and no approver rule covers any of them.
+ * A plan that names no files is never low risk.
+ */
+export function planIsLowRisk(policy: Policy, files: string[]): { ok: boolean; why: string } {
+  if (!files.length) return { ok: false, why: 'the plan names no files' };
+  if (requiredApprovers(policy, files)) return { ok: false, why: 'the plan touches files with named approvers' };
+  const facts = { files: files.map((path) => ({ path, status: 'modified', additions: 0, deletions: 0 })), additions: 0, deletions: 0 } as unknown as PullRequestFacts;
+  const r = evaluateDeterministic(policy, facts);
+  if (r.tripwires.length) return { ok: false, why: `tripwire ${r.tripwires[0].tripwire} on ${r.tripwires[0].path}` };
+  if (r.tier !== 'low') return { ok: false, why: `the plan touches ${r.tier}-risk files` };
+  return { ok: true, why: 'every file the plan names is low risk' };
 }

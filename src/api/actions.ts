@@ -9,6 +9,7 @@ import type { ActionResult, SessionView } from './types.ts';
 import { applyConfigPatch } from './config-edit.ts';
 import { FactorySettings } from './factory-settings.ts';
 import { saveConfig, workflowOf } from '../config.ts';
+import { PRESET_INFO } from '../workflow/workflow.ts';
 import { parseWorkerPatch } from './queue.ts';
 import { mergeBlocked } from './merge-here.ts';
 
@@ -220,7 +221,9 @@ export class Actions {
     const t = title.trim().slice(0, 200);
     if (!tasks || !p) return fail(400, 'Bad request', 'Pick a project that has the pipeline on.');
     if (!t) return fail(400, 'Bad request', 'Write a title for the task.');
-    const task = await tasks.store.create({ project: p.id, source: 'dashboard', title: t, body: body.slice(0, 20000) });
+    const wf = workflowOf(p);
+    if (!wf.settings.buildTasks) return fail(409, 'Not created', `${p.id} runs the ${PRESET_INFO[wf.preset].name} workflow, which does not build tasks.`);
+    const task = await tasks.store.create({ project: p.id, source: 'dashboard', title: t, body: body.slice(0, 20000), workflow: wf });
     await service.ledger.enqueue(p.id, task.id, 'task', 'dashboard: new task');
     void service.drain();
     return this.done(ok({ id: task.id }));
