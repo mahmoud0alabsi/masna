@@ -1,5 +1,22 @@
 @import "tailwindcss";
 
+/* Bundled fonts (latin subset, variable weight 400 to 700), served from the dashboard itself
+   so the CSP can stay font-src 'self'. Both are SIL Open Font License 1.1: see public/fonts. */
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/InstrumentSans-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/JetBrainsMono-latin.woff2") format("woff2");
+}
+
 /* One set of tokens for both themes. Colour language: teal running, amber needs a person,
    coral broke main / failed, green done, violet an agent's step. Every state also carries a label. */
 /* One set of tokens for both themes, from the Direction B mockups: a cool grey canvas with white
