@@ -7,6 +7,10 @@ const base: Config = {
   agent: { stack: 'node', baseImage: null, runner: 'claude-code', reviewer: 'claude-code', credentialEnv: null, timeoutMinutes: null, handSetImage: null },
   enforce: { identity: 'app', tokenEnv: null, style: 'gate', mergeMethod: 'squash', ciChecks: ['check'], revert: 'auto', revertWatchHours: null },
   linear: null,
+  workflow: {
+    preset: 'standard', customized: [], hash: '000000000000',
+    settings: { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, fixPrComments: false, reviewOwnPrs: false, maxReviewLines: null },
+  },
 };
 
 describe('configPatch', () => {
