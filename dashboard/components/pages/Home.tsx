@@ -77,7 +77,7 @@ export function Home() {
   };
 
   if (projectsError) return <State kind="error" text={projectsError} />;
-  if (!projects) return <State kind="loading" text="Loading projects…" />;
+  if (!projects) return <State kind="loading" text="Loading projects…" layout="list" />;
 
   const jc = ledger.data?.jobCounts ?? {};
   const s = spend.data?.summary;

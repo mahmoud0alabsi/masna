@@ -128,7 +128,7 @@ export function FactorySettings() {
   const [newRepo, setNewRepo] = useState('');
 
   if (error && !data) return <State kind="error" text={error} />;
-  if (!data) return <State kind="loading" text="Loading settings…" />;
+  if (!data) return <State kind="loading" text="Loading settings…" layout="settings" />;
 
   const can = session?.can;
   const edit = Boolean(can?.config && session);

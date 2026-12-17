@@ -3,6 +3,7 @@
 // The project's tasks beside the one you are reading, grouped by what they need, so you can move
 // between them without going back to the list.
 
+import { SkeletonRows } from '../Skeleton';
 import Link from 'next/link';
 import { useState } from 'react';
 import type { TaskRow } from '@api/types.ts';
@@ -22,7 +23,7 @@ const GROUPS: { title: string; has(t: TaskRow): boolean }[] = [
 export function TaskList({ project, current, now }: { project: string; current: number; now: number }) {
   const { data } = useApi<TaskRow[]>(`/api/projects/${encodeURIComponent(project)}/tasks`, { project, runs: true });
   const [q, setQ] = useState('');
-  if (!data) return <p className="p-4 text-sm text-dim">Loading tasks…</p>;
+  if (!data) return <div role="status"><span className="sr-only">Loading tasks</span><SkeletonRows rows={4} bare /></div>;
   const shown = data.filter((t) => !q || `${t.id} ${t.title}`.toLowerCase().includes(q.toLowerCase())).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   return (
     <nav aria-label="Tasks in this project" className="flex flex-col">

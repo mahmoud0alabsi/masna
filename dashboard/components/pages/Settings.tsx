@@ -41,9 +41,9 @@ export function Settings() {
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (!route) return <State kind="loading" />;
+  if (!route) return <State kind="loading" layout="settings" />;
   if (error && !data) return <State kind="error" text={error} />;
-  if (!data) return <State kind="loading" text="Loading settings…" />;
+  if (!data) return <State kind="loading" text="Loading settings…" layout="settings" />;
 
   const can = session?.can;
   const send = async (path: string, body: object, okText: string) => {

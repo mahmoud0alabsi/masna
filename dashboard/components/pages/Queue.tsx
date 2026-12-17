@@ -62,7 +62,7 @@ export function Queue() {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   if (error && !data) return <State kind="error" text={error} />;
-  if (!data) return <State kind="loading" text="Loading the queue…" />;
+  if (!data) return <State kind="loading" text="Loading the queue…" layout="cards" />;
 
   const retry = async (project?: string) => {
     if (!session) return;
