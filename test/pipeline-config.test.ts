@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { agentSettings, checkDeployment, loadConfig, pricesOf, saveConfig, validateProject, DEFAULT_LINEAR_STATES, type FactoryConfig } from '../src/config.ts';
+import { agentSettings, checkDeployment, loadConfig, pricesOf, prScope, saveConfig, yourLogin, validateProject, DEFAULT_LINEAR_STATES, type FactoryConfig } from '../src/config.ts';
 import { parsePolicy, PolicyError } from '../src/policy.ts';
 import { project } from './helpers.ts';
 
@@ -11,6 +11,20 @@ describe('pipeline config', () => {
   it('allows pipeline: on without push_token_env (the factory\'s GitHub App can push instead; doctor checks)', () => {
     assert.doesNotThrow(() => validateProject(project('web', { pipeline: true })));
     assert.doesNotThrow(() => validateProject(project('web', { pipeline: true, pushTokenEnv: 'WEB_PUSH_TOKEN' })));
+  });
+
+  it('round-trips github_login and a project\'s prs scope, with the deployment\'s default', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-'));
+    saveConfig({ home, deployment: 'individual', githubLogin: 'dev-1', projects: [project('web', { prs: 'all' }), project('api')] });
+    const back = loadConfig(home);
+    assert.equal(back.githubLogin, 'dev-1');
+    assert.equal(prScope(back, back.projects[0]), 'all');
+    assert.equal(prScope(back, back.projects[1]), 'mine');
+    assert.equal(prScope({ deployment: 'team' }, back.projects[1]), 'all');
+    assert.equal(yourLogin({ githubApp: { appId: 1, slug: 's', owner: 'me' } as any }), 'me');
+    assert.equal(yourLogin({ githubApp: { appId: 1, slug: 's', owner: 'acme', orgOwned: true } as any }), null);
+    fs.writeFileSync(path.join(home, 'factory.yml'), 'github_login: "not a login!"\n');
+    assert.throws(() => loadConfig(home), /github_login/);
   });
 
   it('refuses the pipeline in a team deployment', () => {

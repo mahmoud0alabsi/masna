@@ -205,10 +205,10 @@ describe('factory service', () => {
       hostFor: () => host, reporterFor: () => reporter, classifier: () => null, log: () => {},
     });
     const d1 = await service.judge(p, 1);
-    assert.equal(d1.verdict, 'would_auto_merge');
+    assert.equal(d1!.verdict, 'would_auto_merge');
     assert.equal(reporter.posts, 1);
     const d2 = await service.judge(p, 2);
-    assert.equal(d2.verdict, 'pending');
+    assert.equal(d2!.verdict, 'pending');
     const recheck = (await ledger.recentJobs()).find((j) => j.prNumber === 2);
     assert.equal(recheck?.reason, 'recheck: CI pending');
     assert.ok(Date.parse(recheck!.runAfter) > Date.now()); // delayed, not immediate
@@ -266,6 +266,37 @@ describe('factory service', () => {
     assert.equal((await ledger.jobCounts()).queued ?? 0, 0); // posted for this commit → quiet again
   });
 
+
+  it('an individual factory works only on your PRs and its own; everyone else\'s is left to people', async () => {
+    const ledger = await memLedger();
+    const host = hostWithPolicy();
+    const authors: Record<number, string> = { 1: 'Mahmoud', 2: 'my-bot[bot]', 3: 'alice', 4: 'dependabot[bot]' };
+    for (const [n, author] of Object.entries(authors)) host.prs.set(Number(n), pr([file('docs/a.md')], { number: Number(n), author, headSha: `${n}`.repeat(40) }));
+    const p = project('web');
+    const cfg = { home: '/tmp', deployment: 'individual' as const, projects: [p], githubLogin: 'mahmoud', githubApp: { appId: 1, slug: 'my-bot' } };
+    const service = new FactoryService(cfg, ledger, { hostFor: () => host, classifier: () => null, log: () => {} });
+    for (const n of [1, 2, 3, 4]) await service.judge(p, n);
+    assert.deepEqual((await ledger.latestDecisions('web')).map((d) => d.prNumber).sort(), [1, 2], 'only yours and the bot\'s are judged and recorded');
+    // The poller does not queue them again while their head is unchanged.
+    await service.poll();
+    assert.deepEqual((await ledger.recentJobs()).filter((j) => j.kind === 'gate').map((j) => j.prNumber), []);
+    host.prs.get(3)!.headSha = 'f'.repeat(40);
+    await service.poll();
+    assert.deepEqual((await ledger.recentJobs()).filter((j) => j.kind === 'gate').map((j) => j.prNumber), [3], 'a new commit is looked at again');
+    service.stop();
+
+    // prs: all, or a team factory, works on every PR.
+    const all = new FactoryService({ ...cfg, projects: [{ ...p, prs: 'all' as const }] }, await memLedger(), { hostFor: () => host, classifier: () => null, log: () => {} });
+    assert.equal(await all.ownsPr({ ...p, prs: 'all' }, 'alice', 3), true);
+    const team = new FactoryService({ ...cfg, deployment: 'team' as const }, await memLedger(), { hostFor: () => host, classifier: () => null, log: () => {} });
+    assert.equal(await team.ownsPr(p, 'alice', 3), true);
+    // Without a known login it cannot tell, so it works on everything.
+    const unknown = new FactoryService({ ...cfg, githubLogin: undefined, githubApp: { appId: 1, slug: 'my-bot', owner: 'acme', orgOwned: true } }, await memLedger(), { hostFor: () => host, classifier: () => null, log: () => {} });
+    assert.equal(await unknown.ownsPr(p, 'alice', 3), true);
+    const owner = new FactoryService({ ...cfg, githubLogin: undefined, githubApp: { appId: 1, slug: 'my-bot', owner: 'Mahmoud' } }, await memLedger(), { hostFor: () => host, classifier: () => null, log: () => {} });
+    assert.equal(await owner.ownsPr(p, 'mahmoud', 1), true, 'the owner of a person-owned App is you');
+    assert.equal(await owner.ownsPr(p, 'alice', 3), false);
+  });
 
   it('retries failed jobs instead of losing them', async () => {
     const ledger = await memLedger();

@@ -65,7 +65,7 @@ export class FakeHost implements GitHost {
     return [...this.prs.values()]
       .filter((p) => p.state === 'open')
       .slice(0, limit)
-      .map((p) => ({ number: p.number, title: p.title, state: p.state }));
+      .map((p) => ({ number: p.number, title: p.title, state: p.state, headSha: p.headSha }));
   }
   async getReviews(n: number) {
     return this.reviews.get(n) ?? [];

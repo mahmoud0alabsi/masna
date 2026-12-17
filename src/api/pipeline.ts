@@ -1,7 +1,7 @@
 // The Pipeline tab: the stages a project's work goes through, each with what it does, this
 // project's settings for it, what sits there now, and the last 30 days.
 
-import { agentSettings, enforceSettings, workerSettings, type ProjectConfig } from '../config.ts';
+import { agentSettings, enforceSettings, prScope, workerSettings, yourLogin, type ProjectConfig } from '../config.ts';
 import { loadPolicy } from '../gate.ts';
 import type { Policy } from '../policy.ts';
 import type { Task, TaskState } from '../tasks/types.ts';
@@ -32,6 +32,7 @@ interface RunRow { task_id: number; role: string; started_at: string; ended_at: 
 export async function pipelineView(d: ApiDeps, projectId: string, now = new Date()): Promise<PipelineView | null> {
   const p = d.service.project(projectId);
   if (!p) return null;
+  const mine = prScope(d.service.cfg, p) === 'mine' && yourLogin(d.service.cfg) !== null;
   const { ledger } = d.service;
   const since = new Date(now.getTime() - PIPELINE_DAYS * DAY).toISOString();
   const host = d.service.hostOf(p);
@@ -205,7 +206,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const stillOpen = openJudged.filter((x) => outcomeMap.get(`${p.id}#${x.prNumber}`)?.state !== 'merged' && outcomeMap.get(`${p.id}#${x.prNumber}`)?.state !== 'closed');
   stages.push({
     id: 'gate', title: 'Gate', path: 'both', actor: 'factory', on: true, off: null,
-    does: "Every PR on the repository, the factory's and ones opened by hand, is judged: path rules, then content checks, then (if on) an AI risk read. The highest risk wins.",
+    does: `${mine ? `Your PRs and the factory's are judged (anyone else's is left to people)` : 'Every PR on the repository is judged'}: path rules, then content checks, then (if on) an AI risk read. The highest risk wins.`,
     config: [
       { label: 'Mode', value: p.mode, edit: edit('cfg-mode-sel') },
       { label: 'Rules', value: policy ? `${policy.rules.length} path rules, ${policy.tripwires.length + policy.contentTripwires.length} tripwires, default ${policy.defaultTier}` : `policy not read: ${policyError}`, edit: POLICY },
@@ -258,5 +259,5 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     recent: watches.slice(0, 6).map((x) => ({ kind: 'pr' as const, ref: x.pr, title: x.title, at: x.mergedAt, ok: x.status === 'clean' ? true : x.status === 'watching' ? null : !['reverting', 'revert_open', 'reverted', 'reported'].includes(x.status), note: x.status.replace(/_/g, ' ') })),
   });
 
-  return { project: p.id, repo: p.repo, days: PIPELINE_DAYS, policyError, stages };
+  return { project: p.id, repo: p.repo, days: PIPELINE_DAYS, policyError, prs: mine ? 'mine' : 'all', stages };
 }

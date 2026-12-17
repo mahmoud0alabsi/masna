@@ -23,6 +23,15 @@ describe('editing project settings from the dashboard', () => {
     assert.equal(p.mode, 'observe', 'the original is untouched');
   });
 
+  it('sets whose pull requests the factory works on, and null goes back to the default', () => {
+    const r = applyConfigPatch(project('web'), { prs: 'all' });
+    assert.ok('next' in r && r.next.prs === 'all');
+    const back = applyConfigPatch(r.next, { prs: null });
+    assert.ok('next' in back && back.next.prs === undefined);
+    assert.ok('error' in applyConfigPatch(project('web'), { prs: 'others' }));
+    assert.equal(editableOf(project('web')).prs, null);
+  });
+
   it('refuses bad values, unknown fields and secrets in place of env var names', () => {
     const p = project('web');
     const err = (patch: unknown) => ('error' in applyConfigPatch(p, patch) ? (applyConfigPatch(p, patch) as { error: string }).error : '');

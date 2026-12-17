@@ -16,6 +16,8 @@ export interface EditableConfig {
   pipeline: boolean;
   pushTokenEnv: string | null;
   allowUnprotectedBranch: boolean;
+  /** Whose PRs the factory works on; null = the deployment's default (individual: mine, team: all). */
+  prs: 'mine' | 'all' | null;
   agent: { stack: string | null; baseImage: string | null; runner: AgentKind; reviewer: AgentKind; credentialEnv: string | null; timeoutMinutes: number | null; handSetImage: string | null };
   enforce: { identity: 'app' | 'token'; tokenEnv: string | null; style: 'gate' | 'reviews' | null; mergeMethod: 'squash' | 'merge' | 'rebase' | null; ciChecks: string[]; revert: 'auto' | 'ask' | 'off' | null; revertWatchHours: number | null };
   linear: { team: string; label: string; project: string | null; apiKeyEnv: string } | null;
@@ -31,6 +33,7 @@ export function editableOf(p: ProjectConfig): EditableConfig {
     pipeline: Boolean(p.pipeline),
     pushTokenEnv: p.pushTokenEnv ?? null,
     allowUnprotectedBranch: Boolean(p.allowUnprotectedBranch),
+    prs: p.prs ?? null,
     agent: {
       stack: p.agent?.baseImage ? null : (p.agent?.stack ?? null),
       baseImage: p.agent?.baseImage ?? null,
@@ -91,7 +94,7 @@ export function applyConfigPatch(p: ProjectConfig, patch: unknown): { next: Proj
     if (!isObj(patch)) throw new Refused('send the changed settings as an object');
     const next: ProjectConfig = structuredClone(p);
     const changed: string[] = [];
-    const known = new Set(['mode', 'advisoryChannel', 'tokenEnv', 'writeTokenEnv', 'pipeline', 'pushTokenEnv', 'allowUnprotectedBranch', 'agent', 'enforce', 'linear']);
+    const known = new Set(['mode', 'advisoryChannel', 'tokenEnv', 'writeTokenEnv', 'pipeline', 'pushTokenEnv', 'allowUnprotectedBranch', 'prs', 'agent', 'enforce', 'linear']);
     for (const k of Object.keys(patch)) if (!known.has(k)) throw new Refused(`${k} cannot be changed from the dashboard`);
 
     if ('mode' in patch) next.mode = oneOf(patch.mode, ['observe', 'advisory', 'enforce'] as const, 'mode');
@@ -100,6 +103,10 @@ export function applyConfigPatch(p: ProjectConfig, patch: unknown): { next: Proj
     if ('writeTokenEnv' in patch) next.writeTokenEnv = optEnv(patch.writeTokenEnv, 'write token');
     if ('pipeline' in patch) next.pipeline = bool(patch.pipeline, 'pipeline');
     if ('pushTokenEnv' in patch) next.pushTokenEnv = optEnv(patch.pushTokenEnv, 'push token');
+    if ('prs' in patch) {
+      if (patch.prs === null) delete next.prs;
+      else next.prs = oneOf(patch.prs, ['mine', 'all'] as const, 'whose pull requests');
+    }
     if ('allowUnprotectedBranch' in patch) {
       if (bool(patch.allowUnprotectedBranch, 'allow unprotected branch')) next.allowUnprotectedBranch = true;
       else delete next.allowUnprotectedBranch;
