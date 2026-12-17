@@ -1,0 +1,262 @@
+// The Pipeline tab: the stages a project's work goes through, each with what it does, this
+// project's settings for it, what sits there now, and the last 30 days.
+
+import { agentSettings, enforceSettings, workerSettings, type ProjectConfig } from '../config.ts';
+import { loadPolicy } from '../gate.ts';
+import type { Policy } from '../policy.ts';
+import type { Task, TaskState } from '../tasks/types.ts';
+import { githubIdentityOf, type ApiDeps } from './views.ts';
+import type { PipelineItem, PipelineStage, PipelineStageId, PipelineView } from './types.ts';
+
+const DAY = 24 * 3600_000;
+export const PIPELINE_DAYS = 30;
+
+const median = (xs: number[]): number | null => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)];
+};
+const runnerName = (r: string) => (r === 'codex' ? 'Codex' : 'Claude Code');
+
+/** The stage a task's state sits on (a stuck task sits where it will resume). */
+const STAGE_OF: Partial<Record<TaskState, PipelineStageId>> = {
+  new: 'request', planning: 'plan', plan_review: 'approve', approved: 'build', building: 'build', reviewing: 'review', fixing: 'review', pr_open: 'pr',
+};
+export function stageOfTask(t: Pick<Task, 'state' | 'resumeState'>): PipelineStageId | null {
+  if (t.state === 'stuck') return (t.resumeState && STAGE_OF[t.resumeState]) || 'plan';
+  return STAGE_OF[t.state] ?? null;
+}
+
+interface RunRow { task_id: number; role: string; started_at: string; ended_at: string | null; ok: number; title: string; usd: number | null }
+
+export async function pipelineView(d: ApiDeps, projectId: string, now = new Date()): Promise<PipelineView | null> {
+  const p = d.service.project(projectId);
+  if (!p) return null;
+  const { ledger } = d.service;
+  const since = new Date(now.getTime() - PIPELINE_DAYS * DAY).toISOString();
+  const host = d.service.hostOf(p);
+  let policy: Policy | null = null;
+  let policyError: string | null = null;
+  try {
+    policy = (await loadPolicy(p, host)).policy;
+  } catch (e) {
+    policyError = (e as Error).message;
+  }
+
+  const tasks = d.service.tasks ? await d.service.tasks.store.list(p.id) : [];
+  const runs = await ledger.db.query<RunRow>(
+    `SELECT r.task_id, r.role, r.started_at, r.ended_at, r.ok, t.title, s.usd
+       FROM agent_runs r JOIN tasks t ON t.id = r.task_id LEFT JOIN spend s ON s.run_id = r.id
+      WHERE t.project = $1 AND r.started_at >= $2 ORDER BY r.started_at DESC`,
+    [p.id, since],
+  );
+  const events = await ledger.db.query<{ type: string; ts: string; payload: string }>(
+    "SELECT type, ts, payload FROM events WHERE project = $1 AND ts >= $2 AND (type LIKE 'task.%' OR type LIKE 'enforce.%' OR type LIKE 'revert.%') ORDER BY ts",
+    [p.id, since],
+  );
+  const decisions = (await ledger.latestDecisions(p.id)).filter((x) => x.createdAt >= since);
+  const outcomes = [...(await ledger.outcomes(p.id)).values()].filter((o) => o.state === 'merged' && (o.mergedAt ?? '') >= since);
+  const auto = d.service.enforce ? await d.service.enforce.state.autoMerged(p.id) : new Set<number>();
+  const tiersOn = d.service.enforce ? await d.service.enforce.state.tiersOn(p.id) : new Set<string>();
+  const watches = d.service.reverts ? (await d.service.reverts.store.recent(p.id, 200)).filter((w) => w.mergedAt >= since || w.status === 'watching') : [];
+  const identity = await githubIdentityOf(p);
+  const a = agentSettings(p);
+  const w = workerSettings(d.service.cfg);
+  const enforced = p.mode === 'enforce';
+  const pipelineOn = Boolean(p.pipeline);
+  const edit = (anchor: string) => `/p/${encodeURIComponent(p.id)}/settings#${anchor}`;
+  const POLICY = 'policy';
+
+  const taskItem = (t: Task): PipelineItem => ({ kind: 'task', ref: t.id, title: t.title, since: t.updatedAt, stuck: t.state === 'stuck' ? (t.stuckReason ?? 'stuck') : null });
+  const tasksAt = (id: PipelineStageId) => tasks.filter((t) => stageOfTask(t) === id).map(taskItem);
+  const runStats = (roles: string[]) => {
+    const mine = runs.filter((r) => roles.includes(r.role) && r.ended_at);
+    const cost = mine.reduce((s, r) => s + (r.usd ?? 0), 0);
+    return {
+      runs: mine.length,
+      ok: mine.filter((r) => Number(r.ok) === 1).length,
+      medianMs: median(mine.map((r) => Date.parse(r.ended_at!) - Date.parse(r.started_at))),
+      costUsd: mine.some((r) => r.usd !== null) ? Math.round(cost * 100) / 100 : null,
+      recent: mine.slice(0, 6).map((r) => ({ kind: 'task' as const, ref: Number(r.task_id), title: r.title, at: r.ended_at!, ok: Number(r.ok) === 1, note: r.role })),
+    };
+  };
+  const evs = (type: string) => events.filter((e) => e.type === type);
+  const payload = (e: { payload: string }) => {
+    try {
+      return JSON.parse(e.payload) ?? {};
+    } catch {
+      return {};
+    }
+  };
+  const stuckCount = (id: PipelineStageId) => tasks.filter((t) => t.state === 'stuck' && stageOfTask(t) === id).length;
+
+  const stages: PipelineStage[] = [];
+
+  // ---- Task path -----------------------------------------------------------
+  const created = tasks.filter((t) => t.createdAt >= since);
+  stages.push({
+    id: 'request', title: 'Request', path: 'task', actor: 'you', on: pipelineOn, off: pipelineOn ? null : 'The task pipeline is off for this project.',
+    does: 'You describe a change, on the dashboard or as a Linear issue with the factory label. The factory turns it into a task.',
+    config: [
+      { label: 'Task pipeline', value: pipelineOn ? 'on' : 'off', edit: edit('cfg-pipe-on') },
+      { label: 'From Linear', value: p.linear ? `team ${p.linear.team}, label "${p.linear.label}"${p.linear.project ? `, project ${p.linear.project}` : ''}` : 'off', edit: edit('cfg-lin-on') },
+    ],
+    now: tasksAt('request'),
+    stats: { runs: created.length, ok: created.length, stuck: 0, medianMs: null, costUsd: null, label: 'tasks created' },
+    breakdown: [
+      { label: 'dashboard', n: created.filter((t) => t.source === 'dashboard').length },
+      { label: 'Linear', n: created.filter((t) => t.source === 'linear').length },
+    ],
+    recent: created.slice(0, 6).map((t) => ({ kind: 'task', ref: t.id, title: t.title, at: t.createdAt, ok: null, note: t.source })),
+  });
+
+  const plan = runStats(['plan']);
+  stages.push({
+    id: 'plan', title: 'Plan', path: 'task', actor: 'agent', on: pipelineOn, off: pipelineOn ? null : 'The task pipeline is off.',
+    does: 'An agent reads the repository (read-only, no network) and writes a plan: what it will change, which files, how it will test.',
+    config: [
+      { label: 'Agent', value: runnerName(a.runner), edit: edit('cfg-runner') },
+      { label: 'Toolchain image', value: a.baseImage ?? a.stack ?? a.image, edit: edit('cfg-stack') },
+      { label: 'Time limit', value: `${a.timeoutMinutes} min`, edit: edit('cfg-timeout') },
+      { label: 'Container', value: `${w.containerCpus} CPUs, ${w.containerMemoryGb} GB`, edit: '/settings#workers' },
+    ],
+    now: tasksAt('plan'),
+    stats: { ...plan, stuck: stuckCount('plan'), label: 'plans written' },
+    breakdown: [],
+    recent: plan.recent,
+  });
+
+  const approvals = evs('task.approved');
+  const planned = new Map<number, string>();
+  for (const e of evs('task.planned')) planned.set(Number(payload(e).task), e.ts);
+  const waits = approvals.map((e) => Date.parse(e.ts) - Date.parse(planned.get(Number(payload(e).task)) ?? e.ts)).filter((x) => x > 0);
+  const approvers = policy?.approvals ?? [];
+  stages.push({
+    id: 'approve', title: 'Approve', path: 'task', actor: 'you', on: pipelineOn, off: pipelineOn ? null : 'The task pipeline is off.',
+    does: 'You read the plan and approve it, ask for changes, or cancel. Nothing is built before a person approves.',
+    config: [
+      { label: 'Who approves', value: approvers.length ? approvers.map((r) => `${r.approvers.join(', ')} for ${r.paths.join(', ')}`).join('; ') + '; anyone for the rest' : 'anyone with dashboard access, or in Linear', edit: POLICY },
+      { label: 'Approve in Linear', value: p.linear ? 'yes, by moving the issue' : 'off (no Linear)', edit: edit('cfg-lin-on') },
+    ],
+    now: tasksAt('approve'),
+    stats: { runs: approvals.length, ok: approvals.length, stuck: 0, medianMs: median(waits), costUsd: null, label: 'plans approved' },
+    breakdown: [{ label: 'changes asked', n: evs('task.revise_requested').length }, { label: 'cancelled', n: evs('task.cancelled').length }],
+    recent: approvals.slice(-6).reverse().map((e) => {
+      const id = Number(payload(e).task);
+      return { kind: 'task' as const, ref: id, title: tasks.find((t) => t.id === id)?.title ?? `Task #${id}`, at: e.ts, ok: true, note: String(payload(e).by ?? '').split('@')[0] };
+    }),
+  });
+
+  const build = runStats(['build']);
+  stages.push({
+    id: 'build', title: 'Build', path: 'task', actor: 'agent', on: pipelineOn, off: pipelineOn ? null : 'The task pipeline is off.',
+    does: "An agent makes the change on its own branch in a container, then the factory runs the project's install and test commands.",
+    config: [
+      { label: 'Agent', value: runnerName(a.runner), edit: edit('cfg-runner') },
+      { label: 'Toolchain image', value: a.baseImage ?? a.stack ?? a.image, edit: edit('cfg-stack') },
+      { label: 'Install command', value: policy?.pipeline.installCommand ?? 'none', edit: POLICY },
+      { label: 'Test command', value: policy?.pipeline.testCommand ?? 'none', edit: POLICY },
+      { label: 'Time limit', value: `${a.timeoutMinutes} min per step`, edit: edit('cfg-timeout') },
+      { label: 'Agents at once', value: `${w.agents} (${w.containerCpus} CPUs, ${w.containerMemoryGb} GB each)`, edit: '/settings#workers' },
+    ],
+    now: tasksAt('build'),
+    stats: { ...build, stuck: stuckCount('build'), label: 'builds' },
+    breakdown: [],
+    recent: build.recent,
+  });
+
+  const review = runStats(['review', 'fix']);
+  const fixGrant = tasks[0]?.fixGrant ?? 2;
+  stages.push({
+    id: 'review', title: 'Review', path: 'task', actor: 'agent', on: pipelineOn, off: pipelineOn ? null : 'The task pipeline is off.',
+    does: 'A second agent reviews the change against the plan. Blocking findings go back to the builder to fix, a limited number of times.',
+    config: [
+      { label: 'Reviewer', value: runnerName(a.reviewer), edit: edit('cfg-runner') },
+      { label: 'Fix rounds', value: `${fixGrant}, then it waits for you`, edit: null },
+    ],
+    now: tasksAt('review'),
+    stats: { ...review, stuck: stuckCount('review'), label: 'reviews and fixes' },
+    breakdown: [{ label: 'fix rounds', n: runs.filter((r) => r.role === 'fix').length }],
+    recent: review.recent,
+  });
+
+  const opened = evs('task.pr_opened');
+  stages.push({
+    id: 'pr', title: 'Pull request', path: 'task', actor: 'factory', on: pipelineOn, off: pipelineOn ? null : 'The task pipeline is off.',
+    does: 'The factory pushes the branch and opens the pull request, with the plan, the test results and the review in its description.',
+    config: [
+      { label: 'Opened as', value: identity.bot ?? (identity.via === 'app' ? 'the factory’s GitHub App' : `token ${p.pushTokenEnv ?? p.tokenEnv}`), edit: '/settings#github' },
+      { label: 'Unprotected default branch', value: p.allowUnprotectedBranch ? 'allowed' : 'refused', edit: edit('cfg-unprot') },
+    ],
+    now: tasksAt('pr'),
+    stats: { runs: opened.length, ok: opened.length, stuck: stuckCount('pr'), medianMs: null, costUsd: null, label: 'PRs opened' },
+    breakdown: [],
+    recent: opened.slice(-6).reverse().map((e) => {
+      const pl = payload(e);
+      const t = tasks.find((x) => x.id === Number(pl.task));
+      return { kind: 'pr' as const, ref: Number(pl.pr ?? t?.prNumber ?? 0), title: t?.title ?? `Task #${pl.task}`, at: e.ts, ok: true, note: `task #${pl.task}` };
+    }),
+  });
+
+  // ---- Shared path: every PR ----------------------------------------------
+  const byVerdict = (v: string) => decisions.filter((x) => x.verdict === v).length;
+  const openJudged = (await ledger.latestDecisions(p.id)).filter((x) => x.verdict === 'pending' || x.verdict === 'needs_human');
+  const outcomeMap = await ledger.outcomes(p.id);
+  const stillOpen = openJudged.filter((x) => outcomeMap.get(`${p.id}#${x.prNumber}`)?.state !== 'merged' && outcomeMap.get(`${p.id}#${x.prNumber}`)?.state !== 'closed');
+  stages.push({
+    id: 'gate', title: 'Gate', path: 'both', actor: 'factory', on: true, off: null,
+    does: "Every PR on the repository, the factory's and ones opened by hand, is judged: path rules, then content checks, then (if on) an AI risk read. The highest risk wins.",
+    config: [
+      { label: 'Mode', value: p.mode, edit: edit('cfg-mode-sel') },
+      { label: 'Rules', value: policy ? `${policy.rules.length} path rules, ${policy.tripwires.length + policy.contentTripwires.length} tripwires, default ${policy.defaultTier}` : `policy not read: ${policyError}`, edit: POLICY },
+      { label: 'AI risk read', value: policy?.llm.enabled ? `on${policy.llm.model ? ` (${policy.llm.model})` : ''}` : 'off', edit: POLICY },
+      { label: 'Needs green CI', value: policy?.requireChecks ? `yes${p.enforce?.ciChecks?.length ? `: ${p.enforce.ciChecks.join(', ')}` : ''}` : 'no', edit: edit('cfg-ci') },
+      { label: 'Always a person for', value: policy?.alwaysHumanAuthors.length ? policy.alwaysHumanAuthors.join(', ') : 'nobody listed', edit: POLICY },
+    ],
+    now: stillOpen.filter((x) => x.verdict === 'pending').slice(0, 20).map((x) => ({ kind: 'pr' as const, ref: x.prNumber, title: x.title, since: x.createdAt, stuck: null, note: 'waiting for CI' })),
+    stats: { runs: decisions.length, ok: decisions.length, stuck: 0, medianMs: null, costUsd: null, label: 'PRs judged' },
+    breakdown: (['low', 'medium', 'high'] as const).map((t) => ({ label: `${t} risk`, n: decisions.filter((x) => x.finalTier === t).length })).concat([
+      { label: 'factory could merge', n: byVerdict('auto_merge') + byVerdict('would_auto_merge') },
+      { label: 'needed a person', n: byVerdict('needs_human') },
+    ]),
+    recent: decisions.slice(0, 6).map((x) => ({ kind: 'pr' as const, ref: x.prNumber, title: x.title, at: x.createdAt, ok: x.verdict !== 'needs_human', note: `${x.finalTier} · ${x.verdict.replace(/_/g, ' ')}` })),
+  });
+
+  const e = p.enforce ? enforceSettings(p) : null;
+  const mergedByFactory = outcomes.filter((o) => auto.has(o.prNumber));
+  stages.push({
+    id: 'merge', title: 'Merge', path: 'both', actor: tiersOn.size ? 'factory' : 'you', on: enforced, off: enforced ? null : `The project is in ${p.mode} mode: the factory merges nothing, people do.`,
+    does: 'In enforce mode the factory posts a required check and merges PRs in the risk tiers you switched on. Everything else waits for a person.',
+    config: [
+      { label: 'Tiers merged without a person', value: tiersOn.size ? [...tiersOn].join(', ') : 'none (a person merges)', edit: edit('cfg-enf') },
+      { label: 'Merges as', value: e?.identity === 'token' ? `token ${e.tokenEnv}` : (identity.bot ?? 'the factory’s bot'), edit: edit('cfg-ident') },
+      { label: 'Style', value: e?.style ?? 'gate', edit: edit('cfg-style') },
+      { label: 'Merge method', value: e?.mergeMethod ?? 'squash', edit: edit('cfg-merge') },
+    ],
+    now: stillOpen.filter((x) => x.verdict === 'needs_human').slice(0, 20).map((x) => ({ kind: 'pr' as const, ref: x.prNumber, title: x.title, since: x.createdAt, stuck: null, note: `${x.finalTier} risk: waiting for you` })),
+    stats: { runs: outcomes.length, ok: outcomes.length, stuck: 0, medianMs: null, costUsd: null, label: 'PRs merged' },
+    breakdown: [{ label: 'by the factory', n: mergedByFactory.length }, { label: 'by a person', n: outcomes.length - mergedByFactory.length }],
+    recent: outcomes.sort((x, y) => (y.mergedAt ?? '').localeCompare(x.mergedAt ?? '')).slice(0, 6).map((o) => ({ kind: 'pr' as const, ref: o.prNumber, title: decisions.find((x) => x.prNumber === o.prNumber)?.title ?? `PR #${o.prNumber}`, at: o.mergedAt ?? '', ok: !o.reverted, note: auto.has(o.prNumber) ? 'factory' : 'person' })),
+  });
+
+  const revert = e?.revert ?? 'ask';
+  const watchOn = enforced && revert !== 'off';
+  const watchingNow = watches.filter((x) => x.status === 'watching' || x.status === 'rerun_requested');
+  stages.push({
+    id: 'watch', title: 'Watch after merge', path: 'both', actor: 'factory', on: watchOn, off: watchOn ? null : enforced ? 'Reverting is off for this project.' : 'Only in enforce mode.',
+    does: "After a merge to the default branch the factory watches main's CI. If the merge broke it, it reverts (or asks you first), and drops the risk tier back.",
+    config: [
+      { label: 'When main breaks', value: revert === 'auto' ? 'revert automatically' : revert === 'ask' ? 'open a revert PR and ask' : 'do nothing', edit: edit('cfg-revert') },
+      { label: 'Watch for', value: `${e?.revertWatchHours ?? 2} h after each merge`, edit: edit('cfg-revert') },
+    ],
+    now: watchingNow.map((x) => ({ kind: 'pr' as const, ref: x.pr, title: x.title, since: x.mergedAt, stuck: null, note: x.status.replace(/_/g, ' ') })),
+    stats: { runs: watches.length, ok: watches.filter((x) => x.status === 'clean').length, stuck: watches.filter((x) => ['reverting', 'revert_open', 'reverted', 'reported'].includes(x.status)).length, medianMs: null, costUsd: null, label: 'merges watched' },
+    breakdown: [
+      { label: 'clean', n: watches.filter((x) => x.status === 'clean').length },
+      { label: 'reverted', n: watches.filter((x) => x.status === 'reverted' || x.status === 'revert_open' || x.status === 'reverting').length },
+    ],
+    recent: watches.slice(0, 6).map((x) => ({ kind: 'pr' as const, ref: x.pr, title: x.title, at: x.mergedAt, ok: x.status === 'clean' ? true : x.status === 'watching' ? null : !['reverting', 'revert_open', 'reverted', 'reported'].includes(x.status), note: x.status.replace(/_/g, ' ') })),
+  });
+
+  return { project: p.id, repo: p.repo, days: PIPELINE_DAYS, policyError, stages };
+}

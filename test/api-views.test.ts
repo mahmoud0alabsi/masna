@@ -10,6 +10,7 @@ import { EnforceState } from '../src/enforce/state.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import type { TaskState } from '../src/tasks/types.ts';
 import { eventText, healthOf, ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, signalOfWatch, spendView, taskDetail, taskRows, type ApiDeps } from '../src/api/views.ts';
+import { pipelineView } from '../src/api/pipeline.ts';
 import { pr as prFacts, file, FakeHost, examplePolicyText, project } from './helpers.ts';
 
 const NOW = Date.parse('2026-12-12T12:00:00Z');
@@ -475,5 +476,38 @@ describe('api views', () => {
     assert.equal(bad.filter, null);
     assert.equal(bad.filterError, 'Pick a project to filter by PR.');
     assert.equal(bad.events.length, 6);
+  });
+  it('pipeline: every stage with its settings, what is there now, and the last 30 days', async () => {
+    const host = new FakeHost();
+    host.files.set('main:.factory/policy.yml', examplePolicyText);
+    const cfg: FactoryConfig = { home: '/tmp', deployment: 'individual', projects: [project('web', { pipeline: true }), project('api')] };
+    const service = new FactoryService(cfg, ledger, { hostFor: () => host, classifier: () => null, log: () => {}, tasks: { store, pipeline: {} as any, linearFor: () => null } });
+    const d: ApiDeps = { service, spend: new SpendStore(ledger.db) };
+    await taskIn('needs approval', ['planning', 'plan_review'], { plan: 'p', planHash: 'h' });
+    await taskIn('stuck building', ['planning', 'plan_review', 'approved', 'building', 'stuck'], { resumeState: 'building', stuckReason: 'tests fail' });
+    const run = await store.startRun({ taskId: 1, role: 'plan', runner: 'claude-code', startedAt: new Date(Date.now() - 60_000).toISOString() });
+    await store.finishRun(run, { exitCode: 0, ok: true, summary: 'ok', usage: null, transcriptPath: null });
+    await decide(7, 'needs_human');
+    await decide(8, 'pending');
+
+    const v = (await pipelineView(d, 'web'))!;
+    assert.deepEqual(v.stages.map((s) => s.id), ['request', 'plan', 'approve', 'build', 'review', 'pr', 'gate', 'merge', 'watch']);
+    const st = (id: string) => v.stages.find((s) => s.id === id)!;
+    assert.equal(st('request').stats.runs, 2);
+    assert.deepEqual(st('approve').now.map((i) => i.title), ['needs approval']);
+    assert.equal(st('build').now[0].stuck, 'tests fail', 'a stuck task sits where it will resume');
+    assert.equal(st('plan').stats.runs, 1);
+    assert.equal(st('plan').actor, 'agent');
+    assert.ok(st('build').config.some((c) => c.label === 'Agents at once' && c.edit === '/settings#workers'));
+    assert.ok(st('gate').config.some((c) => c.label === 'Rules' && c.edit === 'policy'));
+    assert.deepEqual(st('gate').now.map((i) => i.ref), [8], 'waiting for CI');
+    assert.deepEqual(st('merge').now.map((i) => i.ref), [7], 'waiting for a person');
+    assert.equal(st('merge').on, false, 'observe mode merges nothing');
+    assert.match(st('merge').off!, /observe mode/);
+    assert.equal(st('watch').on, false);
+
+    const plain = (await pipelineView(d, 'api'))!;
+    assert.ok(plain.stages.filter((s) => s.path === 'task').every((s) => !s.on && /pipeline is off/.test(s.off!)));
+    assert.equal(await pipelineView(d, 'nope'), null);
   });
 });

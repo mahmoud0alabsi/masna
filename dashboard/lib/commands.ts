@@ -16,6 +16,7 @@ export type Command = {
 
 const TABS: [string, string][] = [
   ['', 'Orchestration'],
+  ['/pipeline', 'Pipeline'],
   ['/prs', 'Pull requests'],
   ['/tasks', 'Tasks'],
   ['/settings', 'Settings'],
