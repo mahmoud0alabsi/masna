@@ -20,18 +20,21 @@ function view(over: Partial<Record<PipelineStageId, Partial<PipelineStage>>> = {
 }
 
 describe('workflow graph', () => {
-  it('task steps fill the first row; the PR steps end under it on the second, fed by your own PRs', () => {
+  it('five task steps on the first row, the PR step turns down, and the PR row runs below fed by your own PRs', () => {
     const { nodes } = layoutWorkflow(view());
     const at = (id: string) => { const n = nodes.find((x) => x.id === id)!; return [n.x / WF.colW, n.y / WF.rowH]; };
-    assert.deepEqual(['request', 'plan', 'approve', 'build', 'review', 'pr'].map(at), [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [5, 0]]);
-    assert.deepEqual(['byhand', 'gate', 'merge', 'watch'].map(at), [[2, 1], [3, 1], [4, 1], [5, 1]]);
+    assert.deepEqual(['request', 'plan', 'approve', 'build', 'review'].map(at), [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]]);
+    assert.deepEqual(at('pr'), [4, 1]);
+    assert.deepEqual(['byhand', 'gate', 'merge', 'watch'].map(at), [[0, 2], [1, 2], [2, 2], [3, 2]]);
   });
 
   it('every stage joins the next, and your own PRs feed the gate', () => {
     const { edges } = layoutWorkflow(view());
     for (let i = 1; i < IDS.length; i++) assert.ok(edges.some((e) => e.from === IDS[i - 1] && e.to === IDS[i]), `${IDS[i - 1]}→${IDS[i]}`);
     assert.equal(edges.find((e) => e.from === 'byhand')!.to, 'gate');
+    assert.equal(edges.find((e) => e.from === 'review')!.wrap, true);
     assert.equal(edges.find((e) => e.from === 'pr')!.wrap, true);
+    assert.equal(edges.find((e) => e.from === 'build')!.wrap, false);
     assert.equal(edges.find((e) => e.from === 'gate')!.wrap, false);
     assert.equal(edges.find((e) => e.from === 'byhand')!.label, 'your PRs');
     assert.equal(layoutWorkflow(view({}, 'all')).edges.find((e) => e.from === 'byhand')!.label, 'every PR');

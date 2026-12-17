@@ -1,9 +1,10 @@
-// A project's workflow as a graph: the task steps on one row, the steps every PR takes on the row
-// below, and the PRs you open by hand feeding the gate. Pure, so the layout and the step chosen first are unit-tested.
+// A project's workflow as a graph: up to five task steps on the first row, the rest turning down
+// the last column, then the steps every PR takes on a row of their own with the PRs you open by
+// hand feeding the gate. Pure, so the layout and the step chosen first are unit-tested.
 
 import type { PipelineStage, PipelineStageId, PipelineView } from '@api/types.ts';
 
-export const WF = { colW: 200, rowH: 150, nodeW: 168, nodeH: 92 };
+export const WF = { colW: 176, rowH: 140, nodeW: 152, nodeH: 96, perRow: 5 };
 
 export type StepTone = 'you' | 'agent' | 'factory' | 'off';
 export interface StepNode {
@@ -23,7 +24,7 @@ export interface StepEdge {
   to: string;
   label?: string;
   dashed: boolean;
-  /** Goes down from the end of the task row to the start of the PR row. */
+  /** Goes down a row: from the end of the task row, or into the PR row. */
   wrap: boolean;
 }
 
@@ -37,20 +38,24 @@ function counts(s: PipelineStage): Pick<StepNode, 'waiting' | 'stuck' | 'forYou'
 export function layoutWorkflow(view: PipelineView): { nodes: StepNode[]; edges: StepEdge[] } {
   const task = view.stages.filter((s) => s.path === 'task');
   const both = view.stages.filter((s) => s.path === 'both');
-  // The PR row ends under the task row, so the whole graph is as wide as the longer row.
-  const start = Math.max(0, task.length - both.length);
+  const top = Math.min(task.length, WF.perRow);
+  const prRow = Math.max(1, task.length - top + 1);
   const node = (s: PipelineStage, col: number, row: number): StepNode => ({ id: s.id, x: col * WF.colW, y: row * WF.rowH, stage: s, tone: s.on ? s.actor : 'off', ...counts(s) });
-  const nodes: StepNode[] = [...task.map((s, i) => node(s, i, 0)), ...both.map((s, i) => node(s, start + i, 1))];
+  const nodes: StepNode[] = [
+    ...task.map((s, i) => (i < top ? node(s, i, 0) : node(s, top - 1, i - top + 1))),
+    ...both.map((s, i) => node(s, i + 1, prRow)),
+  ];
+  const row = new Map(nodes.map((n) => [n.id, n.y]));
   const edges: StepEdge[] = [];
   const order = [...task, ...both];
   for (let i = 1; i < order.length; i++) {
     const a = order[i - 1];
     const b = order[i];
-    edges.push({ id: `${a.id}-${b.id}`, from: a.id, to: b.id, dashed: !a.on || !b.on, wrap: a.path !== b.path });
+    edges.push({ id: `${a.id}-${b.id}`, from: a.id, to: b.id, dashed: !a.on || !b.on, wrap: row.get(a.id) !== row.get(b.id) });
   }
   const gate = both[0];
-  if (gate && start > 0) {
-    nodes.push({ id: 'byhand', x: (start - 1) * WF.colW, y: WF.rowH, stage: null, tone: 'you', waiting: 0, stuck: 0, forYou: 0 });
+  if (gate) {
+    nodes.push({ id: 'byhand', x: 0, y: prRow * WF.rowH, stage: null, tone: 'you', waiting: 0, stuck: 0, forYou: 0 });
     edges.push({ id: `byhand-${gate.id}`, from: 'byhand', to: gate.id, label: view.prs === 'all' ? 'every PR' : 'your PRs', dashed: !gate.on, wrap: false });
   }
   return { nodes, edges };

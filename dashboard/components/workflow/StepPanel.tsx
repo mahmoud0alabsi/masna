@@ -6,6 +6,7 @@
 import Link from 'next/link';
 import type { PipelineStage } from '@api/types.ts';
 import { ago, durationText, usd } from '../../lib/format';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { TONE } from './StepNodeCard';
 
 const LINK = 'underline decoration-line underline-offset-2 hover:decoration-ink';
@@ -20,25 +21,28 @@ export function StepPanel({ s, project, days, now, mine }: { s: PipelineStage; p
   const t = TONE[s.on ? s.actor : 'off'];
   const rate = s.stats.runs && s.stats.ok !== s.stats.runs ? Math.round((s.stats.ok / s.stats.runs) * 100) : null;
   return (
-    <section aria-labelledby="step-h" className="flex flex-col gap-5 rounded-xl border border-line bg-panel p-5">
-      <header className="flex flex-col gap-1.5">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h2 id="step-h" className="text-lg font-semibold">
-            {s.title}
-          </h2>
-          <span className={`flex items-center gap-1.5 text-sm ${t.chip}`}>
-            <span aria-hidden className={`size-2 rounded-full ${t.dot}`} />
-            {s.on ? `Done by ${t.label.toLowerCase() === 'you' ? 'you' : `the ${t.label.toLowerCase()}`}` : 'Off'}
-          </span>
-          <span className="text-sm text-dim">{s.path === 'task' ? 'Tasks the factory builds' : mine ? 'Your PRs and the factory’s' : 'Every PR on the repository'}</span>
-        </div>
-        <p className="max-w-3xl text-sm text-dim">{s.does}</p>
-        {!s.on && s.off && <p className="text-sm">Off in this project: {s.off}</p>}
+    <section aria-labelledby="step-h" className="flex flex-col gap-5 p-5 xl:p-6">
+      <header className="flex flex-col gap-2">
+        <span className={`self-start rounded-md px-2 py-0.5 text-xs font-semibold ${s.on ? `${t.chip} bg-raise` : 'bg-raise text-dim'}`}>
+          {s.on ? (s.actor === 'you' ? 'Your step' : `${t.label} step`) : 'Off in this project'}
+        </span>
+        <h2 id="step-h" className="text-2xl font-semibold tracking-tight">
+          {s.title}
+        </h2>
+        <p className="text-sm text-dim">{s.does}</p>
+        <p className="text-xs text-dim">{s.path === 'task' ? 'Tasks the factory builds' : mine ? 'Your PRs and the factory’s' : 'Every PR on the repository'}</p>
+        {!s.on && s.off && <p className="text-sm">{s.off}</p>}
       </header>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="flex min-w-0 flex-col gap-2">
-          <h3 className={H3}>Here now {s.now.length > 0 && <span className="font-normal text-dim">({s.now.length})</span>}</h3>
+      <Tabs defaultValue="now">
+        <TabsList aria-label="About this step">
+          <TabsTrigger value="now">
+            {s.id === 'merge' ? 'Waiting' : 'Here now'} {s.now.length > 0 && <span className="mono text-xs">{s.now.length}</span>}
+          </TabsTrigger>
+          <TabsTrigger value="settings">Settings</TabsTrigger>
+          <TabsTrigger value="history">History</TabsTrigger>
+        </TabsList>
+        <TabsContent value="now" className="flex min-w-0 flex-col gap-2">
           {s.now.length === 0 ? (
             <p className="text-sm text-dim">Nothing is here right now.</p>
           ) : (
@@ -55,10 +59,10 @@ export function StepPanel({ s, project, days, now, mine }: { s: PipelineStage; p
               ))}
             </ul>
           )}
-        </div>
+        </TabsContent>
 
-        <div className="flex min-w-0 flex-col gap-2">
-          <h3 className={H3}>Settings for this project</h3>
+        <TabsContent value="settings" className="flex min-w-0 flex-col gap-2">
+          <h3 className="sr-only">Settings for this project</h3>
           <dl className="flex flex-col divide-y divide-line rounded-md border border-line text-sm">
             {s.config.map((c) => (
               <div key={c.label} className="flex flex-col gap-0.5 px-3 py-2">
@@ -76,10 +80,10 @@ export function StepPanel({ s, project, days, now, mine }: { s: PipelineStage; p
               </div>
             ))}
           </dl>
-        </div>
+        </TabsContent>
 
-        <div className="flex min-w-0 flex-col gap-2">
-          <h3 className={H3}>Last {days} days</h3>
+        <TabsContent value="history" className="flex min-w-0 flex-col gap-2">
+          <h3 className="text-xs text-dim">Last {days} days</h3>
           <dl className="grid grid-cols-2 gap-2">
             <div className="rounded-md border border-line px-3 py-2">
               <dt className="text-xs text-dim">{s.stats.label || 'runs'}</dt>
@@ -133,8 +137,8 @@ export function StepPanel({ s, project, days, now, mine }: { s: PipelineStage; p
               </ul>
             </>
           )}
-        </div>
-      </div>
+        </TabsContent>
+      </Tabs>
     </section>
   );
 }

@@ -55,6 +55,8 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const unknown = project && projects && !projects.some((p) => p.id === project);
   const shownProject = unknown ? null : project;
+  // The workflow and a task's run fill the window on wide screens: a canvas with panels beside it.
+  const bleed = !unknown && (route?.kind === 'task' || (route?.kind === 'project' && route.tab === 'workflow'));
 
   return (
     <div className="flex min-h-screen">
@@ -73,9 +75,9 @@ export function Shell({ children }: { children: ReactNode }) {
           <Sidebar route={route} project={shownProject} projects={projects} collapsed={false} onNavigate={() => setDrawer(false)} />
         </DialogContent>
       </Dialog>
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className={`flex min-w-0 flex-1 flex-col ${bleed ? 'xl:h-screen' : ''}`}>
         <TopBar route={route} project={shownProject} projects={projects} onMenu={() => setDrawer(true)} />
-        <main className="flex-1 px-4 py-6 md:px-8">
+        <main className={`flex-1 px-4 py-6 md:px-8 ${bleed ? 'xl:flex xl:min-h-0 xl:p-0' : ''}`}>
           {route?.kind === 'notFound' ? <NotFound /> : unknown ? <NotFound what={`No project called ${project}.`} /> : children}
         </main>
       </div>

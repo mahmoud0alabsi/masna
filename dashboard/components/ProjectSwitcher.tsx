@@ -10,7 +10,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 
 export function Initial({ id, small }: { id: string; small?: boolean }) {
   return (
-    <span aria-hidden className={`grid shrink-0 place-items-center rounded-md bg-teal font-semibold text-bg ${small ? 'size-6 text-xs' : 'size-8 text-sm'}`}>
+    <span aria-hidden className={`grid shrink-0 place-items-center rounded-md bg-gradient-to-br from-[#0f9f8f] to-[#1f6fd0] font-semibold text-white ${small ? 'size-6 text-xs' : 'size-8 text-sm'}`}>
       {id.slice(0, 1).toUpperCase()}
     </span>
   );

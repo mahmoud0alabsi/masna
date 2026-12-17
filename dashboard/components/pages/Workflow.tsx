@@ -39,30 +39,34 @@ export function Workflow() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight">Workflow</h1>
-          <p className="text-sm text-dim">How work moves through {project}, from your request to a merge that stays green.</p>
+    <div className="flex w-full flex-col gap-4 xl:min-h-0 xl:flex-1 xl:flex-row xl:gap-0">
+      <section aria-labelledby="wf-h" className="sf-dots flex min-w-0 flex-col gap-4 rounded-xl border border-line p-4 xl:flex-1 xl:overflow-auto xl:rounded-none xl:border-0 xl:p-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <div className="flex flex-col gap-0.5">
+            <h1 id="wf-h" className="text-xl font-semibold tracking-tight">
+              Workflow
+            </h1>
+            <p className="text-sm text-dim">How work moves through {project}, from your request to a merge that stays green. Click a step.</p>
+          </div>
+          <ul className="flex flex-wrap gap-4 rounded-lg border border-line bg-panel px-3 py-1.5 text-sm" aria-label="Who does each step">
+            {(['you', 'agent', 'factory'] as const).map((k) => (
+              <li key={k} className="flex items-center gap-1.5">
+                <span aria-hidden className={`size-2.5 rounded-sm ${TONE[k].dot}`} />
+                {TONE[k].label}
+              </li>
+            ))}
+          </ul>
         </div>
-        <ul className="flex flex-wrap gap-4 text-sm text-dim" aria-label="Who does each step">
-          {(['you', 'agent', 'factory'] as const).map((k) => (
-            <li key={k} className="flex items-center gap-1.5">
-              <span aria-hidden className={`size-2 rounded-full ${TONE[k].dot}`} />
-              {TONE[k].label}
-            </li>
-          ))}
-        </ul>
-      </div>
-      {data.policyError && (
-        <p role="alert" className="rounded-md border border-st-needs/50 bg-st-needs/10 px-3 py-2 text-sm">
-          The policy file could not be read, so some gate settings are missing: {data.policyError}
-        </p>
-      )}
-      <section className="rounded-xl border border-line bg-panel/60 p-4">
+        {data.policyError && (
+          <p role="alert" className="rounded-md border border-st-needs/50 bg-panel px-3 py-2 text-sm">
+            The policy file could not be read, so some gate settings are missing: {data.policyError}
+          </p>
+        )}
         <WorkflowGraph view={data} selected={selected.id} onSelect={pick} />
       </section>
-      <StepPanel key={selected.id} s={selected} project={project} days={data.days} now={now} mine={data.prs === 'mine'} />
+      <aside aria-label="Selected step" className="rounded-xl border border-line bg-panel xl:w-[26rem] xl:shrink-0 xl:overflow-y-auto xl:rounded-none xl:border-0 xl:border-l">
+        <StepPanel key={selected.id} s={selected} project={project} days={data.days} now={now} mine={data.prs === 'mine'} />
+      </aside>
     </div>
   );
 }
