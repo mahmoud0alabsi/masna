@@ -18,6 +18,8 @@ import { useNow } from '../useNow';
 import { useRoute } from '../useRoute';
 import { WatchBlock } from '../WatchBlock';
 import { ApproveMergeDialog } from '../pr/ApproveMergeDialog';
+import { PrStatusCard } from '../pr/PrStatusCard';
+import { prStatus } from '../../lib/prStatus';
 
 const H2 = 'text-sm font-semibold';
 const CARD = 'flex flex-col gap-2 rounded-xl border border-line bg-panel p-5';
@@ -58,7 +60,6 @@ export function PrPage() {
   const d = data.history[0];
   const mode = projects?.find((p) => p.id === data.project)?.mode;
   const gh = safeHttp(d.url) ?? prUrl(data.repo, pr);
-  const light = verdictLight(d.verdict);
   const risk = RISK_LABEL[d.finalTier as keyof typeof RISK_LABEL] ?? d.finalTier;
   const recheck = async () => {
     if (!session) return;
@@ -74,20 +75,31 @@ export function PrPage() {
 
   const chain = gateChain(data);
   const open = !data.outcome || data.outcome.state === 'open';
-  const needsYou = open && d.verdict === 'needs_human';
   // Approve here when the project allows it and this PR is ready; otherwise point to GitHub.
   const prBlocked = approveBlocked({ open, verdict: d.verdict, ci: data.ci });
   const canMerge = Boolean(session?.can.merge) && !data.mergeBlocked && !data.approvedBy;
-  const mergeWhy = data.mergeBlocked ?? prBlocked;
+  const status = prStatus({
+    verdict: d.verdict,
+    tier: d.finalTier,
+    ruleTier: d.deterministicTier,
+    tripwires: d.tripwires,
+    reasons: data.reasons,
+    state: data.outcome?.state ?? null,
+    ci: data.ci,
+    approvedBy: data.approvedBy,
+    canMerge: Boolean(session?.can.merge) && !data.mergeBlocked,
+    mergeBlocked: data.mergeBlocked,
+    files: data.files,
+  });
+  const STATUS_PILL: Record<string, string> = { needs: PILL.needs, stuck: PILL.stuck, done: PILL.done, working: PILL.working, idle: PILL.idle };
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-2">
           <p className="flex flex-wrap items-center gap-2 text-sm">
-            <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${PILL[light.tone]}`}>{needsYou ? 'Needs you' : light.label}</span>
+            <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${STATUS_PILL[status.tone]}`}>{status.title}</span>
             <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${RISK_PILL[d.finalTier] ?? ''}`}>{risk} risk</span>
-            {data.outcome && data.outcome.state !== 'open' && <span className="rounded-md bg-raise px-2 py-0.5 text-xs font-semibold">{data.outcome.state === 'merged' ? 'Merged' : 'Closed'}</span>}
             <span className="text-dim">
               opened by {d.author}
               {data.taskId !== null && (
@@ -115,30 +127,10 @@ export function PrPage() {
               Open on GitHub
             </a>
           )}
-          {data.approvedBy && open ? (
-            <span className="rounded-md bg-st-done/10 px-3 py-1.5 text-sm font-semibold text-st-done">Approved by {data.approvedBy}, merging</span>
-          ) : canMerge && open && (d.verdict === 'needs_human' || d.verdict === 'would_auto_merge') ? (
-            <button
-              type="button"
-              onClick={() => setConfirming(true)}
-              disabled={prBlocked !== null}
-              title={prBlocked ?? undefined}
-              className="rounded-md bg-amber px-3 py-1.5 text-sm font-semibold text-on-accent hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Approve and merge
-            </button>
-          ) : (
-            gh &&
-            needsYou && (
-              <a href={`${gh}/files`} target="_blank" rel="noreferrer" title={mergeWhy ?? undefined} className="rounded-md bg-amber px-3 py-1.5 text-sm font-semibold text-on-accent hover:opacity-90">
-                Review on GitHub
-              </a>
-            )
-          )}
         </div>
       </header>
       {note && <p className={`-mt-3 text-xs ${note.ok ? 'text-dim' : 'text-st-stuck'}`}>{note.text}</p>}
-      {canMerge && open && prBlocked && needsYou && <p className="-mt-3 text-right text-xs text-dim">{prBlocked} Approve and merge works once CI passes.</p>}
+      <PrStatusCard s={status} gh={gh} approve={canMerge && open ? { open: () => setConfirming(true), blocked: prBlocked } : null} />
       <ApproveMergeDialog
         project={data.project}
         items={[{ pr, title: d.title, headSha: d.headSha, risk: risk.toLowerCase() }]}
