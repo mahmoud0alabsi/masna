@@ -48,9 +48,9 @@ export function gateChain(data: PrDetail): GateStep[] {
   const verdict: GateStep = {
     kind: 'verdict',
     label: 'Verdict',
-    title: d.verdict === 'needs_human' ? 'Needs you' : (VERDICT_LABELS[d.verdict as keyof typeof VERDICT_LABELS] ?? d.verdict),
+    title: d.verdict === 'needs_human' ? (data.outcome && data.outcome.state !== 'open' ? 'Needed a person' : 'Needs you') : (VERDICT_LABELS[d.verdict as keyof typeof VERDICT_LABELS] ?? d.verdict),
     sub: `${d.finalTier} risk`,
-    tone: VERDICT_TONE[d.verdict] ?? 'plain',
+    tone: data.outcome && data.outcome.state !== 'open' ? 'plain' : (VERDICT_TONE[d.verdict] ?? 'plain'),
   };
   return [changed, rules, ai, verdict];
 }
