@@ -30,9 +30,20 @@ import { approveTask, cancelTask, reviseTask, type ApprovalResult } from './acti
 import { planIsLowRisk, requiredApprovers, type Actor } from './approvals.ts';
 import { hashText, type TaskStore } from './store.ts';
 import { AGENT_CONFIG_PATHS, classifyFindings } from '../workflow/workflow.ts';
-import { AUTOMATIC_STATES, BUILD_SLOT_STATES, type AgentRole, type Deviation, type Finding, type Task, type TaskState } from './types.ts';
+import { AUTOMATIC_STATES, BUILD_SLOT_STATES, type AgentRole, type Deviation, type Finding, type PrComment, type Task, type TaskState } from './types.ts';
 
 export const RETRY_DELAY_MS = 60_000;
+/** Review comments are picked up once the newest one is this old, so a person can finish writing. */
+export const FEEDBACK_QUIET_MS = 2 * 60_000;
+
+/** A person's review comment, as a finding the fix agent works on. */
+export function commentFinding(c: PrComment): Finding {
+  return {
+    severity: 'blocking', priority: 4, author: c.author,
+    ...(c.file ? { file: c.file } : {}), ...(c.file && c.line ? { lines: [c.line, c.line] as [number, number] } : {}),
+    message: `Review comment from @${c.author}${c.file ? '' : ' (on the whole PR)'}: ${c.body.trim().slice(0, 4000)}`,
+  };
+}
 const MAX_ATTEMPTS = 2;
 
 export interface PipelineDeps {
@@ -43,6 +54,8 @@ export interface PipelineDeps {
   sandbox: { available(): Promise<boolean>; run(o: SandboxRun): Promise<ExecResult> };
   workspace: Pick<Workspace, 'clone' | 'reset' | 'diff' | 'commitAll' | 'push' | 'fetchBranch' | 'isAncestor' | 'resetTo' | 'head' | 'treeHash' | 'treeOf' | 'changedSince' | 'publish'>;
   writerFor: (p: ProjectConfig, token: string) => Pick<GitHubWriter, 'createPullRequest' | 'updatePullRequest' | 'setDraft' | 'branchProtected'>;
+  /** People's review comments on a PR, from people who can write to the repository (fix_pr_comments). */
+  prFeedback?: (p: ProjectConfig, pr: number, token: string) => Promise<PrComment[]>;
   /** Current state of a PR on GitHub, for tasks whose outcome the gate has not recorded. */
   prState?: (p: ProjectConfig, pr: number) => Promise<'open' | 'merged' | 'closed'>;
   linearFor: (p: ProjectConfig) => LinearSync | null;
@@ -624,7 +637,7 @@ ${debateSummary(name, r.counts, note)}` };
     this.d.log(`task ${task.id}: PR #${pr.prNumber} was opened just as the task was cancelled; close it on GitHub if it is not wanted`);
   }
 
-  private prBody(task: Task, summary: string, findings: Finding[], draft: boolean): string {
+  private prBody(task: Task, summary: string, findings: Finding[], draft: boolean, addressed: PrComment[] = []): string {
     const lines = [
       `Opened by the software factory for ${task.linearUrl ? `[${task.linearKey}](${task.linearUrl})` : `task #${task.id}`}.`,
       task.approvedVia === 'workflow'
@@ -651,6 +664,13 @@ ${debateSummary(name, r.counts, note)}` };
         const sev = [f.priority ? `P${f.priority}${f.severity === 'blocking' ? ' (blocks)' : ''}` : f.severity, f.debate && f.debate !== 'agreed' ? f.debate : ''].filter(Boolean).join(', ');
         const where = f.file ? `${f.file}${f.lines ? `:${f.lines[0]}-${f.lines[1]}` : ''}` : '';
         lines.push(`| ${sev} | ${where} | ${f.message.split('\n')[0].replaceAll('|', '\\|')} |`);
+      }
+    }
+    if (addressed.length) {
+      lines.push('', '## Review comments the factory worked on', '');
+      for (const c of addressed) {
+        const where = c.file ? ` on \`${c.file}${c.line ? `:${c.line}` : ''}\`` : '';
+        lines.push(`- @${c.author}${where}: ${c.body.replaceAll('\n', ' ')}${c.url ? ` ([comment](${c.url}))` : ''}`);
       }
     }
     return lines.filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n');
@@ -681,7 +701,8 @@ ${debateSummary(name, r.counts, note)}` };
       throw new StuckError(`someone pushed to ${branch} after the factory did. Press Retry to carry on from their commits.`);
     }
     await this.d.workspace.push({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch, token, expect: remote });
-    let body = this.prBody(task, summary, findings, draft);
+    const addressed: PrComment[] = JSON.parse((await this.d.store.getCursor(`pr_feedback_addressed:${task.id}`)) || '[]');
+    let body = this.prBody(task, summary, findings, draft, addressed);
     const proof = await this.proofStep(p, task, 'pr section', async () => {
       const head = await this.d.workspace.head(repo);
       // Pinned only when the pushed commit holds exactly the files the tests ran on.
@@ -794,6 +815,43 @@ ${debateSummary(name, r.counts, note)}` };
     return t;
   }
 
+  /**
+   * Under a workflow with fix_pr_comments, new review comments on the factory's open PR from people
+   * who can write to the repository send the task back to fixing; the fix then goes through review and
+   * the PR is updated. Comments are taken once the newest is FEEDBACK_QUIET_MS old.
+   */
+  async pickUpFeedback(p: ProjectConfig, task: Task, now = Date.now()): Promise<Task | null> {
+    if (!this.d.prFeedback || task.state !== 'pr_open' || !task.prNumber) return null;
+    const wf = await this.d.store.workflow(task.id);
+    if (!wf.settings.fixPrComments || !wf.settings.buildTasks || wf.settings.review === 'off') return null;
+    const token = await this.tokenOrNull(p, 'read');
+    if (!token) return null;
+    let comments: PrComment[];
+    try {
+      comments = await this.d.prFeedback(p, task.prNumber, token);
+    } catch (e) {
+      this.d.log(`[${p.id}] task ${task.id}: could not read review comments on PR #${task.prNumber}: ${(e as Error).message}`);
+      return null;
+    }
+    const seenKey = `pr_feedback_seen:${task.id}`;
+    const seen = new Set<string>(JSON.parse((await this.d.store.getCursor(seenKey)) || '[]'));
+    const fresh = comments.filter((c) => !seen.has(c.id) && c.body.trim()).sort((a, b) => (a.at < b.at ? -1 : 1));
+    if (!fresh.length) return null;
+    if (now - Math.max(...fresh.map((c) => Date.parse(c.at) || 0)) < FEEDBACK_QUIET_MS) return null;
+    const findings = fresh.map(commentFinding);
+    const authors = [...new Set(fresh.map((c) => c.author))];
+    const t = await this.d.store.transition(task.id, ['pr_open'], 'fixing', { findings, attempts: 0, fixGrant: task.fixRounds + 1 + wf.settings.fixRounds }, {
+      type: 'task.pr_comments',
+      payload: { pr: task.prNumber, comments: fresh.length, authors },
+    });
+    if (!t) return null;
+    await this.d.store.setCursor(seenKey, JSON.stringify([...seen, ...fresh.map((c) => c.id)]));
+    const doneKey = `pr_feedback_addressed:${task.id}`;
+    const done: PrComment[] = JSON.parse((await this.d.store.getCursor(doneKey)) || '[]');
+    await this.d.store.setCursor(doneKey, JSON.stringify([...done, ...fresh.map((c) => ({ ...c, body: c.body.trim().split('\n')[0].slice(0, 200) }))]));
+    return this.moved(p, t);
+  }
+
   /** Closes tasks whose PRs were merged or closed (outcomes come from the gate's outcome sync). */
   async reconcile(projectId: string, outcomes: Map<string, Outcome>): Promise<void> {
     const p = this.d.cfg.projects.find((x) => x.id === projectId);
@@ -807,7 +865,10 @@ ${debateSummary(name, r.counts, note)}` };
           this.d.log(`[${projectId}] task ${t.id}: could not read PR #${t.prNumber}: ${(e as Error).message}`);
         }
       }
-      if (!state || state === 'open') continue;
+      if (!state || state === 'open') {
+        if (p && t.state === 'pr_open') await this.pickUpFeedback(p, t);
+        continue;
+      }
       const to: TaskState = state === 'merged' ? 'done' : 'cancelled';
       const moved = await this.d.store.transition(t.id, ['pr_open', 'stuck'], to, {}, { type: `task.${to}`, payload: { by: 'github', pr: t.prNumber } });
       if (moved && p) {
