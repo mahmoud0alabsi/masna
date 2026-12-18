@@ -682,6 +682,7 @@ describe('task pipeline under a workflow', () => {
     assert.equal(s.localCiRuns.length, 2, 'once before the fix, once after');
     assert.ok(s.localCiRuns[0].base, 'the workflow files come from the commit the task started from');
     assert.deepEqual(s.localCiRuns[0].checks, [], 'no CI checks listed: every pull_request job');
+    assert.equal(s.runner.calls.filter((c) => c.role === 'review').length, 1, 'no agent reviews a change that fails its CI: only the run after the fix');
     const fix = s.runner.calls.find((c) => c.role === 'fix')!;
     assert.match(fix.prompt, /Local CI: the repository's CI job `check` \(ci.yml\) failed at step "npm ci": npm error Missing/);
     assert.match(fix.prompt, /from lock file/, 'the log goes to the fix agent');

@@ -4,7 +4,7 @@ import type { PipelineItem, PipelineStage, PipelineStageId, PipelineView } from 
 import { applyWorkflow, defaultStep, layoutWorkflow, stepDiff, WF } from '../lib/workflowGraph.ts';
 
 const ACTOR: Record<PipelineStageId, PipelineStage['actor']> = {
-  request: 'you', plan: 'agent', approve: 'you', build: 'agent', review: 'agent', challenge: 'agent', pr: 'factory', 'pr-fixes': 'agent', 'own-pr-review': 'agent', gate: 'factory', merge: 'factory', watch: 'factory',
+  request: 'you', plan: 'agent', approve: 'you', build: 'agent', 'local-ci': 'factory', review: 'agent', challenge: 'agent', pr: 'factory', 'pr-fixes': 'agent', 'ci-fixes': 'agent', 'own-pr-review': 'agent', gate: 'factory', merge: 'factory', watch: 'factory',
 };
 /** The steps every workflow draws; the optional ones are added where a test needs them. */
 const IDS: PipelineStageId[] = ['request', 'plan', 'approve', 'build', 'review', 'pr', 'gate', 'merge', 'watch'];

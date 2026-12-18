@@ -12,6 +12,8 @@ type Settings = WorkflowView['settings'];
 const OPTIONAL: Partial<Record<PipelineStageId, (s: Settings) => boolean>> = {
   challenge: (s) => s.buildTasks && s.review === 'debate',
   'pr-fixes': (s) => s.buildTasks && s.fixPrComments,
+  'local-ci': (s) => s.buildTasks && s.localCi,
+  'ci-fixes': (s) => s.buildTasks && s.ciFixRounds > 0,
   'own-pr-review': (s) => s.reviewOwnPrs,
 };
 
@@ -46,6 +48,10 @@ export function applyWorkflow(view: PipelineView, s: Settings): PipelineView {
           return { ...st, on: tasksOn, off: tasksOn ? null : taskOff, short: 'argues with the review' };
         case 'pr-fixes':
           return { ...st, on: tasksOn, off: tasksOn ? null : taskOff, short: 'your review comments' };
+        case 'local-ci':
+          return { ...st, on: tasksOn, off: tasksOn ? null : taskOff, short: 'your CI, before review' };
+        case 'ci-fixes':
+          return { ...st, on: tasksOn, off: tasksOn ? null : taskOff, short: `up to ${plural(s.ciFixRounds, 'round')}` };
         case 'own-pr-review':
           return { ...st, on: pipelineOn, off: pipelineOn ? null : 'The task pipeline is off.', short: 'comments on your PR' };
         default:

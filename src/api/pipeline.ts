@@ -6,6 +6,7 @@ import { PRESET_INFO, PRESET_SETTINGS, PRESETS, stagesOf, workflowLockReason } f
 import { IN_FLIGHT_STATES } from '../tasks/types.ts';
 import { loadPolicy } from '../gate.ts';
 import type { Policy } from '../policy.ts';
+import { ACT_IMAGE } from '../ci/local.ts';
 import type { Task, TaskState } from '../tasks/types.ts';
 import { autoMergeContext, githubIdentityOf, prBucket, type ApiDeps } from './views.ts';
 import type { PipelineItem, PipelineStage, PipelineStageId, PipelineView } from './types.ts';
@@ -177,6 +178,23 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     recent: build.recent,
   });
 
+  const localRuns = runStats(['ci']);
+  const localOn = taskOn && wf.settings.localCi;
+  stages.push({
+    id: 'local-ci', title: 'Local CI', path: 'task', actor: 'factory', on: localOn, off: !taskOn ? taskOff : wf.settings.localCi ? null : 'Off in this workflow.',
+    does: "The repository's own GitHub Actions jobs run on this machine with act, before any agent reviews the change. A failing job sends the change straight back to be fixed; the review waits until CI passes. The workflow files come from the commit the task started from, and no secrets are passed.",
+    config: [
+      { label: 'Jobs', value: enforceSettings(p).ciChecks.length ? enforceSettings(p).ciChecks.join(', ') : 'every pull_request job', edit: edit('cfg-ci') },
+      { label: 'Runs with', value: `act in a container (${ACT_IMAGE})`, edit: null },
+      { label: 'Skips', value: 'macOS and Windows jobs, and jobs that need secrets: GitHub runs those', edit: null },
+      { label: 'Local CI', value: wf.settings.localCi ? 'on' : 'off', edit: edit('cfg-workflow') },
+    ],
+    now: [],
+    stats: { ...localRuns, stuck: 0, label: 'local CI runs' },
+    breakdown: [{ label: 'failed', n: localRuns.runs - localRuns.ok }],
+    recent: localRuns.recent.map((r) => ({ ...r, note: r.ok ? 'passed' : 'failed' })),
+  });
+
   const review = runStats(['review', 'fix']);
   stages.push({
     id: 'review', title: 'Review', path: 'task', actor: 'agent', on: taskOn, off: taskOff,
@@ -246,6 +264,28 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
       const pl = payload(e);
       const t = tasks.find((x) => x.id === Number(pl.task));
       return { kind: 'task' as const, ref: Number(pl.task), title: t?.title ?? `Task #${pl.task}`, at: e.ts, ok: null, note: `${Number(pl.comments ?? 0)} comment(s)` };
+    }),
+  });
+
+  const ciRounds = wf.settings.ciFixRounds;
+  const ciOn = taskOn && ciRounds > 0;
+  const ciFailed = evs('task.ci_failed');
+  const ciFixed = evs('task.ci_fixed');
+  stages.push({
+    id: 'ci-fixes', title: 'Fix failing CI', path: 'task', actor: 'agent', on: ciOn, off: !taskOn ? taskOff : ciRounds ? null : 'Off in this workflow (0 CI fix rounds).',
+    does: `When CI fails on GitHub on the factory's open PR, an agent reads the failing job's log and pushes the smallest fix, up to ${ciRounds} round${ciRounds === 1 ? '' : 's'}. Then the PR is yours.`,
+    config: [
+      { label: 'CI fix rounds', value: String(ciRounds), edit: edit('cfg-workflow') },
+      { label: 'Your own PRs', value: wf.settings.fixOwnPrCi ? 'fixed too, on your branch' : 'off', edit: edit('cfg-workflow') },
+      { label: 'Never touches', value: '.github/, the policy file, secrets', edit: null },
+    ],
+    now: [],
+    stats: { runs: ciFailed.length, ok: ciFixed.length, stuck: 0, medianMs: null, costUsd: null, label: 'CI failures' },
+    breakdown: [{ label: 'fixes pushed', n: ciFixed.length }, { label: 'CI green again', n: evs('task.ci_green').length }],
+    recent: ciFailed.slice(-6).reverse().map((e) => {
+      const pl = payload(e);
+      const t = tasks.find((x) => x.id === Number(pl.task));
+      return { kind: 'task' as const, ref: Number(pl.task), title: t?.title ?? `Task #${pl.task}`, at: e.ts, ok: null, note: `round ${Number(pl.round ?? 0)} of ${Number(pl.of ?? 0)}` };
     }),
   });
 

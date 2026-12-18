@@ -174,7 +174,7 @@ export type { WatchStatus };
  * The stages a task can move through. Every task has the eight core ones; Challenge (review set to
  * debate) and Fix PR comments (fix_pr_comments on) only show for tasks whose workflow has them.
  */
-export type StageId = 'request' | 'plan' | 'approve' | 'build' | 'review' | 'challenge' | 'pr' | 'pr-fixes' | 'merge' | 'watch';
+export type StageId = 'request' | 'plan' | 'approve' | 'build' | 'local-ci' | 'review' | 'challenge' | 'pr' | 'pr-fixes' | 'ci-fixes' | 'merge' | 'watch';
 
 /** The workflow a task runs under, fixed when it was created, as the task page draws it. */
 export interface TaskWorkflowView {
@@ -403,7 +403,7 @@ export interface QueueView {
   counts: { running: number; waiting: number; failed: number };
 }
 
-export type PipelineStageId = 'request' | 'plan' | 'approve' | 'build' | 'review' | 'challenge' | 'pr' | 'pr-fixes' | 'own-pr-review' | 'gate' | 'merge' | 'watch';
+export type PipelineStageId = 'request' | 'plan' | 'approve' | 'build' | 'local-ci' | 'review' | 'challenge' | 'pr' | 'pr-fixes' | 'ci-fixes' | 'own-pr-review' | 'gate' | 'merge' | 'watch';
 
 /** A task or PR sitting at a stage now. */
 export interface PipelineItem {

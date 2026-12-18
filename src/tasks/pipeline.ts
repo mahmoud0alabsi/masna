@@ -329,7 +329,7 @@ export class Pipeline {
    */
   private async runLocalCi(p: ProjectConfig, task: Task, repo: string, base: string | null): Promise<LocalCiResult> {
     const lc = this.d.localCi;
-    const runId = await this.d.store.startRun({ taskId: task.id, role: 'test', runner: 'act', startedAt: new Date().toISOString() });
+    const runId = await this.d.store.startRun({ taskId: task.id, role: 'ci', runner: 'act', startedAt: new Date().toISOString() });
     let result: LocalCiResult;
     try {
       if (!lc || !(await lc.available())) result = { jobs: [], note: 'Docker is not running, and act runs in a container' };
@@ -346,7 +346,7 @@ export class Pipeline {
     const failed = result.jobs.filter((j) => j.ok === false);
     await this.d.store.finishRun(runId, { exitCode: failed.length ? 1 : 0, ok: !failed.length, summary: localCiSummary(result).slice(0, 500), usage: null, transcriptPath: null });
     await this.d.store.ledger.recordEvent(p.id, 'task.local_ci', {
-      taskId: task.id, note: result.note ?? null, jobs: result.jobs.map((j) => ({ name: j.name, ok: j.ok, seconds: j.seconds ?? null, skipped: j.skipped ?? null, step: j.step ?? null })),
+      task: task.id, note: result.note ?? null, jobs: result.jobs.map((j) => ({ name: j.name, ok: j.ok, seconds: j.seconds ?? null, skipped: j.skipped ?? null, step: j.step ?? null })),
     });
     return result;
   }
@@ -442,10 +442,15 @@ export class Pipeline {
     const extras = await this.d.store.extras(task.id);
     const wf = await this.d.store.workflow(task.id);
     const local = wf.settings.localCi ? await this.runLocalCi(p, task, repo, baseSha) : null;
+    // A change that fails its own CI is not ready: it goes straight back to be fixed, and the
+    // reviewer (and the challenger) read it once CI passes, so no agent reviews code about to change.
+    const ciFailed = Boolean(local?.jobs.some((j) => j.ok === false));
     const size = changedLines(whole.patch);
     const tooBig = wf.settings.maxReviewLines !== null && size > wf.settings.maxReviewLines;
     let review: ReturnType<typeof parseReview>;
-    if (tooBig) {
+    if (ciFailed) {
+      review = { summary: 'Not reviewed yet: local CI failed, so the change goes back to be fixed first. The review runs once CI passes.', findings: [], checklist: null };
+    } else if (tooBig) {
       review = { summary: `Not reviewed: ${size} changed lines is over this workflow's limit of ${wf.settings.maxReviewLines}. A person needs to review it.`, findings: [], checklist: null };
     } else if (wf.settings.review === 'off') {
       review = { summary: 'No agent review: review is off in this workflow. Tests and the gate still run.', findings: [], checklist: null };
@@ -471,7 +476,7 @@ export class Pipeline {
       });
     }
     if (local) review = { ...review, summary: `${review.summary}\n\n${localCiSummary(local)}` };
-    const hasSteps = extras.planSteps.length > 0 && !tooBig;
+    const hasSteps = extras.planSteps.length > 0 && !tooBig && !ciFailed;
     const checklist = hasSteps
       ? await this.proofStep(p, task, 'checklist', async () =>
           verifyChecklist(extras.planSteps, review.checklist, extras.deviations, { patch: whole.patch, testNameExists: testNameIndex(repo, isTestFile) }), null)

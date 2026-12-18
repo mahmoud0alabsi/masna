@@ -13,8 +13,8 @@ const STAGE_OF_STATE: Record<TaskState, StageId> = {
   new: 'plan', planning: 'plan', plan_review: 'plan', approved: 'build', building: 'build', reviewing: 'review', fixing: 'review',
   pr_open: 'pr', done: 'merge', cancelled: 'request', stuck: 'plan',
 };
-const STAGE_OF_ROLE: Record<AgentRole, StageId> = { plan: 'plan', build: 'build', review: 'review', challenge: 'challenge', fix: 'review', test: 'build', install: 'build' };
-const ROLE_WORD: Record<AgentRole, string> = { plan: 'Plan', build: 'Build', review: 'Review', challenge: 'Challenger', fix: 'Fix', test: 'Test', install: 'Install' };
+const STAGE_OF_ROLE: Record<AgentRole, StageId> = { plan: 'plan', build: 'build', review: 'review', challenge: 'challenge', fix: 'review', test: 'build', install: 'build', ci: 'local-ci' };
+const ROLE_WORD: Record<AgentRole, string> = { plan: 'Plan', build: 'Build', review: 'Review', challenge: 'Challenger', fix: 'Fix', test: 'Test', install: 'Install', ci: 'Local CI' };
 const RUNNERS: Record<string, string> = { claude: 'Claude Code', 'claude-code': 'Claude Code', codex: 'Codex' };
 
 const stageOf = (s: unknown, fallback: StageId): StageId => (typeof s === 'string' && s in STAGE_OF_STATE ? STAGE_OF_STATE[s as TaskState] : fallback);
@@ -83,6 +83,17 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
     }
     case 'task.fixed':
       return step('review', `Fix round ${Number(pl.round ?? 0)} done`);
+    case 'task.local_ci':
+      // The run itself is on the timeline; the event only adds why it did not run.
+      return pl.note ? step('local-ci', `Local CI did not run: ${String(pl.note)}`, { kind: 'info' }) : null;
+    case 'task.ci_failed': {
+      const checks = Array.isArray(pl.checks) ? (pl.checks as unknown[]).map(String).join(', ') : 'CI';
+      return step('ci-fixes', `CI failed on GitHub (${checks}): fix round ${Number(pl.round ?? 0)} of ${Number(pl.of ?? 0)}`, { kind: 'info', actor: 'GitHub', links: prLink });
+    }
+    case 'task.ci_fixed':
+      return step('ci-fixes', `CI fix round ${Number(pl.round ?? 0)} pushed, commit ${String(pl.head ?? '').slice(0, 7)}`, { links: prLink });
+    case 'task.ci_green':
+      return step('ci-fixes', 'CI passes again', { actor: 'GitHub', links: prLink });
     case 'task.pr_opened':
       return step('pr', `Pull request #${pr} opened`, { links: prLink });
     case 'task.pr_after_cancel':
@@ -107,13 +118,14 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
 /** What a run's step says: [running, finished, failed]; the factory's own test and install runs read as results. */
 function runWords(role: AgentRole, t: string): [string, string, string] {
   if (role === 'test') return ['Tests running', `Tests passed in ${t}`, `Tests failed after ${t}`];
+  if (role === 'ci') return ['Running your CI locally', `Local CI passed in ${t}`, `Local CI failed after ${t}`];
   if (role === 'install') return ['Installing dependencies', `Dependencies installed in ${t}`, `Installing dependencies failed after ${t}`];
   const word = `${ROLE_WORD[role] ?? role} agent`;
   return [`${word} running`, `${word} finished in ${t}`, `${word} failed after ${t}`];
 }
 
 function fromRun(r: AgentRun): HistoryStep {
-  const own = r.role === 'test' || r.role === 'install';
+  const own = r.role === 'test' || r.role === 'install' || r.role === 'ci';
   const actor = r.role === 'review' ? 'Reviewer' : r.role === 'challenge' ? 'Challenger' : own ? 'Factory' : (RUNNERS[r.runner] ?? r.runner);
   const stage = STAGE_OF_ROLE[r.role] ?? 'build';
   const log = r.transcriptPath ? { logPath: r.transcriptPath } : {};
@@ -136,8 +148,10 @@ function current(task: Task, runs: AgentRun[]): HistoryStep | null {
     case 'building':
       return s('build', 'now', 'Building');
     case 'reviewing':
+      if (runs.some((r) => r.taskId === task.id && r.role === 'ci' && !r.endedAt)) return s('local-ci', 'now', 'Running your CI locally');
       return runs.some((r) => r.taskId === task.id && r.role === 'challenge' && !r.endedAt) ? s('challenge', 'now', 'Challenging the review') : s('review', 'now', 'Reviewing');
     case 'fixing':
+      if (task.findings?.some((f) => f.ci)) return s('ci-fixes', 'now', 'Fixing the failing CI');
       return s('review', 'now', `Fixing, round ${task.fixRounds + 1} of ${task.fixGrant}`);
     case 'pr_open':
       return s('pr', 'now', 'Waiting for the pull request to merge');
@@ -166,6 +180,6 @@ export function buildHistory(task: Task, events: LedgerEvent[], runs: AgentRun[]
   const comments = mine.find((e) => e.type === 'task.pr_comments');
   if (!comments) return all;
   const from = Date.parse(comments.ts);
-  const AFTER_PR = new Set<StageId>(['build', 'review', 'challenge']);
+  const AFTER_PR = new Set<StageId>(['build', 'local-ci', 'review', 'challenge']);
   return all.map((s) => (AFTER_PR.has(s.stage) && Date.parse(s.at) > from ? { ...s, stage: 'pr-fixes' } : s));
 }
