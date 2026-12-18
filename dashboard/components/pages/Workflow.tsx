@@ -1,25 +1,42 @@
 'use client';
 
 // A project's home: its workflow as a graph. Click a step to see what waits there, what it does,
-// this project's settings for it and its last days. The open step is kept in ?step=.
+// this project's settings for it and its last days. The open step is kept in ?step=. "Edit workflow"
+// swaps the step panel for the editor, and the graph previews the changes until they are saved.
 
-import { RightPanel } from '../RightPanel';
-import { useEffect, useState } from 'react';
+import { Lock, SlidersHorizontal } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 import type { PipelineStageId, PipelineView } from '@api/types.ts';
 import { applyWorkflow, defaultStep, visibleSteps } from '../../lib/workflowGraph';
 import type { Settings } from '../../lib/workflowEdit';
+import { useSession } from '../LiveProvider';
+import { RightPanel } from '../RightPanel';
 import { State } from '../State';
 import { useApi } from '../useApi';
 import { useNow } from '../useNow';
 import { useRoute } from '../useRoute';
 import { StepPanel } from '../workflow/StepPanel';
 import { TONE } from '../workflow/StepNodeCard';
-import { WorkflowEditor } from '../workflow/WorkflowEditor';
+import { LABEL, WorkflowEditor } from '../workflow/WorkflowEditor';
 import { WorkflowGraph } from '../workflow/WorkflowGraph';
+
+function Legend() {
+  return (
+    <ul className="flex gap-3 rounded-lg border border-line bg-panel/95 px-2.5 py-1.5 text-xs shadow-sm" aria-label="Who does each step">
+      {(['you', 'agent', 'factory'] as const).map((k) => (
+        <li key={k} className="flex items-center gap-1.5">
+          <span aria-hidden className={`size-2 rounded-sm ${TONE[k].dot}`} />
+          {TONE[k].label}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function Workflow() {
   const route = useRoute();
   const project = route?.kind === 'project' ? route.project : null;
+  const { session } = useSession();
   const { data, error, reload } = useApi<PipelineView>(project ? `/api/projects/${encodeURIComponent(project)}/pipeline` : null, {
     project: project ?? undefined,
     runs: true,
@@ -27,59 +44,116 @@ export function Workflow() {
   });
   const now = useNow(30_000);
   const [picked, setPicked] = useState<PipelineStageId | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
   // Settings being edited and not saved yet: the graph shows them as a preview.
   const [draft, setDraft] = useState<Settings | null>(null);
+  const onDraft = useCallback((s: Settings | null) => setDraft(s), []);
   useEffect(() => {
-    const q = new URLSearchParams(location.search).get('step') ?? location.hash.slice(1); // #gate: an old Pipeline link
-    if (q) setPicked(q as PipelineStageId);
+    const q = new URLSearchParams(location.search);
+    const step = q.get('step') ?? location.hash.slice(1); // #gate: an old Pipeline link
+    if (step) setPicked(step as PipelineStageId);
+    if (q.get('edit') === '1') setEditing(true);
   }, []);
 
   if (error && !data) return <State kind="error" text={error} />;
   if (!data || !project) return <State kind="loading" text="Loading the workflow…" layout="graph" className="xl:p-6" />;
 
-  const settings = draft ?? data.workflow?.settings;
+  const wf = data.workflow;
+  const settings = draft ?? wf?.settings;
   const shown = settings ? applyWorkflow(data, settings) : visibleSteps(data);
   const selected = shown.stages.find((s) => s.id === picked) ?? shown.stages.find((s) => s.id === defaultStep(shown.stages))!;
+  const url = (step: PipelineStageId, edit: boolean) => `${location.pathname}?step=${step}${edit ? '&edit=1' : ''}`;
   const pick = (id: PipelineStageId) => {
     setPicked(id);
-    history.replaceState(null, '', `${location.pathname}?step=${id}`);
+    // A click on a step while nothing is changed leaves the editor for that step.
+    const leave = editing && !draft;
+    if (leave) setEditing(false);
+    history.replaceState(null, '', url(id, editing && !leave));
   };
+  const edit = (on: boolean) => {
+    setEditing(on);
+    setSaved(null);
+    if (!on) setDraft(null);
+    history.replaceState(null, '', url(selected.id, on));
+    // Below wide screens the editor sits under the graph: bring it into view.
+    if (on && !window.matchMedia('(min-width: 1280px)').matches) requestAnimationFrame(() => document.getElementById('wf-edit-h')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  };
+  const canEdit = Boolean(wf?.editable && session?.can?.config);
+  const locked = (wf?.lockedBy.length ?? 0) > 0;
 
   return (
     <div className="flex w-full flex-col gap-4 xl:min-h-0 xl:flex-1 xl:flex-row xl:gap-0">
       <section aria-labelledby="wf-h" className="sf-dots flex min-w-0 flex-col gap-4 rounded-xl border border-line p-4 xl:flex-1 xl:overflow-auto xl:rounded-none xl:border-0 xl:p-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <div className="flex flex-col gap-0.5">
+        <header className="flex items-start justify-between gap-x-6 gap-y-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <h1 id="wf-h" className="text-xl font-semibold tracking-tight">
               Workflow
             </h1>
-            <p className="text-sm text-dim">How work moves through {project}, from your request to a merge that stays green. Click a step to see it.<span className="hidden md:inline"> Drag to move around; pinch or hold Ctrl and scroll to zoom.</span></p>
+            {wf ? (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel px-2 py-0.5 font-medium">
+                  <span className="text-dim">Preset</span>
+                  {wf.name}
+                </span>
+                {wf.customized.length > 0 && (
+                  <span className="rounded-md border border-st-needs/50 px-2 py-0.5 text-xs text-st-needs" title="Settings changed on top of the preset">
+                    Changed: {wf.customized.map((k) => LABEL[k].toLowerCase()).join(', ')}
+                  </span>
+                )}
+                {locked && (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-xs text-dim" title="The workflow cannot change while tasks are on their way to a PR">
+                    <Lock aria-hidden className="size-3" />
+                    Locked while tasks run
+                  </span>
+                )}
+                <span className="text-dim">{wf.summary}</span>
+              </div>
+            ) : (
+              <p className="text-sm text-dim">How work moves through {project}, from your request to a merge that stays green.</p>
+            )}
+            {saved && (
+              <p role="status" className="text-sm text-st-done">
+                {saved}
+              </p>
+            )}
           </div>
-          <ul className="flex flex-wrap gap-4 rounded-lg border border-line bg-panel px-3 py-1.5 text-sm" aria-label="Who does each step">
-            {(['you', 'agent', 'factory'] as const).map((k) => (
-              <li key={k} className="flex items-center gap-1.5">
-                <span aria-hidden className={`size-2.5 rounded-sm ${TONE[k].dot}`} />
-                {TONE[k].label}
-              </li>
-            ))}
-          </ul>
-        </div>
-        {data.workflow && <WorkflowEditor view={data.workflow} project={project} onSaved={reload} onDraft={setDraft} />}
+          {wf && !editing && (
+            <button
+              type="button"
+              onClick={() => edit(true)}
+              className="inline-flex h-9 shrink-0 items-center gap-2 rounded-md border border-line bg-panel px-3 text-sm font-medium hover:bg-raise"
+              title={canEdit ? 'Pick a preset or change single settings' : 'See the workflow’s settings'}
+            >
+              <SlidersHorizontal aria-hidden className="size-4" />
+              {canEdit ? 'Edit workflow' : 'See settings'}
+            </button>
+          )}
+        </header>
         {data.policyError && (
           <p role="alert" className="rounded-md border border-st-needs/50 bg-panel px-3 py-2 text-sm">
             The policy file could not be read, so some gate settings are missing: {data.policyError}
           </p>
         )}
-        {draft && (
-          <p role="status" className="rounded-md border border-st-needs/50 bg-panel px-3 py-2 text-sm">
-            Preview: the graph shows the workflow you are editing. Save to use it; tasks keep the workflow they started with.
-          </p>
-        )}
-        <WorkflowGraph view={shown} selected={selected.id} onSelect={pick} />
+        <WorkflowGraph view={shown} selected={selected.id} onSelect={pick} legend={<Legend />} preview={Boolean(draft)} />
       </section>
-      <RightPanel id="workflow" label="Selected step" defaultWidth={416} className="rounded-xl border border-line bg-panel xl:overflow-y-auto xl:rounded-none xl:border-0 xl:border-l">
-        <StepPanel key={selected.id} s={selected} project={project} repo={data.repo} days={data.days} now={now} mine={data.prs === 'mine'} />
-      </RightPanel>
+        <RightPanel id="workflow" label={editing ? 'Edit workflow' : 'Selected step'} defaultWidth={416} className="rounded-xl border border-line bg-panel xl:overflow-y-auto xl:rounded-none xl:border-0 xl:border-l">
+          {editing && wf ? (
+            <WorkflowEditor
+              view={wf}
+              project={project}
+              onDraft={onDraft}
+              onClose={() => edit(false)}
+              onSaved={(note) => {
+                reload();
+                edit(false);
+                setSaved(note);
+              }}
+            />
+          ) : (
+            <StepPanel key={selected.id} s={selected} project={project} repo={data.repo} days={data.days} now={now} mine={data.prs === 'mine'} />
+          )}
+        </RightPanel>
     </div>
   );
 }

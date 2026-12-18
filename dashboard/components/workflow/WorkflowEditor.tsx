@@ -1,71 +1,112 @@
 'use client';
 
-// The project's workflow preset and settings, above the graph. Closed, it names the preset and what a
-// task goes through; open, it lets you pick a preset and change single settings. While tasks are on
-// their way to a PR the workflow is locked, and the editor says which tasks hold it.
+// Changing the project's workflow, in the right-hand panel beside the graph: pick a preset, change
+// single settings on top of it, and watch the graph preview the result before saving. While tasks are
+// on their way to a PR the workflow is locked, and the editor says which tasks hold it.
 
+import { Check, ChevronRight, Lock, X } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { WorkflowView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
 import {
-  customized, dirty, draftOf, LATER, pickPreset, problems, setSetting, summaryLine, workflowPatch,
+  customized, dirty, draftOf, LATER, pickPreset, problems, setSetting, summarySteps, workflowPatch,
   type Draft, type SettingKey, type Settings,
 } from '../../lib/workflowEdit';
 import { useSession } from '../LiveProvider';
 
-const INPUT = 'h-8 rounded-md border border-line bg-raise px-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-st-working/40 disabled:opacity-50';
-const BTN = 'h-8 rounded-md border border-line px-3 text-sm font-medium hover:bg-raise disabled:pointer-events-none disabled:opacity-50';
-const PRIMARY = 'h-8 rounded-md bg-st-working px-3 text-sm font-medium text-on-accent hover:opacity-90 disabled:pointer-events-none disabled:opacity-50';
+const INPUT = 'h-9 rounded-md border border-line bg-bg px-2.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-st-working/40 disabled:opacity-50';
+const BTN = 'h-9 rounded-md border border-line px-3 text-sm font-medium hover:bg-raise disabled:pointer-events-none disabled:opacity-50';
+const PRIMARY = 'h-9 rounded-md bg-st-working px-4 text-sm font-semibold text-on-accent hover:opacity-90 disabled:pointer-events-none disabled:opacity-40';
 
-const LABEL: Record<SettingKey, string> = {
+export const LABEL: Record<SettingKey, string> = {
   buildTasks: 'Build tasks', planApproval: 'Plan approval', review: 'Review', challenger: 'Challenger', fixRounds: 'Fix rounds',
   blockAt: 'Blocks at', screenshots: 'Screenshots', fixPrComments: 'Fix PR comments', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review',
 };
 
-function Switch({ id, on, set, disabled }: { id: string; on: boolean; set: (v: boolean) => void; disabled: boolean }) {
+function Switch({ id, on, set, disabled, label }: { id: string; on: boolean; set: (v: boolean) => void; disabled: boolean; label?: string }) {
   return (
     <button
       id={id}
       type="button"
       role="switch"
       aria-checked={on}
+      aria-label={label}
       disabled={disabled}
       onClick={() => set(!on)}
       className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50 ${on ? 'bg-st-done' : 'bg-line'}`}
     >
-      <span aria-hidden className={`absolute top-0.5 size-4 rounded-full bg-panel transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
+      <span aria-hidden className={`absolute top-0.5 size-4 rounded-full bg-panel shadow-sm transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
     </button>
   );
 }
 
-function Row({ k, hint, children, changed }: { k: SettingKey; hint: string; children: ReactNode; changed: boolean }) {
-  return (
-    <div className="flex items-start justify-between gap-4 border-t border-line py-2.5 first:border-t-0">
-      <div className="flex min-w-0 flex-col">
-        <label htmlFor={`wf-${k}`} className="text-sm font-medium">
-          {LABEL[k]}
-          {changed && <span className="ml-2 text-xs font-normal text-st-needs">changed</span>}
-        </label>
-        <span className="text-xs text-dim">{hint}</span>
-        {LATER[k] && <span className="text-xs text-dim italic">{LATER[k]}</span>}
-      </div>
-      <div className="shrink-0">{children}</div>
+/** One setting. Switches sit beside their words; other controls go under them, full width. */
+function Setting({ k, hint, children, changed, from, inline }: { k: SettingKey; hint: string; children: ReactNode; changed: boolean; from: string; inline?: boolean }) {
+  const words = (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <label htmlFor={`wf-${k}`} className="flex items-center gap-2 text-sm font-medium">
+        {LABEL[k]}
+        {changed && (
+          <span className="inline-flex items-center gap-1 text-xs font-normal text-st-needs" title={`Different from ${from}`}>
+            <span aria-hidden className="size-1.5 rounded-full bg-st-needs" />
+            changed
+          </span>
+        )}
+      </label>
+      <span className="text-xs text-dim">{hint}</span>
+      {LATER[k] && <span className="text-xs text-dim italic">{LATER[k]}</span>}
+    </div>
+  );
+  return inline ? (
+    <div className="flex items-start justify-between gap-4 py-3">
+      {words}
+      <div className="pt-0.5">{children}</div>
+    </div>
+  ) : (
+    <div className="flex flex-col gap-2 py-3">
+      {words}
+      {children}
     </div>
   );
 }
 
+function Group({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
+  return (
+    <section className="flex flex-col">
+      <div className="flex items-center justify-between gap-3 pb-1">
+        <h3 className="text-sm font-semibold">{title}</h3>
+        {aside}
+      </div>
+      <div className="flex flex-col divide-y divide-line">{children}</div>
+    </section>
+  );
+}
+
 /** `onDraft` gets the settings being edited while they differ from the saved ones (null otherwise), so the graph can preview them. */
-export function WorkflowEditor({ view, project, onSaved, onDraft }: { view: WorkflowView; project: string; onSaved: () => void; onDraft?: (s: Settings | null) => void }) {
+export function WorkflowEditor({
+  view,
+  project,
+  onSaved,
+  onDraft,
+  onClose,
+}: {
+  view: WorkflowView;
+  project: string;
+  onSaved: (note: string) => void;
+  onDraft?: (s: Settings | null) => void;
+  onClose: () => void;
+}) {
   const { session } = useSession();
-  const [open, setOpen] = useState(false);
   const [d, setD] = useState<Draft>(() => draftOf(view));
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
-  // A save, or a change from the CLI, comes back as new data: start from it.
+  const [error, setError] = useState<string | null>(null);
+  const presetsName = useId();
+  // A change from the CLI comes back as new data: start from it.
   useEffect(() => setD(draftOf(view)), [view.hash]); // eslint-disable-line react-hooks/exhaustive-deps
-  const changed = open && dirty(view, d);
+  const changed = dirty(view, d);
   useEffect(() => onDraft?.(changed ? d.settings : null), [changed, d, onDraft]);
+  useEffect(() => () => onDraft?.(null), [onDraft]);
 
   const locked = view.lockedBy.length > 0;
   const canEdit = view.editable && Boolean(session?.can?.config);
@@ -75,57 +116,43 @@ export function WorkflowEditor({ view, project, onSaved, onDraft }: { view: Work
   const bad = problems(s);
   const set = <K extends SettingKey>(k: K, v: Settings[K]) => setD(setSetting(d, k, v));
   const presetName = view.presets.find((p) => p.id === d.preset)!.name;
-  const tasksOff = !s.buildTasks;
+  const ch = (k: SettingKey) => changedKeys.includes(k);
+  const steps = summarySteps(s);
 
   const save = async () => {
     if (!session) return;
     setBusy(true);
+    setError(null);
     const r = await postAction(`/api/projects/${encodeURIComponent(project)}/config`, { patch: workflowPatch(view, d) }, session.csrf);
     setBusy(false);
-    setNote({ ok: r.ok, text: r.ok ? (r.note ?? 'Saved.') : (r.error ?? 'The factory refused.') });
-    if (r.ok) {
-      onSaved();
-      setOpen(false);
-    }
+    if (r.ok) onSaved(r.note ?? `Saved. New tasks use ${presetName}${changedKeys.length ? ' with your changes' : ''}.`);
+    else setError(r.error ?? 'The factory refused.');
   };
 
   return (
-    <section aria-labelledby="wf-edit-h" className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <section aria-labelledby="wf-edit-h" className="flex min-h-full flex-col">
+      <header className="flex items-start justify-between gap-3 px-5 pt-5 pb-4 xl:px-6 xl:pt-6">
         <div className="flex min-w-0 flex-col gap-1">
-          <h2 id="wf-edit-h" className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-            Preset: {view.name}
-            {view.customized.length > 0 && (
-              <span className="rounded-full border border-st-needs/60 px-2 text-xs font-normal text-st-needs">
-                customized: {view.customized.map((k) => LABEL[k].toLowerCase()).join(', ')}
-              </span>
-            )}
-            {locked && <span className="rounded-full border border-line px-2 text-xs font-normal text-dim">locked while tasks run</span>}
+          <h2 id="wf-edit-h" className="scroll-mt-20 text-2xl font-semibold tracking-tight">
+            Edit workflow
           </h2>
-          <p className="text-sm text-dim">{summaryLine(view.settings)}</p>
+          <p className="text-sm text-dim">The graph shows your changes as you make them. Tasks already started keep the workflow they began with.</p>
         </div>
-        {!open && (
-          <button type="button" className={BTN} onClick={() => (setNote(null), setOpen(true))} disabled={!canEdit}>
-            {canEdit ? 'Change' : 'Read only'}
-          </button>
-        )}
-      </div>
+        <button type="button" onClick={onClose} disabled={busy} className="grid size-8 shrink-0 place-items-center rounded-md text-dim hover:bg-raise hover:text-ink xl:mr-9" aria-label="Close the editor" title="Close">
+          <X className="size-4" />
+        </button>
+      </header>
 
-      {note && !open && (
-        <p role="status" className={`text-sm ${note.ok ? 'text-st-done' : 'text-st-stuck'}`}>
-          {note.text}
-        </p>
-      )}
-
-      {open && (
-        <div className="flex flex-col gap-4">
-          {locked && (
-            <div role="alert" className="rounded-md border border-st-needs/50 bg-raise px-3 py-2 text-sm">
-              <p className="font-medium">The workflow can’t change while tasks are on their way to a pull request.</p>
-              <p className="text-dim">Let these reach a PR, or cancel them, then change it. Tasks with an open PR keep the workflow they started with.</p>
-              <ul className="mt-1.5 flex flex-col gap-0.5">
+      <div className="flex flex-1 flex-col gap-6 px-5 pb-6 xl:px-6">
+        {locked && (
+          <div role="alert" className="flex gap-3 rounded-lg border border-st-needs/50 bg-st-needs/5 px-3.5 py-3 text-sm">
+            <Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-st-needs" />
+            <div className="flex min-w-0 flex-col gap-1">
+              <p className="font-medium">Locked while tasks are on their way to a pull request</p>
+              <p className="text-dim">Let these reach a PR, or cancel them, then change the workflow.</p>
+              <ul className="mt-1 flex flex-col gap-0.5">
                 {view.lockedBy.map((t) => (
-                  <li key={t.id}>
+                  <li key={t.id} className="min-w-0">
                     <Link href={`/p/${encodeURIComponent(project)}/tasks/${t.id}`} className="text-st-working underline underline-offset-2">
                       #{t.id} {t.title}
                     </Link>{' '}
@@ -134,137 +161,187 @@ export function WorkflowEditor({ view, project, onSaved, onDraft }: { view: Work
                 ))}
               </ul>
             </div>
-          )}
+          </div>
+        )}
+        {!canEdit && !locked && <p className="rounded-lg border border-line bg-raise px-3.5 py-3 text-sm text-dim">You can see this workflow but not change it.</p>}
 
-          <fieldset className="flex flex-col gap-2" disabled={off}>
-            <legend className="mb-2 text-xs font-medium tracking-wide text-dim uppercase">Preset</legend>
-            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-              {view.presets.map((p) => {
-                const on = p.id === d.preset;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => setD(pickPreset(view, p.id))}
-                    className={`flex flex-col gap-1 rounded-lg border p-3 text-left transition-colors disabled:opacity-50 ${on ? 'border-st-working bg-raise ring-1 ring-st-working' : 'border-line hover:bg-raise'}`}
-                  >
-                    <span className="text-sm font-semibold">{p.name}</span>
+        <fieldset disabled={off} className="flex flex-col gap-2">
+          <legend className="pb-2 text-sm font-semibold">Start from a preset</legend>
+          <div role="radiogroup" aria-label="Preset" className="flex flex-col gap-2">
+            {view.presets.map((p) => {
+              const on = p.id === d.preset;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  name={presetsName}
+                  onClick={() => setD(pickPreset(view, p.id))}
+                  className={`flex items-start gap-3 rounded-lg border px-3.5 py-3 text-left transition-colors disabled:opacity-50 ${on ? 'border-st-working bg-st-working/10' : 'border-line hover:border-dim/60 hover:bg-raise'}`}
+                >
+                  <span aria-hidden className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border ${on ? 'border-st-working bg-st-working text-on-accent' : 'border-dim/60'}`}>
+                    {on && <Check className="size-3" strokeWidth={3} />}
+                  </span>
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="flex items-center gap-2 text-sm font-semibold">
+                      {p.name}
+                      {p.id === view.preset && <span className="rounded-full bg-raise px-1.5 text-xs font-normal text-dim">in use</span>}
+                    </span>
                     <span className="text-xs text-dim">{p.summary}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </fieldset>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
 
-          <fieldset disabled={off} className="flex flex-col">
-            <legend className="mb-1 text-xs font-medium tracking-wide text-dim uppercase">
-              Settings on top of {presetName}
-            </legend>
-            <Row k="buildTasks" hint="Plan, build and open PRs from your requests." changed={changedKeys.includes('buildTasks')}>
-              <Switch id="wf-buildTasks" on={s.buildTasks} set={(v) => set('buildTasks', v)} disabled={off} />
-            </Row>
-            {!tasksOff && (
+        <fieldset disabled={off} className="flex flex-col gap-5">
+          <legend className="mb-3 text-sm font-semibold">
+            Change single settings
+            <span className="mt-0.5 block text-xs font-normal text-dim">On top of {presetName}. Picking another preset starts over from its settings.</span>
+          </legend>
+
+          <Group title="Building tasks" aside={<Switch id="wf-buildTasks" label="Build tasks" on={s.buildTasks} set={(v) => set('buildTasks', v)} disabled={off} />}>
+            {s.buildTasks ? (
               <>
-                <Row k="planApproval" hint="Plans touching files with named approvers always wait for them." changed={changedKeys.includes('planApproval')}>
-                  <select id="wf-planApproval" className={INPUT} value={s.planApproval} onChange={(e) => set('planApproval', e.target.value as Settings['planApproval'])}>
+                <Setting k="planApproval" hint="Plans touching files with named approvers always wait for them." changed={ch('planApproval')} from={presetName}>
+                  <select id="wf-planApproval" className={`${INPUT} w-full`} value={s.planApproval} onChange={(e) => set('planApproval', e.target.value as Settings['planApproval'])}>
                     <option value="always">Always wait for you</option>
                     <option value="skip-low-risk">Low-risk plans start on their own</option>
                   </select>
-                </Row>
-                <Row k="review" hint="Who checks the change before the PR." changed={changedKeys.includes('review')}>
-                  <select id="wf-review" className={INPUT} value={s.review} onChange={(e) => set('review', e.target.value as Settings['review'])}>
-                    <option value="single">One reviewer</option>
-                    <option value="debate">Reviewer and challenger</option>
-                    <option value="off">Off</option>
-                  </select>
-                </Row>
-                {s.review === 'debate' && (
-                  <Row k="challenger" hint="The agent that argues with the reviewer." changed={changedKeys.includes('challenger')}>
-                    <select id="wf-challenger" className={INPUT} value={s.challenger ?? ''} onChange={(e) => set('challenger', (e.target.value || null) as Settings['challenger'])}>
-                      <option value="">The other one from the reviewer</option>
-                      <option value="claude-code">Claude Code</option>
-                      <option value="codex">Codex</option>
-                    </select>
-                  </Row>
-                )}
-                <Row k="fixRounds" hint="After these, a blocking review waits for you. Retry gives as many again." changed={changedKeys.includes('fixRounds')}>
-                  <input
-                    id="wf-fixRounds"
-                    type="number"
-                    min={0}
-                    max={5}
-                    className={`${INPUT} w-16`}
-                    value={s.fixRounds}
-                    onChange={(e) => set('fixRounds', Math.max(0, Math.min(5, Math.round(Number(e.target.value) || 0))))}
-                  />
-                </Row>
-                <Row k="blockAt" hint="P5 is critical, P1 a nitpick. Findings at or above this block the PR." changed={changedKeys.includes('blockAt')}>
-                  <select id="wf-blockAt" className={INPUT} value={s.blockAt} onChange={(e) => set('blockAt', Number(e.target.value) as Settings['blockAt'])}>
+                </Setting>
+                <Setting k="screenshots" hint="Before and after, when the change touches the UI and the policy sets them up." changed={ch('screenshots')} from={presetName} inline>
+                  <Switch id="wf-screenshots" on={s.screenshots} set={(v) => set('screenshots', v)} disabled={off} />
+                </Setting>
+                <Setting k="fixPrComments" hint="Check review comments on the factory’s PRs and fix the real ones." changed={ch('fixPrComments')} from={presetName} inline>
+                  <Switch id="wf-fixPrComments" on={s.fixPrComments} set={(v) => set('fixPrComments', v)} disabled={off} />
+                </Setting>
+              </>
+            ) : (
+              <p className="py-3 text-sm text-dim">Off: the factory plans and builds nothing from your requests{ch('buildTasks') ? '' : ` in ${presetName}`}.</p>
+            )}
+          </Group>
+
+          <Group title="Agent review">
+            <Setting k="review" hint="Who checks the change before the PR." changed={ch('review')} from={presetName}>
+              <select id="wf-review" className={`${INPUT} w-full`} value={s.review} onChange={(e) => set('review', e.target.value as Settings['review'])}>
+                <option value="single">One reviewer</option>
+                <option value="debate">Reviewer and challenger</option>
+                <option value="off">Off</option>
+              </select>
+            </Setting>
+            {s.review === 'debate' && (
+              <Setting k="challenger" hint="The agent that argues with the reviewer." changed={ch('challenger')} from={presetName}>
+                <select id="wf-challenger" className={`${INPUT} w-full`} value={s.challenger ?? ''} onChange={(e) => set('challenger', (e.target.value || null) as Settings['challenger'])}>
+                  <option value="">The other one from the reviewer</option>
+                  <option value="claude-code">Claude Code</option>
+                  <option value="codex">Codex</option>
+                </select>
+              </Setting>
+            )}
+            {s.review !== 'off' && (
+              <>
+                <Setting k="blockAt" hint="P5 is critical, P1 a nitpick. Findings at or above this block the PR." changed={ch('blockAt')} from={presetName}>
+                  <select id="wf-blockAt" className={`${INPUT} w-full`} value={s.blockAt} onChange={(e) => set('blockAt', Number(e.target.value) as Settings['blockAt'])}>
                     <option value={5}>P5 only</option>
                     <option value={4}>P4 and up</option>
                     <option value={3}>P3 and up</option>
                   </select>
-                </Row>
-                <Row k="maxReviewLines" hint="Bigger changes skip the agent review and open as a draft PR for you. Empty means no limit." changed={changedKeys.includes('maxReviewLines')}>
-                  <input
-                    id="wf-maxReviewLines"
-                    type="number"
-                    min={1}
-                    placeholder="no limit"
-                    className={`${INPUT} w-24`}
-                    value={s.maxReviewLines ?? ''}
-                    onChange={(e) => {
-                      const n = Math.round(Number(e.target.value));
-                      set('maxReviewLines', e.target.value === '' || !(n >= 1) ? null : Math.min(n, 100000));
-                    }}
-                  />
-                </Row>
-                <Row k="screenshots" hint="Before and after, when the change touches the UI and the policy sets them up." changed={changedKeys.includes('screenshots')}>
-                  <Switch id="wf-screenshots" on={s.screenshots} set={(v) => set('screenshots', v)} disabled={off} />
-                </Row>
-                <Row k="fixPrComments" hint="Check review comments on the factory’s PRs and fix the real ones." changed={changedKeys.includes('fixPrComments')}>
-                  <Switch id="wf-fixPrComments" on={s.fixPrComments} set={(v) => set('fixPrComments', v)} disabled={off} />
-                </Row>
+                </Setting>
               </>
             )}
-            <Row k="reviewOwnPrs" hint="Review the pull requests you open yourself too." changed={changedKeys.includes('reviewOwnPrs')}>
+            {s.buildTasks && (
+              <>
+                <Setting k="fixRounds" hint="After these, a blocking review waits for you. Retry gives as many again." changed={ch('fixRounds')} from={presetName}>
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="wf-fixRounds"
+                        type="number"
+                        min={0}
+                        max={5}
+                        className={`${INPUT} w-20`}
+                        value={s.fixRounds}
+                        onChange={(e) => set('fixRounds', Math.max(0, Math.min(5, Math.round(Number(e.target.value) || 0))))}
+                      />
+                      <span className="text-sm text-dim">{s.fixRounds === 1 ? 'round' : 'rounds'}, at most 5</span>
+                    </div>
+                  </Setting>
+                {s.review !== 'off' && (
+                  <Setting k="maxReviewLines" hint="Bigger changes skip the agent review and open as a draft PR for you." changed={ch('maxReviewLines')} from={presetName}>
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="wf-maxReviewLines"
+                        type="number"
+                        min={1}
+                        placeholder="No limit"
+                        className={`${INPUT} w-28`}
+                        value={s.maxReviewLines ?? ''}
+                        onChange={(e) => {
+                          const n = Math.round(Number(e.target.value));
+                          set('maxReviewLines', e.target.value === '' || !(n >= 1) ? null : Math.min(n, 100000));
+                        }}
+                      />
+                      <span className="text-sm text-dim">{s.maxReviewLines == null ? 'empty means no limit' : 'changed lines'}</span>
+                    </div>
+                  </Setting>
+                )}
+              </>
+            )}
+          </Group>
+
+          <Group title="Pull requests you open">
+            <Setting k="reviewOwnPrs" hint="The factory reviews the pull requests you open yourself too." changed={ch('reviewOwnPrs')} from={presetName} inline>
               <Switch id="wf-reviewOwnPrs" on={s.reviewOwnPrs} set={(v) => set('reviewOwnPrs', v)} disabled={off} />
-            </Row>
-          </fieldset>
+            </Setting>
+          </Group>
+        </fieldset>
 
-          <div className="rounded-md border border-line bg-raise px-3 py-2 text-sm">
-            <p className="font-medium">A task here: {summaryLine(s)}</p>
-            <p className="mt-0.5 text-xs text-dim">
-              Always on, in every workflow: the gate judges every PR, only what passes merges, high-risk and owned paths need a person, and merges are watched.
-            </p>
-          </div>
-
-          {bad.length > 0 && (
-            <ul role="alert" className="text-sm text-st-stuck">
-              {bad.map((b) => (
-                <li key={b}>{b}</li>
+        <section aria-labelledby="wf-sum-h" className="flex flex-col gap-2 rounded-lg border border-line bg-raise/50 px-3.5 py-3">
+          <h3 id="wf-sum-h" className="text-sm font-semibold">
+            {steps.length ? 'A task here goes through' : s.reviewOwnPrs ? 'No tasks are built' : 'Nothing runs'}
+          </h3>
+          {steps.length > 0 ? (
+            <ol className="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-xs">
+              {steps.map((x, i) => (
+                <li key={x} className="flex items-center gap-1">
+                  {i > 0 && <ChevronRight aria-hidden className="size-3 text-dim" />}
+                  <span className="rounded-md border border-line bg-panel px-1.5 py-0.5">{x}</span>
+                </li>
               ))}
-            </ul>
+            </ol>
+          ) : (
+            s.reviewOwnPrs && <p className="text-xs text-dim">Pull requests you open get reviewed, then the gate judges them.</p>
           )}
-          {note && (
-            <p role="status" className={`text-sm ${note.ok ? 'text-st-done' : 'text-st-stuck'}`}>
-              {note.text}
-            </p>
-          )}
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className={PRIMARY} onClick={save} disabled={off || !dirty(view, d) || bad.length > 0}>
-              {busy ? 'Saving…' : 'Save workflow'}
-            </button>
-            <button type="button" className={BTN} onClick={() => setD(pickPreset(view, d.preset))} disabled={off || changedKeys.length === 0}>
-              Reset to {presetName}
-            </button>
-            <button type="button" className={BTN} onClick={() => (setD(draftOf(view)), setNote(null), setOpen(false))} disabled={busy}>
-              Cancel
-            </button>
-          </div>
+          <p className="text-xs text-dim">Always on, in every workflow: the gate judges every PR, only what passes merges, high-risk and owned paths need a person, and merges are watched.</p>
+        </section>
+      </div>
+
+      <footer className="sticky bottom-0 flex flex-col gap-2 border-t border-line bg-panel/95 px-5 py-3 backdrop-blur xl:px-6">
+        {bad.length > 0 && (
+          <ul role="alert" className="flex flex-col gap-0.5 text-sm text-st-stuck">
+            {bad.map((b) => (
+              <li key={b}>{b}</li>
+            ))}
+          </ul>
+        )}
+        {error && (
+          <p role="alert" className="text-sm text-st-stuck">
+            {error}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={PRIMARY} onClick={save} disabled={off || !changed || bad.length > 0}>
+            {busy ? 'Saving…' : 'Save workflow'}
+          </button>
+          <button type="button" className={BTN} onClick={() => setD(pickPreset(view, d.preset))} disabled={off || changedKeys.length === 0}>
+            Reset to {presetName}
+          </button>
+          <span className="ml-auto text-xs text-dim" role="status">
+            {changed ? 'Unsaved changes' : 'No changes'}
+          </span>
         </div>
-      )}
+      </footer>
     </section>
   );
 }
