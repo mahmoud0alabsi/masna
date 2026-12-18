@@ -21,6 +21,8 @@ const SHORT: Record<string, string> = {
   review: 'agent reviewer',
   challenge: 'argues with the review',
   'pr-fixes': 'your review comments',
+  'local-ci': 'your CI, before review',
+  'ci-fixes': 'when GitHub CI fails',
   'own-pr-review': 'comments on your PR',
   pr: 'pushes the branch',
   gate: 'judges the risk',

@@ -126,4 +126,18 @@ describe('task history', () => {
     assert.deepEqual(stageAt(55), ['pr-fixes']);
     assert.deepEqual([h[0].stage, h[0].kind], ['pr-fixes', 'now']);
   });
+
+  it('puts local CI on its own step, and CI fixes on GitHub on theirs', () => {
+    const ci = buildHistory(task({ state: 'reviewing' }), [], [run({ role: 'ci', runner: 'act', startedAt: at(10), endedAt: at(11), ok: false })], null)[1];
+    assert.deepEqual([ci.stage, ci.actor, ci.text], ['local-ci', 'Factory', 'Local CI failed after 1m']);
+    const running = buildHistory(task({ state: 'reviewing' }), [], [run({ role: 'ci', runner: 'act', endedAt: null })], null)[0];
+    assert.deepEqual([running.stage, running.kind, running.text], ['local-ci', 'now', 'Running your CI locally']);
+    assert.equal(one(ev(10, 'task.local_ci', { jobs: [] })), undefined, 'a run that happened is shown by the run itself');
+    assert.equal(one(ev(10, 'task.local_ci', { note: 'Docker is not running' })).text, 'Local CI did not run: Docker is not running');
+    const failed = one(ev(20, 'task.ci_failed', { pr: 12, checks: ['check'], round: 1, of: 3 }), task({ prNumber: 12 }));
+    assert.deepEqual([failed.stage, failed.text], ['ci-fixes', 'CI failed on GitHub (check): fix round 1 of 3']);
+    assert.equal(one(ev(25, 'task.ci_fixed', { pr: 12, round: 1, head: 'abcdef1234' })).text, 'CI fix round 1 pushed, commit abcdef1');
+    const fixing = buildHistory(task({ state: 'fixing', prNumber: 12, findings: [{ severity: 'blocking', priority: 5, message: 'x', ci: 'check' }] }), [], [], null)[0];
+    assert.deepEqual([fixing.stage, fixing.text], ['ci-fixes', 'Fixing the failing CI']);
+  });
 });

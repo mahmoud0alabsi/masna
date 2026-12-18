@@ -22,8 +22,8 @@ export type StageInput = Pick<Task, 'state' | 'resumeState' | 'fixRounds' | 'fix
 type Settings = TaskWorkflowView['settings'];
 
 export const STAGE_TITLES: Record<StageId, string> = {
-  request: 'Request', plan: 'Plan', approve: 'Approve', build: 'Build', review: 'Review', challenge: 'Challenge', pr: 'PR',
-  'pr-fixes': 'Fix PR comments', merge: 'Merge', watch: 'Watch',
+  request: 'Request', plan: 'Plan', approve: 'Approve', build: 'Build', 'local-ci': 'Local CI', review: 'Review', challenge: 'Challenge', pr: 'PR',
+  'pr-fixes': 'Fix PR comments', 'ci-fixes': 'Fix failing CI', merge: 'Merge', watch: 'Watch',
 };
 
 /**
@@ -31,14 +31,16 @@ export const STAGE_TITLES: Record<StageId, string> = {
  * graph, so the two always agree. Review off drops Review; debate adds Challenge after it; fixing PR
  * comments adds Fix PR comments after the PR.
  */
-export function stageOrder(s?: Pick<Settings, 'review' | 'fixPrComments' | 'buildTasks'>): StageId[] {
+export function stageOrder(s?: Pick<Settings, 'review' | 'fixPrComments' | 'buildTasks'> & Partial<Pick<Settings, 'localCi' | 'ciFixRounds'>>): StageId[] {
   const review = s?.review ?? 'single';
   return [
     'request', 'plan', 'approve', 'build',
+    ...(s?.localCi ? (['local-ci'] as const) : []),
     ...(review !== 'off' ? (['review'] as const) : []),
     ...(review === 'debate' ? (['challenge'] as const) : []),
     'pr',
     ...(s?.fixPrComments && (s.buildTasks ?? true) && review !== 'off' ? (['pr-fixes'] as const) : []),
+    ...((s?.ciFixRounds ?? 0) > 0 ? (['ci-fixes'] as const) : []),
     'merge', 'watch',
   ];
 }
@@ -76,6 +78,11 @@ function factOf(id: StageId, t: StageInput, state: StageState): string {
     case 'pr-fixes':
       if (t.state === 'fixing' && state === 'now') return `fix ${t.fixRounds + 1}/${t.fixGrant}`;
       return state === 'todo' ? 'your review comments' : state === 'skipped' ? 'no comments' : '';
+    case 'local-ci':
+      return state === 'now' ? 'running your CI' : state === 'todo' ? 'your CI, with act' : '';
+    case 'ci-fixes':
+      if (state === 'now') return 'fixing CI';
+      return state === 'todo' && wf ? `up to ${plural(wf.ciFixRounds, 'round')}` : state === 'skipped' ? 'CI passed' : '';
     case 'pr':
       return t.prNumber ? `#${t.prNumber}` : '';
     case 'merge':
@@ -85,10 +92,13 @@ function factOf(id: StageId, t: StageInput, state: StageState): string {
   }
 }
 
+/** Steps after the PR that only run when something happens: review comments, failing CI. */
+const ON_DEMAND: StageId[] = ['pr-fixes', 'ci-fixes'];
+
 /** A stage this workflow does not have (review off) moves to the next one it does. */
 function fit(at: StageId, order: StageId[]): StageId {
   if (order.includes(at)) return at;
-  const all = stageOrder({ review: 'debate', fixPrComments: true, buildTasks: true });
+  const all = stageOrder({ review: 'debate', fixPrComments: true, buildTasks: true, localCi: true, ciFixRounds: 1 });
   return order.find((id) => all.indexOf(id) > all.indexOf(at)) ?? order[order.length - 1];
 }
 
@@ -117,9 +127,11 @@ export function stagesFor(t: StageInput): Stage[] {
   const live = AT[t.state];
   if (live) {
     const states = upTo(liveStage(t, live, order), t.state === 'plan_review' ? 'needs' : 'now');
-    // Fix PR comments only runs when comments come in: a PR that got none passed it by.
-    const fix = order.indexOf('pr-fixes');
-    if (fix >= 0 && states[fix] === 'done' && !reached.has('pr-fixes')) states[fix] = 'skipped';
+    // Fix PR comments and Fix failing CI only run when comments come in or CI fails: a PR that got neither passed them by.
+    for (const id of ON_DEMAND) {
+      const at = order.indexOf(id);
+      if (at >= 0 && states[at] === 'done' && !reached.has(id)) states[at] = 'skipped';
+    }
     return make(states);
   }
 
@@ -129,7 +141,7 @@ export function stagesFor(t: StageInput): Stage[] {
   }
 
   if (t.state === 'done' && t.prNumber && t.mergedBy) {
-    const states = order.map((id): StageState => (id === 'pr-fixes' && t.history && !reached.has('pr-fixes') ? 'skipped' : 'done'));
+    const states = order.map((id): StageState => (ON_DEMAND.includes(id) && t.history && !reached.has(id) ? 'skipped' : 'done'));
     states[order.length - 1] = t.watch ? WATCH[t.watch.status][0] : 'skipped';
     return make(states);
   }
@@ -141,7 +153,7 @@ export function stagesFor(t: StageInput): Stage[] {
     order.map((id, i): StageState => {
       if (id === 'request') return 'done';
       if (t.state === 'done' && id === 'pr') return t.prNumber ? 'done' : 'skipped';
-      if (t.state === 'done' && i > prAt) return id === 'pr-fixes' && reached.has(id) ? 'done' : 'skipped';
+      if (t.state === 'done' && i > prAt) return ON_DEMAND.includes(id) && reached.has(id) ? 'done' : 'skipped';
       if (noHistory) return t.state === 'done' ? 'done' : 'skipped';
       return reached.has(id) ? 'done' : 'skipped';
     }),

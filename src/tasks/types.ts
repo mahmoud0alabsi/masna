@@ -14,7 +14,7 @@ export const IN_FLIGHT_STATES: TaskState[] = ['new', 'planning', 'plan_review', 
 export const BUILD_SLOT_STATES: TaskState[] = ['building', 'reviewing', 'fixing'];
 
 /** challenge: a second reviewer, from the other vendor by default, that argues with the first (the Careful workflow). */
-export type AgentRole = 'plan' | 'build' | 'review' | 'challenge' | 'fix' | 'test' | 'install';
+export type AgentRole = 'plan' | 'build' | 'review' | 'challenge' | 'fix' | 'test' | 'install' | 'ci';
 
 export interface Task {
   id: number;

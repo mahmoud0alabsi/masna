@@ -509,7 +509,7 @@ describe('api views', () => {
     await decide(8, 'pending');
 
     const v = (await pipelineView(d, 'web'))!;
-    assert.deepEqual(v.stages.map((s) => s.id), ['request', 'plan', 'approve', 'build', 'review', 'challenge', 'pr', 'pr-fixes', 'own-pr-review', 'gate', 'merge', 'watch']);
+    assert.deepEqual(v.stages.map((s) => s.id), ['request', 'plan', 'approve', 'build', 'local-ci', 'review', 'challenge', 'pr', 'pr-fixes', 'ci-fixes', 'own-pr-review', 'gate', 'merge', 'watch']);
     assert.equal(v.pipelineOn, true);
     assert.deepEqual(['challenge', 'pr-fixes', 'own-pr-review'].map((id) => v.stages.find((s) => s.id === id)!.on), [false, false, false], 'Standard has none of the optional steps');
     const st = (id: string) => v.stages.find((s) => s.id === id)!;
