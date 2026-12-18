@@ -6,7 +6,7 @@
 import { RightPanel } from '../RightPanel';
 import { useEffect, useState } from 'react';
 import type { PipelineStageId, PipelineView } from '@api/types.ts';
-import { applyWorkflow, defaultStep } from '../../lib/workflowGraph';
+import { applyWorkflow, defaultStep, visibleSteps } from '../../lib/workflowGraph';
 import type { Settings } from '../../lib/workflowEdit';
 import { State } from '../State';
 import { useApi } from '../useApi';
@@ -38,7 +38,7 @@ export function Workflow() {
   if (!data || !project) return <State kind="loading" text="Loading the workflow…" layout="graph" className="xl:p-6" />;
 
   const settings = draft ?? data.workflow?.settings;
-  const shown = settings ? applyWorkflow(data, settings) : data;
+  const shown = settings ? applyWorkflow(data, settings) : visibleSteps(data);
   const selected = shown.stages.find((s) => s.id === picked) ?? shown.stages.find((s) => s.id === defaultStep(shown.stages))!;
   const pick = (id: PipelineStageId) => {
     setPicked(id);
