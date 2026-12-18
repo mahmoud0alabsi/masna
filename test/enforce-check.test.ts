@@ -161,7 +161,8 @@ describe('computeCheck', () => {
   it('a tier that is off waits for a person, and an approval passes it', () => {
     const r = computeCheck({ ...base, tierOn: false });
     assert.equal(r.state, 'pending');
-    assert.match(r.title, /needs a person's approval/);
+    assert.match(r.title, /waiting for your approval in the software factory/);
+    assert.match(r.summary, /not a stuck workflow/);
     const ok = computeCheck({ ...base, tierOn: false, approval: yes });
     assert.equal(ok.state, 'success');
     assert.equal(ok.auto, false);

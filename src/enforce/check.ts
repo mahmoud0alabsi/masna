@@ -192,5 +192,7 @@ export function computeCheck(i: CheckInput): CheckResult {
           ? 'These paths have owners (policy approval rules or CODEOWNERS): they approve even in an auto tier.'
           : '';
   if (i.approval.missing.length) return out('pending', `needs approval from ${people(i.approval.missing)}`, why);
-  return out('pending', "needs a person's approval", why);
+  // GitHub shows a pending check with a spinner; say plainly that it waits for a person, not a stuck workflow.
+  const waits = 'This check stays in progress until a person approves the PR in the software factory (Approve and merge on its PR page). It is not a stuck workflow.';
+  return out('pending', 'waiting for your approval in the software factory', [why, waits].filter(Boolean).join('\n\n'));
 }

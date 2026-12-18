@@ -211,7 +211,10 @@ export class Enforcer {
       if (!latest || latest.state === result.state) return;
       this.o.log(`[${p.id} #${pr}] ${GATE_CHECK} was overwritten (${latest.state}); posting ours again`);
     }
-    const id = await client.postCheck(sha, result, this.o.dashboardUrl ? `${this.o.dashboardUrl}/p/${p.id}/prs/${pr}` : undefined);
+    const page = this.o.dashboardUrl ? `${this.o.dashboardUrl}/p/${p.id}/prs/${pr}` : undefined;
+    // A PR waiting for a person gets a link straight to where it is approved.
+    const shown = page && result.state === 'pending' && result.title.startsWith('waiting for your approval') ? { ...result, summary: `Approve and merge it here: ${page}\n\n${result.summary}` } : result;
+    const id = await client.postCheck(sha, shown, page);
     await this.o.ledger.saveReport({ project: p.id, prNumber: pr, channel: 'enforce', headSha: sha, externalId: id, verdict: key });
   }
 

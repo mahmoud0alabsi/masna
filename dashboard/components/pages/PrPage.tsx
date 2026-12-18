@@ -176,6 +176,11 @@ export function PrPage() {
                   On GitHub: <span className="text-ink">{outcomeText(data.outcome, true)}</span>
                 </span>
                 <span>{posted}</span>
+                {mode === 'enforce' && open && d.verdict === 'needs_human' && !data.approvedBy && (
+                  <span className="mt-1 text-ink">
+                    On GitHub the <code className="code">software-factory/gate</code> check spins until you approve here. It is waiting for you, not stuck.
+                  </span>
+                )}
               </>
             }
           />
