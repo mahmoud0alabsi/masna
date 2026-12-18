@@ -17,8 +17,6 @@ const KEYS: SettingKey[] = ['buildTasks', 'planApproval', 'review', 'challenger'
 
 /** Settings stored now that the pipeline does not run yet. Shown, but marked. */
 export const LATER: Partial<Record<SettingKey, string>> = {
-  review: 'The challenger review comes in a later release; until then one reviewer runs.',
-  challenger: 'Used once the challenger review runs.',
   fixPrComments: 'Comes in a later release.',
   reviewOwnPrs: 'Comes in a later release.',
 };

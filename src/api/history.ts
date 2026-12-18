@@ -11,8 +11,8 @@ const STAGE_OF_STATE: Record<TaskState, StageId> = {
   new: 'plan', planning: 'plan', plan_review: 'plan', approved: 'build', building: 'build', reviewing: 'review', fixing: 'review',
   pr_open: 'pr', done: 'merge', cancelled: 'request', stuck: 'plan',
 };
-const STAGE_OF_ROLE: Record<AgentRole, StageId> = { plan: 'plan', build: 'build', review: 'review', fix: 'review', test: 'build', install: 'build' };
-const ROLE_WORD: Record<AgentRole, string> = { plan: 'Plan', build: 'Build', review: 'Review', fix: 'Fix', test: 'Test', install: 'Install' };
+const STAGE_OF_ROLE: Record<AgentRole, StageId> = { plan: 'plan', build: 'build', review: 'review', challenge: 'review', fix: 'review', test: 'build', install: 'build' };
+const ROLE_WORD: Record<AgentRole, string> = { plan: 'Plan', build: 'Build', review: 'Review', challenge: 'Challenger', fix: 'Fix', test: 'Test', install: 'Install' };
 const RUNNERS: Record<string, string> = { claude: 'Claude Code', 'claude-code': 'Claude Code', codex: 'Codex' };
 
 const stageOf = (s: unknown, fallback: StageId): StageId => (typeof s === 'string' && s in STAGE_OF_STATE ? STAGE_OF_STATE[s as TaskState] : fallback);
@@ -98,7 +98,7 @@ function runWords(role: AgentRole, t: string): [string, string, string] {
 
 function fromRun(r: AgentRun): HistoryStep {
   const own = r.role === 'test' || r.role === 'install';
-  const actor = r.role === 'review' ? 'Reviewer' : own ? 'Factory' : (RUNNERS[r.runner] ?? r.runner);
+  const actor = r.role === 'review' ? 'Reviewer' : r.role === 'challenge' ? 'Challenger' : own ? 'Factory' : (RUNNERS[r.runner] ?? r.runner);
   const stage = STAGE_OF_ROLE[r.role] ?? 'build';
   const log = r.transcriptPath ? { logPath: r.transcriptPath } : {};
   const [running, finished, failed] = runWords(r.role, r.endedAt ? took(r.startedAt, r.endedAt) : '');

@@ -23,12 +23,13 @@ const BLOCKING = fence({ summary: 'One problem.', findings: [{ severity: 'blocki
 
 class FakeRunner implements AgentRunner {
   readonly name = 'fake';
-  calls: { role: AgentRole; prompt: string; readOnly: boolean }[] = [];
+  calls: { role: AgentRole; prompt: string; readOnly: boolean; kind?: string }[] = [];
+  kind?: string;
   scripts: Partial<Record<AgentRole, (string | AgentResult)[]>> = {};
   /** Runs while an agent is "working", e.g. to cancel the task mid-run. */
   during?: (role: AgentRole) => Promise<void>;
   async run(o: { role: AgentRole; prompt: string; readOnly: boolean }): Promise<AgentResult> {
-    this.calls.push(o);
+    this.calls.push({ ...o, kind: this.kind });
     await this.during?.(o.role);
     await new Promise((r) => setTimeout(r, 5));
     const next = this.scripts[o.role]?.shift() ?? (o.role === 'plan' ? PLAN : o.role === 'review' ? CLEAN : 'done');
@@ -45,6 +46,8 @@ async function setup(
     lowRisk?: boolean;
     /** Extra added lines in the diff. */
     extraLines?: number;
+    /** OPENAI_API_KEY is set, so Codex can challenge. */
+    openai?: boolean;
   } = {},
 ) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-pipe-'));
@@ -81,8 +84,8 @@ async function setup(
   const pipe = new Pipeline({
     store,
     cfg,
-    env: { WEB_PUSH: 'push-token', GITHUB_TOKEN: 'read-token' },
-    runnerFor: () => runner,
+    env: { WEB_PUSH: 'push-token', GITHUB_TOKEN: 'read-token', ...(opts.openai ? { OPENAI_API_KEY: 'sk-test' } : {}) },
+    runnerFor: (_p, _role, kind) => ((runner.kind = kind), runner),
     sandbox: {
       available: async () => opts.dockerUp ?? true,
       run: async (o) => {
@@ -716,5 +719,68 @@ describe('task pipeline under a workflow', () => {
     assert.deepEqual(seen, { claude: false, mcp: false });
     assert.equal(fs.readFileSync(path.join(repo, '.claude', 'settings.json'), 'utf8'), '{"hooks":{}}');
     assert.ok(fs.existsSync(path.join(repo, '.mcp.json')));
+  });
+
+  const TWO = fence({ summary: 'Two problems.', findings: [
+    { severity: 'P4', file: 'src/export.ts', evidence: 'csv = 1', message: 'escape commas' },
+    { severity: 'P4', file: 'src/export.ts', evidence: 'csv = 1', message: 'wrong header' },
+  ] });
+
+  it('Careful: the challenger argues, the reviewer makes the final call, and only what survives blocks', async () => {
+    const s = await setup({ openai: true });
+    s.runner.scripts.review = [TWO, fence({ decisions: [{ finding: 1, decision: 'withdraw', reason: 'the header is right' }] })];
+    s.runner.scripts.challenge = [fence({ verdicts: [
+      { finding: 1, verdict: 'downgrade', severity: 'P2', reason: 'only in notes' },
+      { finding: 2, verdict: 'refute', reason: 'header matches the spec', evidence: 'const HEADER = "date,amount"' },
+    ], added: [] })];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('careful', { fixPrComments: false }) });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'd@x' });
+    await s.runUntilIdle(t.id);
+    const cur = (await s.store.get(t.id))!;
+    assert.equal(cur.state, 'pr_open', 'nothing left blocks');
+    assert.deepEqual(s.runner.calls.map((c) => c.role), ['plan', 'build', 'review', 'challenge', 'review']);
+    const ch = s.runner.calls.find((c) => c.role === 'challenge')!;
+    assert.deepEqual([ch.kind, ch.readOnly], ['codex', true]);
+    assert.match(ch.prompt, /1\. \[P4\] src\/export\.ts: escape commas/);
+    assert.match(s.runner.calls.at(-1)!.prompt, /header matches the spec/);
+    assert.deepEqual(cur.findings.map((f) => [f.message, f.priority, f.debate]), [['escape commas', 2, 'downgraded']]);
+    assert.match(s.prs[0].body, /Challenged by Codex: 1 downgraded, 1 withdrawn\./);
+    assert.match(s.prs[0].body, /\| P2, downgraded \|/);
+    const ev = (await s.ledger.events({ project: 'web', limit: 50 })).find((e) => e.type === 'task.debated')!;
+    assert.deepEqual([(ev.payload as any).challenger, (ev.payload as any).withdrawn], ['codex', 1]);
+  });
+
+  it('without an OpenAI key, a second Claude Code session challenges, and says so', async () => {
+    const s = await setup();
+    s.runner.scripts.challenge = [fence({ verdicts: [], added: [] })];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('careful') });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'd@x' });
+    await s.runUntilIdle(t.id);
+    assert.equal(s.runner.calls.find((c) => c.role === 'challenge')!.kind, 'claude-code');
+    assert.match(s.prs[0].body, /Codex could not run \(OPENAI_API_KEY is not set\)/);
+  });
+
+  it('a challenger that fails leaves the reviewer\'s findings as they were', async () => {
+    const s = await setup({ openai: true });
+    s.runner.scripts.review = [BLOCKING, CLEAN];
+    s.runner.scripts.challenge = ['I could not decide.', fence({ verdicts: [], added: [] })];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('careful') });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'd@x' });
+    await s.runUntilIdle(t.id);
+    assert.equal(s.runner.calls.filter((c) => c.role === 'fix').length, 1, 'the blocking finding still went to a fix');
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+  });
+
+  it('with review off, no reviewer runs and tests still decide', async () => {
+    const s = await setup({ testsPass: [true] });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('standard', { review: 'off', fixRounds: 0 }) });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'd@x' });
+    await s.runUntilIdle(t.id);
+    assert.ok(!s.runner.calls.some((c) => c.role === 'review'));
+    assert.match(s.prs[0].body, /review is off in this workflow/);
   });
 });

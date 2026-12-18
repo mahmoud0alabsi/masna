@@ -193,7 +193,7 @@ function ReviewerNotes({ d }: { d: TaskDetail }) {
             <li key={i}>
               <StatusLight
                 tone={f.severity === 'blocking' ? 'stuck' : 'needs'}
-                label={`${f.priority ? `P${f.priority} · ` : ''}${f.severity === 'blocking' ? 'Blocking' : 'Minor'}${f.confidence && f.confidence !== 'high' ? ` · ${f.confidence} confidence` : ''}`}
+                label={`${f.priority ? `P${f.priority} · ` : ''}${f.severity === 'blocking' ? 'Blocking' : 'Minor'}${f.confidence && f.confidence !== 'high' ? ` · ${f.confidence} confidence` : ''}${f.debate && f.debate !== 'agreed' ? ` · ${f.debate}` : ''}`}
                 className="text-xs text-dim"
               />
               {f.file && (
@@ -203,6 +203,7 @@ function ReviewerNotes({ d }: { d: TaskDetail }) {
                 </code>
               )}
               <p>{f.message.split('\n')[0]}</p>
+              {f.challenge && <p className="mt-0.5 text-xs text-dim">Challenger: {f.challenge}</p>}
               {f.evidence && <pre className="code mt-1 max-h-24 overflow-auto rounded-md bg-raise px-2 py-1 text-xs whitespace-pre-wrap text-dim">{f.evidence}</pre>}
             </li>
           ))}
