@@ -139,6 +139,24 @@ export class Workspace {
     return { head, base: mb.code === 0 && mb.stdout.trim() ? mb.stdout.trim() : main };
   }
 
+  /**
+   * Merges the remote's `branch` (the default branch) into the checked-out branch, without committing.
+   * Returns the merged-in commit and the files left in conflict (empty when the merge is clean).
+   * A shallow clone is deepened until the two share history.
+   */
+  async mergeDefault(o: Remote & { dir: string; branch: string; token?: string }): Promise<{ base: string; conflicts: string[]; upToDate: boolean }> {
+    await this.git(o.dir, ['fetch', '-q', '--depth', '50', urlOf(o), `+refs/heads/${o.branch}:refs/factory/base`], authEnv(o.token), 300_000);
+    const base = (await this.git(o.dir, ['rev-parse', 'refs/factory/base'])).trim();
+    if ((await this.run(o.dir, ['merge-base', 'HEAD', base])).code !== 0) {
+      await this.git(o.dir, ['fetch', '-q', '--unshallow', urlOf(o), `+refs/heads/${o.branch}:refs/factory/base`], authEnv(o.token), 600_000);
+    }
+    if ((await this.run(o.dir, ['merge-base', '--is-ancestor', base, 'HEAD'])).code === 0) return { base, conflicts: [], upToDate: true };
+    const r = await this.run(o.dir, ['-c', 'user.name=software-factory', '-c', 'user.email=factory@localhost', 'merge', '--no-ff', '--no-commit', base]);
+    const conflicts = (await this.git(o.dir, ['diff', '--name-only', '--diff-filter=U'])).split('\n').filter(Boolean);
+    if (r.code !== 0 && !conflicts.length) throw new Error(`git merge failed: ${(r.stderr || r.stdout).trim().slice(0, 300)}`);
+    return { base, conflicts, upToDate: false };
+  }
+
   async isAncestor(dir: string, sha: string): Promise<boolean> {
     const r = await this.run(dir, ['merge-base', '--is-ancestor', sha, 'HEAD']);
     if (r.code === 0) return true;

@@ -50,6 +50,42 @@ describe('git workspace (real git)', () => {
     assert.equal(await ws.treeOf(dir), tested);
   });
 
+  it('merges main into a task branch: clean, or with the conflicting files listed, committed as a merge', async () => {
+    const { bare, tmp } = origin();
+    const seed = path.join(tmp, 'seed');
+    git(seed, 'checkout', '-q', '-b', 'factory/x');
+    fs.writeFileSync(path.join(seed, 'a.txt'), 'mine\n');
+    git(seed, 'commit', '-q', '-am', 'task');
+    git(seed, 'push', '-q', bare, 'factory/x');
+    git(seed, 'checkout', '-q', 'main');
+    fs.writeFileSync(path.join(seed, 'a.txt'), 'theirs\n');
+    fs.writeFileSync(path.join(seed, 'b.txt'), 'new on main\n');
+    git(seed, 'add', '.');
+    git(seed, 'commit', '-q', '-m', 'main moved');
+    git(seed, 'push', '-q', bare, 'main');
+    const mainSha = git(seed, 'rev-parse', 'HEAD');
+
+    const dir = path.join(tmp, 'repo');
+    const ws = new Workspace(realExec);
+    await ws.clone({ ...base, url: bare, branch: 'main', dir });
+    const remote = (await ws.fetchBranch({ ...base, url: bare, dir, branch: 'factory/x' }))!;
+    await ws.resetTo(dir, remote);
+    const m = await ws.mergeDefault({ ...base, url: bare, dir, branch: 'main' });
+    assert.equal(m.base, mainSha);
+    assert.deepEqual(m.conflicts, ['a.txt']);
+    assert.match(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), /^<<<<<<< /m);
+    assert.equal(fs.readFileSync(path.join(dir, 'b.txt'), 'utf8'), 'new on main\n', 'the clean part of the merge is there');
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'mine and theirs\n');
+    await ws.commitAll(dir, 'merge');
+    assert.equal(git(tmp, '--git-dir', `${dir}.git`, 'rev-list', '--parents', '-n', '1', 'HEAD').split(' ').length, 3, 'a merge commit');
+    assert.ok(await ws.isAncestor(dir, mainSha));
+    assert.ok(await ws.isAncestor(dir, remote));
+
+    // Already up to date: a clean merge with nothing in conflict.
+    const again = await ws.mergeDefault({ ...base, url: bare, dir, branch: 'main' });
+    assert.deepEqual(again, { base: mainSha, conflicts: [], upToDate: true });
+  });
+
   it('publishes proof images to factory/proof: orphan first, then on top, squashed on request', async () => {
     const { bare, tmp } = origin();
     const ws = new Workspace(realExec);

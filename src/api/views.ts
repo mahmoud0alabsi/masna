@@ -115,6 +115,8 @@ export function eventText(e: LedgerEvent): string {
     'task.built': () => `Built (${pl.files} files changed)`,
     'task.review_blocked': () => `Review found ${pl.blocking ?? 0} blocking problems`,
     'task.fixed': () => `Fix round ${pl.round} done`,
+    'task.conflict': () => `PR #${pl.pr} conflicts with the default branch: resolving (try ${pl.round} of ${pl.of})`,
+    'task.conflict_resolved': () => `Merged the default branch into PR #${pl.pr}${Array.isArray(pl.files) && pl.files.length ? ` and resolved ${pl.files.length} conflicting file${pl.files.length === 1 ? '' : 's'}` : ''}`,
     'task.pr_opened': () => `PR #${pl.pr} opened`,
     'task.step_failed': () => `Step failed: ${String(pl.error ?? '').slice(0, 120)}`,
     'task.stuck': () => `Stuck: ${String(pl.reason ?? '').slice(0, 120)}`,

@@ -143,6 +143,22 @@ How to work:
 Finish with a short summary of what was wrong and what you changed.`;
 }
 
+export function conflictPrompt(t: Task, files: string[], defaultBranch: string): string {
+  return `The pull request for the change in the repository in the current directory conflicts with \`${defaultBranch}\`, which moved on since the change was made. \`${defaultBranch}\` has been merged in, and these files are left with conflict markers (<<<<<<<, =======, >>>>>>>):
+
+${files.map((f) => `- ${f}`).join('\n')}
+
+${taskBlock(t)}
+How to work:
+- Read both sides of each conflict. The "HEAD" side is this change; the other side is what landed on \`${defaultBranch}\` since.
+- Keep what both sides meant: this change's intent, and everything \`${defaultBranch}\` added. Never drop the other side's work just to make the conflict go away. Where both edited the same text, write one version that holds both.
+- Remove every conflict marker. Change other files only when the merged code would not build or pass its tests otherwise.
+- Run the tests when you can.
+- Do not commit, push, or change git configuration. Do not touch CI configuration (.github/), the factory policy file, or secrets.
+
+Finish with a short summary, file by file, of how you resolved each conflict.`;
+}
+
 function lastJson(output: string): any {
   const blocks = [...output.matchAll(/```json\s*\n([\s\S]*?)```/g)];
   const last = blocks.at(-1);

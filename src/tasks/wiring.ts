@@ -73,6 +73,10 @@ export function createTaskSystem(
     localCi: new LocalCi(realExec),
     writerFor: (p, token) => new GitHubWriter({ apiUrl: p.apiUrl, repo: p.repo, token }),
     prState: async (p, n) => (await opts.hostFor(p).getPullRequest(n)).state,
+    prMergeable: async (p, n) => {
+      const host = opts.hostFor(p);
+      return host.mergeable ? host.mergeable(n) : null;
+    },
     ciFailures: async (p, sha) => {
       const host = opts.hostFor(p);
       return host.failingChecks ? host.failingChecks(sha, { logLines: CI_LOG_LINES }) : [];

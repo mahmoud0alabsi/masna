@@ -28,6 +28,8 @@ export interface FailingCheck {
 export interface GitHost {
   getDefaultBranch(): Promise<string>;
   getPullRequest(number: number): Promise<PullRequestFacts>;
+  /** Whether GitHub can merge the PR into its base: false when it conflicts, null while GitHub is still working it out; optional. */
+  mergeable?(number: number): Promise<boolean | null>;
   /** Unified diff of the PR, truncated to maxBytes. */
   getDiff(number: number, maxBytes: number): Promise<{ diff: string; truncated: boolean }>;
   /** File content at a ref, or null if the file does not exist. */

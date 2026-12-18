@@ -68,6 +68,10 @@ export class GitHubHost implements GitHost {
     return (await this.json(this.r())).default_branch;
   }
 
+  async mergeable(number: number): Promise<boolean | null> {
+    return (await this.json(`${this.r()}/pulls/${number}`)).mergeable ?? null;
+  }
+
   async getPullRequest(number: number): Promise<PullRequestFacts> {
     const pr = await this.json(`${this.r()}/pulls/${number}`);
     const files = await this.paged(`${this.r()}/pulls/${number}/files`);
