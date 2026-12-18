@@ -111,7 +111,10 @@ export function Sidebar({
   const Toggle = collapsed ? PanelLeftOpen : PanelLeftClose;
   return (
     <div className={`flex h-full flex-col gap-1 p-3 ${collapsed ? 'items-center' : ''}`}>
-      <ProjectSwitcher project={project} projects={projects} collapsed={collapsed} />
+      {/* Same height as the top bar, so their bottom lines meet. */}
+      <div className={`-mx-3 -mt-3 mb-2 flex h-14 shrink-0 items-center border-b border-line ${collapsed ? 'justify-center px-2' : 'px-3'}`}>
+        <ProjectSwitcher project={project} projects={projects} collapsed={collapsed} />
+      </div>
       {project && <Section title="Project" items={projectNav(project, { tasksNeedYou: counts.tasks, prsNeedYou: counts.prs })} active={active} collapsed={collapsed} onNavigate={onNavigate} />}
       <Section title="Factory" items={factoryNav()} active={active} collapsed={collapsed} onNavigate={onNavigate} />
       <div className="mt-auto flex w-full flex-col gap-2 pt-4">

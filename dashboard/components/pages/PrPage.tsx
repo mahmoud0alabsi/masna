@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { setCrumbTitle } from '../shellEvents';
 import type { PrDetail, Signal } from '@api/types.ts';
 import { postAction } from '../../lib/api';
 import { ago } from '../../lib/format';
@@ -43,6 +44,10 @@ export function PrPage() {
   const [noteFor, setNoteFor] = useState<{ key: string; ok: boolean; text: string } | null>(null);
   const note = noteFor && noteFor.key === `${project}#${pr}` ? noteFor : null; // a note never follows you to another PR
   const [confirming, setConfirming] = useState(false);
+  const prTitle = data?.history[0]?.title;
+  useEffect(() => {
+    if (prTitle && project && pr) setCrumbTitle(`pr:${project}#${pr}`, prTitle);
+  }, [prTitle, project, pr]);
 
   if (!route) return <State kind="loading" layout="detail" />;
   if (error && !data) {
