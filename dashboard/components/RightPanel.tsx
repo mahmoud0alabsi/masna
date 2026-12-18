@@ -26,8 +26,11 @@ export function RightPanel({
   label,
   defaultWidth,
   className = '',
+  expand,
   children,
 }: {
+  /** Changing this to a new truthy value opens the panel if it is collapsed. */
+  expand?: number;
   /** Names the saved width, so each page keeps its own. */
   id: string;
   label: string;
@@ -61,6 +64,20 @@ export function RightPanel({
     },
     [key],
   );
+
+  useEffect(() => {
+    if (!expand) return;
+    setState((s) => {
+      if (!s.collapsed) return s;
+      const next = { ...s, collapsed: false };
+      try {
+        localStorage.setItem(key, JSON.stringify(next));
+      } catch {
+        /* storage blocked */
+      }
+      return next;
+    });
+  }, [expand, key]);
 
   const width = clampWidth(state.width, typeof window === 'undefined' ? 1600 : window.innerWidth);
   const setWidth = (w: number) => save({ width: clampWidth(w, window.innerWidth), collapsed: false });

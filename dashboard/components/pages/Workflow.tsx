@@ -45,6 +45,8 @@ export function Workflow() {
   const now = useNow(30_000);
   const [picked, setPicked] = useState<PipelineStageId | null>(null);
   const [editing, setEditing] = useState(false);
+  // Bumped on each Edit click, so a collapsed panel opens to show the editor.
+  const [expand, setExpand] = useState(0);
   const [saved, setSaved] = useState<string | null>(null);
   // Settings being edited and not saved yet: the graph shows them as a preview.
   const [draft, setDraft] = useState<Settings | null>(null);
@@ -53,7 +55,10 @@ export function Workflow() {
     const q = new URLSearchParams(location.search);
     const step = q.get('step') ?? location.hash.slice(1); // #gate: an old Pipeline link
     if (step) setPicked(step as PipelineStageId);
-    if (q.get('edit') === '1') setEditing(true);
+    if (q.get('edit') === '1') {
+      setEditing(true);
+      setExpand(Date.now());
+    }
   }, []);
 
   if (error && !data) return <State kind="error" text={error} />;
@@ -73,6 +78,7 @@ export function Workflow() {
   };
   const edit = (on: boolean) => {
     setEditing(on);
+    if (on) setExpand(Date.now());
     setSaved(null);
     if (!on) setDraft(null);
     history.replaceState(null, '', url(selected.id, on));
@@ -137,7 +143,7 @@ export function Workflow() {
         )}
         <WorkflowGraph view={shown} selected={selected.id} onSelect={pick} legend={<Legend />} preview={Boolean(draft)} />
       </section>
-        <RightPanel id="workflow" label={editing ? 'Edit workflow' : 'Selected step'} defaultWidth={416} className="rounded-xl border border-line bg-panel xl:overflow-y-auto xl:rounded-none xl:border-0 xl:border-l">
+        <RightPanel id="workflow" expand={expand} label={editing ? 'Edit workflow' : 'Selected step'} defaultWidth={416} className="rounded-xl border border-line bg-panel xl:overflow-y-auto xl:rounded-none xl:border-0 xl:border-l">
           {editing && wf ? (
             <WorkflowEditor
               view={wf}
