@@ -51,6 +51,7 @@ describe('sidebar', () => {
   });
 
   it('needsYou counts PRs and plans waiting for approval', () => {
+    // signals.needsYou already holds the two plans: 4 = 2 plans + 2 PRs.
     const p = {
       signals: { running: 1, needsYou: 4, brokeMain: 0 },
       now: [
@@ -59,6 +60,13 @@ describe('sidebar', () => {
         { kind: 'awaiting_approval', taskId: 3, since: '' },
       ],
     } as ProjectSummary;
-    assert.deepEqual(needsYou(p), { tasks: 2, prs: 4 });
+    assert.deepEqual(needsYou(p), { tasks: 2, prs: 2 });
+  });
+
+  it('needsYou does not count a waiting plan twice, and counts stuck tasks as tasks', () => {
+    const one = { signals: { running: 0, needsYou: 1, brokeMain: 0 }, now: [{ kind: 'awaiting_approval', taskId: 10, since: '' }] } as ProjectSummary;
+    assert.deepEqual(needsYou(one), { tasks: 1, prs: 0 });
+    const stuck = { signals: { running: 0, needsYou: 2, brokeMain: 0 }, now: [{ kind: 'stuck', taskId: 4, since: '' }] } as ProjectSummary;
+    assert.deepEqual(needsYou(stuck), { tasks: 1, prs: 1 });
   });
 });

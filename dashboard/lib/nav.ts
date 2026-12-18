@@ -65,7 +65,9 @@ export function readCollapsed(v: string | null): boolean {
   return v === 'collapsed';
 }
 
-/** What waits for you in a project: PRs the gate stopped, and plans to approve. */
+/** What waits for you in a project: plans to approve or stuck tasks, and PRs the gate stopped.
+ *  The engine's needsYou counts both, so the PRs are what is left after the tasks. */
 export function needsYou(p: Pick<ProjectSummary, 'signals' | 'now'>): { tasks: number; prs: number } {
-  return { tasks: p.now.filter((n) => n.kind === 'awaiting_approval').length, prs: p.signals.needsYou };
+  const tasks = p.now.filter((n) => n.kind === 'awaiting_approval' || n.kind === 'stuck').length;
+  return { tasks, prs: Math.max(0, p.signals.needsYou - tasks) };
 }

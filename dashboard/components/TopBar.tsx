@@ -149,6 +149,7 @@ export function TopBar({ route, project, projects, onMenu }: { route: Route | nu
         {project && total > 0 && (
           <Link
             href={waiting!.prs ? `/p/${encodeURIComponent(project)}/prs` : `/p/${encodeURIComponent(project)}/tasks`}
+            title={[waiting!.tasks && `${waiting!.tasks} task${waiting!.tasks === 1 ? '' : 's'}`, waiting!.prs && `${waiting!.prs} pull request${waiting!.prs === 1 ? '' : 's'}`].filter(Boolean).join(' and ') + ' waiting for you'}
             className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full bg-st-needs/15 px-3 text-xs font-semibold text-st-needs hover:bg-st-needs/25"
           >
             <span aria-hidden className="size-1.5 rounded-full bg-st-needs" />
