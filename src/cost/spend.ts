@@ -24,7 +24,7 @@ export interface SpendRow {
   project: string;
   taskId?: number | null;
   prNumber?: number | null;
-  /** Agent role (plan, build, review, fix) or `risk_check`. */
+  /** Agent step (plan, build, review, challenge, fix, pr_comments, ci_fix, conflict) or `risk_check`. */
   source: string;
   /** `claude`, `codex`, `anthropic-api`. */
   runner: string;
@@ -51,6 +51,8 @@ export interface SpendSummary {
   total: SpendTotal;
   byProject: Record<string, SpendTotal>;
   bySource: Record<string, SpendTotal>;
+  /** By the model that ran; calls that did not say are under "unknown". */
+  byModel: Record<string, SpendTotal>;
   byTask: { taskId: number; title: string; project: string; total: SpendTotal }[];
   /** The 6 months ending at `month`, oldest first, zero-filled. */
   months: { month: string; total: SpendTotal }[];
@@ -89,7 +91,11 @@ export const SOURCE_LABEL: Record<string, string> = {
   plan: 'planning agent',
   build: 'coding agent',
   review: 'review agent',
+  challenge: 'challenger',
   fix: 'fixing agent',
+  pr_comments: 'PR comment fixes',
+  ci_fix: 'CI fixes',
+  conflict: 'conflict fixes',
 };
 
 /** `YYYY-MM` shifted by `delta` months. */
@@ -153,7 +159,7 @@ export class SpendStore {
       }
       if (typeof u?.costUsd !== 'number' && typeof u?.inputTokens !== 'number' && typeof u?.outputTokens !== 'number') continue;
       await this.record({
-        project: r.project, taskId: Number(r.task_id), source: r.role, runner: r.runner,
+        project: r.project, taskId: Number(r.task_id), source: u.step ?? r.role, runner: r.runner, model: u.model ?? null,
         inputTokens: u.inputTokens ?? null, outputTokens: u.outputTokens ?? null, costUsd: u.costUsd ?? null, runId: Number(r.id), at: r.ended_at,
       });
       n++;
@@ -180,7 +186,7 @@ export class SpendStore {
     const first = shiftMonth(month, -5);
     const end = shiftMonth(month, 1);
     const rows = await this.db.query<any>(
-      `SELECT s.project, s.source, s.task_id, s.usd, s.priced, s.input_tokens, s.output_tokens, s.at, t.title
+      `SELECT s.project, s.source, s.model, s.task_id, s.usd, s.priced, s.input_tokens, s.output_tokens, s.at, t.title
        FROM spend s LEFT JOIN tasks t ON t.id = s.task_id
        WHERE s.at >= $1 AND s.at < $2${project ? ' AND s.project = $3' : ''}`,
       project ? [first, end, project] : [first, end],
@@ -189,7 +195,7 @@ export class SpendStore {
     const [y, mo] = month.split('-').map(Number);
     const daysIn = new Date(Date.UTC(y, mo, 0)).getUTCDate();
     const days = Array.from({ length: daysIn }, (_, i) => ({ day: `${month}-${String(i + 1).padStart(2, '0')}`, total: zero() }));
-    const s: SpendSummary = { month, total: zero(), byProject: {}, bySource: {}, byTask: [], months, days };
+    const s: SpendSummary = { month, total: zero(), byProject: {}, bySource: {}, byModel: {}, byTask: [], months, days };
     const tasks = new Map<number, SpendSummary['byTask'][number]>();
     for (const r of rows) {
       const m = String(r.at).slice(0, 7);
@@ -201,6 +207,7 @@ export class SpendStore {
       if (d) add(d.total, r);
       add((s.byProject[r.project] ??= zero()), r);
       add((s.bySource[r.source] ??= zero()), r);
+      add((s.byModel[r.model || 'unknown'] ??= zero()), r);
       if (r.task_id != null) {
         const id = Number(r.task_id);
         const t = tasks.get(id) ?? { taskId: id, title: r.title ?? `task ${id}`, project: r.project, total: zero() };

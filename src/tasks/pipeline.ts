@@ -36,7 +36,7 @@ import type { Policy } from '../policy.ts';
 import { approveTask, cancelTask, reviseTask, type ApprovalResult } from './actions.ts';
 import { planIsLowRisk, requiredApprovers, type Actor } from './approvals.ts';
 import { hashText, type TaskStore } from './store.ts';
-import { AGENT_CONFIG_PATHS, classifyFindings, PRESET_INFO } from '../workflow/workflow.ts';
+import { AGENT_CONFIG_PATHS, classifyFindings, modelFor, PRESET_INFO, type ModelStep } from '../workflow/workflow.ts';
 import { AUTOMATIC_STATES, BUILD_SLOT_STATES, type AgentRole, type Deviation, type Finding, type PrComment, type Task, type TaskState } from './types.ts';
 
 export const RETRY_DELAY_MS = 60_000;
@@ -322,16 +322,20 @@ export class Pipeline {
   }
 
   /** Runs one agent, records the run, returns its output, throws StepError when it fails. */
-  private async agent(p: ProjectConfig, task: Task, role: AgentRole, prompt: string, readOnly: boolean, kind?: AgentKind): Promise<string> {
+  private async agent(p: ProjectConfig, task: Task, role: AgentRole, prompt: string, readOnly: boolean, kind?: AgentKind, step?: ModelStep): Promise<string> {
     const runner = this.d.runnerFor(p, role, kind);
     const { repo, runs } = this.dirs(p, task);
+    // The model comes from the workflow the task started with, for the agent that actually runs.
+    const modelStep: ModelStep = step ?? (role === 'plan' || role === 'build' || role === 'review' || role === 'challenge' ? role : 'fix');
+    const model = modelFor((await this.d.store.workflow(task.id)).settings.models, modelStep, runner.name as AgentKind);
     const runId = await this.d.store.startRun({ taskId: task.id, role, runner: runner.name, startedAt: new Date().toISOString() });
-    const r = await runner.run({ role, prompt, workdir: repo, timeoutMs: this.timeoutMs(p), readOnly });
+    const r = await runner.run({ role, prompt, workdir: repo, timeoutMs: this.timeoutMs(p), readOnly, model });
+    const usage = r.usage || model || modelStep !== role ? { ...(r.usage ?? {}), ...(model && !r.usage?.model ? { model } : {}), ...(modelStep !== role ? { step: modelStep } : {}) } : null;
     fs.mkdirSync(runs, { recursive: true });
     const transcript = path.join(runs, `${runId}-${role}.log`);
     fs.writeFileSync(transcript, `${prompt}\n\n===== output =====\n${r.raw}`);
     const summary = r.timedOut ? `timed out after ${agentSettings(p).timeoutMinutes} min` : r.output.slice(0, 500);
-    await this.d.store.finishRun(runId, { exitCode: r.exitCode, ok: r.ok, summary, usage: r.usage, transcriptPath: transcript });
+    await this.d.store.finishRun(runId, { exitCode: r.exitCode, ok: r.ok, summary, usage, transcriptPath: transcript });
     if (!r.ok) throw new StepError(`${role} agent ${r.timedOut ? 'timed out' : 'failed'}: ${summary.slice(0, 300)}`);
     return r.output;
   }
@@ -729,7 +733,9 @@ ${debateSummary(name, r.counts, note)}` };
     await this.requireDocker();
     await this.adopt(p, task, this.dirs(p, task).repo);
     const extras = await this.d.store.extras(task.id);
-    const fixed = parseDeviations(await this.agent(p, task, 'fix', fixPrompt(task, task.findings, extras.planSteps), false));
+    // Review comments from a person on the PR are the PR-comments step; the reviewer's findings are Fix.
+    const step: ModelStep = task.findings.some((f) => f.author) ? 'pr_comments' : 'fix';
+    const fixed = parseDeviations(await this.agent(p, task, 'fix', fixPrompt(task, task.findings, extras.planSteps), false, undefined, step));
     // Latest reason per step wins.
     const merged = new Map(extras.deviations.map((d) => [d.step, d]));
     for (const d of fixed) merged.set(d.step, d);
@@ -1183,7 +1189,7 @@ ${debateSummary(name, r.counts, note)}` };
     if (!remote) throw new StuckError(`the branch ${task.branch} is no longer on ${p.repo}`);
     await this.d.workspace.resetTo(repo, remote);
     const names = [...new Set(task.findings.map((f) => `\`${f.ci}\``))].join(', ');
-    const output = await this.agent(p, task, 'fix', ciFixPrompt(task, task.findings), false);
+    const output = await this.agent(p, task, 'fix', ciFixPrompt(task, task.findings), false, undefined, 'ci_fix');
     const summary = output.replace(/```json[\s\S]*$/, '').trim().slice(0, 1200);
     const notFixable = output.split('\n').map((l) => l.trim()).find((l) => l.startsWith(CI_NOT_FIXABLE));
     const diff = await this.d.workspace.diff(repo);
@@ -1316,7 +1322,7 @@ ${debateSummary(name, r.counts, note)}` };
     let summary = '';
     if (merged.conflicts.length) {
       const before = await this.d.workspace.treeHash(repo);
-      const output = await this.agent(p, task, 'fix', conflictPrompt(task, merged.conflicts, defaultBranch), false);
+      const output = await this.agent(p, task, 'fix', conflictPrompt(task, merged.conflicts, defaultBranch), false, undefined, 'conflict');
       summary = output.replace(/```json[\s\S]*$/, '').trim().slice(0, 1200);
       const left = withMarkers(repo, merged.conflicts);
       const touched = await this.d.workspace.changedSince(repo, before);

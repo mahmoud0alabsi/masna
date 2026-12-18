@@ -24,13 +24,14 @@ const CLEAN = fence({ summary: 'Looks right.', findings: [] });
 const BLOCKING = fence({ summary: 'One problem.', findings: [{ severity: 'blocking', file: 'src/export.ts', message: 'escape commas' }] });
 
 class FakeRunner implements AgentRunner {
-  readonly name = 'fake';
-  calls: { role: AgentRole; prompt: string; readOnly: boolean; kind?: string }[] = [];
+  /** Set to claude-code or codex to have the pipeline pick models for that agent. */
+  name = 'fake';
+  calls: { role: AgentRole; prompt: string; readOnly: boolean; kind?: string; model?: string | null }[] = [];
   kind?: string;
   scripts: Partial<Record<AgentRole, (string | AgentResult)[]>> = {};
   /** Runs while an agent is "working", e.g. to cancel the task mid-run. */
   during?: (role: AgentRole) => Promise<void>;
-  async run(o: { role: AgentRole; prompt: string; readOnly: boolean }): Promise<AgentResult> {
+  async run(o: { role: AgentRole; prompt: string; readOnly: boolean; model?: string | null }): Promise<AgentResult> {
     this.calls.push({ ...o, kind: this.kind });
     await this.during?.(o.role);
     await new Promise((r) => setTimeout(r, 5));
@@ -339,6 +340,35 @@ describe('task pipeline', () => {
     const issue = s.api.issues.get(cur!.linearId!)!;
     assert.equal(issue.state, 'Plan review');
     assert.ok(s.api.factoryComments(issue.id).some((c) => /Plan for approval/.test(c.body)));
+  });
+});
+
+describe('models per step', () => {
+  it('runs each step on the model its task\'s workflow picks for that agent, and records it', async () => {
+    const s = await setup();
+    s.runner.name = 'claude-code';
+    const workflow = resolveWorkflow({ preset: 'standard', overrides: { models: { default: 'claude-sonnet-5-5', plan: 'claude-opus-5-5', build: 'gpt-5-codex' } } });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: 'Users want CSV', workflow });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    assert.deepEqual(
+      s.runner.calls.map((c) => [c.role, c.model]),
+      [['plan', 'claude-opus-5-5'], ['build', 'claude-sonnet-5-5'], ['review', 'claude-sonnet-5-5']],
+      'a Codex model on a Claude Code step falls back to the default',
+    );
+    assert.deepEqual((await s.store.runs(t.id)).filter((r) => r.role !== 'install' && r.role !== 'test').map((r) => r.usage?.model), ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5-5']);
+    const spend = await s.ledger.db.query<any>('SELECT source, model FROM spend ORDER BY id');
+    assert.deepEqual(spend.map((r) => [r.source, r.model]), [['plan', 'claude-opus-5-5'], ['build', 'claude-sonnet-5-5'], ['review', 'claude-sonnet-5-5']]);
+  });
+
+  it('leaves the agent on its own default when the workflow names no model', async () => {
+    const s = await setup();
+    s.runner.name = 'claude-code';
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: 'Users want CSV' });
+    await s.runUntilIdle(t.id);
+    assert.equal(s.runner.calls[0].model, null);
+    assert.equal((await s.store.runs(t.id))[0].usage?.model, undefined);
   });
 });
 
@@ -1025,6 +1055,7 @@ describe('task pipeline under a workflow', () => {
     assert.match(fix.prompt, /conflicts with `main`/);
     assert.match(fix.prompt, /- docs\/user-guide\.md/);
     assert.match(fix.prompt, /Never drop the other side's work/);
+    assert.equal((await s.store.runs(t.id)).filter((r) => r.role === 'fix').at(-1)!.usage?.step, 'conflict', 'spend counts it as conflict fixes');
     const cur = (await s.store.get(t.id))!;
     assert.equal(cur.state, 'pr_open');
     assert.equal(s.merge.calls, 1);
@@ -1091,6 +1122,7 @@ describe('task pipeline under a workflow', () => {
     assert.match(fix.prompt, /Missing: date-fns@4\.4\.0 from lock file/);
     assert.match(fix.prompt, /Fix only what CI reports/);
     assert.equal(fix.readOnly, false);
+    assert.equal((await s.store.runs(t.id)).filter((r) => r.role === 'fix').at(-1)!.usage?.step, 'ci_fix');
     const cur = (await s.store.get(t.id))!;
     assert.equal(cur.state, 'pr_open');
     assert.deepEqual(cur.findings, t.findings, 'the review findings are back once the fix is pushed');

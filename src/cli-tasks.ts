@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { agentSettings, DEFAULT_LINEAR_STATES, type AgentKind, type FactoryConfig, type ProjectConfig } from './config.ts';
 import type { TaskState } from './tasks/types.ts';
 import { applyConfigPatch } from './api/config-edit.ts';
-import type { WorkflowSettings } from './workflow/workflow.ts';
+import { resolveWorkflow, type WorkflowSettings } from './workflow/workflow.ts';
 import { describeSource, isStack, STACK_NAMES } from './agents/stacks.ts';
 import { githubAccess, type GitHubAccess } from './hosts/identity.ts';
 
@@ -282,6 +282,17 @@ export function applyWorkflowFlags(p: ProjectConfig, f: Record<string, unknown>)
     const v = f[flag];
     if (v === undefined) continue;
     settings[key] = v === 'preset' ? null : v === 'none' && (key === 'challenger' || key === 'maxReviewLines') ? null : v;
+  }
+  if (f.model !== undefined) {
+    const list = (Array.isArray(f.model) ? f.model : [f.model]).map(String);
+    const models: Record<string, string | null> = f['workflow-reset'] ? {} : { ...resolveWorkflow(p.workflow).settings.models };
+    for (const item of list) {
+      const m = /^([a-z_]+)=(.*)$/.exec(item.trim());
+      if (!m) throw new Error(`--model takes STEP=MODEL, e.g. plan=claude-opus-5-5 (got "${item}")`);
+      if (m[2] === '' || m[2] === 'preset') delete models[m[1]];
+      else models[m[1]] = m[2];
+    }
+    settings.models = Object.keys(models).length ? models : null;
   }
   const patch: Record<string, unknown> = {};
   if (f.workflow !== undefined) patch.preset = f.workflow;

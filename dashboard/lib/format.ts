@@ -50,7 +50,17 @@ export function spendText(t: SpendTotalLike): string {
   return t.calls > t.unknownCalls ? `${usd(t.usd)} + ${unknown}` : unknown;
 }
 
-const SOURCE_LABEL: Record<string, string> = { risk_check: 'risk check', plan: 'planning agent', build: 'coding agent', review: 'review agent', fix: 'fixing agent' };
+const SOURCE_LABEL: Record<string, string> = {
+  risk_check: 'risk check', plan: 'planning agent', build: 'coding agent', review: 'review agent', challenge: 'challenger', fix: 'fixing agent',
+  pr_comments: 'PR comment fixes', ci_fix: 'CI fixes', conflict: 'conflict fixes',
+};
+
+/** Short names for the models the factory knows; anything else shows as written. */
+const MODEL_LABEL: Record<string, string> = {
+  'claude-opus-5-5': 'Opus 5.5', 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-haiku-5-5': 'Haiku 5.5', 'claude-fable-5-2': 'Fable 5.2',
+  opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', fable: 'Fable', unknown: 'Not recorded',
+};
+export const modelLabel = (m: string): string => MODEL_LABEL[m] ?? m;
 export function sourceLabel(s: string): string {
   const l = SOURCE_LABEL[s] ?? s;
   return l.charAt(0).toUpperCase() + l.slice(1);

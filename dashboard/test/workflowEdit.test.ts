@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { WorkflowView } from '@api/types.ts';
-import { customized, dirty, draftOf, pickPreset, problems, setSetting, summaryLine, summarySteps, workflowPatch } from '../lib/workflowEdit.ts';
+import { activeSteps, customized, dirty, draftOf, pickPreset, problems, setModel, setSetting, stepAgent, stepModel, summaryLine, summarySteps, workflowPatch } from '../lib/workflowEdit.ts';
 
-const STD = { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, localCi: false, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null } as const;
+const STD = { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, localCi: false, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, models: {} } as const;
 const view: WorkflowView = {
   preset: 'standard', name: 'Standard', summary: '', customized: [], hash: 'h', settings: { ...STD },
   stages: [], lockedBy: [], lockReason: null, editable: true,
+  agents: { runner: 'claude-code', reviewer: 'claude-code' },
+  modelChoices: { 'claude-code': [{ id: 'claude-opus-5-5', name: 'Opus 5.5' }], codex: [] },
   presets: [
     { id: 'standard', name: 'Standard', summary: '', settings: { ...STD } },
     { id: 'careful', name: 'Careful', summary: '', settings: { ...STD, review: 'debate', fixRounds: 3, fixPrComments: true, ciFixRounds: 3, localCi: true } },
@@ -14,6 +16,39 @@ const view: WorkflowView = {
     { id: 'review-only', name: 'Review only', summary: '', settings: { ...STD, buildTasks: false, review: 'debate', fixRounds: 0, screenshots: false, reviewOwnPrs: true, ciFixRounds: 0 } },
   ],
 };
+
+describe('workflow editor: models', () => {
+  it('a model change is a change, sent as the whole models mapping, and undoing it is clean again', () => {
+    const d = setModel(setModel(draftOf(view), 'plan', 'claude-opus-5-5'), 'default', 'claude-sonnet-5-5');
+    assert.equal(dirty(view, d), true);
+    assert.deepEqual(customized(view, d), ['models']);
+    assert.deepEqual(workflowPatch(view, d), { workflow: { preset: 'standard', reset: true, settings: { models: { plan: 'claude-opus-5-5', default: 'claude-sonnet-5-5' } } } });
+    const back = setModel(setModel(d, 'plan', null), 'default', '');
+    assert.equal(dirty(view, back), false);
+    assert.deepEqual(workflowPatch(view, back), { workflow: { preset: 'standard', reset: true } });
+  });
+
+  it('each step runs its own pick, else the default, when its agent can run it', () => {
+    const s = setModel(setModel(draftOf(view), 'plan', 'claude-opus-5-5'), 'default', 'claude-sonnet-5-5').settings;
+    assert.equal(stepModel(s, 'plan', 'claude-code'), 'claude-opus-5-5');
+    assert.equal(stepModel(s, 'build', 'claude-code'), 'claude-sonnet-5-5');
+    assert.equal(stepModel(s, 'challenge', 'codex'), null);
+    const careful = pickPreset(view, 'careful').settings;
+    assert.equal(stepAgent(view, careful, 'challenge'), 'codex', 'the other one from the reviewer');
+    assert.equal(stepAgent(view, { ...careful, challenger: 'claude-code' }, 'challenge'), 'claude-code');
+  });
+
+  it('refuses a model the step\'s agent cannot run', () => {
+    const d = setModel(pickPreset(view, 'careful'), 'challenge', 'claude-opus-5-5');
+    assert.deepEqual(problems(d.settings, view), ['Challenge the review runs on Codex, which cannot run claude-opus-5-5.']);
+    assert.deepEqual(problems(setSetting(d, 'challenger', 'claude-code').settings, view), []);
+  });
+
+  it('lists only the agent steps the workflow runs', () => {
+    assert.deepEqual(activeSteps(view.settings), ['plan', 'build', 'review', 'fix', 'ci_fix', 'conflict']);
+    assert.deepEqual(activeSteps(pickPreset(view, 'review-only').settings), ['review', 'challenge']);
+  });
+});
 
 describe('workflow editor', () => {
   it('starts clean, and a preset with a change on top is customized and sends only that change', () => {

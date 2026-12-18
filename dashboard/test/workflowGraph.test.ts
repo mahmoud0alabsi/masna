@@ -68,7 +68,7 @@ describe('workflow graph', () => {
 
   const full = (): PipelineView => ({ ...view(), stages: ALL.map((id) => stage(id)) });
   const SET = {
-    standard: { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, localCi: false, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null },
+    standard: { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, localCi: false, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, models: {} },
   } as const;
   const S = (over: Partial<Record<string, unknown>> = {}) => ({ ...SET.standard, ...over }) as any;
   const ids = (v: PipelineView) => v.stages.map((s) => s.id);

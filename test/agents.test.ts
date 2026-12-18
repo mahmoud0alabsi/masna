@@ -85,6 +85,33 @@ describe('agent runners', () => {
     assert.ok(!args.includes('--allowedTools'));
   });
 
+  it('passes the step\'s model to Claude Code and reports the model that did the work', async () => {
+    const calls: Call[] = [];
+    const out = { result: 'ok', is_error: false, total_cost_usd: 0.5, modelUsage: { 'claude-haiku-5-5': { costUSD: 0.01, inputTokens: 900 }, 'claude-opus-5-5': { costUSD: 0.49, inputTokens: 100 } } };
+    const sb = new Sandbox(fakeExec(calls, () => ({ stdout: JSON.stringify(out) })), 'img:1');
+    const r = await new ClaudeCodeRunner(sb, 'K', { K: 'v' }).run({ role: 'plan', prompt: 'p', workdir: '/w', timeoutMs: 1000, readOnly: true, model: 'claude-opus-5-5' });
+    const args = calls[0].args;
+    assert.equal(args[args.indexOf('--model') + 1], 'claude-opus-5-5');
+    assert.equal(r.usage?.model, 'claude-opus-5-5');
+    const none: Call[] = [];
+    await new ClaudeCodeRunner(new Sandbox(fakeExec(none, () => ({ stdout: '{"result":"ok","is_error":false}' })), 'img:1'), 'K', { K: 'v' }).run({ role: 'plan', prompt: 'p', workdir: '/w', timeoutMs: 1, readOnly: true });
+    assert.ok(!none[0].args.includes('--model'), 'no model: the agent keeps its own default');
+  });
+
+  it('passes the step\'s model to Codex and records it with the tokens', async () => {
+    const lines = [
+      { type: 'item.completed', item: { type: 'agent_message', text: 'done' } },
+      { type: 'turn.completed', usage: { input_tokens: 5, output_tokens: 7 } },
+    ].map((l) => JSON.stringify(l)).join('\n');
+    const calls: Call[] = [];
+    const sb = new Sandbox(fakeExec(calls, () => ({ stdout: lines })), 'img:1');
+    const r = await new CodexRunner(sb, 'OPENAI_API_KEY', { OPENAI_API_KEY: 'k' }).run({ role: 'challenge', prompt: 'p', workdir: '/w', timeoutMs: 1, readOnly: true, model: 'gpt-5-codex' });
+    const args = calls[0].args;
+    assert.equal(args[args.indexOf('--model') + 1], 'gpt-5-codex');
+    assert.equal(args.at(-1), '-', 'the prompt still comes on stdin');
+    assert.deepEqual(r.usage, { inputTokens: 5, outputTokens: 7, model: 'gpt-5-codex' });
+  });
+
   it('marks a Claude Code error result as failed', async () => {
     const sb = new Sandbox(fakeExec([], () => ({ stdout: '{"result":"Invalid API key","is_error":true}' })), 'img:1');
     const r = await new ClaudeCodeRunner(sb, 'K', { K: 'v' }).run({ role: 'plan', prompt: 'p', workdir: '/w', timeoutMs: 1, readOnly: true });

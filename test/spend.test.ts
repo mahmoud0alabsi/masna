@@ -97,6 +97,22 @@ for (const [name, open] of [['sqlite', async () => new SqliteDb(':memory:')], ['
       const s = await spend.summary('2026-12');
       assert.equal(s.total.usd, 0.4);
       assert.equal(s.bySource.build.calls, 1);
+      assert.equal(s.byModel.unknown.calls, 1, 'a run from before models were recorded');
+    });
+
+    it('counts spend by step and by model, with the step a shared fix role ran for', async () => {
+      const { spend, tasks } = await setup();
+      const t = await tasks.create({ project: 'web', source: 'dashboard', title: 'T', body: '' });
+      const run = async (role: 'plan' | 'fix', usage: object) => {
+        const id = await tasks.startRun({ taskId: t.id, role, runner: 'claude-code', startedAt: new Date().toISOString() });
+        await tasks.finishRun(id, { exitCode: 0, ok: true, summary: '', usage, transcriptPath: null });
+      };
+      await run('plan', { costUsd: 1, model: 'claude-opus-5-5' });
+      await run('fix', { costUsd: 0.25, model: 'claude-haiku-5-5', step: 'ci_fix' });
+      await run('fix', { costUsd: 0.5, model: 'claude-sonnet-5-5' });
+      const s = await spend.summary(new Date().toISOString().slice(0, 7));
+      assert.deepEqual(Object.fromEntries(Object.entries(s.bySource).map(([k, v]) => [k, v.usd])), { plan: 1, ci_fix: 0.25, fix: 0.5 });
+      assert.deepEqual(Object.fromEntries(Object.entries(s.byModel).map(([k, v]) => [k, v.usd])), { 'claude-opus-5-5': 1, 'claude-haiku-5-5': 0.25, 'claude-sonnet-5-5': 0.5 });
     });
   });
 }

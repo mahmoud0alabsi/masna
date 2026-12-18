@@ -117,9 +117,31 @@ export interface AgentResult {
   raw: string;
 }
 
+export interface RunOptions {
+  role: AgentRole;
+  prompt: string;
+  workdir: string;
+  timeoutMs: number;
+  readOnly: boolean;
+  /** The model to run on; null or absent leaves the agent on its own default. */
+  model?: string | null;
+}
+
+/** The model that did most of a Claude Code run (by cost, then tokens), from its `modelUsage`. */
+export function mainModel(modelUsage: unknown): string | undefined {
+  if (!modelUsage || typeof modelUsage !== 'object') return undefined;
+  const score = (u: any) => [Number(u?.costUSD) || 0, (Number(u?.inputTokens) || 0) + (Number(u?.outputTokens) || 0)];
+  let best: [string, number[]] | undefined;
+  for (const [m, u] of Object.entries(modelUsage)) {
+    const sc = score(u);
+    if (!best || sc[0] > best[1][0] || (sc[0] === best[1][0] && sc[1] > best[1][1])) best = [m, sc];
+  }
+  return best?.[0];
+}
+
 export interface AgentRunner {
   readonly name: string;
-  run(o: { role: AgentRole; prompt: string; workdir: string; timeoutMs: number; readOnly: boolean }): Promise<AgentResult>;
+  run(o: RunOptions): Promise<AgentResult>;
 }
 
 function credential(name: string, source: NodeJS.ProcessEnv | Record<string, string | undefined>): Record<string, string> {
@@ -140,8 +162,9 @@ export class ClaudeCodeRunner implements AgentRunner {
     this.source = source;
   }
 
-  async run(o: { role: AgentRole; prompt: string; workdir: string; timeoutMs: number; readOnly: boolean }): Promise<AgentResult> {
+  async run(o: RunOptions): Promise<AgentResult> {
     const command = ['claude', '-p', '--output-format', 'json'];
+    if (o.model) command.push('--model', o.model);
     if (o.readOnly) command.push('--permission-mode', 'dontAsk', '--allowedTools', 'Read,Grep,Glob');
     else command.push('--permission-mode', 'bypassPermissions');
     const r = await this.sb.run({ workdir: o.workdir, command, env: credential(this.credentialEnv, this.source), timeoutMs: o.timeoutMs, network: true, input: o.prompt });
@@ -157,6 +180,7 @@ export class ClaudeCodeRunner implements AgentRunner {
           ...(typeof parsed.total_cost_usd === 'number' ? { costUsd: parsed.total_cost_usd } : {}),
           ...(parsed.usage?.input_tokens !== undefined ? { inputTokens: parsed.usage.input_tokens } : {}),
           ...(parsed.usage?.output_tokens !== undefined ? { outputTokens: parsed.usage.output_tokens } : {}),
+          ...((mainModel(parsed.modelUsage) ?? o.model) ? { model: mainModel(parsed.modelUsage) ?? o.model! } : {}),
         }
       : null;
     const ok = r.code === 0 && !r.timedOut && parsed !== null && !parsed.is_error;
@@ -178,9 +202,9 @@ export class CodexRunner implements AgentRunner {
     this.source = source;
   }
 
-  async run(o: { role: AgentRole; prompt: string; workdir: string; timeoutMs: number; readOnly: boolean }): Promise<AgentResult> {
+  async run(o: RunOptions): Promise<AgentResult> {
     // The container is the sandbox; Codex's own sandbox does not work inside Docker.
-    const command = ['codex', 'exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', '-'];
+    const command = ['codex', 'exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', ...(o.model ? ['--model', o.model] : []), '-'];
     const r = await this.sb.run({ workdir: o.workdir, command, env: credential(this.credentialEnv, this.source), timeoutMs: o.timeoutMs, network: true, input: o.prompt });
     let output = '';
     let usage: Usage | null = null;
@@ -193,7 +217,7 @@ export class CodexRunner implements AgentRunner {
         continue;
       }
       if (ev.type === 'item.completed' && ev.item?.type === 'agent_message') output = String(ev.item.text ?? '');
-      if (ev.type === 'turn.completed' && ev.usage) usage = { inputTokens: ev.usage.input_tokens, outputTokens: ev.usage.output_tokens };
+      if (ev.type === 'turn.completed' && ev.usage) usage = { inputTokens: ev.usage.input_tokens, outputTokens: ev.usage.output_tokens, ...(o.model ? { model: o.model } : {}) };
       if (ev.type === 'error' || ev.type === 'turn.failed') error = String(ev.message ?? ev.error?.message ?? 'Codex failed');
     }
     const ok = r.code === 0 && !r.timedOut && !error && output !== '';

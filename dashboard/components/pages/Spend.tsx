@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import type { SpendView } from '@api/types.ts';
-import { sourceLabel, spendText } from '../../lib/format';
+import { modelLabel, sourceLabel, spendText } from '../../lib/format';
 import { State } from '../State';
 import { useApi } from '../useApi';
 import { useRoute } from '../useRoute';
@@ -54,6 +54,8 @@ export function Spend() {
   const perTask = doneTasks ? { ...s.total, usd: tasks.reduce((n, t) => n + t.total.usd, 0) / doneTasks, unknownCalls: 0 } : null;
   const sources = Object.entries(s.bySource).sort((a, b) => b[1].usd - a[1].usd);
   const srcMax = Math.max(0, ...sources.map(([, t]) => t.usd));
+  const models = Object.entries(s.byModel ?? {}).sort((a, b) => b[1].usd - a[1].usd);
+  const modelMax = Math.max(0, ...models.map(([, t]) => t.usd));
   const taskMax = Math.max(0, ...tasks.map((t) => t.total.usd));
   const days = s.days ?? [];
   const dayMax = Math.max(0, ...days.map((d) => d.total.usd));
@@ -138,6 +140,23 @@ export function Spend() {
                   </li>
                 ))}
               </ul>
+              {models.length > 0 && (
+                <>
+                  <h3 id="model-h" className="border-t border-line px-5 pb-1 pt-4 text-sm font-semibold">
+                    By model
+                  </h3>
+                  <ul aria-labelledby="model-h" className="flex flex-col gap-3 px-5 pb-4 pt-2">
+                    {models.map(([k, t]) => (
+                      <li key={k} className="grid grid-cols-[6.5rem_minmax(0,1fr)_4.5rem] items-center gap-3 text-sm">
+                        <span className={`truncate ${k === 'unknown' ? 'text-dim' : ''}`} title={k === 'unknown' ? 'Runs from before the factory recorded models' : k}>
+                          {modelLabel(k)}
+                        </span>
+                        <Bar total={t} max={modelMax} />
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </section>
           </div>
 

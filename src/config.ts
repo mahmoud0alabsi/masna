@@ -9,7 +9,7 @@ import { configFile, defaultHome, GATE_CHECK, LINEAR_LABEL, POLICY_PATH } from '
 import { agentImageTag, baseImageProblem, isStack, DEFAULT_STACK, STACK_NAMES, type StackName } from './agents/stacks.ts';
 import { DEFAULT_PRICES, type Price } from './cost/spend.ts';
 import { TASK_STATES, type TaskState } from './tasks/types.ts';
-import { parseWorkflow, resolveWorkflow, serializeWorkflow, validateWorkflow, WorkflowError, type ResolvedWorkflow, type WorkflowConfig } from './workflow/workflow.ts';
+import { MODEL_STEPS, modelAgent, parseWorkflow, resolveWorkflow, serializeWorkflow, validateWorkflow, WorkflowError, type ModelStep, type ResolvedWorkflow, type WorkflowConfig } from './workflow/workflow.ts';
 
 /**
  * observe:  judge and record only; nothing is written to the git host.
@@ -130,6 +130,26 @@ export function agentFor(p: Pick<ProjectConfig, 'agent'>, role: string, challeng
   const kind: AgentKind = challenger ?? (a.reviewer === 'codex' ? 'claude-code' : 'codex');
   const credentialEnv = kind === a.reviewer ? a.reviewerCredentialEnv : kind === a.runner ? a.credentialEnv : kind === 'codex' ? 'OPENAI_API_KEY' : 'CLAUDE_CODE_OAUTH_TOKEN';
   return { kind, credentialEnv };
+}
+
+/** The agent that runs a model step in this project (the challenger as configured, before any fallback). */
+export function agentOfStep(p: Pick<ProjectConfig, 'agent' | 'workflow'>, step: ModelStep): AgentKind {
+  if (step === 'review') return agentFor(p, 'review').kind;
+  if (step === 'challenge') return agentFor(p, 'challenge', resolveWorkflow(p.workflow).settings.challenger).kind;
+  return agentFor(p, 'build').kind;
+}
+
+/** Step models the step's agent cannot run, e.g. a Claude model on a Codex step. `default` may fit only some steps. */
+export function modelMismatches(p: Pick<ProjectConfig, 'agent' | 'workflow'>): string[] {
+  const models = resolveWorkflow(p.workflow).settings.models;
+  const out: string[] = [];
+  for (const step of MODEL_STEPS) {
+    const m = models[step];
+    if (!m) continue;
+    const agent = agentOfStep(p, step);
+    if (modelAgent(m) !== agent) out.push(`workflow models.${step} is ${m}, which ${agent === 'codex' ? 'Codex' : 'Claude Code'} (the agent on that step) cannot run`);
+  }
+  return out;
 }
 
 /** The project's agent settings with defaults filled in. */
@@ -520,6 +540,8 @@ export function validateProject(p: ProjectConfig): void {
     if (e instanceof WorkflowError) throw new Error(`project ${p.id}: ${e.message}`);
     throw e;
   }
+  const mismatch = modelMismatches(p);
+  if (mismatch.length) throw new Error(`project ${p.id}: ${mismatch.join('; ')}`);
   // Advisory mode writes with the factory's GitHub App, or with write_token_env when there is
   // no App. Which one is there is checked at run time (doctor, the dashboard's warnings).
 }

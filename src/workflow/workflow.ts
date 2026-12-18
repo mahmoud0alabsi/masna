@@ -50,6 +50,79 @@ export interface WorkflowSettings {
   reviewOwnPrs: boolean;
   /** Changes bigger than this many changed lines are marked too big to review; null means no limit. */
   maxReviewLines: number | null;
+  /** The model each agent step runs on. A step left out uses `default`, then its agent's own default. */
+  models: StepModels;
+}
+
+/** Agent steps that can each run on their own model. */
+export const MODEL_STEPS = ['plan', 'build', 'review', 'challenge', 'fix', 'pr_comments', 'ci_fix', 'conflict'] as const;
+export type ModelStep = (typeof MODEL_STEPS)[number];
+export const MODEL_STEP_NAMES: Record<ModelStep, string> = {
+  plan: 'Plan',
+  build: 'Build',
+  review: 'Review',
+  challenge: 'Challenge the review',
+  fix: 'Fix review findings',
+  pr_comments: 'Fix PR comments',
+  ci_fix: 'Fix failing CI',
+  conflict: 'Resolve conflicts',
+};
+/**
+ * Models the dashboard offers per agent. Any other name the agent understands can still be typed in
+ * (Codex models are always typed: its list changes too often to ship).
+ */
+export const MODEL_CHOICES: Record<AgentKind, { id: string; name: string }[]> = {
+  'claude-code': [
+    { id: 'claude-opus-5-5', name: 'Opus 5.5' },
+    { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' },
+    { id: 'claude-haiku-5-5', name: 'Haiku 5.5' },
+    { id: 'claude-fable-5-2', name: 'Fable 5.2' },
+  ],
+  codex: [],
+};
+
+/** `default` plus a model per step; every value is a model name the step's agent understands. */
+export type StepModels = Partial<Record<ModelStep | 'default', string>>;
+
+const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:\/\[\]-]{0,79}$/;
+const CLAUDE_ALIAS_RE = /^(default|best|opus|sonnet|haiku|fable|opusplan)(\[[a-z0-9]+\])?$/i;
+
+/** Which agent understands a model name: Claude Code takes claude-* names and its aliases, Codex the rest. */
+export function modelAgent(model: string): AgentKind {
+  return /^claude-/i.test(model) || CLAUDE_ALIAS_RE.test(model) ? 'claude-code' : 'codex';
+}
+
+/**
+ * The model a step runs on with this agent: the step's own pick, else `default`, as long as the agent
+ * understands it. Null means no flag, so the agent uses its own default.
+ */
+export function modelFor(models: StepModels | undefined, step: ModelStep, agent: AgentKind): string | null {
+  for (const m of [models?.[step], models?.default]) if (m && modelAgent(m) === agent) return m;
+  return null;
+}
+
+/** Equal settings values, objects included (models). */
+export function sameSetting(a: unknown, b: unknown): boolean {
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    const ka = Object.keys(a).filter((k) => (a as any)[k] !== undefined).sort();
+    const kb = Object.keys(b).filter((k) => (b as any)[k] !== undefined).sort();
+    return ka.length === kb.length && ka.every((k, i) => k === kb[i] && (a as any)[k] === (b as any)[k]);
+  }
+  return a === b;
+}
+
+/** Checks a `models:` mapping and returns it with empty entries dropped. */
+export function checkModels(v: unknown): StepModels {
+  if (v === null || v === undefined) return {};
+  if (typeof v !== 'object' || Array.isArray(v)) throw new WorkflowError(`workflow models must map a step (default, ${MODEL_STEPS.join(', ')}) to a model name`);
+  const out: StepModels = {};
+  for (const [k, m] of Object.entries(v)) {
+    if (k !== 'default' && !(MODEL_STEPS as readonly string[]).includes(k)) throw new WorkflowError(`workflow models.${k} is not an agent step (known: default, ${MODEL_STEPS.join(', ')})`);
+    if (m === null || m === undefined || m === '') continue;
+    if (typeof m !== 'string' || !MODEL_RE.test(m.trim())) throw new WorkflowError(`workflow models.${k} must be a model name such as claude-sonnet-5-5`);
+    out[k as ModelStep] = m.trim();
+  }
+  return out;
 }
 
 export const FIX_ROUNDS_MAX = 5;
@@ -69,6 +142,7 @@ const STANDARD: WorkflowSettings = {
   fixOwnPrCi: false,
   reviewOwnPrs: false,
   maxReviewLines: null,
+  models: {},
 };
 
 export const PRESET_SETTINGS: Record<PresetName, WorkflowSettings> = {
@@ -117,6 +191,7 @@ export const YAML_KEYS: Record<keyof WorkflowSettings, string> = {
   fixOwnPrCi: 'fix_own_pr_ci',
   reviewOwnPrs: 'review_own_prs',
   maxReviewLines: 'max_review_lines',
+  models: 'models',
 };
 
 export class WorkflowError extends Error {}
@@ -165,6 +240,8 @@ export function checkSetting<K extends keyof WorkflowSettings>(key: K, v: unknow
       if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > REVIEW_LINES_MAX) bad(`a whole number of lines from 1 to ${REVIEW_LINES_MAX}, or empty for no limit`);
       return n as WorkflowSettings[K];
     }
+    case 'models':
+      return checkModels(v) as WorkflowSettings[K];
   }
   throw new WorkflowError(`unknown workflow setting ${String(key)}`);
 }
@@ -188,12 +265,14 @@ export function resolveWorkflow(w: WorkflowConfig | undefined): ResolvedWorkflow
   const preset = w?.preset ?? 'standard';
   const base = PRESET_SETTINGS[preset];
   const settings: WorkflowSettings = { ...base, ...(w?.overrides ?? {}) };
-  const customized = SETTING_KEYS.filter((k) => settings[k] !== base[k]);
+  const customized = SETTING_KEYS.filter((k) => !sameSetting(settings[k], base[k]));
   return { preset, settings, customized, hash: workflowHash(preset, settings) };
 }
 
 export function workflowHash(preset: PresetName, s: WorkflowSettings): string {
-  const canonical = JSON.stringify([preset, ...SETTING_KEYS.map((k) => [k, s[k]])]);
+  // Settings at their empty value are left out, so a workflow's hash stays the same when a new setting arrives.
+  const keys = SETTING_KEYS.filter((k) => !(k === 'models' && !Object.keys(s.models ?? {}).length));
+  const canonical = JSON.stringify([preset, ...keys.map((k) => [k, k === 'models' ? Object.fromEntries(Object.entries(s.models).sort()) : s[k]])]);
   return crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 12);
 }
 
@@ -201,7 +280,7 @@ export function workflowHash(preset: PresetName, s: WorkflowSettings): string {
 export function tidyOverrides(preset: PresetName, overrides: Partial<WorkflowSettings>): Partial<WorkflowSettings> {
   const base = PRESET_SETTINGS[preset];
   const out: Partial<WorkflowSettings> = {};
-  for (const k of SETTING_KEYS) if (k in overrides && overrides[k] !== base[k]) (out as any)[k] = overrides[k];
+  for (const k of SETTING_KEYS) if (k in overrides && !sameSetting(overrides[k], base[k])) (out as any)[k] = overrides[k];
   return out;
 }
 
@@ -233,7 +312,7 @@ export function serializeWorkflow(w: WorkflowConfig | undefined): Record<string,
   for (const k of SETTING_KEYS) {
     if (!(k in overrides)) continue;
     const v = overrides[k];
-    out[YAML_KEYS[k]] = typeof v === 'boolean' ? (v ? 'on' : 'off') : k === 'blockAt' ? `P${v}` : v;
+    out[YAML_KEYS[k]] = typeof v === 'boolean' ? (v ? 'on' : 'off') : k === 'blockAt' ? `P${v}` : k === 'models' ? { ...(v as StepModels) } : v;
   }
   return out;
 }

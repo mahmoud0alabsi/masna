@@ -195,7 +195,7 @@ export class TaskStore {
       'UPDATE agent_runs SET ended_at = $1, exit_code = $2, ok = $3, summary = $4, usage = $5, transcript_path = $6 WHERE id = $7',
       [now(), r.exitCode, r.ok ? 1 : 0, r.summary.slice(0, 4000), r.usage ? JSON.stringify(r.usage) : null, r.transcriptPath, id],
     );
-    // Spend: failed runs cost money too. Codex reports no model, so its tokens stay unpriced.
+    // Spend: failed runs cost money too. Codex tokens are priced only when its model has a price.
     const u = r.usage;
     if (u && (u.costUsd !== undefined || u.inputTokens !== undefined || u.outputTokens !== undefined)) {
       // Never let bookkeeping fail the run (that would re-run a paid agent); backfill repairs a miss.
@@ -203,7 +203,7 @@ export class TaskStore {
         const run = (await this.db.query<any>('SELECT r.task_id, r.role, r.runner, t.project FROM agent_runs r JOIN tasks t ON t.id = r.task_id WHERE r.id = $1', [id]))[0];
         if (run) {
           await new SpendStore(this.db).record({
-            project: run.project, taskId: Number(run.task_id), source: run.role, runner: run.runner, runId: id,
+            project: run.project, taskId: Number(run.task_id), source: u.step ?? run.role, runner: run.runner, model: u.model ?? null, runId: id,
             inputTokens: u.inputTokens ?? null, outputTokens: u.outputTokens ?? null, costUsd: u.costUsd ?? null,
           });
         }

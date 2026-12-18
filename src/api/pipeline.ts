@@ -1,8 +1,8 @@
 // The Pipeline tab: the stages a project's work goes through, each with what it does, this
 // project's settings for it, what sits there now, and the last 30 days.
 
-import { agentFor, agentSettings, enforceSettings, prScope, workerSettings, workflowOf, yourLogin, type ProjectConfig } from '../config.ts';
-import { PRESET_INFO, PRESET_SETTINGS, PRESETS, stagesOf, workflowLockReason } from '../workflow/workflow.ts';
+import { agentFor, agentOfStep, agentSettings, enforceSettings, prScope, workerSettings, workflowOf, yourLogin, type ProjectConfig } from '../config.ts';
+import { MODEL_CHOICES, modelFor, PRESET_INFO, PRESET_SETTINGS, PRESETS, stagesOf, workflowLockReason, type ModelStep } from '../workflow/workflow.ts';
 import { IN_FLIGHT_STATES } from '../tasks/types.ts';
 import { loadPolicy } from '../gate.ts';
 import type { Policy } from '../policy.ts';
@@ -65,6 +65,13 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const watches = d.service.reverts ? (await d.service.reverts.store.recent(p.id, 200)).filter((w) => w.mergedAt >= since || w.status === 'watching') : [];
   const identity = await githubIdentityOf(p);
   const a = agentSettings(p);
+  /** Which model an agent step runs on in this workflow, as the Pipeline tab shows it. */
+  const modelRow = (step: ModelStep, label = 'Model') => {
+    const kind = agentOfStep(p, step);
+    const m = modelFor(wf.settings.models, step, kind);
+    const known = MODEL_CHOICES[kind].find((c) => c.id === m)?.name;
+    return { label, value: m ? (known ?? m) : `${runnerName(kind)}'s default`, edit: edit('cfg-workflow') };
+  };
   const w = workerSettings(d.service.cfg);
   const enforced = p.mode === 'enforce';
   const pipelineOn = Boolean(p.pipeline);
@@ -126,6 +133,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     does: 'An agent reads the repository (read-only, no network) and writes a plan: what it will change, which files, how it will test.',
     config: [
       { label: 'Agent', value: runnerName(a.runner), edit: edit('cfg-runner') },
+      modelRow('plan'),
       { label: 'Toolchain image', value: a.baseImage ?? a.stack ?? a.image, edit: edit('cfg-stack') },
       { label: 'Time limit', value: `${a.timeoutMinutes} min`, edit: edit('cfg-timeout') },
       { label: 'Container', value: `${w.containerCpus} CPUs, ${w.containerMemoryGb} GB`, edit: '/settings#workers' },
@@ -166,6 +174,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     does: "An agent makes the change on its own branch in a container, then the factory runs the project's install and test commands.",
     config: [
       { label: 'Agent', value: runnerName(a.runner), edit: edit('cfg-runner') },
+      modelRow('build'),
       { label: 'Toolchain image', value: a.baseImage ?? a.stack ?? a.image, edit: edit('cfg-stack') },
       { label: 'Install command', value: policy?.pipeline.installCommand ?? 'none', edit: POLICY },
       { label: 'Test command', value: policy?.pipeline.testCommand ?? 'none', edit: POLICY },
@@ -201,6 +210,8 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     does: 'A second agent reviews the change against the plan. Blocking findings go back to the builder to fix, a limited number of times.',
     config: [
       { label: 'Reviewer', value: runnerName(a.reviewer), edit: edit('cfg-runner') },
+      modelRow('review', 'Review model'),
+      modelRow('fix', 'Fix model'),
       ...(wf.settings.review === 'debate' ? [{ label: 'Challenger', value: `${runnerName(agentFor(p, 'challenge', wf.settings.challenger).kind)}, argues with the reviewer`, edit: edit('cfg-workflow') }] : []),
       { label: 'Fix rounds', value: wf.settings.fixRounds ? `${wf.settings.fixRounds}, then it waits for you` : 'none: blocking findings wait for you', edit: edit('cfg-workflow') },
       { label: 'Screenshots', value: !wf.settings.screenshots ? 'off' : policy?.proof.screenshots ? 'before and after, when the UI changes' : 'on, once the policy sets up proof.screenshots', edit: wf.settings.screenshots && !policy?.proof.screenshots ? POLICY : edit('cfg-workflow') },
@@ -222,6 +233,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     does: `A second reviewer, ${challenger}, checks each finding against the code: it confirms, downgrades or refutes it, and may add serious ones it can prove. The reviewer then makes the final call on what was refuted. Only what survives can block.`,
     config: [
       { label: 'Challenger', value: wf.settings.challenger ? challenger : `${challenger} (the other vendor)`, edit: edit('cfg-workflow') },
+      modelRow('challenge'),
       { label: 'Refutations', value: 'only count when they quote the code', edit: null },
     ],
     now: [],
@@ -256,6 +268,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
       { label: 'Whose comments', value: 'people who can write to the repository; not bots', edit: null },
       { label: 'Waits for', value: 'the newest comment to be 2 minutes old', edit: null },
       { label: 'Fix PR comments', value: wf.settings.fixPrComments ? 'on' : 'off', edit: edit('cfg-workflow') },
+      modelRow('pr_comments'),
     ],
     now: [],
     stats: { runs: commentRounds.length, ok: commentRounds.length, stuck: 0, medianMs: null, costUsd: null, label: 'comment rounds' },
@@ -276,6 +289,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     does: `When CI fails on GitHub on the factory's open PR, an agent reads the failing job's log and pushes the smallest fix, up to ${ciRounds} round${ciRounds === 1 ? '' : 's'}. Then the PR is yours.`,
     config: [
       { label: 'CI fix rounds', value: String(ciRounds), edit: edit('cfg-workflow') },
+      modelRow('ci_fix'),
       { label: 'Your own PRs', value: wf.settings.fixOwnPrCi ? 'fixed too, on your branch' : 'off', edit: edit('cfg-workflow') },
       { label: 'Never touches', value: '.github/, the policy file, secrets', edit: null },
     ],
@@ -376,6 +390,8 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     lockedBy: running.map((t) => ({ id: t.id, title: t.title, state: t.state })),
     lockReason: workflowLockReason(running),
     editable: d.service.cfg.deployment === 'individual',
+    agents: { runner: a.runner, reviewer: a.reviewer },
+    modelChoices: MODEL_CHOICES,
   };
   return { project: p.id, repo: p.repo, days: PIPELINE_DAYS, policyError, pipelineOn, prs: mine ? 'mine' : 'all', workflow, stages };
 }

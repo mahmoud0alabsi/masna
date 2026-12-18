@@ -10,8 +10,8 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { WorkflowView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
 import {
-  customized, dirty, draftOf, LATER, pickPreset, presetSettings, problems, setSetting, summarySteps, workflowPatch,
-  type Draft, type SettingKey, type Settings,
+  activeSteps, customized, dirty, draftOf, LATER, MODEL_STEPS, pickPreset, presetSettings, problems, same, setModel, setSetting, stepAgent, stepModel, summarySteps, workflowPatch,
+  type Agent, type Draft, type ModelStep, type SettingKey, type Settings,
 } from '../../lib/workflowEdit';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { useSession } from '../LiveProvider';
@@ -23,7 +23,7 @@ const PRIMARY = 'h-9 rounded-md bg-st-working px-4 text-sm font-semibold text-on
 
 export const LABEL: Record<SettingKey, string> = {
   buildTasks: 'Build tasks', planApproval: 'Plan approval', review: 'Review', challenger: 'Challenger', fixRounds: 'Fix rounds',
-  blockAt: 'Blocks at', screenshots: 'Screenshots', localCi: 'Local CI', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review',
+  blockAt: 'Blocks at', screenshots: 'Screenshots', localCi: 'Local CI', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review', models: 'Models',
 };
 
 function Switch({ id, on, set, disabled, label }: { id: string; on: boolean; set: (v: boolean) => void; disabled: boolean; label?: string }) {
@@ -81,6 +81,56 @@ function Setting({ k, hint, children, changed, from, inline, reset }: { k: Setti
   );
 }
 
+const AGENT_NAME: Record<Agent, string> = { 'claude-code': 'Claude Code', codex: 'Codex' };
+const OTHER = '__other';
+
+/**
+ * A model picker: the inherited choice, the models offered for this agent, or a name typed in.
+ * `inherit` is what an empty choice means here (the default model, or the agent's own default).
+ */
+function ModelPicker({ id, value, choices, inherit, set, disabled, label }: {
+  id: string; value: string | null; choices: { id: string; name: string }[]; inherit: string; set: (m: string | null) => void; disabled: boolean; label: string;
+}) {
+  const listed = value === null || choices.some((c) => c.id === value);
+  const [typing, setTyping] = useState(!listed);
+  useEffect(() => setTyping(!listed), [listed]);
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <select
+        id={id}
+        aria-label={label}
+        className={`${INPUT} w-full`}
+        value={typing ? OTHER : (value ?? '')}
+        disabled={disabled}
+        onChange={(e) => {
+          if (e.target.value === OTHER) return setTyping(true);
+          setTyping(false);
+          set(e.target.value || null);
+        }}
+      >
+        <option value="">{inherit}</option>
+        {choices.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+          </option>
+        ))}
+        <option value={OTHER}>Another model…</option>
+      </select>
+      {typing && (
+        <input
+          aria-label={`${label}: model name`}
+          className={`${INPUT} mono w-full`}
+          placeholder={choices.length ? 'model name, e.g. claude-opus-5-5' : 'model name'}
+          defaultValue={listed ? '' : (value ?? '')}
+          disabled={disabled}
+          onBlur={(e) => set(e.target.value.trim() || null)}
+          onKeyDown={(e) => e.key === 'Enter' && set((e.target as HTMLInputElement).value.trim() || null)}
+        />
+      )}
+    </div>
+  );
+}
+
 function Group({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
   return (
     <section className="overflow-hidden rounded-lg border border-line">
@@ -124,7 +174,7 @@ export function WorkflowEditor({
   const off = locked || !canEdit || busy;
   const s = d.settings;
   const changedKeys = customized(view, d);
-  const bad = problems(s);
+  const bad = problems(s, view);
   const set = <K extends SettingKey>(k: K, v: Settings[K]) => setD(setSetting(d, k, v));
   const presetName = view.presets.find((p) => p.id === d.preset)!.name;
   const ch = (k: SettingKey) => changedKeys.includes(k);
@@ -360,6 +410,71 @@ export function WorkflowEditor({
               <Switch id="wf-fixOwnPrCi" on={s.fixOwnPrCi} set={(v) => set('fixOwnPrCi', v)} disabled={off} />
             </Setting>
             {!s.buildTasks && s.fixOwnPrCi && ciRounds}
+          </Group>
+          <Group
+            title="Models"
+            aside={
+              ch('models') ? (
+                <button type="button" onClick={() => setD(setSetting(d, 'models', base.models))} className="inline-flex items-center gap-1 text-xs text-dim hover:text-ink hover:underline">
+                  <RotateCcw aria-hidden className="size-3" />
+                  Undo
+                </button>
+              ) : undefined
+            }
+          >
+            <div className="flex flex-col gap-2 px-4 py-3">
+              <div className="flex flex-col gap-0.5">
+                <label htmlFor="wf-model-default" className="text-sm font-medium">
+                  Default model
+                </label>
+                <span className="text-xs text-dim">Every Claude Code step left on Default uses it. Pick a model per step below to change one.</span>
+              </div>
+              <ModelPicker
+                id="wf-model-default"
+                label="Default model"
+                value={s.models?.default ?? null}
+                choices={view.modelChoices['claude-code']}
+                inherit="Each agent’s own default"
+                set={(m) => setD(setModel(d, 'default', m))}
+                disabled={off}
+              />
+            </div>
+            {activeSteps(s).map((step: ModelStep) => {
+              const info = MODEL_STEPS.find((x) => x.id === step)!;
+              const agent = stepAgent(view, s, step);
+              const inherited = stepModel({ ...s, models: { default: s.models?.default } }, step, agent);
+              const inheritName = inherited ? (view.modelChoices[agent].find((c) => c.id === inherited)?.name ?? inherited) : `${AGENT_NAME[agent]}’s own`;
+              const own = s.models?.[step] ?? null;
+              const changedHere = !same(own ?? undefined, base.models?.[step]);
+              return (
+                <div key={step} className="flex flex-col gap-2 px-4 py-3">
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <label htmlFor={`wf-model-${step}`} className="flex flex-wrap items-center gap-x-2 text-sm font-medium">
+                      {info.name}
+                      {changedHere && (
+                        <span className="inline-flex items-center gap-1 text-xs font-normal text-st-needs">
+                          <span aria-hidden className="size-1.5 rounded-full bg-st-needs" />
+                          changed
+                        </span>
+                      )}
+                    </label>
+                    <span className="text-xs text-dim">
+                      {AGENT_NAME[agent]} · {info.hint}
+                    </span>
+                  </div>
+                  <ModelPicker
+                    id={`wf-model-${step}`}
+                    label={`${info.name} model`}
+                    value={own}
+                    choices={view.modelChoices[agent]}
+                    inherit={`Default (${inheritName})`}
+                    set={(m) => setD(setModel(d, step, m))}
+                    disabled={off}
+                  />
+                </div>
+              );
+            })}
+            <p className="px-4 py-3 text-xs text-dim">Tasks keep the models they started with. A model your sign-in cannot use makes that step fail with the agent’s message.</p>
           </Group>
         </fieldset>
 

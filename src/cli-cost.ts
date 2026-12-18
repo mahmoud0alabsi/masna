@@ -28,6 +28,10 @@ export function formatCost(s: SpendSummary): string {
   out.push(...rows(Object.entries(s.byProject).sort((a, b) => b[1].usd - a[1].usd)));
   out.push('', 'By kind:');
   out.push(...rows(Object.entries(s.bySource).sort((a, b) => b[1].usd - a[1].usd).map(([k, t]) => [sourceLabel(k), t] as [string, SpendTotal])));
+  if (s.byModel && Object.keys(s.byModel).length) {
+    out.push('', 'By model:');
+    out.push(...rows(Object.entries(s.byModel).sort((a, b) => b[1].usd - a[1].usd).map(([k, t]) => [k === 'unknown' ? 'not recorded' : k, t] as [string, SpendTotal])));
+  }
   if (s.byTask.length) {
     out.push('', 'By task:');
     out.push(...rows(s.byTask.slice(0, 20).map((t) => [`#${t.taskId} ${t.title}`, t.total] as [string, SpendTotal])));

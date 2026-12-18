@@ -82,6 +82,8 @@ Setup:
         [--plan-approval always|skip-low-risk] [--review off|single|debate] [--challenger claude-code|codex|none]
         [--fix-rounds 0-5] [--block-at P3|P4|P5] [--screenshots on|off] [--local-ci on|off] [--fix-pr-comments on|off] [--ci-fix-rounds 0-5] [--fix-own-pr-ci on|off]
         [--build-tasks on|off] [--review-own-prs on|off] [--max-review-lines N|none]
+        [--model STEP=MODEL ...]   model per agent step: default, plan, build, review, challenge, fix, pr_comments,
+                                   ci_fix or conflict, e.g. --model plan=claude-opus-5-5 (STEP=preset clears it)
         any setting can be given as "preset" to go back to the preset's value
   Enforce flags for project set (phase 3; needs the identity's env vars set):
         [--enforce-style gate|reviews] [--identity app|token] [--app-id-env VAR --app-key-env VAR]
@@ -209,6 +211,7 @@ async function main(): Promise<void> {
       'fix-pr-comments': { type: 'string' },
       'review-own-prs': { type: 'string' },
       'max-review-lines': { type: 'string' },
+      model: { type: 'string', multiple: true },
       'enforce-style': { type: 'string' },
       identity: { type: 'string' },
       'app-id-env': { type: 'string' },

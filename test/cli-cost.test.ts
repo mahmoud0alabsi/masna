@@ -13,6 +13,7 @@ function summary(over: Partial<SpendSummary> = {}): SpendSummary {
     total: t(5.25, 4, 1500, 1),
     byProject: { web: t(4, 3, 1500, 1), api: t(1.25, 1) },
     bySource: { build: t(3, 2, 1500, 1), risk_check: t(2.25, 2) },
+    byModel: { 'claude-sonnet-5-5': t(5.25, 3), unknown: t(0, 1, 1500, 1) },
     byTask: [{ taskId: 3, title: 'Add dark mode', project: 'web', total: t(3, 2, 1500, 1) }],
     days: [],
     months,

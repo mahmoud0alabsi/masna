@@ -105,6 +105,10 @@ export interface Usage {
   costUsd?: number;
   inputTokens?: number;
   outputTokens?: number;
+  /** The model the run used (Claude Code reports it; for Codex, the one the factory asked for). */
+  model?: string;
+  /** The workflow step it ran for, where the role is shared (fix, PR comments, CI fix, conflicts). */
+  step?: string;
 }
 
 export interface AgentRun {
