@@ -21,6 +21,8 @@ export interface FailingCheck {
   /** The first error lines of that step's log, or the check's own summary. */
   error?: string;
   url?: string;
+  /** The end of the failed step's log, when asked for (the CI fix agent reads it). */
+  log?: string;
 }
 
 export interface GitHost {
@@ -35,5 +37,5 @@ export interface GitHost {
   /** Each check on a commit (runs and statuses, newest per name, without the gate's own); optional. */
   listChecks?(sha: string): Promise<{ name: string; state: 'success' | 'failure' | 'pending' | 'neutral' }[]>;
   /** The failing checks on a commit, each with the step that failed and its first error line where the log can be read; optional. */
-  failingChecks?(sha: string): Promise<FailingCheck[]>;
+  failingChecks?(sha: string, opts?: { logLines?: number }): Promise<FailingCheck[]>;
 }

@@ -13,7 +13,7 @@ export interface Draft {
   settings: Settings;
 }
 
-const KEYS: SettingKey[] = ['buildTasks', 'planApproval', 'review', 'challenger', 'fixRounds', 'blockAt', 'screenshots', 'fixPrComments', 'reviewOwnPrs', 'maxReviewLines'];
+const KEYS: SettingKey[] = ['buildTasks', 'planApproval', 'review', 'challenger', 'fixRounds', 'blockAt', 'screenshots', 'fixPrComments', 'ciFixRounds', 'reviewOwnPrs', 'maxReviewLines'];
 
 /** Settings stored now that the pipeline does not run yet. Shown, but marked. */
 export const LATER: Partial<Record<SettingKey, string>> = {
@@ -56,6 +56,7 @@ export function problems(s: Settings): string[] {
   if (s.reviewOwnPrs && s.review === 'off') out.push('Reviewing your own PRs needs review on.');
   if (!s.buildTasks && s.fixPrComments) out.push('Fixing PR comments needs building tasks on.');
   if (s.review === 'off' && s.fixPrComments) out.push('Fixing PR comments needs review on.');
+  if (!s.buildTasks && s.ciFixRounds > 0) out.push('Fixing failing CI needs building tasks on: set it to 0.');
   if (s.review === 'off' && s.fixRounds > 0) out.push('Fix rounds need review on: set them to 0 or turn review on.');
   return out;
 }
@@ -73,6 +74,7 @@ export function summarySteps(s: Settings): string[] {
   if (s.screenshots) steps.push('screenshots');
   steps.push('pull request');
   if (s.fixPrComments) steps.push('fixes review comments');
+  if (s.ciFixRounds) steps.push(`up to ${s.ciFixRounds} CI fix round${s.ciFixRounds === 1 ? '' : 's'}`);
   steps.push('the gate');
   return steps;
 }

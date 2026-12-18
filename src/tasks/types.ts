@@ -72,6 +72,8 @@ export interface Finding {
   challenge?: string;
   /** Set when the finding is a person's review comment on the factory's PR, not the reviewer's. */
   author?: string;
+  /** Set when the finding is a failing CI check on the factory's PR (the check's name). */
+  ci?: string;
   message: string;
 }
 

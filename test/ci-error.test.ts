@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { firstError } from '../src/hosts/ci-error.ts';
+import { firstError, logTail } from '../src/hosts/ci-error.ts';
 
 const log = [
   '2026-12-18T11:11:16.1Z ##[group]Run actions/checkout@v4',
@@ -34,5 +34,23 @@ describe('firstError', () => {
   });
   it('returns null when nothing useful is there', () => {
     assert.equal(firstError('2026-12-18T11:11:22.0Z ##[error]Process completed with exit code 1.'), null);
+  });
+});
+
+describe('logTail', () => {
+  it('gives the failed step only, without timestamps or colours', () => {
+    const out = logTail(log, 'Run npm ci', 50);
+    assert.match(out, /^npm ci\nnpm error code EUSAGE/);
+    assert.match(out, /Missing: date-fns@4\.4\.0 from lock file/);
+    assert.doesNotMatch(out, /actions\/cache|2026-12-18T/);
+  });
+
+  it('keeps the start and the end of a long step', () => {
+    const long = ['##[group]Run npm ci', '##[endgroup]', 'npm error Missing: x', ...Array.from({ length: 300 }, (_, i) => `usage line ${i}`)].join('\n');
+    const out = logTail(long, 'Run npm ci', 30).split('\n');
+    assert.equal(out.length, 31);
+    assert.equal(out[0], 'npm error Missing: x');
+    assert.match(out[10], /lines left out/);
+    assert.equal(out.at(-1), 'usage line 299');
   });
 });

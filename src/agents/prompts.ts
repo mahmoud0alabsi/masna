@@ -120,6 +120,29 @@ Rules: fix the findings and keep tests passing; do not commit, push, or change g
 ${DEVIATIONS}`;
 }
 
+/** The line the CI fix agent starts its answer with when the failure is not the change's to fix. */
+export const CI_NOT_FIXABLE = 'NOT FIXABLE:';
+
+/** CI failed on the factory's PR: make the smallest change that makes the failing checks pass, nothing else. */
+export function ciFixPrompt(t: Task, findings: Finding[]): string {
+  const list = findings.map((f, i) => `### ${i + 1}. ${f.message}${f.evidence ? `\n\nEnd of the failed step's log:\n\n\`\`\`\n${f.evidence}\n\`\`\`` : ''}`).join('\n\n');
+  return `CI failed on a pull request for the change in the repository in the current directory. Make CI pass.
+
+${taskBlock(t)}
+## Failing CI checks
+
+${list}
+
+How to work:
+- Find the cause from the log first. Reproduce it here when you can (run the same install, build or test command).
+- Make the smallest change that makes these checks pass. Fix only what CI reports: no refactoring, no other improvements, no changes to unrelated files.
+- A lock file out of date is fixed by running the package manager's install, not by editing the lock file by hand.
+- Do not commit, push, or change git configuration. Do not touch CI configuration (.github/), the factory policy file, or secrets, and do not skip, delete or weaken tests to make them pass.
+- If the failure is not caused by this change and cannot be fixed in the code (a flaky or broken runner, a missing secret, a service that is down), change nothing and start your answer with a line "${CI_NOT_FIXABLE} <why>".
+
+Finish with a short summary of what was wrong and what you changed.`;
+}
+
 function lastJson(output: string): any {
   const blocks = [...output.matchAll(/```json\s*\n([\s\S]*?)```/g)];
   const last = blocks.at(-1);

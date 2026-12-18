@@ -23,7 +23,7 @@ const PRIMARY = 'h-9 rounded-md bg-st-working px-4 text-sm font-semibold text-on
 
 export const LABEL: Record<SettingKey, string> = {
   buildTasks: 'Build tasks', planApproval: 'Plan approval', review: 'Review', challenger: 'Challenger', fixRounds: 'Fix rounds',
-  blockAt: 'Blocks at', screenshots: 'Screenshots', fixPrComments: 'Fix PR comments', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review',
+  blockAt: 'Blocks at', screenshots: 'Screenshots', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review',
 };
 
 function Switch({ id, on, set, disabled, label }: { id: string; on: boolean; set: (v: boolean) => void; disabled: boolean; label?: string }) {
@@ -257,6 +257,21 @@ export function WorkflowEditor({
                 </Setting>
                 <Setting k="fixPrComments" reset={back('fixPrComments')} hint="Check review comments on the factory’s PRs and fix the real ones." changed={ch('fixPrComments')} from={presetName} inline>
                   <Switch id="wf-fixPrComments" on={s.fixPrComments} set={(v) => set('fixPrComments', v)} disabled={off} />
+                </Setting>
+                <Setting k="ciFixRounds" reset={back('ciFixRounds')} hint="When CI fails on a factory PR, it reads the log and pushes a fix. After these rounds the PR is yours. 0 is off." changed={ch('ciFixRounds')} from={presetName}>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="wf-ciFixRounds"
+                      type="number"
+                      min={0}
+                      max={5}
+                      className={`${INPUT} w-20`}
+                      value={s.ciFixRounds}
+                      disabled={off}
+                      onChange={(e) => set('ciFixRounds', Math.max(0, Math.min(5, Math.round(Number(e.target.value) || 0))))}
+                    />
+                    <span className="text-sm text-dim">{s.ciFixRounds === 1 ? 'round' : 'rounds'}, at most 5</span>
+                  </div>
                 </Setting>
               </>
             ) : (

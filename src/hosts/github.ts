@@ -5,7 +5,7 @@ import type { PrComment } from '../tasks/types.ts';
 // Needs read-only permissions: contents, pull_requests, checks, statuses, metadata.
 
 import { checkList } from './check-list.ts';
-import { firstError } from './ci-error.ts';
+import { firstError, logTail } from './ci-error.ts';
 import { GATE_CHECK } from '../config.ts';
 import type { ChecksState, PullRequestFacts, Review } from '../types.ts';
 import type { FailingCheck, GitHost, PullRequestSummary } from './host.ts';
@@ -113,9 +113,10 @@ export class GitHubHost implements GitHost {
   /**
    * Why CI failed: the newest failing run of each check (at most three), with the failed step and the
    * first error lines of its log for GitHub Actions jobs. Reading a log needs the actions:read
-   * permission; without it the check's own title or summary is used, or nothing.
+   * permission; without it the check's own title or summary is used, or nothing. With `logLines`, the
+   * end of the failed step's log comes too.
    */
-  async failingChecks(sha: string): Promise<FailingCheck[]> {
+  async failingChecks(sha: string, opts: { logLines?: number } = {}): Promise<FailingCheck[]> {
     const runs = await this.paged(`${this.r()}/commits/${sha}/check-runs`, 500, (b) => b.check_runs);
     const newest = new Map<string, any>();
     for (const r of runs) {
@@ -134,7 +135,11 @@ export class GitHubHost implements GitHost {
           const job = await this.json(`${this.r()}/actions/jobs/${r.id}`);
           c.step = (job.steps ?? []).find((s: any) => s.conclusion === 'failure')?.name;
           const res = await this.request(`${this.r()}/actions/jobs/${r.id}/logs`);
-          if (res.ok) c.error = firstError(await res.text(), c.step) ?? c.error;
+          if (res.ok) {
+            const text = await res.text();
+            c.error = firstError(text, c.step) ?? c.error;
+            if (opts.logLines) c.log = logTail(text, c.step, opts.logLines);
+          }
         } catch {
           // no actions:read permission, or the log has expired: keep what the check run says
         }

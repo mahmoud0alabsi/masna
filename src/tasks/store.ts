@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import type { Db } from '../db.ts';
 import { SpendStore } from '../cost/spend.ts';
 import { CHAIN_LOCK, type Ledger } from '../ledger.ts';
-import { resolveWorkflow, type ResolvedWorkflow } from '../workflow/workflow.ts';
+import { PRESET_SETTINGS, resolveWorkflow, type ResolvedWorkflow } from '../workflow/workflow.ts';
 import { IN_FLIGHT_STATES, type AgentRun, type Task, type TaskExtras, type TaskState } from './types.ts';
 
 /** The workflow a task runs under, fixed when it was created. */
@@ -91,7 +91,8 @@ export class TaskStore {
       const std = resolveWorkflow(undefined);
       return { preset: std.preset, settings: std.settings, hash: std.hash };
     }
-    return { preset: r.preset, hash: r.hash, settings: JSON.parse(r.settings) };
+    // A setting added after the task started takes its preset's value (the hash stays the recorded one).
+    return { preset: r.preset, hash: r.hash, settings: { ...(PRESET_SETTINGS[r.preset as keyof typeof PRESET_SETTINGS] ?? PRESET_SETTINGS.standard), ...JSON.parse(r.settings) } };
   }
 
   async create(t: NewTask): Promise<Task> {

@@ -206,6 +206,13 @@ export class FactoryService {
       } catch (e) {
         this.note(project.id, pr, `agent review not queued: ${(e as Error).message}`);
       }
+      // The factory's own PR with failing CI goes back to its task for a fix (ci_fix_rounds).
+      try {
+        const t = await this.tasks.pipeline.onCi(project, { number: pr, headSha: d.headSha }, d.facts.checks);
+        if (t) this.note(project.id, pr, t.state === 'fixing' ? `CI failed: task ${t.id} is fixing it` : `CI: task ${t.id} is ${t.state.replace('_', ' ')}`);
+      } catch (e) {
+        this.note(project.id, pr, `CI fix not started: ${(e as Error).message}`);
+      }
     }
     return d;
   }
