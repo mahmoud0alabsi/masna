@@ -15,6 +15,7 @@ import {
 } from '../../lib/workflowEdit';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { useSession } from '../LiveProvider';
+import { SaveLabel } from '../Saving';
 
 const INPUT = 'h-9 rounded-md border border-line bg-bg px-2.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-st-working/40 disabled:opacity-50';
 const BTN = 'h-9 rounded-md border border-line px-3 text-sm font-medium hover:bg-raise disabled:pointer-events-none disabled:opacity-50';
@@ -102,7 +103,8 @@ export function WorkflowEditor({
 }: {
   view: WorkflowView;
   project: string;
-  onSaved: (note: string) => void;
+  /** Called after a save; the editor stays busy until its promise settles (the new data is in). */
+  onSaved: (note: string) => Promise<void>;
   onDraft?: (s: Settings | null) => void;
   onClose: () => void;
 }) {
@@ -150,13 +152,17 @@ export function WorkflowEditor({
     setBusy(true);
     setError(null);
     const r = await postAction(`/api/projects/${encodeURIComponent(project)}/config`, { patch: workflowPatch(view, d) }, session.csrf);
+    if (r.ok) {
+      // Stay busy, with the preview on screen, until the saved workflow is back from the factory.
+      await onSaved(r.note ?? `Saved. New tasks use ${presetName}${changedKeys.length ? ' with your changes' : ''}.`);
+      return;
+    }
     setBusy(false);
-    if (r.ok) onSaved(r.note ?? `Saved. New tasks use ${presetName}${changedKeys.length ? ' with your changes' : ''}.`);
-    else setError(r.error ?? 'The factory refused.');
+    setError(r.error ?? 'The factory refused.');
   };
 
   return (
-    <section aria-labelledby="wf-edit-h" className="flex min-h-full flex-col">
+    <section aria-labelledby="wf-edit-h" aria-busy={busy} className="flex min-h-full flex-col">
       <header className="flex flex-col gap-1 border-b border-line px-5 pt-5 pb-4 pr-14 xl:px-6 xl:pt-6 xl:pr-14">
         <h2 id="wf-edit-h" tabIndex={-1} className="scroll-mt-20 text-xl font-semibold tracking-tight outline-none">
           Edit workflow
@@ -164,7 +170,7 @@ export function WorkflowEditor({
         <p className="text-sm text-dim">The graph shows your changes as you make them.</p>
       </header>
 
-      <div className="flex flex-1 flex-col gap-6 px-5 pt-5 pb-6 xl:px-6">
+      <div className={`flex flex-1 flex-col gap-6 px-5 pt-5 pb-6 transition-opacity xl:px-6 ${busy ? 'pointer-events-none opacity-60' : ''}`}>
         {locked && (
           <div role="alert" className="flex gap-3 rounded-lg border border-st-needs/50 bg-st-needs/5 px-3.5 py-3 text-sm">
             <Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-st-needs" />
@@ -367,13 +373,13 @@ export function WorkflowEditor({
         )}
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={PRIMARY} onClick={save} disabled={off || !changed || bad.length > 0}>
-            {busy ? 'Saving…' : 'Save workflow'}
+            <SaveLabel busy={busy} idle="Save workflow" />
           </button>
           <button type="button" className={BTN} onClick={close} disabled={busy}>
             {changed ? 'Discard' : 'Close'}
           </button>
           <span className="ml-auto text-right text-xs text-dim" role="status">
-            {changed ? (pending.length ? pending.join(', ') : `Back to ${presetName}’s settings`) : 'No changes yet'}
+            {busy ? 'Applying to the workflow…' : changed ? (pending.length ? pending.join(', ') : `Back to ${presetName}’s settings`) : 'No changes yet'}
           </span>
         </div>
         {changedKeys.length > 0 && (

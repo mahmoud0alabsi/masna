@@ -5,6 +5,7 @@
 // checks every field again.
 
 import { useEffect, useState, type ReactNode } from 'react';
+import { SavedNote, SaveLabel } from './Saving';
 import type { SettingsView } from '@api/types.ts';
 import { postAction } from '../lib/api';
 import { configChanges, configPatch, type Config } from '../lib/configPatch';
@@ -92,7 +93,7 @@ function Segmented<T extends string>({ value, options, onChange, label }: { valu
  * The editable settings, plus read-only blocks the page slots into the matching section
  * (the auto-merge tiers into Gate, the identity into GitHub).
  */
-export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsView; csrf: string; onSaved: () => void; slots: Partial<Record<SectionId, ReactNode>> }) {
+export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsView; csrf: string; onSaved: () => Promise<void>; slots: Partial<Record<SectionId, ReactNode>> }) {
   const [c, setC] = useState<Config>(data.config);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -101,12 +102,19 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
   useEffect(() => setC(data.config), [data.config]);
 
   const changes = configChanges(base, c);
+  // The saved note fades with its bar after a few seconds.
+  useEffect(() => {
+    if (!note?.ok) return;
+    const t = setTimeout(() => setNote(null), 6000);
+    return () => clearTimeout(t);
+  }, [note]);
   const save = async () => {
     setBusy(true);
     const r = await postAction(`/api/projects/${encodeURIComponent(data.project)}/config`, { patch: configPatch(base, c) }, csrf);
+    // Keep the bar busy until the saved settings are back, so the old values never flash.
+    if (r.ok) await onSaved();
     setBusy(false);
     setNote({ ok: r.ok, text: r.ok ? (r.note ?? 'Saved.') : (r.error ?? 'The factory refused.') });
-    if (r.ok) onSaved();
   };
   const custom = c.agent.baseImage !== null;
   const agent = (a: Partial<Config['agent']>) => setC({ ...c, agent: { ...c.agent, ...a } });
@@ -309,11 +317,17 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
 
       {(changes.length > 0 || note) && (
         <div role="region" aria-label="Unsaved changes" className="sticky bottom-4 z-20 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-panel px-5 py-3 shadow-lg">
-          <p className={`min-w-0 flex-1 text-sm ${note && !changes.length ? (note.ok ? 'text-dim' : 'text-st-stuck') : ''}`} role="status">
-            {changes.length > 0
-              ? `${changes.length} unsaved change${changes.length === 1 ? '' : 's'}: ${changes.join('; ')}`
-              : note?.text}
-          </p>
+          {busy ? (
+            <p className="min-w-0 flex-1 text-sm text-dim" role="status">
+              Saving to factory.yml…
+            </p>
+          ) : changes.length === 0 && note?.ok ? (
+            <SavedNote text={note.text} className="min-w-0 flex-1" />
+          ) : (
+            <p className={`min-w-0 flex-1 text-sm ${note && !changes.length ? 'text-st-stuck' : ''}`} role="status">
+              {changes.length > 0 ? `${changes.length} unsaved change${changes.length === 1 ? '' : 's'}: ${changes.join('; ')}` : note?.text}
+            </p>
+          )}
           {note && !note.ok && changes.length > 0 && <p className="basis-full text-sm text-st-stuck">{note.text}</p>}
           {changes.length > 0 && (
             <>
@@ -321,7 +335,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
                 Discard
               </button>
               <button type="button" disabled={busy} onClick={save} className="rounded-md bg-ink px-3 py-1.5 text-sm font-semibold text-bg hover:opacity-90 disabled:opacity-50">
-                {busy ? 'Saving…' : 'Save changes'}
+                <SaveLabel busy={busy} idle="Save changes" />
               </button>
             </>
           )}
