@@ -170,8 +170,19 @@ export interface PrDetail {
 
 export type { WatchStatus };
 
-/** The eight stages every task moves through. */
-export type StageId = 'request' | 'plan' | 'approve' | 'build' | 'review' | 'pr' | 'merge' | 'watch';
+/**
+ * The stages a task can move through. Every task has the eight core ones; Challenge (review set to
+ * debate) and Fix PR comments (fix_pr_comments on) only show for tasks whose workflow has them.
+ */
+export type StageId = 'request' | 'plan' | 'approve' | 'build' | 'review' | 'challenge' | 'pr' | 'pr-fixes' | 'merge' | 'watch';
+
+/** The workflow a task runs under, fixed when it was created, as the task page draws it. */
+export interface TaskWorkflowView {
+  preset: PresetName;
+  /** The preset's display name, such as Careful. */
+  name: string;
+  settings: WorkflowSettings;
+}
 
 /** One line of a task's timeline. */
 export interface HistoryStep {
@@ -202,7 +213,7 @@ export interface TaskPr {
 }
 
 /** A task as the tasks list shows it. */
-export type TaskRow = Task & { mergedBy?: 'factory' | 'person'; costUsd?: number; elapsedMs: number; watch: { status: WatchStatus } | null };
+export type TaskRow = Task & { mergedBy?: 'factory' | 'person'; costUsd?: number; elapsedMs: number; watch: { status: WatchStatus } | null; workflow?: TaskWorkflowView };
 
 export interface TaskDetail {
   task: Task;
@@ -224,6 +235,8 @@ export interface TaskDetail {
   proof: Proof | null;
   /** Set while a dashboard task of a Linear project has no Linear issue yet: why, or '' when it is simply waiting. */
   linearPending?: string;
+  /** The workflow this task runs under (not the project's current one, which may have changed since). */
+  workflow: TaskWorkflowView;
 }
 
 export interface EnforceViewJson {

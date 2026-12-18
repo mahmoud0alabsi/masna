@@ -285,7 +285,7 @@ export function TaskPage() {
   const p = encodeURIComponent(t.project);
   const linear = safeHttp(t.linearUrl);
   const prLink = safeHttp(t.prUrl);
-  const stages = stagesFor({ ...t, mergedBy: data.pr?.mergedBy, watch: data.watch, history: data.history });
+  const stages = stagesFor({ ...t, mergedBy: data.pr?.mergedBy, watch: data.watch, history: data.history, workflow: data.workflow });
   const current = stages.find((s) => s.state === 'now' || s.state === 'needs' || s.state === 'stuck');
   const tone = current ? stageTone(current.state) : t.state === 'done' ? 'done' : 'idle';
   const finished = FINISHED.has(t.state);
@@ -337,6 +337,11 @@ export function TaskPage() {
           <span title={data.costUsd === undefined ? 'No priced agent runs' : 'Sum of the agent runs that reported a cost'}>
             Cost <span className="mono text-ink">{usd(data.costUsd)}</span>
           </span>
+          {data.workflow && (
+            <Link href={`/p/${p}/pipeline`} className="hover:text-ink hover:underline underline-offset-2" title="The workflow this task runs under, fixed when it was created">
+              Workflow <span className="font-medium text-ink">{data.workflow.name}</span>
+            </Link>
+          )}
           <span>
             Created <time dateTime={t.createdAt} title={new Date(t.createdAt).toLocaleString()}>{ago(t.createdAt, now)}</time>
           </span>

@@ -17,13 +17,14 @@ import { mergeBlocked } from './merge-here.ts';
 import type { FactoryService } from '../service.ts';
 import { linkErrorKey } from '../linear/sync.ts';
 import { TaskStore } from '../tasks/store.ts';
+import { PRESET_INFO, type PresetName, type WorkflowSettings } from '../workflow/workflow.ts';
 import { buildHistory } from './history.ts';
 import { parseReasons } from './reasons.ts';
 import type { Task, TaskState } from '../tasks/types.ts';
 import type {
   NowKind, CiState, PrFilter, PrRow,
   AgentNow, CanvasEdge, CanvasItem, EnforceViewJson, FeedEntry, LedgerView, OrchestrationView, PrDetail, PrListView,
-  ProjectHealthView, ProjectSummary, SettingsView, GitHubIdentityView, Signal, SpendView, Stage, TaskDetail, TaskPr, TaskRow,
+  ProjectHealthView, ProjectSummary, SettingsView, GitHubIdentityView, Signal, SpendView, Stage, TaskDetail, TaskPr, TaskRow, TaskWorkflowView,
 } from './types.ts';
 
 /** Everything the Settings page shows about enforcement for one project. */
@@ -442,12 +443,13 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
   if (!task) return null;
   const ledger = d.service.ledger;
   const project = d.service.project(task.project);
-  const [runs, events, need, decisions, proof] = await Promise.all([
+  const [runs, events, need, decisions, proof, wf] = await Promise.all([
     store.runs(task.id),
     ledger.taskEvents(task.project, task.id),
     task.state === 'plan_review' && d.service.tasks ? d.service.tasks.pipeline.approversFor(task) : Promise.resolve(null),
     task.prNumber ? ledger.latestDecisions(task.project) : Promise.resolve([] as StoredDecision[]),
     new ProofStore(ledger.db).latest(task.id),
+    store.workflow(task.id),
   ]);
   const team = d.service.cfg.deployment === 'team';
   const approveNote = team
@@ -478,8 +480,15 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
     approveNote,
     ...(linearPending !== undefined ? { linearPending } : {}),
     proof,
+    workflow: taskWorkflowView(wf),
   };
 }
+
+const taskWorkflowView = (wf: { preset: PresetName; settings: WorkflowSettings }): TaskWorkflowView => ({
+  preset: wf.preset,
+  name: PRESET_INFO[wf.preset]?.name ?? wf.preset,
+  settings: wf.settings,
+});
 
 const FINISHED: TaskState[] = ['done', 'cancelled'];
 
@@ -541,12 +550,14 @@ export async function taskRows(d: ApiDeps, project?: string): Promise<TaskRow[]>
     const priced = (await store.runs(t.id)).filter((r) => typeof r.usage?.costUsd === 'number');
     const by = byProject.get(t.project)!(t);
     const w = by && t.prNumber ? await reverts.get(t.project, t.prNumber) : null;
+    const wf = await store.workflow(t.id);
     out.push({
       ...t,
       ...(by ? { mergedBy: by } : {}),
       ...(priced.length ? { costUsd: priced.reduce((a, r) => a + (r.usage!.costUsd as number), 0) } : {}),
       elapsedMs: elapsedOf(t, now),
       watch: w ? { status: w.status } : null,
+      workflow: taskWorkflowView(wf),
     });
   }
   return out;
