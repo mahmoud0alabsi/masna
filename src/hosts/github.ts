@@ -251,6 +251,20 @@ export class GitHubWriter {
     return out;
   }
 
+  /** Posts a PR comment, or edits the earlier one that holds `marker`, so a PR has one factory comment. */
+  async upsertComment(number: number, marker: string, body: string): Promise<void> {
+    for (let page = 1; page <= 5; page++) {
+      const items = await this.call<any[]>('GET', `/issues/${number}/comments?per_page=100&page=${page}`);
+      const mine = items.find((c) => String(c.body ?? '').includes(marker));
+      if (mine) {
+        await this.call('PATCH', `/issues/comments/${mine.id}`, { body: `${marker}\n${body}` });
+        return;
+      }
+      if (items.length < 100) break;
+    }
+    await this.call('POST', `/issues/${number}/comments`, { body: `${marker}\n${body}` });
+  }
+
   /** Whether a GitHub user can write to the repository. */
   async canWrite(login: string): Promise<boolean> {
     try {

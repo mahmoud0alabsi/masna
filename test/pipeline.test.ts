@@ -73,6 +73,7 @@ async function setup(
   const prs: { draft: boolean; body: string; head: string }[] = [];
   const feedback: PrComment[] = opts.feedback ?? [];
   const bodies: string[] = [];
+  const comments: { n: number; marker: string; body: string }[] = [];
   const queued: { id: number; delay: number }[] = [];
   const api = new FakeLinear();
   const policy = parsePolicy(
@@ -106,6 +107,7 @@ async function setup(
       },
     },
     workspace: {
+      fetchPr: async () => ((headSha = 'pr0head'), { head: 'pr0head', base: 'base000' }),
       clone: async (o) => void fs.mkdirSync(o.dir, { recursive: true }),
       reset: async () => {},
       diff: async (_dir, base) => (diffBases.push(base), opts.noChanges ? { files: [], patch: '' } : { files: opts.diffFiles ?? ['src/export.ts'], patch: 'diff --git a/src/export.ts b/src/export.ts\n--- a/src/export.ts\n+++ b/src/export.ts\n@@ -0,0 +1,1 @@\n+export const csv = 1;' + '\n+// more'.repeat(opts.extraLines ?? 0) }),
@@ -141,6 +143,7 @@ async function setup(
       updatePullRequest: async (_n, o) => void (o.body && bodies.push(o.body)),
       setDraft: async (n, draft) => { drafts.push([n, draft]); },
       branchProtected: async () => !opts.unprotected,
+      upsertComment: async (n, marker, body) => void comments.push({ n, marker, body }),
     }),
     prState: async () => opts.prState ?? 'open',
     prFeedback: async () => feedback,
@@ -162,7 +165,7 @@ async function setup(
     }
   };
   const setRemote = (r: { sha: string; ancestor: boolean } | null) => void (remote = r);
-  return { project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
+  return { comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
 }
 
 describe('task pipeline', () => {
@@ -852,5 +855,71 @@ describe('task pipeline under a workflow', () => {
     s.feedback.push(COMMENT('c1', LONG_AGO));
     await s.pipe.reconcile('web', new Map());
     assert.equal((await s.store.get(t.id))!.state, 'fixing');
+  });
+
+  const PR = { number: 77, headSha: 'pr0head', title: 'Add dark mode', url: 'https://github.com/acme/web/pull/77' };
+  const reviewOnly = (s: Awaited<ReturnType<typeof setup>>, settings: Record<string, unknown> = {}) => {
+    s.project.workflow = { preset: 'review-only', overrides: settings as any };
+  };
+
+  it('Review only: your PR is checked out, tested, reviewed and commented on, and nothing is pushed', async () => {
+    const s = await setup({ openai: true });
+    reviewOnly(s);
+    s.runner.scripts.review = [P4];
+    s.runner.scripts.challenge = [fence({ verdicts: [], added: [] })];
+    const t = (await s.pipe.reviewOwnPr(s.project, PR))!;
+    assert.equal(t.source, 'pr');
+    await s.runUntilIdle(t.id);
+    const cur = (await s.store.get(t.id))!;
+    assert.equal(cur.state, 'pr_open');
+    assert.deepEqual(s.runner.calls.map((c) => c.role), ['review', 'challenge']);
+    assert.ok(s.runner.calls.every((c) => c.readOnly));
+    assert.ok(s.sandboxCalls.some((c) => c.join(' ').includes('npm test')));
+    assert.equal(s.pushes.length, 0);
+    assert.equal(s.prs.length, 0);
+    assert.equal(s.comments.length, 1);
+    assert.equal(s.comments[0].n, 77);
+    assert.match(s.comments[0].body, /Commit `pr0head`, Review only workflow\. \*\*1 finding at P4 or above\.\*\*/);
+    assert.match(s.comments[0].body, /\| P4 \(blocks\) \| src\/export\.ts:1-1 \| escape commas \|/);
+    assert.equal(s.diffBases.at(-1), 'base000', 'diffed against where the PR branched off');
+    // The same head is not reviewed twice; a new head reviews again and edits the same comment.
+    assert.equal(await s.pipe.reviewOwnPr(s.project, PR), null);
+    s.runner.scripts.review = [CLEAN];
+    s.runner.scripts.challenge = [fence({ verdicts: [], added: [] })];
+    const again = (await s.pipe.reviewOwnPr(s.project, { ...PR, headSha: 'pr1head' }))!;
+    assert.equal(again.id, t.id);
+    await s.runUntilIdle(t.id);
+    assert.equal(s.comments.length, 2);
+    assert.equal(s.comments[1].marker, s.comments[0].marker);
+  });
+
+  it('Review only does nothing for drafts, the factory\'s own PRs, or other workflows', async () => {
+    const s = await setup();
+    assert.equal(await s.pipe.reviewOwnPr(s.project, PR), null, 'Standard does not review your PRs');
+    reviewOnly(s);
+    assert.equal(await s.pipe.reviewOwnPr(s.project, { ...PR, isDraft: true }), null);
+    const own = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
+    await s.store.update(own.id, { prNumber: 77 });
+    assert.equal(await s.pipe.reviewOwnPr(s.project, PR), null);
+  });
+
+  it('comments on your own PR are never sent to a fix agent', async () => {
+    const s = await setup();
+    reviewOnly(s, { fixPrComments: true, buildTasks: true });
+    s.runner.scripts.review = [CLEAN];
+    const t = (await s.pipe.reviewOwnPr(s.project, PR))!;
+    await s.runUntilIdle(t.id);
+    s.feedback.push(COMMENT('c9', LONG_AGO));
+    assert.equal(await s.pipe.pickUpFeedback(s.project, (await s.store.get(t.id))!, NOW), null);
+  });
+
+  it('a review of your PR does not hold the workflow in place', async () => {
+    const s = await setup();
+    reviewOnly(s);
+    s.runner.scripts.review = [];
+    const t = (await s.pipe.reviewOwnPr(s.project, PR))!;
+    await s.pipe.advance(t.id);
+    assert.equal((await s.store.get(t.id))!.state, 'reviewing');
+    assert.deepEqual(await s.store.inFlight('web'), []);
   });
 });

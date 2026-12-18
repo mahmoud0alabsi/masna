@@ -17,7 +17,6 @@ const KEYS: SettingKey[] = ['buildTasks', 'planApproval', 'review', 'challenger'
 
 /** Settings stored now that the pipeline does not run yet. Shown, but marked. */
 export const LATER: Partial<Record<SettingKey, string>> = {
-  reviewOwnPrs: 'Comes in a later release.',
 };
 
 export const draftOf = (v: WorkflowView): Draft => ({ preset: v.preset, settings: { ...v.settings } });

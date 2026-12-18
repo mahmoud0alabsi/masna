@@ -337,8 +337,14 @@ vendor's credential is not set, a second session of the reviewer's agent challen
 back to work: inline comments and the text of submitted reviews count, from people who can write to
 the repository (bots and conversation comments do not). The factory waits until the newest comment is
 two minutes old, fixes, reviews the fix as usual, updates the PR and lists the comments it worked on.
-A stuck task's draft PR is not picked up; press Retry. Not run yet: reviewing your own PRs is stored
-now and takes effect in a later release.
+A stuck task's draft PR is not picked up; press Retry.
+
+With `review_own_prs` on (Review only), pull requests you write get the same agent review: when the
+gate judges a new head, the factory checks the PR out in the sandbox, runs the install and test
+commands, the reviewer (and the challenger under `debate`), and keeps one comment on the PR with the
+summary and findings, updated on each new commit. It never pushes to your branch, and comments on
+these PRs are not sent to a fix agent. Drafts are skipped. Posting the comment needs the push
+credential. The review shows on the Tasks page as "Review PR #N".
 
 ### Stacks: the toolchain agents and tests run with
 

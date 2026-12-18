@@ -199,4 +199,29 @@ describe('git workspace (real git)', () => {
       assert.equal(git(m.bare, 'rev-parse', 'main'), m.merge);
     });
   });
+
+  it('checks out a pull request head and finds where it branched off, even after main moved on', async () => {
+    const { bare, tmp } = origin();
+    const work = path.join(tmp, 'work');
+    git(tmp, 'clone', '-q', bare, work);
+    const forkPoint = git(work, 'rev-parse', 'HEAD');
+    git(work, 'checkout', '-q', '-b', 'feature');
+    fs.writeFileSync(path.join(work, 'f.txt'), 'feature\n');
+    git(work, 'add', '.');
+    git(work, 'commit', '-q', '-m', 'feature');
+    const prHead = git(work, 'rev-parse', 'HEAD');
+    git(work, 'push', '-q', 'origin', 'HEAD:refs/pull/5/head');
+    git(work, 'checkout', '-q', 'main');
+    fs.writeFileSync(path.join(work, 'm.txt'), 'main\n');
+    git(work, 'add', '.');
+    git(work, 'commit', '-q', '-m', 'main moves');
+    git(work, 'push', '-q', 'origin', 'main');
+    const ws = new Workspace(realExec);
+    const dir = path.join(tmp, 'repo');
+    await ws.clone({ ...base, url: bare, branch: 'main', dir });
+    const r = await ws.fetchPr({ ...base, url: bare, dir, pr: 5 });
+    assert.deepEqual(r, { head: prHead, base: forkPoint });
+    assert.equal(await ws.head(dir), prHead);
+    assert.deepEqual((await ws.diff(dir, r.base)).files, ['f.txt'], 'only the PR\'s change, not main\'s');
+  });
 });

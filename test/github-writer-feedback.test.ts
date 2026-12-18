@@ -33,4 +33,21 @@ describe('review feedback from GitHub', () => {
     assert.equal(await w.canWrite('sara'), true);
     assert.equal(await w.canWrite('stranger'), false);
   });
+
+  it('keeps one factory comment on a PR: edits it when it is there, posts it when not', async () => {
+    const calls: [string, string, any][] = [];
+    let existing: any[] = [{ id: 9, body: 'nice' }];
+    const w = new GitHubWriter({
+      apiUrl: 'https://api.github.com', repo: 'acme/web', token: 't',
+      fetchFn: async (url, init) => {
+        calls.push([String(init?.method), String(url).replace('https://api.github.com/repos/acme/web', ''), init?.body ? JSON.parse(String(init.body)) : null]);
+        return json(init?.method === 'GET' ? existing : {});
+      },
+    });
+    await w.upsertComment(77, '<!-- m -->', 'first');
+    assert.deepEqual(calls.at(-1), ['POST', '/issues/77/comments', { body: '<!-- m -->\nfirst' }]);
+    existing = [{ id: 9, body: 'nice' }, { id: 12, body: '<!-- m -->\nfirst' }];
+    await w.upsertComment(77, '<!-- m -->', 'second');
+    assert.deepEqual(calls.at(-1), ['PATCH', '/issues/comments/12', { body: '<!-- m -->\nsecond' }]);
+  });
 });
