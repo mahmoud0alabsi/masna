@@ -74,6 +74,8 @@ export interface Finding {
   author?: string;
   /** Set when the finding is a failing CI check on the factory's PR (the check's name). */
   ci?: string;
+  /** Set when the finding is the factory's PR conflicting with the default branch. */
+  conflict?: boolean;
   message: string;
 }
 

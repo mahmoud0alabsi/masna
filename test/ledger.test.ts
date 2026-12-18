@@ -31,6 +31,27 @@ for (const [name, makeDb] of BACKENDS) {
       await ledger.close();
     });
 
+    it('replaces the verdict when the same head is judged again after CI changed', async () => {
+      const ledger = await open();
+      const host = new FakeHost();
+      host.prs.set(1, pr([file('docs/a.md')], { checks: 'pending' }));
+      const first = await runGate({ project: project('web'), host, prNumber: 1, loaded });
+      assert.equal(first.verdict, 'pending');
+      assert.equal(await ledger.recordDecision(first), true);
+      host.prs.set(1, pr([file('docs/a.md')], { checks: 'success' }));
+      const again = await runGate({ project: project('web'), host, prNumber: 1, loaded });
+      assert.notEqual(again.verdict, 'pending');
+      assert.equal(await ledger.recordDecision(again), true, 'CI finished: the stored verdict changes');
+      assert.equal(await ledger.recordDecision(again), false);
+      const latest = await ledger.latestDecisions('web');
+      assert.equal(latest[0].verdict, again.verdict);
+      assert.equal((await ledger.decisionHistory('web', 1)).length, 1, 'one row per head and policy');
+      const ev = (await ledger.events({ project: 'web', limit: 10 })).filter((e) => e.type === 'gate.decision');
+      assert.equal(ev.length, 2);
+      assert.equal(ev.some((e) => e.payload.was === 'pending'), true);
+      await ledger.close();
+    });
+
     it('keeps projects isolated', async () => {
       const ledger = await open();
       const host = new FakeHost();

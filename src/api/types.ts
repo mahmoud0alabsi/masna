@@ -124,7 +124,7 @@ export interface ReasonItem {
 
 export type CiState = 'passing' | 'failing' | 'running' | null;
 
-export type PrFilter = 'needs_you' | 'auto_merging' | 'ci_failing' | 'merged_7d' | 'all';
+export type PrFilter = 'open' | 'needs_you' | 'auto_merging' | 'ci_failing' | 'merged_7d' | 'all';
 
 export interface PrRow {
   decision: StoredDecision;

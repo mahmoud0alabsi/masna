@@ -21,6 +21,7 @@ import { useRoute } from '../useRoute';
 import { ApproveMergeDialog, type ApproveItem } from '../pr/ApproveMergeDialog';
 
 const FILTERS: { key: PrFilter; label: string }[] = [
+  { key: 'open', label: 'Open' },
   { key: 'needs_you', label: 'Needs you' },
   { key: 'auto_merging', label: 'Auto-merging' },
   { key: 'ci_failing', label: 'CI failing' },
@@ -174,7 +175,7 @@ function Row({ r, project, now, m }: { r: PrRow; project: string; now: number; m
 export function PrList() {
   const route = useRoute();
   const project = route?.kind === 'project' ? route.project : null;
-  const [filter, setFilter] = useQueryParam('filter', 'needs_you');
+  const [filter, setFilter] = useQueryParam('filter', 'open');
   const { session } = useSession();
   const projects = useProjects();
   const now = useNow(30_000);

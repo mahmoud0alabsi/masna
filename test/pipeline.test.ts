@@ -10,7 +10,7 @@ import { SqliteDb } from '../src/db.ts';
 import { Ledger, type Outcome } from '../src/ledger.ts';
 import { LinearSync } from '../src/linear/sync.ts';
 import { parsePolicy } from '../src/policy.ts';
-import { Pipeline } from '../src/tasks/pipeline.ts';
+import { CONFLICT_MARKER, Pipeline } from '../src/tasks/pipeline.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import { resolveWorkflow } from '../src/workflow/workflow.ts';
 import type { AgentRole, PrComment } from '../src/tasks/types.ts';
@@ -81,6 +81,7 @@ async function setup(
   const ci: FailingCheck[] = [];
   const prBranchPushes: { branch: string; expect: string }[] = [];
   const localCiRuns: LocalCiOptions[] = [];
+  const merge = { mergeable: null as boolean | null, conflicts: [] as string[], base: 'main999', calls: 0 };
   let diffNow: string[] | null = null;
   const bodies: string[] = [];
   const comments: { n: number; marker: string; body: string }[] = [];
@@ -144,6 +145,7 @@ async function setup(
       },
       fetchBranch: async () => remote?.sha ?? null,
       isAncestor: async () => remote?.ancestor ?? true,
+      mergeDefault: async () => (merge.calls++, { base: merge.base, conflicts: [...merge.conflicts], upToDate: false }),
       resetTo: async (_dir, sha) => {
         resets.push(sha);
         if (remote) remote.ancestor = true;
@@ -160,6 +162,7 @@ async function setup(
       upsertComment: async (n, marker, body) => void comments.push({ n, marker, body }),
     }),
     prState: async () => opts.prState ?? 'open',
+    prMergeable: async () => merge.mergeable,
     prFeedback: async () => feedback,
     ciFailures: async () => ci,
     localCi: {
@@ -186,7 +189,7 @@ async function setup(
   };
   const setRemote = (r: { sha: string; ancestor: boolean } | null) => void (remote = r);
   const setDiff = (files: string[] | null) => void (diffNow = files);
-  return { localCiRuns, prBranchPushes, ci, setDiff, comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
+  return { merge, localCiRuns, prBranchPushes, ci, setDiff, comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
 }
 
 describe('task pipeline', () => {
@@ -985,6 +988,75 @@ describe('task pipeline under a workflow', () => {
     assert.equal((await s.store.get(t.id))!.state, 'reviewing');
     assert.deepEqual(await s.store.inFlight('web'), []);
   });
+  it('a PR that conflicts with main: main is merged in, the agent resolves it, and it is tested, reviewed and pushed again', async () => {
+    const s = await setup();
+    const t = await openUnder(s);
+    const pushes = s.pushes.length;
+    const reviews = s.runner.calls.filter((c) => c.role === 'review').length;
+    s.merge.mergeable = null;
+    await s.pipe.reconcile('web', new Map());
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open', 'unknown mergeability does nothing');
+    s.merge.mergeable = false;
+    s.merge.conflicts = ['docs/user-guide.md'];
+    s.setDiff([]); // the merge is committed: nothing uncommitted is left for the review to see
+    s.runner.scripts.challenge = [fence({ verdicts: [], added: [] }), fence({ verdicts: [], added: [] })];
+    await s.pipe.reconcile('web', new Map());
+    const moved = (await s.store.get(t.id))!;
+    assert.equal(moved.state, 'fixing');
+    assert.equal(moved.findings[0].conflict, true);
+    await s.runUntilIdle(t.id);
+    const fix = s.runner.calls.filter((c) => c.role === 'fix').at(-1)!;
+    assert.match(fix.prompt, /conflicts with `main`/);
+    assert.match(fix.prompt, /- docs\/user-guide\.md/);
+    assert.match(fix.prompt, /Never drop the other side's work/);
+    const cur = (await s.store.get(t.id))!;
+    assert.equal(cur.state, 'pr_open');
+    assert.equal(s.merge.calls, 1);
+    assert.equal(s.runner.calls.filter((c) => c.role === 'review').length, reviews + 1, 'the merged change is reviewed again');
+    assert.deepEqual(s.pushes.slice(pushes), [t.branch], 'pushed to the same branch');
+    assert.equal(s.prs.length, 1, 'no new PR');
+    assert.equal(await s.store.getCursor(`proof_base:${t.id}`), 'main999', 'the proof measures against the main it merged');
+    const c = s.comments.at(-1)!;
+    assert.equal(c.marker, CONFLICT_MARKER);
+    assert.match(c.body, /Merged `main` \(`main999`\) into this branch and resolved conflicts in `docs\/user-guide\.md`/);
+    // Once GitHub says it merges cleanly, the count starts over.
+    s.merge.mergeable = true;
+    await s.pipe.reconcile('web', new Map());
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+  });
+
+  it('conflict markers left behind hand the PR to a person; so does running out of tries; Retry tries again', async () => {
+    const s = await setup();
+    const t = await openUnder(s, wf('fast')); // one CI fix round = one try
+    s.merge.mergeable = false;
+    s.merge.conflicts = ['src/a.ts'];
+    const repo = path.join(s.home, 'workspaces', 'web', 'tasks', String(t.id), 'repo');
+    fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(repo, 'src/a.ts'), 'a\n<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> main999\n');
+    const pushes = s.pushes.length;
+    await s.pipe.reconcile('web', new Map());
+    await s.runUntilIdle(t.id);
+    let cur = (await s.store.get(t.id))!;
+    assert.equal(cur.state, 'stuck');
+    assert.match(cur.stuckReason!, /left conflict markers in src\/a\.ts/);
+    assert.equal(cur.resumeState, 'fixing');
+    assert.equal(s.pushes.length, pushes, 'nothing pushed');
+    assert.match(s.comments.at(-1)!.body, /\*\*Over to you:\*\*/);
+    // Retry: this time the agent resolved it.
+    fs.writeFileSync(path.join(repo, 'src/a.ts'), 'a\nxy\n');
+    s.setDiff([]);
+    s.runner.scripts.challenge = [fence({ verdicts: [], added: [] }), fence({ verdicts: [], added: [] })];
+    await s.pipe.retry(t.id);
+    await s.runUntilIdle(t.id);
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+    assert.equal(s.pushes.length, pushes + 1);
+    // Main moves again and it conflicts again: the one try is used up, so it goes to a person.
+    await s.pipe.reconcile('web', new Map());
+    cur = (await s.store.get(t.id))!;
+    assert.equal(cur.state, 'stuck');
+    assert.match(cur.stuckReason!, /still conflicts with main after 1 try, so it is yours now/);
+  });
+
   const FAILED: FailingCheck = { name: 'check', step: 'Run npm ci', error: 'npm ci can only install packages when your package.json and package-lock.json are in sync', url: 'https://github.com/acme/web/actions/runs/1/job/2', log: 'npm error Missing: date-fns@4.4.0 from lock file' };
 
   it('CI failing on the factory\'s PR: the fix agent reads the log, the fix is pushed to the same branch, and CI decides', async () => {

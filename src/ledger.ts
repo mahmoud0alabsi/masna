@@ -194,9 +194,28 @@ export class Ledger {
     await this.db.transaction((tx) => this.appendEvent(tx, project, type, payload), CHAIN_LOCK);
   }
 
-  /** Records a decision. Returns false if this exact (PR, SHA, policy) was already decided. */
+  /**
+   * Records a decision. Returns false if this exact (PR, SHA, policy) was already decided the same way.
+   * The same head can be judged again with a different verdict when only CI changed (it finished, or a
+   * re-run passed): that replaces the stored verdict, so lists never keep "CI still running" forever.
+   */
   async recordDecision(d: GateDecision): Promise<boolean> {
     return this.db.transaction(async (tx) => {
+      const prior = (await tx.query(
+        'SELECT id, verdict FROM decisions WHERE project = $1 AND pr = $2 AND head_sha = $3 AND policy_hash = $4',
+        [d.project, d.prNumber, d.headSha, d.policyHash],
+      ))[0] as { id: number; verdict: string } | undefined;
+      if (prior) {
+        if (prior.verdict === d.verdict) return false;
+        await tx.query(
+          `UPDATE decisions SET verdict = $1, reasons = $2, facts = $3, base_sha = $4, created_at = $5 WHERE id = $6`,
+          [d.verdict, JSON.stringify(d.reasons), JSON.stringify(d.facts), d.baseSha, now(), prior.id],
+        );
+        await this.appendEvent(tx, d.project, 'gate.decision', {
+          pr: d.prNumber, head_sha: d.headSha, policy_hash: d.policyHash, final_tier: d.finalTier, verdict: d.verdict, was: prior.verdict,
+        });
+        return true;
+      }
       const rows = await tx.query(
         `INSERT INTO decisions (project, pr, head_sha, base_sha, policy_hash, policy_source, mode, det_tier, llm_tier,
            final_tier, verdict, reasons, tripwires, llm, facts, created_at)

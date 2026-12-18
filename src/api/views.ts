@@ -115,6 +115,8 @@ export function eventText(e: LedgerEvent): string {
     'task.built': () => `Built (${pl.files} files changed)`,
     'task.review_blocked': () => `Review found ${pl.blocking ?? 0} blocking problems`,
     'task.fixed': () => `Fix round ${pl.round} done`,
+    'task.conflict': () => `PR #${pl.pr} conflicts with the default branch: resolving (try ${pl.round} of ${pl.of})`,
+    'task.conflict_resolved': () => `Merged the default branch into PR #${pl.pr}${Array.isArray(pl.files) && pl.files.length ? ` and resolved ${pl.files.length} conflicting file${pl.files.length === 1 ? '' : 's'}` : ''}`,
     'task.pr_opened': () => `PR #${pl.pr} opened`,
     'task.step_failed': () => `Step failed: ${String(pl.error ?? '').slice(0, 120)}`,
     'task.stuck': () => `Stuck: ${String(pl.reason ?? '').slice(0, 120)}`,
@@ -183,6 +185,7 @@ export async function orchestration(d: ApiDeps, project: string): Promise<Orches
   for (const t of moving) items.push(taskItem(t));
 
   const busy = new Set(jobs.filter((j) => j.project === p.id && j.kind === 'gate' && (j.status === 'queued' || j.status === 'running')).map((j) => j.prNumber));
+  const ctx = await autoMergeContext(d, p);
   let merged7d = 0;
   for (const o of outcomes.values()) if (o.state === 'merged' && o.mergedAt && now - Date.parse(o.mergedAt) < 7 * 24 * 60 * MIN) merged7d++;
   for (const dec of decisions) {
@@ -193,7 +196,8 @@ export async function orchestration(d: ApiDeps, project: string): Promise<Orches
       continue;
     }
     if (o?.state === 'closed' || dec.verdict === 'not_ready') continue;
-    const signal: Signal = dec.verdict === 'needs_human' || dec.verdict === 'blocked' ? 'needs_person' : busy.has(dec.prNumber) || dec.verdict === 'pending' ? 'running' : 'idle';
+    const bucket = prBucket(dec, ctx);
+    const signal: Signal = bucket === 'needs_you' || bucket === 'ci_failing' ? 'needs_person' : busy.has(dec.prNumber) || bucket === 'pending' ? 'running' : 'idle';
     items.push({ ...base, signal, subtitle: `${dec.verdict.replaceAll('_', ' ')} · ${dec.finalTier} risk`, updatedAt: dec.createdAt });
   }
 
@@ -342,9 +346,9 @@ export async function enforceViewOf(service: FactoryService, p: ProjectConfig): 
   return view;
 }
 
-const PR_FILTERS: PrFilter[] = ['needs_you', 'auto_merging', 'ci_failing', 'merged_7d', 'all'];
+const PR_FILTERS: PrFilter[] = ['open', 'needs_you', 'auto_merging', 'ci_failing', 'merged_7d', 'all'];
 /** Filter names from before the redesign, so old links still open the matching view. */
-const OLD_FILTERS: Record<string, PrFilter> = { needs_human: 'needs_you', would_auto_merge: 'auto_merging', blocked: 'ci_failing', pending: 'all', open: 'all' };
+const OLD_FILTERS: Record<string, PrFilter> = { needs_human: 'needs_you', would_auto_merge: 'auto_merging', blocked: 'ci_failing', pending: 'open' };
 const LIVE_CI_ROWS = 30;
 const WEEK_MS = 7 * 24 * 3600_000;
 
@@ -357,6 +361,27 @@ async function reasonsOf(d: ApiDeps, project: string) {
 }
 
 const isOpen = (o: Outcome | null) => !o || o.state === 'open';
+
+/** Who an open PR waits on, from what the gate check would say, not the bare verdict. */
+export type PrBucket = 'needs_you' | 'auto_merging' | 'ci_failing' | 'pending' | null;
+export interface AutoMergeContext { mode: ProjectConfig['mode']; tiersOn: ReadonlySet<string>; killed: boolean }
+
+/**
+ * A verdict of would_auto_merge only means the repo policy allows it: the factory merges it only in
+ * enforce mode, with that tier switched on and no kill switch. Otherwise a person merges it.
+ */
+export function prBucket(dec: Pick<StoredDecision, 'verdict' | 'finalTier'>, ctx: AutoMergeContext): PrBucket {
+  if (dec.verdict === 'needs_human') return 'needs_you';
+  if (dec.verdict === 'blocked') return 'ci_failing';
+  if (dec.verdict === 'pending') return 'pending';
+  if (dec.verdict === 'would_auto_merge') return ctx.mode === 'enforce' && !ctx.killed && ctx.tiersOn.has(dec.finalTier) ? 'auto_merging' : 'needs_you';
+  return null;
+}
+
+export async function autoMergeContext(d: ApiDeps, p: ProjectConfig): Promise<AutoMergeContext> {
+  const st = d.service.enforce?.state;
+  return { mode: p.mode, tiersOn: st ? await st.tiersOn(p.id) : new Set<string>(), killed: st ? (await st.killed(p.id)).on : false };
+}
 
 /** The CI light for a PR: live checks for open PRs, else what the recorded verdict says, else unknown. */
 function ciFrom(runs: { state: string }[] | null, verdict: string): { ci: CiState; ciLive: boolean } {
@@ -374,16 +399,17 @@ function ciFrom(runs: { state: string }[] | null, verdict: string): { ci: CiStat
 export async function prList(d: ApiDeps, project: string, filter: string, actor: string | null = null): Promise<PrListView | null> {
   const p = d.service.project(project);
   if (!p) return null;
-  const f: PrFilter = (PR_FILTERS as string[]).includes(filter) ? (filter as PrFilter) : (OLD_FILTERS[filter] ?? 'needs_you');
+  const f: PrFilter = (PR_FILTERS as string[]).includes(filter) ? (filter as PrFilter) : (OLD_FILTERS[filter] ?? 'open');
   const decisions = await d.service.ledger.latestDecisions(p.id);
   const outcomes = await d.service.ledger.outcomes(p.id);
   const outcomeOf = (dec: StoredDecision): Outcome | null => outcomes.get(`${p.id}#${dec.prNumber}`) ?? null;
   const now = nowOf(d);
+  const ctx = await autoMergeContext(d, p);
   const matches = (dec: StoredDecision, o: Outcome | null, key: PrFilter): boolean => {
     if (key === 'all') return true;
     if (key === 'merged_7d') return o?.state === 'merged' && Boolean(o.mergedAt) && now - Date.parse(o.mergedAt!) <= WEEK_MS;
     if (!isOpen(o)) return false;
-    return dec.verdict === (key === 'needs_you' ? 'needs_human' : key === 'auto_merging' ? 'would_auto_merge' : 'blocked');
+    return key === 'open' || prBucket(dec, ctx) === key;
   };
   const counts = Object.fromEntries(PR_FILTERS.map((k) => [k, decisions.filter((dec) => matches(dec, outcomeOf(dec), k)).length])) as Record<PrFilter, number>;
   const policy = await reasonsOf(d, p.id);

@@ -14,7 +14,7 @@ import { githubAccess, type GitHubAccess, type TokenKind } from '../hosts/identi
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AgentRunner, ExecResult, SandboxRun } from '../agents/runner.ts';
-import { buildPrompt, challengePrompt, ciFixPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseDeviations, parseFinalCall, parsePlan, parseReview, planPrompt, reviewPrompt, type ChallengeVerdict } from '../agents/prompts.ts';
+import { buildPrompt, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseDeviations, parseFinalCall, parsePlan, parseReview, planPrompt, reviewPrompt, type ChallengeVerdict } from '../agents/prompts.ts';
 import { debateSummary, mergeDebate } from './debate.ts';
 import { agentFor, agentSettings, enforceSettings, projectWorkspace, workflowOf, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
 
@@ -70,6 +70,27 @@ export function ciFinding(c: FailingCheck): Finding {
 }
 
 const isCiFix = (t: Pick<Task, 'findings'>): boolean => t.findings.length > 0 && t.findings.every((f) => f.ci);
+const isConflictFix = (t: Pick<Task, 'findings'>): boolean => t.findings.length > 0 && t.findings.every((f) => f.conflict);
+
+/** The comment the conflict loop keeps on the factory's PR is found again by this. */
+export const CONFLICT_MARKER = '<!-- software-factory:conflict -->';
+
+/** Where conflict resolution stands for one task: merges of the default branch pushed, and whether it handed the PR over. */
+interface ConflictState {
+  rounds: number;
+  stuck?: boolean;
+}
+
+/** Files in the working copy that still hold a conflict marker. */
+function withMarkers(repo: string, files: string[]): string[] {
+  return files.filter((f) => {
+    try {
+      return /^(<{7}|>{7})( |$)/m.test(fs.readFileSync(path.join(repo, f), 'utf8'));
+    } catch {
+      return false; // deleted on purpose
+    }
+  });
+}
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 /** Findings as a Markdown table, most severe first. */
@@ -100,7 +121,7 @@ export interface PipelineDeps {
   /** `kind` picks the agent for the challenger; other roles use the project's settings. */
   runnerFor: (p: ProjectConfig, role: AgentRole, kind?: AgentKind) => AgentRunner;
   sandbox: { available(): Promise<boolean>; run(o: SandboxRun): Promise<ExecResult> };
-  workspace: Pick<Workspace, 'fetchPr' | 'clone' | 'reset' | 'diff' | 'commitAll' | 'push' | 'fetchBranch' | 'isAncestor' | 'resetTo' | 'head' | 'treeHash' | 'treeOf' | 'changedSince' | 'publish' | 'pushPrBranch'>;
+  workspace: Pick<Workspace, 'fetchPr' | 'clone' | 'reset' | 'diff' | 'commitAll' | 'push' | 'fetchBranch' | 'isAncestor' | 'resetTo' | 'head' | 'treeHash' | 'treeOf' | 'changedSince' | 'publish' | 'pushPrBranch' | 'mergeDefault'>;
   writerFor: (p: ProjectConfig, token: string) => Pick<GitHubWriter, 'createPullRequest' | 'updatePullRequest' | 'setDraft' | 'branchProtected' | 'upsertComment'>;
   /** People's review comments on a PR, from people who can write to the repository (fix_pr_comments). */
   prFeedback?: (p: ProjectConfig, pr: number, token: string) => Promise<PrComment[]>;
@@ -110,6 +131,8 @@ export interface PipelineDeps {
   localCi?: { available(): Promise<boolean>; ensureImage(image: string, timeoutMs: number): Promise<void>; run(o: LocalCiOptions): Promise<LocalCiResult> };
   /** Current state of a PR on GitHub, for tasks whose outcome the gate has not recorded. */
   prState?: (p: ProjectConfig, pr: number) => Promise<'open' | 'merged' | 'closed'>;
+  /** Whether GitHub can merge the PR: false when it conflicts with its base, null while unknown. */
+  prMergeable?: (p: ProjectConfig, pr: number) => Promise<boolean | null>;
   linearFor: (p: ProjectConfig) => LinearSync | null;
   loadPolicy: (p: ProjectConfig) => Promise<{ policy: Policy; defaultBranch: string }>;
   enqueue: (taskId: number, delayMs?: number) => Promise<void>;
@@ -427,14 +450,15 @@ export class Pipeline {
     } else if (wf.settings.review === 'off') {
       review = { summary: 'No agent review: review is off in this workflow. Tests and the gate still run.', findings: [], checklist: null };
     } else {
-      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', reviewPrompt(task, diff.patch, tests, extras.planSteps, extras.deviations), true));
+      // After a merge of the default branch the change is all committed: review the whole change then.
+      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', reviewPrompt(task, diff.files.length ? diff.patch : whole.patch, tests, extras.planSteps, extras.deviations), true));
       await this.d.workspace.reset(repo); // the reviewer may not edit; staged build changes survive
       try {
         review = parseReview(output);
       } catch (e) {
         throw new StepError(`the review agent's answer had ${(e as Error).message}`);
       }
-      if (wf.settings.review === 'debate') review = await this.challenge(p, task, wf.settings.challenger, review, diff.patch, tests);
+      if (wf.settings.review === 'debate') review = await this.challenge(p, task, wf.settings.challenger, review, diff.files.length ? diff.patch : whole.patch, tests);
     }
     const findings = [...review.findings];
     if (!tests.ok) findings.unshift({ severity: 'blocking', priority: 5, message: `Tests failed:\n${tests.output.slice(-1500)}` });
@@ -684,6 +708,7 @@ ${debateSummary(name, r.counts, note)}` };
 
   private async fix(p: ProjectConfig, task: Task): Promise<void> {
     if (isCiFix(task)) return this.fixCi(p, task);
+    if (isConflictFix(task)) return this.resolveConflict(p, task);
     await this.requireDocker();
     await this.adopt(p, task, this.dirs(p, task).repo);
     const extras = await this.d.store.extras(task.id);
@@ -889,6 +914,7 @@ ${debateSummary(name, r.counts, note)}` };
       const st = await this.ciState(task.id);
       await this.setCiState(task.id, { ...st, rounds: 0, stuck: false });
     }
+    if (resume === 'fixing' && isConflictFix(task)) await this.setConflictState(task.id, { rounds: 0 });
     const t = await this.d.store.transition(task.id, ['stuck'], resume, { stuckReason: null, resumeState: null, attempts: 0, fixGrant: grant }, {
       type: 'task.retried',
       payload: { by, resume, fix_grant: grant },
@@ -1190,6 +1216,131 @@ ${debateSummary(name, r.counts, note)}` };
     }
   }
 
+  // --- merge conflicts with the default branch ----------------------------------
+
+  private async conflictState(taskId: number): Promise<ConflictState> {
+    return JSON.parse((await this.d.store.getCursor(`conflict_fix:${taskId}`)) || '{"rounds":0}');
+  }
+
+  private async setConflictState(taskId: number, st: ConflictState): Promise<void> {
+    await this.d.store.setCursor(`conflict_fix:${taskId}`, JSON.stringify(st));
+  }
+
+  /**
+   * The factory's open PR conflicts with the default branch (another PR landed on the same lines). GitHub
+   * runs no CI on it and cannot merge it, so the task goes back to fixing: the default branch is merged in,
+   * the fix agent resolves the conflicts, and the merged change gets tests, review and local CI again before
+   * it is pushed. After the workflow's ci_fix_rounds tries the PR is handed to a person (stuck, with Retry).
+   * Returns true when the task moved.
+   */
+  async checkConflict(p: ProjectConfig, task: Task): Promise<boolean> {
+    if (!this.d.prMergeable || !task.prNumber || !task.branch || task.source === 'pr') return false;
+    let mergeable: boolean | null;
+    try {
+      mergeable = await this.d.prMergeable(p, task.prNumber);
+    } catch (e) {
+      this.d.log(`[${p.id}] task ${task.id}: could not read whether PR #${task.prNumber} conflicts: ${(e as Error).message}`);
+      return false;
+    }
+    const st = await this.conflictState(task.id);
+    if (mergeable !== false) {
+      if (mergeable === true && st.rounds) await this.setConflictState(task.id, { rounds: 0 });
+      return false;
+    }
+    const settings = (await this.d.store.workflow(task.id)).settings;
+    const limit = settings.buildTasks ? settings.ciFixRounds : 0;
+    const { defaultBranch } = await this.d.loadPolicy(p);
+    const finding: Finding = { severity: 'blocking', priority: 5, conflict: true, message: `The PR conflicts with \`${defaultBranch}\`: merge \`${defaultBranch}\` in and resolve the conflicts.` };
+    if (st.rounds >= limit) {
+      const reason = limit
+        ? `The PR still conflicts with ${defaultBranch} after ${st.rounds} ${st.rounds === 1 ? 'try' : 'tries'}, so it is yours now. Resolve it by hand, or press Retry for ${limit} more ${limit === 1 ? 'try' : 'tries'}.`
+        : `The PR conflicts with ${defaultBranch}, and this workflow does not fix PRs. Resolve it by hand, or press Retry to let the factory try.`;
+      await this.setConflictState(task.id, { ...st, stuck: true });
+      await this.conflictComment(p, task, `This PR conflicts with \`${defaultBranch}\`. **Over to you:** resolve it on the branch, or press Retry on the task to let the factory try${limit ? ' again' : ''}.`);
+      const t = await this.d.store.transition(task.id, ['pr_open'], 'stuck', { findings: [finding], stuckReason: reason, resumeState: 'fixing', attempts: 0 }, {
+        type: 'task.stuck', payload: { reason: 'conflict', pr: task.prNumber },
+      });
+      await this.moved(p, t);
+      return Boolean(t);
+    }
+    const t = await this.d.store.transition(task.id, ['pr_open'], 'fixing', { findings: [finding], attempts: 0 }, {
+      type: 'task.conflict', payload: { pr: task.prNumber, round: st.rounds + 1, of: limit },
+    });
+    await this.moved(p, t);
+    return Boolean(t);
+  }
+
+  /** One conflict round: merge the default branch into the PR's branch and let the fix agent resolve what conflicts. */
+  private async resolveConflict(p: ProjectConfig, task: Task): Promise<void> {
+    await this.requireDocker();
+    if (!task.branch || !task.prNumber) throw new StuckError('the task has no pull request branch to update');
+    const token = await this.tokenOrStuck(p, 'push');
+    const { defaultBranch } = await this.d.loadPolicy(p);
+    const { repo } = this.dirs(p, task);
+    if (!fs.existsSync(repo)) {
+      fs.mkdirSync(path.dirname(repo), { recursive: true });
+      await this.d.workspace.clone({ apiUrl: p.apiUrl, repo: p.repo, branch: defaultBranch, token, dir: repo });
+    }
+    const remote = await this.d.workspace.fetchBranch({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch: task.branch, token });
+    if (!remote) throw new StuckError(`the branch ${task.branch} is no longer on ${p.repo}`);
+    await this.d.workspace.resetTo(repo, remote);
+    const merged = await this.d.workspace.mergeDefault({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch: defaultBranch, token });
+    let summary = '';
+    if (merged.conflicts.length) {
+      const before = await this.d.workspace.treeHash(repo);
+      const output = await this.agent(p, task, 'fix', conflictPrompt(task, merged.conflicts, defaultBranch), false);
+      summary = output.replace(/```json[\s\S]*$/, '').trim().slice(0, 1200);
+      const left = withMarkers(repo, merged.conflicts);
+      const touched = await this.d.workspace.changedSince(repo, before);
+      const guarded = touched.filter((f) => f.startsWith('.github/') || f === p.policyPath);
+      const why = left.length
+        ? `the fix agent left conflict markers in ${left.join(', ')}`
+        : guarded.length
+          ? `resolving it changed ${guarded.join(', ')}, which the factory never changes on its own`
+          : null;
+      if (why) {
+        await this.d.workspace.resetTo(repo, remote); // drops the half-done merge
+        return this.conflictHandOff(p, task, defaultBranch, `The PR conflicts with ${defaultBranch} and ${why}.`, summary);
+      }
+    }
+    const author = await this.access(p).author().catch(() => undefined);
+    const files = merged.conflicts.map((f) => `- ${f}`).join('\n');
+    if (!merged.upToDate) await this.d.workspace.commitAll(repo, `Merge ${defaultBranch} into ${task.branch}${files ? `\n\nResolved conflicts in:\n${files}` : ''}\n\nFactory task ${task.linearKey ?? `#${task.id}`}.`, author);
+    // The proof and the review now measure the change against the default branch it was merged with.
+    await this.d.store.setCursor(`proof_base:${task.id}`, merged.base);
+    const st = await this.conflictState(task.id);
+    const rounds = st.rounds + 1;
+    await this.setConflictState(task.id, { rounds, stuck: false });
+    const list = merged.conflicts.length ? merged.conflicts.map((f) => `\`${f}\``).join(', ') : null;
+    await this.conflictComment(p, task, `Merged \`${defaultBranch}\` (\`${merged.base.slice(0, 7)}\`) into this branch${list ? ` and resolved conflicts in ${list}` : ''}. Tests, review and local CI run again before it is pushed.`, summary);
+    // Through review again: the merged change is tested and reviewed, then pushed (no new PR).
+    await this.moved(p, await this.d.store.transition(task.id, ['fixing'], 'reviewing', { findings: [], attempts: 0 }, {
+      type: 'task.conflict_resolved', payload: { pr: task.prNumber, base: merged.base, files: merged.conflicts, round: rounds },
+    }));
+  }
+
+  private async conflictHandOff(p: ProjectConfig, task: Task, defaultBranch: string, why: string, summary: string): Promise<void> {
+    const st = await this.conflictState(task.id);
+    await this.setConflictState(task.id, { ...st, stuck: true });
+    await this.conflictComment(p, task, `${why} **Over to you:** merge \`${defaultBranch}\` and resolve it on the branch, or press Retry on the task to let the factory try again.`, summary);
+    const t = await this.d.store.transition(task.id, ['fixing'], 'stuck', { stuckReason: `${why} The PR is yours now; resolve it by hand, or press Retry.`, resumeState: 'fixing', attempts: 0 }, {
+      type: 'task.stuck', payload: { reason: 'conflict not resolved', pr: task.prNumber },
+    });
+    await this.moved(p, t);
+  }
+
+  /** Keeps one comment on the PR saying what the factory did about conflicts. Trouble here never stops it. */
+  private async conflictComment(p: ProjectConfig, task: Task, lead: string, summary?: string): Promise<void> {
+    if (!task.prNumber) return;
+    const body = ['## Software factory: merge conflict', '', lead, ...(summary ? ['', '<details><summary>What the fix agent said</summary>', '', summary, '', '</details>'] : [])].join('\n');
+    try {
+      const token = await this.tokenOrStuck(p, 'push');
+      await this.d.writerFor(p, token).upsertComment(task.prNumber, CONFLICT_MARKER, body);
+    } catch (e) {
+      this.d.log(`[${p.id}] task ${task.id}: could not comment on PR #${task.prNumber}: ${(e as Error).message}`);
+    }
+  }
+
   /** Closes tasks whose PRs were merged or closed (outcomes come from the gate's outcome sync). */
   async reconcile(projectId: string, outcomes: Map<string, Outcome>): Promise<void> {
     const p = this.d.cfg.projects.find((x) => x.id === projectId);
@@ -1204,6 +1355,7 @@ ${debateSummary(name, r.counts, note)}` };
         }
       }
       if (!state || state === 'open') {
+        if (p && t.state === 'pr_open' && (await this.checkConflict(p, t))) continue;
         if (p && t.state === 'pr_open') await this.pickUpFeedback(p, t);
         continue;
       }

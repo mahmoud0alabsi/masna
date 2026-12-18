@@ -429,14 +429,21 @@ describe('api views', () => {
     await ledger.recordOutcome({ project: 'web', prNumber: 4, state: 'merged', mergedAt: ago(2 * 24 * 60), approvals: 1, changesRequested: 0, reverted: false });
     await ledger.recordOutcome({ project: 'web', prNumber: 5, state: 'merged', mergedAt: ago(10 * 24 * 60), approvals: 1, changesRequested: 0, reverted: false });
     (deps.service as any).checkRunsFor = async () => null;
+    // Not in enforce mode with the tier on, so the factory merges nothing: PR 2 waits for a person too.
     const v = (await prList(deps, 'web', 'needs_you'))!;
-    assert.deepEqual(v.counts, { needs_you: 1, auto_merging: 1, ci_failing: 1, merged_7d: 1, all: 5 });
-    assert.deepEqual(v.rows.map((r) => r.decision.prNumber), [1]);
-    assert.equal((await prList(deps, 'web', 'bogus'))!.filter, 'needs_you');
+    assert.deepEqual(v.counts, { open: 3, needs_you: 2, auto_merging: 0, ci_failing: 1, merged_7d: 1, all: 5 });
+    assert.deepEqual(v.rows.map((r) => r.decision.prNumber), [2, 1]);
+    (deps.service.project('web') as any).mode = 'enforce';
+    (deps.service as any).enforce = { state: { tiersOn: async () => new Set(['low']), killed: async () => ({ on: false }) } };
+    assert.deepEqual((await prList(deps, 'web', 'needs_you'))!.counts, { open: 3, needs_you: 1, auto_merging: 1, ci_failing: 1, merged_7d: 1, all: 5 });
+    (deps.service as any).enforce = { state: { tiersOn: async () => new Set(['low']), killed: async () => ({ on: true }) } };
+    assert.equal((await prList(deps, 'web', 'needs_you'))!.counts.needs_you, 2, 'the kill switch sends it back to a person');
+    assert.equal((await prList(deps, 'web', 'bogus'))!.filter, 'open', 'every open PR by default');
+    assert.deepEqual((await prList(deps, 'web', 'open'))!.rows.map((r) => r.decision.prNumber), [3, 2, 1]);
     assert.equal((await prList(deps, 'web', 'needs_human'))!.filter, 'needs_you');
     assert.equal((await prList(deps, 'web', 'would_auto_merge'))!.filter, 'auto_merging');
     assert.equal((await prList(deps, 'web', 'blocked'))!.filter, 'ci_failing');
-    assert.equal((await prList(deps, 'web', 'open'))!.filter, 'all');
+    assert.equal((await prList(deps, 'web', 'pending'))!.filter, 'open');
     assert.deepEqual((await prList(deps, 'web', 'merged_7d'))!.rows.map((r) => r.decision.prNumber), [4]);
   });
 
