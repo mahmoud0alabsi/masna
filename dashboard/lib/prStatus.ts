@@ -1,25 +1,28 @@
-// Where a pull request stands, in words a person can act on: a headline, why it is there, what has
-// to be true before it merges, and what to do next. Pure, so each case is unit-tested; the PR page
-// only draws it.
+// Where a pull request stands, in words a person can act on: a one-sentence summary, each reason
+// with where it came from, what has to be true before it merges, and which files set it off.
+// Pure, so each case is unit-tested; the PR page only draws it.
 
 import type { CiState, ReasonItem } from '@api/types.ts';
 import { reasonText } from './reasons.ts';
 
 export type StatusTone = 'needs' | 'stuck' | 'done' | 'working' | 'idle';
 export type CheckMark = 'ok' | 'bad' | 'wait' | 'none';
-export type NextStep = { text: string; action?: 'files' | 'checks' | 'approve' | 'github' };
+export type CheckAction = 'files' | 'checks';
+export interface Check {
+  label: string;
+  mark: CheckMark;
+  text: string;
+  action?: CheckAction;
+}
 
 export interface PrStatus {
   tone: StatusTone;
   title: string;
   lead: string;
-  /** Why the gate put it here, most specific first. */
-  why: string[];
-  /** The heading over `why`. */
-  whyTitle: string;
   /** What has to be true before it can merge (open PRs only). */
-  checks: { label: string; mark: CheckMark; text: string }[];
-  next: NextStep[];
+  checks: Check[];
+  /** How many checks are not met yet. */
+  left: number;
 }
 
 export interface PrStatusInput {
@@ -33,100 +36,183 @@ export interface PrStatusInput {
   state: string | null;
   ci: CiState;
   approvedBy: string | null;
-  /** The person can approve and merge from the dashboard (allowed, and the project allows it). */
-  canMerge: boolean;
-  /** Why the project cannot merge from the dashboard, when it cannot. */
-  mergeBlocked: string | null;
   files: { path: string }[];
 }
 
-const GENERAL = new Set(['start', 'policy-medium', 'policy-high', 'policy-human', 'auto', 'ci-failing', 'ci-running']);
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+/** Lower-case the first letter mid-sentence, unless it starts an acronym like PIN. */
+const low = (s: string) => (/^[A-Z][A-Z]/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
 
-/** The reasons, in plain words, most specific first; the rule that set the starting risk names the files it covers. */
-export function whyList(p: Pick<PrStatusInput, 'reasons' | 'files' | 'ruleTier'>): string[] {
-  const specific = p.reasons.filter((r) => !GENERAL.has(r.id));
-  const start = p.reasons.find((r) => r.id === 'start');
-  const policy = p.reasons.filter((r) => r.id === 'policy-medium' || r.id === 'policy-high' || r.id === 'policy-human');
-  const out = specific.map(reasonText);
-  if (start) {
-    const files = p.files.length === 1 ? p.files[0].path : p.files.length > 1 ? `${p.files[0].path} and ${p.files.length - 1} more` : null;
-    const rule = start.detail && start.detail !== 'default' ? start.detail : null;
-    out.push(
-      rule
-        ? `${files ? `It changes ${files}, and` : 'Its files fall under'} the rule “${rule}”${files ? ' rates that' : ','} ${p.ruleTier} risk`
-        : reasonText(start),
-    );
-  }
-  out.push(...policy.map(reasonText));
-  return [...new Set(out)];
-}
-
-function ciCheck(ci: CiState): PrStatus['checks'][number] {
-  if (ci === 'passing') return { label: 'CI', mark: 'ok', text: 'Passing' };
-  if (ci === 'failing') return { label: 'CI', mark: 'bad', text: 'Failing: fix it before this can merge' };
-  if (ci === 'running') return { label: 'CI', mark: 'wait', text: 'Still running' };
+function ciCheck(ci: CiState): Check {
+  if (ci === 'passing') return { label: 'CI', mark: 'ok', text: 'Passing', action: 'checks' };
+  if (ci === 'failing') return { label: 'CI', mark: 'bad', text: 'Failing: fix it before this can merge', action: 'checks' };
+  if (ci === 'running') return { label: 'CI', mark: 'wait', text: 'Still running', action: 'checks' };
   return { label: 'CI', mark: 'none', text: 'No checks reported yet' };
 }
 
+const done = (checks: Check[]) => checks.filter((c) => c.mark !== 'ok').length;
+
 export function prStatus(p: PrStatusInput): PrStatus {
-  const why = whyList(p);
-  const tier = p.tier;
   const state = p.state ?? 'open';
   if (state === 'merged') {
     return {
       tone: 'done',
       title: 'Merged',
       lead: p.approvedBy ? `Merged after ${p.approvedBy} approved it.` : p.verdict === 'would_auto_merge' ? 'Merged on its own: low risk with green CI.' : 'Merged.',
-      why: p.verdict === 'needs_human' ? why : [],
-      whyTitle: 'Why it needed a person',
       checks: [],
-      next: [],
+      left: 0,
     };
   }
-  if (state === 'closed') return { tone: 'idle', title: 'Closed without merging', lead: 'Nothing more happens to this pull request.', why: [], whyTitle: 'Why', checks: [], next: [] };
+  if (state === 'closed') return { tone: 'idle', title: 'Closed without merging', lead: 'Nothing more happens to this pull request.', checks: [], left: 0 };
 
   const ci = ciCheck(p.ci);
-  if (p.approvedBy) {
-    return { tone: 'working', title: 'Approved, merging', lead: `${p.approvedBy} approved it here; the factory merges it once GitHub allows.`, why: [], whyTitle: 'Why', checks: [ci], next: [] };
-  }
+  if (p.approvedBy) return { tone: 'working', title: 'Approved, merging', lead: `${p.approvedBy} approved it here; the factory merges it once GitHub allows.`, checks: [ci], left: 0 };
   switch (p.verdict) {
     case 'needs_human': {
-      const review = { label: 'Your review', mark: 'wait' as CheckMark, text: 'Not approved yet' };
-      const next: NextStep[] = [];
-      if (p.ci === 'failing') next.push({ text: 'Fix the failing CI checks', action: 'checks' });
-      next.push({ text: 'Read the change', action: 'files' });
-      next.push(
-        p.canMerge
-          ? { text: p.ci === 'passing' ? 'Approve and merge it here' : 'Approve and merge it here once CI passes', action: 'approve' }
-          : { text: p.mergeBlocked ? `Approve and merge it on GitHub (${p.mergeBlocked.replace(/\.$/, '')})` : 'Approve and merge it on GitHub', action: 'github' },
-      );
-      return {
-        tone: 'needs',
-        title: 'Waiting for you',
-        lead: `The gate rated it ${tier} risk, so it will not merge until a person reviews and approves it.`,
-        why,
-        whyTitle: 'Why it waits for you',
-        checks: [review, ci],
-        next,
-      };
+      const checks: Check[] = [
+        { label: 'Gate decision', mark: 'ok', text: `${cap(p.tier)} risk: a person merges it` },
+        ci,
+        { label: 'Your approval', mark: 'wait', text: 'Read the change, then approve it', action: 'files' },
+      ];
+      const left = done(checks);
+      return { tone: 'needs', title: p.ci === 'failing' ? 'Not ready to merge' : 'Waiting for you', lead: `${left} of ${checks.length} left`, checks, left };
     }
-    case 'blocked':
-      return {
-        tone: 'stuck',
-        title: 'Blocked by CI',
-        lead: 'CI is failing, so the gate holds this pull request until it passes.',
-        why: why.filter((w) => w !== 'CI is failing'),
-        whyTitle: 'Why',
-        checks: [ci],
-        next: [{ text: 'Fix the failing CI checks', action: 'checks' }, { text: 'The gate checks it again when CI turns green' }],
-      };
+    case 'blocked': {
+      const checks: Check[] = [ci];
+      return { tone: 'stuck', title: 'Blocked by CI', lead: 'The gate checks it again when CI turns green.', checks, left: done(checks) };
+    }
     case 'pending':
-      return { tone: 'working', title: 'Waiting for CI', lead: 'The gate decides once CI finishes.', why: [], whyTitle: 'Why', checks: [ci], next: [{ text: 'Nothing to do yet' }] };
+      return { tone: 'working', title: 'Waiting for CI', lead: 'The gate decides once CI finishes.', checks: [ci], left: done([ci]) };
     case 'would_auto_merge':
-      return { tone: 'working', title: 'Merging on its own', lead: `${tier.charAt(0).toUpperCase() + tier.slice(1)} risk with green CI: the factory merges it without a person.`, why, whyTitle: 'Why', checks: [ci], next: [{ text: 'Nothing to do' }] };
+      return { tone: 'working', title: 'Merging on its own', lead: `${cap(p.tier)} risk with green CI: no person needed.`, checks: [ci], left: done([ci]) };
     case 'not_ready':
-      return { tone: 'idle', title: 'Not ready yet', lead: 'The gate waits until it is ready for review.', why, whyTitle: 'Why', checks: [], next: [{ text: 'Mark it ready for review on GitHub', action: 'github' }] };
+      return { tone: 'idle', title: 'Not ready yet', lead: 'Mark it ready for review on GitHub and the gate checks it.', checks: [], left: 0 };
     default:
-      return { tone: 'idle', title: 'Checked', lead: '', why, whyTitle: 'Why', checks: [ci], next: [] };
+      return { tone: 'idle', title: 'Checked', lead: '', checks: [ci], left: done([ci]) };
+  }
+}
+
+/** Where a reason came from. */
+export type ReasonKind = 'tripwire' | 'rule' | 'policy' | 'size' | 'ai' | 'author' | 'ci' | 'state' | 'other';
+export interface ReasonRow {
+  kind: ReasonKind;
+  text: string;
+  /** A file or a rule the reason is about. */
+  detail?: string;
+}
+export const REASON_SOURCE: Record<ReasonKind, string> = {
+  tripwire: 'Tripwire',
+  rule: 'Rule',
+  policy: 'Policy',
+  size: 'Size',
+  ai: 'AI check',
+  author: 'Author',
+  ci: 'CI',
+  state: 'Status',
+  other: 'Gate',
+};
+const KIND: Record<string, ReasonKind> = {
+  size: 'size',
+  'policy-medium': 'policy',
+  'policy-high': 'policy',
+  'policy-human': 'policy',
+  auto: 'policy',
+  author: 'author',
+  draft: 'state',
+  closed: 'state',
+  'ci-failing': 'ci',
+  'ci-running': 'ci',
+  'no-ci': 'ci',
+  ai: 'ai',
+  'ai-failed': 'ai',
+  'ai-concern': 'ai',
+  'no-files': 'other',
+  truncated: 'other',
+  raw: 'other',
+};
+
+/** The reasons, most specific first, each with where it came from. */
+export function reasonRows(p: Pick<PrStatusInput, 'reasons' | 'tripwires' | 'ruleTier'>): ReasonRow[] {
+  const trip = new Set(p.tripwires.map((t) => t.split(':')[0]));
+  const rows: ReasonRow[] = p.reasons.map((r) => {
+    if (r.id === 'start') {
+      const rule = r.detail && r.detail !== 'default' ? r.detail : null;
+      return rule ? { kind: 'rule', text: `The rule “${rule}” covers these files and rates them ${p.ruleTier} risk` } : { kind: 'rule', text: reasonText(r) };
+    }
+    const kind: ReasonKind = trip.has(r.id) || !(r.id in KIND) ? 'tripwire' : KIND[r.id];
+    const detail = kind === 'tripwire' && r.detail ? r.detail : undefined;
+    return { kind, text: reasonText(r), detail };
+  });
+  const ORDER: ReasonKind[] = ['tripwire', 'size', 'author', 'ai', 'ci', 'state', 'other', 'rule', 'policy'];
+  return rows.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+}
+
+/** Files a tripwire fired on, with the tripwire's words. */
+export function flaggedFiles(p: Pick<PrStatusInput, 'reasons' | 'tripwires'>): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const t of p.tripwires) {
+    const i = t.indexOf(':');
+    if (i < 0) continue;
+    const name = t.slice(0, i);
+    const r = p.reasons.find((x) => x.id === name);
+    out.set(t.slice(i + 1), r ? reasonText(r) : name);
+  }
+  return out;
+}
+
+export type Seg = { text: string; tone?: 'file' | 'risk' | 'bad' | 'ok' };
+
+/** The PR in one sentence: what it changes, why it waits or what happened, and CI. */
+export function summary(p: PrStatusInput): Seg[] {
+  const n = p.files.length;
+  const what: Seg[] = n === 0 ? [{ text: 'This PR' }] : [{ text: 'This PR changes ' }, n === 1 ? { text: p.files[0].path, tone: 'file' } : { text: `${n} files` }];
+  const state = p.state ?? 'open';
+  const trip = flaggedFiles(p);
+  const size = p.reasons.find((r) => r.id === 'size');
+  const ai = p.reasons.find((r) => r.id === 'ai' || r.id === 'ai-failed');
+  const start = p.reasons.find((r) => r.id === 'start');
+  const rule = start?.detail && start.detail !== 'default' ? start.detail : null;
+  const risk: Seg = { text: `${p.tier} risk`, tone: 'risk' };
+  const because: Seg[] = trip.size
+    ? [{ text: `. It touches ${[...new Set(trip.values())].map(low).join(' and ')} (a tripwire), which makes it ` }, risk]
+    : size
+      ? [{ text: `. At ${size.detail ?? 'many'} lines it is over the small-change limit, so it is ` }, risk]
+      : ai
+        ? [{ text: '. The AI check rated it ' }, risk]
+        : rule
+          ? [{ text: `. The rule “${rule}” rates ${n === 1 ? 'that file' : 'these files'} ` }, risk]
+          : start
+            ? [{ text: '. No rule covers these files, which makes it ' }, risk]
+            : [{ text: '. It is ' }, risk];
+  if (state === 'merged') {
+    const past = (segs: Seg[]) =>
+      segs.map((x) => ({ ...x, text: x.text.replace(/^This PR changes /, 'This PR changed ').replace(/\bIt touches\b/, 'It touched').replace(/\bmakes it\b/, 'made it').replace(/\brates\b/, 'rated').replace(/\bit is\b/, 'it was').replace(/^\. It is /, '. It was ') }));
+    const by = p.approvedBy ? ` after ${p.approvedBy} approved it` : '';
+    return p.verdict === 'needs_human'
+      ? [...past([...what, ...because]), { text: `, so it needed a person. It was merged${by}.` }]
+      : [...past(what), { text: `. It was merged${by || ' on its own'}.` }];
+  }
+  if (state === 'closed') return [...what, { text: '. It was closed without merging.' }];
+  const ci: Seg[] =
+    p.ci === 'failing'
+      ? [{ text: ', and right now ' }, { text: 'CI is failing', tone: 'bad' }, { text: '.' }]
+      : p.ci === 'running'
+        ? [{ text: ', and CI is still running.' }]
+        : p.ci === 'passing'
+          ? [{ text: '. ' }, { text: 'CI is passing', tone: 'ok' }, { text: '.' }]
+          : [{ text: '.' }];
+  switch (p.verdict) {
+    case 'needs_human':
+      return [...what, ...because, { text: p.approvedBy ? '; it is approved and merging' : ', so the factory won’t merge it without you' }, ...ci];
+    case 'would_auto_merge':
+      return [...what, ...because, { text: ', so the factory merges it on its own once CI is green' }, ...ci];
+    case 'blocked':
+      return [...what, { text: '. The gate holds it because ' }, { text: 'CI is failing', tone: 'bad' }, { text: '.' }];
+    case 'pending':
+      return [...what, { text: '. The gate decides once CI finishes.' }];
+    case 'not_ready':
+      return [...what, { text: '. It is still a draft, so the gate waits.' }];
+    default:
+      return [...what, { text: '.' }];
   }
 }

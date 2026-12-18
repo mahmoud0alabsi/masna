@@ -21,10 +21,11 @@ describe('gateChain', () => {
     assert.deepEqual([c[1].label, c[1].title, c[1].sub, c[1].tone], ['Tripwire', 'Changes review or CI settings', '.factory/policy.yml', 'stuck']);
     assert.deepEqual([c[2].title, c[2].tone], ['Skipped', 'off']);
     assert.deepEqual([c[3].title, c[3].sub, c[3].tone], ['Needs you', 'high risk', 'needs']);
+    assert.deepEqual(c.map((s) => Boolean(s.decided)), [false, true, false, false]);
   });
   it('no tripwire: the rules give the starting risk, the AI result shows, low risk merges', () => {
     const c = gateChain(detail({ llm: { tier: 'low', summary: 'docs only', concerns: [] } as unknown as D['llm'], llmTier: 'low' }, { reasons: [{ id: 'start', detail: 'docs' }] }));
-    assert.deepEqual([c[1].label, c[1].title, c[1].sub], ['Rules', 'Low risk', 'Starts at the risk of rule “docs”']);
+    assert.deepEqual([c[1].label, c[1].title, c[1].sub], ['Rules', 'Low risk', 'rule “docs”']);
     assert.deepEqual([c[2].title, c[2].sub, c[2].tone], ['Low risk', 'docs only', 'plain']);
     assert.deepEqual([c[3].title, c[3].tone], ['Would auto-merge', 'done']);
   });

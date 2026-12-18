@@ -12,6 +12,8 @@ export interface GateStep {
   title: string;
   sub: string;
   tone: GateTone;
+  /** This step set the verdict. */
+  decided?: boolean;
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -35,7 +37,13 @@ export function gateChain(data: PrDetail): GateStep[] {
   const start = data.reasons.find((r) => r.id === 'start');
   const rules: GateStep = trip
     ? { kind: 'rules', label: 'Tripwire', title: reasonText(trip), sub: trip.detail && names.length === 1 ? trip.detail : names.length > 1 ? `and ${names.length - 1} more` : 'sends it to a person', tone: 'stuck' }
-    : { kind: 'rules', label: 'Rules', title: `${cap(d.deterministicTier)} risk`, sub: start ? reasonText(start) : 'from the policy', tone: 'plain' };
+    : {
+        kind: 'rules',
+        label: 'Rules',
+        title: `${cap(d.deterministicTier)} risk`,
+        sub: start?.detail && start.detail !== 'default' ? `rule “${start.detail}”` : start ? 'no rule covers these files' : 'from the policy',
+        tone: d.deterministicTier === 'high' ? 'stuck' : 'plain',
+      };
   const ai: GateStep = d.llm
     ? { kind: 'ai', label: 'AI classifier', title: `${cap(d.llm.tier)} risk`, sub: d.llm.summary, tone: d.llm.tier !== d.deterministicTier ? 'needs' : 'plain' }
     : {
@@ -52,5 +60,9 @@ export function gateChain(data: PrDetail): GateStep[] {
     sub: `${d.finalTier} risk`,
     tone: data.outcome && data.outcome.state !== 'open' ? 'plain' : (VERDICT_TONE[d.verdict] ?? 'plain'),
   };
+  // Which step set the verdict: CI or a draft when the gate is holding it, else whichever step set the risk.
+  if (d.verdict === 'blocked' || d.verdict === 'pending' || d.verdict === 'not_ready') verdict.decided = true;
+  else if (d.llm && d.llm.tier !== d.deterministicTier && d.finalTier === d.llm.tier) ai.decided = true;
+  else rules.decided = true;
   return [changed, rules, ai, verdict];
 }
