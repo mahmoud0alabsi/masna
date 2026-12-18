@@ -5,7 +5,7 @@
 import '@xyflow/react/dist/style.css';
 import { Handle, MarkerType, Panel, Position, ReactFlow, useReactFlow, useViewport, type Edge, type Node, type NodeProps, type NodeTypes } from '@xyflow/react';
 import { Maximize, ZoomIn, ZoomOut } from 'lucide-react';
-import { useEffect, useMemo, useRef, type CSSProperties, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import type { PipelineStageId, PipelineView } from '@api/types.ts';
 import { layoutWorkflow, WF, type StepNode } from '../../lib/workflowGraph';
 import { StepNodeCard } from './StepNodeCard';
@@ -44,8 +44,19 @@ const KEEP_CLICKABLE = () => {};
 const MIN_ZOOM = 0.3;
 const MAX_ZOOM = 2;
 
-function RefitOnResize({ box }: { box: RefObject<HTMLDivElement | null> }) {
+/** Fits the graph to its box when the box resizes, and when the graph's shape changes (`shape`). */
+function RefitOnResize({ box, shape }: { box: RefObject<HTMLDivElement | null>; shape: string }) {
   const { fitView } = useReactFlow();
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    // Wait a frame so React Flow has measured the new nodes.
+    const frame = requestAnimationFrame(() => void fitView({ padding: 0.03, maxZoom: 1, duration: 200 }));
+    return () => cancelAnimationFrame(frame);
+  }, [shape, fitView]);
   useEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -92,7 +103,21 @@ function BandNode({ data }: NodeProps<Node<{ label: string; w: number; h: number
 const nodeTypes: NodeTypes = { step: StepFlowNode, band: BandNode };
 const PAD = { x: 14, label: 30, edge: 12 };
 
-export function WorkflowGraph({ view, selected, onSelect }: { view: PipelineView; selected: PipelineStageId; onSelect(id: PipelineStageId): void }) {
+export function WorkflowGraph({
+  view,
+  selected,
+  onSelect,
+  legend,
+  preview,
+}: {
+  view: PipelineView;
+  selected: PipelineStageId;
+  onSelect(id: PipelineStageId): void;
+  /** Drawn in the canvas's top-left corner. */
+  legend?: ReactNode;
+  /** The graph shows unsaved workflow changes. */
+  preview?: boolean;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const graph = useMemo(() => layoutWorkflow(view), [view]);
   // The edge from your own PRs is too short for a label, so its words go on the node instead.
@@ -139,7 +164,7 @@ export function WorkflowGraph({ view, selected, onSelect }: { view: PipelineView
     <>
       <div
         ref={box}
-        className="sf-flow hidden w-full max-w-[var(--wf-max)] overflow-hidden rounded-xl border border-line [aspect-ratio:var(--wf-ar)] md:block xl:aspect-auto xl:min-h-96 xl:max-w-none xl:flex-1"
+        className={`sf-flow hidden w-full max-w-[var(--wf-max)] overflow-hidden rounded-xl border bg-bg/40 [aspect-ratio:var(--wf-ar)] md:block xl:aspect-auto xl:min-h-96 xl:max-w-none xl:flex-1 ${preview ? 'border-st-needs/60 border-dashed' : 'border-line'}`}
         style={{ '--wf-ar': `${width + 24} / ${height + 72}`, '--wf-max': `${width + 24}px` } as CSSProperties}
         role="group"
         aria-label="Workflow steps"
@@ -163,8 +188,24 @@ export function WorkflowGraph({ view, selected, onSelect }: { view: PipelineView
           maxZoom={MAX_ZOOM}
           proOptions={{ hideAttribution: true }}
         >
-          <RefitOnResize box={box} />
+          <RefitOnResize box={box} shape={graph.nodes.map((n) => `${n.id}@${n.x},${n.y}`).join('|')} />
           <ZoomControls />
+          {legend && (
+            <Panel position="top-left" className="!m-3">
+              {legend}
+            </Panel>
+          )}
+          {preview && (
+            <Panel position="top-right" className="!m-3">
+              <span role="status" className="inline-flex items-center gap-1.5 rounded-full border border-st-needs/60 bg-panel px-2.5 py-1 text-xs font-medium text-st-needs shadow-sm">
+                <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-st-needs motion-reduce:animate-none" />
+                Preview of unsaved changes
+              </span>
+            </Panel>
+          )}
+          <Panel position="bottom-left" className="!m-3 hidden text-xs text-dim xl:block">
+            Drag to move around. Pinch, or hold Ctrl and scroll, to zoom.
+          </Panel>
         </ReactFlow>
       </div>
       <ol className="flex flex-col gap-2 md:hidden" aria-label="Workflow steps">

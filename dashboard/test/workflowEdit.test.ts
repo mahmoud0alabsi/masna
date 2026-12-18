@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { WorkflowView } from '@api/types.ts';
-import { customized, dirty, draftOf, pickPreset, problems, setSetting, summaryLine, workflowPatch } from '../lib/workflowEdit.ts';
+import { customized, dirty, draftOf, pickPreset, problems, setSetting, summaryLine, summarySteps, workflowPatch } from '../lib/workflowEdit.ts';
 
 const STD = { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, fixPrComments: false, reviewOwnPrs: false, maxReviewLines: null } as const;
 const view: WorkflowView = {
@@ -36,6 +36,9 @@ describe('workflow editor', () => {
     assert.equal(summaryLine(view.settings), 'plan → you approve → build → one reviewer, P4 and up block → up to 2 fix rounds → screenshots → pull request → the gate');
     assert.match(summaryLine(pickPreset(view, 'fast').settings), /low-risk plans start on their own.*P5 block → up to 1 fix round → pull request/);
     assert.match(summaryLine(pickPreset(view, 'review-only').settings), /No tasks are built/);
+    assert.deepEqual(summarySteps(pickPreset(view, 'review-only').settings), []);
+    assert.equal(summarySteps(view.settings)[0], 'plan');
+    assert.equal(summarySteps(view.settings).at(-1), 'the gate');
   });
 
   it('catches settings the engine would refuse', () => {

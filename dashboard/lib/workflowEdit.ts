@@ -62,9 +62,9 @@ export function problems(s: Settings): string[] {
 
 const rounds = (n: number) => `${n} fix round${n === 1 ? '' : 's'}`;
 
-/** One line: what a task goes through under these settings. */
-export function summaryLine(s: Settings): string {
-  if (!s.buildTasks) return s.reviewOwnPrs ? 'No tasks are built. Pull requests you open get reviewed, then the gate judges them.' : 'Nothing runs.';
+/** What a task goes through under these settings, step by step; empty when no tasks are built. */
+export function summarySteps(s: Settings): string[] {
+  if (!s.buildTasks) return [];
   const steps = ['plan', s.planApproval === 'always' ? 'you approve' : 'you approve (low-risk plans start on their own)', 'build'];
   if (s.review !== 'off') {
     steps.push(`${s.review === 'debate' ? 'two reviewers' : 'one reviewer'}, P${s.blockAt}${s.blockAt < 5 ? ' and up' : ''} block`);
@@ -74,5 +74,11 @@ export function summaryLine(s: Settings): string {
   steps.push('pull request');
   if (s.fixPrComments) steps.push('fixes review comments');
   steps.push('the gate');
-  return steps.join(' → ');
+  return steps;
+}
+
+/** One line: what a task goes through under these settings. */
+export function summaryLine(s: Settings): string {
+  if (!s.buildTasks) return s.reviewOwnPrs ? 'No tasks are built. Pull requests you open get reviewed, then the gate judges them.' : 'Nothing runs.';
+  return summarySteps(s).join(' → ');
 }
