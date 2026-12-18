@@ -150,7 +150,7 @@ export function FactorySettings() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Factory settings</h1>
         <p className="mt-1 text-dim">
-          Apply to every project on this machine. Saved to <span className="code text-sm">{data.home}/factory.yml</span>.
+          Apply to every project on this machine. Saved to <span className="code text-sm break-all">{data.home}/factory.yml</span>.
         </p>
       </div>
       {note && (
