@@ -57,7 +57,7 @@ function ciCheck(ci: CiState, failing?: FailingCheck[] | null): Check {
     const f = failing?.[0];
     if (!f) return { label: 'CI', mark: 'bad', text: 'Failing: fix it before this can merge', action: 'checks' };
     const more = failing!.length > 1 ? ` (and ${failing!.length - 1} more)` : '';
-    return { label: 'CI', mark: 'bad', text: `${f.step ? `“${f.step}” in ${f.name}` : f.name} failed${more}`, detail: f.error, action: 'checks', href: f.url };
+    return { label: 'CI', mark: 'bad', text: `${f.step ? `“${f.step.replace(/^Run /, '')}” in ${f.name}` : f.name} failed${more}`, detail: f.error, action: 'checks', href: f.url };
   }
   if (ci === 'running') return { label: 'CI', mark: 'wait', text: 'Still running', action: 'checks' };
   return { label: 'CI', mark: 'none', text: 'No checks reported yet' };
