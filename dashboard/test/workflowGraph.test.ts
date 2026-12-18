@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { PipelineItem, PipelineStage, PipelineStageId, PipelineView } from '@api/types.ts';
-import { applyWorkflow, defaultStep, layoutWorkflow, WF } from '../lib/workflowGraph.ts';
+import { applyWorkflow, defaultStep, layoutWorkflow, stepDiff, WF } from '../lib/workflowGraph.ts';
 
 const ACTOR: Record<PipelineStageId, PipelineStage['actor']> = {
   request: 'you', plan: 'agent', approve: 'you', build: 'agent', review: 'agent', challenge: 'agent', pr: 'factory', 'pr-fixes': 'agent', 'own-pr-review': 'agent', gate: 'factory', merge: 'factory', watch: 'factory',
@@ -83,6 +83,20 @@ describe('workflow graph', () => {
     assert.equal(fast.stages.find((s) => s.id === 'review')!.short, '1 fix round, P5+ blocks');
     const ro = applyWorkflow(full(), S({ buildTasks: false, review: 'debate', fixRounds: 0, reviewOwnPrs: true }));
     assert.deepEqual(ids(ro), ['own-pr-review', 'gate', 'merge', 'watch']);
+  });
+
+  it('says which steps a workflow change adds, drops or runs differently', () => {
+    const standard = applyWorkflow(full(), S());
+    const careful = applyWorkflow(full(), S({ review: 'debate', fixRounds: 3, fixPrComments: true }));
+    const d = stepDiff(standard, careful);
+    assert.deepEqual([...d.added].sort(), ['challenge', 'pr-fixes']);
+    assert.deepEqual([...d.changed], ['review']);
+    assert.deepEqual(d.removed, []);
+    const back = stepDiff(careful, standard);
+    assert.deepEqual(back.removed.map((s) => s.id), ['challenge', 'pr-fixes']);
+    assert.equal(back.added.size, 0);
+    const none = stepDiff(standard, standard);
+    assert.equal(none.added.size + none.changed.size + none.removed.length, 0);
   });
 
   it('a longer task path widens the first row, and with no task path the PR row is the only one', () => {

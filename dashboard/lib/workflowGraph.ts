@@ -55,6 +55,18 @@ export function applyWorkflow(view: PipelineView, s: Settings): PipelineView {
   return visibleSteps({ ...view, stages });
 }
 
+/** What a workflow change does to the graph: steps it adds, steps it drops, and steps that run differently. */
+export function stepDiff(from: PipelineView, to: PipelineView): { added: Set<PipelineStageId>; changed: Set<PipelineStageId>; removed: PipelineStage[] } {
+  const was = new Map(from.stages.filter((s) => s.on).map((s) => [s.id, s]));
+  const now = to.stages.filter((s) => s.on);
+  const ids = new Set(now.map((s) => s.id));
+  return {
+    added: new Set(now.filter((s) => !was.has(s.id)).map((s) => s.id)),
+    changed: new Set(now.filter((s) => was.has(s.id) && (was.get(s.id)!.short ?? '') !== (s.short ?? '')).map((s) => s.id)),
+    removed: [...was.values()].filter((s) => !ids.has(s.id)),
+  };
+}
+
 /** The view with only the steps that run. */
 export function visibleSteps(view: PipelineView): PipelineView {
   return { ...view, stages: view.stages.filter((s) => s.on) };
