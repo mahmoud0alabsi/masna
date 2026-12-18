@@ -13,7 +13,8 @@ export const AUTOMATIC_STATES: TaskState[] = ['new', 'planning', 'approved', 'bu
 export const IN_FLIGHT_STATES: TaskState[] = ['new', 'planning', 'plan_review', 'approved', 'building', 'reviewing', 'fixing'];
 export const BUILD_SLOT_STATES: TaskState[] = ['building', 'reviewing', 'fixing'];
 
-export type AgentRole = 'plan' | 'build' | 'review' | 'fix' | 'test' | 'install';
+/** challenge: a second reviewer, from the other vendor by default, that argues with the first (the Careful workflow). */
+export type AgentRole = 'plan' | 'build' | 'review' | 'challenge' | 'fix' | 'test' | 'install';
 
 export interface Task {
   id: number;
@@ -61,6 +62,13 @@ export interface Finding {
   /** The code or test output that shows the problem. */
   evidence?: string;
   confidence?: 'high' | 'medium' | 'low';
+  /**
+   * After a challenger review: agreed, downgraded (the challenger lowered it), contested (the challenger
+   * refuted it and the reviewer kept it), or added (the challenger found it). Withdrawn findings are dropped.
+   */
+  debate?: 'agreed' | 'downgraded' | 'contested' | 'added';
+  /** The challenger's reason, when it disagreed. */
+  challenge?: string;
   message: string;
 }
 

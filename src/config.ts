@@ -118,6 +118,19 @@ export function enforceEnvMissing(p: Pick<ProjectConfig, 'enforce'>, env: Record
   return need.filter((n) => !env[n]);
 }
 
+/**
+ * The agent and credential env var for a role. The challenger is `challenger` when given, else the
+ * other vendor from the reviewer; it shares a credential with the builder or reviewer when it is the same agent.
+ */
+export function agentFor(p: Pick<ProjectConfig, 'agent'>, role: string, challenger: AgentKind | null = null): { kind: AgentKind; credentialEnv: string } {
+  const a = agentSettings(p);
+  if (role === 'review') return { kind: a.reviewer, credentialEnv: a.reviewerCredentialEnv };
+  if (role !== 'challenge') return { kind: a.runner, credentialEnv: a.credentialEnv };
+  const kind: AgentKind = challenger ?? (a.reviewer === 'codex' ? 'claude-code' : 'codex');
+  const credentialEnv = kind === a.reviewer ? a.reviewerCredentialEnv : kind === a.runner ? a.credentialEnv : kind === 'codex' ? 'OPENAI_API_KEY' : 'CLAUDE_CODE_OAUTH_TOKEN';
+  return { kind, credentialEnv };
+}
+
 /** The project's agent settings with defaults filled in. */
 export function agentSettings(p: Pick<ProjectConfig, 'agent'>): AgentSettings {
   const a = p.agent ?? {};

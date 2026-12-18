@@ -214,3 +214,124 @@ export function priorityOf(v: unknown): 1 | 2 | 3 | 4 | 5 | null {
   const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v.trim().replace(/^p/i, '')) : NaN;
   return n === 1 || n === 2 || n === 3 || n === 4 || n === 5 ? n : null;
 }
+
+// ---- Challenger review (the Careful workflow) ----
+//
+// The reviewer finds; a challenger from the other vendor confirms, refutes (citing the code) or
+// downgrades each finding, and may add only serious ones it is sure of; the reviewer then makes the
+// final call on what the challenger refuted.
+
+const findingLine = (f: Finding, i: number) =>
+  `${i + 1}. [P${f.priority ?? (f.severity === 'blocking' ? 4 : 2)}]${f.file ? ` ${f.file}${f.lines ? `:${f.lines[0]}-${f.lines[1]}` : ''}:` : ''} ${f.message}${f.evidence ? `\n   Evidence: ${f.evidence.slice(0, 600)}` : ''}`;
+
+export function challengePrompt(t: Task, diff: string, tests: { ok: boolean; output: string }, findings: Finding[]): string {
+  const d = diff.length > MAX_DIFF ? `${diff.slice(0, MAX_DIFF)}\n[diff truncated]` : diff;
+  return `You are the second reviewer of a change. Another reviewer has already listed findings. Your job is to test them against the code, not to agree. Do not edit any files.
+
+${taskBlock(t)}
+## Test run (${tests.ok ? 'passed' : 'FAILED'})
+
+\`\`\`
+${tests.output.slice(-3000)}
+\`\`\`
+
+## Diff
+
+\`\`\`diff
+${d}
+\`\`\`
+
+## The first reviewer's findings
+
+${findings.length ? findings.map(findingLine).join('\n') : '(none)'}
+
+For each finding, give a verdict:
+- "confirm": the code shows the problem as described.
+- "refute": the problem is not there. You must quote the code that shows it is not, in "evidence".
+- "downgrade": the problem is real but less serious; give the new "severity" (P1 to P5).
+Then you may add findings the first reviewer missed, but only P4 or P5 ones you can prove from the code, in these areas: security, data loss or corruption, concurrency, error handling, and breaking a public API or contract. Severity scale: P5 critical, P4 major, P3 normal, P2 minor, P1 nitpick.
+
+End your answer with a fenced JSON block exactly like this:
+
+\`\`\`json
+{"verdicts": [{"finding": 1, "verdict": "refute", "reason": "why", "evidence": "the code that shows it"}], "added": [{"severity": "P5", "file": "src/a.ts", "lines": [3, 9], "evidence": "the code", "confidence": "high", "message": "what is wrong and how to fix it"}]}
+\`\`\``;
+}
+
+export interface ChallengeVerdict {
+  finding: number;
+  verdict: 'confirm' | 'refute' | 'downgrade';
+  severity?: 1 | 2 | 3 | 4 | 5;
+  reason: string;
+  evidence?: string;
+}
+
+export function parseChallenge(output: string, count: number): { verdicts: ChallengeVerdict[]; added: Finding[] } {
+  const v = lastJson(output)?.value;
+  if (!v || !Array.isArray(v.verdicts)) throw new Error('no challenge JSON with verdicts');
+  const verdicts: ChallengeVerdict[] = [];
+  for (const x of v.verdicts) {
+    const n = Number(x?.finding);
+    if (!Number.isInteger(n) || n < 1 || n > count || verdicts.some((y) => y.finding === n)) continue;
+    if (!['confirm', 'refute', 'downgrade'].includes(x.verdict)) continue;
+    const severity = x.verdict === 'downgrade' ? priorityOf(x.severity) : null;
+    if (x.verdict === 'downgrade' && !severity) continue;
+    // A refutation without evidence does not count: the challenger must point at the code.
+    if (x.verdict === 'refute' && !(typeof x.evidence === 'string' && x.evidence.trim())) continue;
+    verdicts.push({
+      finding: n, verdict: x.verdict, reason: String(x.reason ?? '').slice(0, 1000),
+      ...(severity ? { severity } : {}),
+      ...(typeof x.evidence === 'string' && x.evidence.trim() ? { evidence: x.evidence.slice(0, 2000) } : {}),
+    });
+  }
+  let added: Finding[] = [];
+  try {
+    added = Array.isArray(v.added) ? parseReview('```json\n' + JSON.stringify({ findings: v.added }) + '\n```').findings : [];
+  } catch {
+    added = [];
+  }
+  // The challenger may only add serious findings it can show.
+  added = added.filter((f) => (f.priority ?? 0) >= 4 && f.evidence);
+  return { verdicts, added };
+}
+
+export function finalCallPrompt(t: Task, diff: string, contested: { finding: Finding; reason: string; evidence?: string }[]): string {
+  const d = diff.length > MAX_DIFF ? `${diff.slice(0, MAX_DIFF)}\n[diff truncated]` : diff;
+  const list = contested
+    .map((c, i) => `${findingLine(c.finding, i)}\n   Challenger: ${c.reason}${c.evidence ? `\n   Challenger's evidence: ${c.evidence.slice(0, 800)}` : ''}`)
+    .join('\n');
+  return `You reviewed a change and a second reviewer refuted some of your findings. Look at the code again and make the final call on each. Do not edit any files.
+
+${taskBlock(t)}
+## Diff
+
+\`\`\`diff
+${d}
+\`\`\`
+
+## Refuted findings
+
+${list}
+
+"keep" a finding only if the code still shows the problem after reading the challenger's evidence; otherwise "withdraw" it.
+
+End your answer with a fenced JSON block exactly like this:
+
+\`\`\`json
+{"decisions": [{"finding": 1, "decision": "withdraw", "reason": "why"}]}
+\`\`\``;
+}
+
+/** Finding number → keep (true) or withdraw (false). Findings with no valid decision are kept. */
+export function parseFinalCall(output: string, count: number): Map<number, { keep: boolean; reason: string }> {
+  const v = lastJson(output)?.value;
+  if (!v || !Array.isArray(v.decisions)) throw new Error('no final-call JSON with decisions');
+  const out = new Map<number, { keep: boolean; reason: string }>();
+  for (const x of v.decisions) {
+    const n = Number(x?.finding);
+    if (!Number.isInteger(n) || n < 1 || n > count || out.has(n)) continue;
+    if (x.decision !== 'keep' && x.decision !== 'withdraw') continue;
+    out.set(n, { keep: x.decision === 'keep', reason: String(x.reason ?? '').slice(0, 1000) });
+  }
+  return out;
+}

@@ -11,8 +11,11 @@ import { githubAccess, type GitHubAccess, type TokenKind } from '../hosts/identi
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AgentRunner, ExecResult, SandboxRun } from '../agents/runner.ts';
-import { buildPrompt, fixPrompt, parseDeviations, parsePlan, parseReview, planPrompt, reviewPrompt } from '../agents/prompts.ts';
-import { agentSettings, projectWorkspace, type FactoryConfig, type ProjectConfig } from '../config.ts';
+import { buildPrompt, challengePrompt, finalCallPrompt, fixPrompt, parseChallenge, parseDeviations, parseFinalCall, parsePlan, parseReview, planPrompt, reviewPrompt, type ChallengeVerdict } from '../agents/prompts.ts';
+import { debateSummary, mergeDebate } from './debate.ts';
+import { agentFor, agentSettings, projectWorkspace, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
+
+const AGENT_NAME: Record<AgentKind, string> = { 'claude-code': 'Claude Code', codex: 'Codex' };
 import { blobUrl, proofImageUrl, type GitHubWriter } from '../hosts/github.ts';
 import { checklistFindings, testNameIndex, verifyChecklist, type ChecklistRow } from '../proof/checklist.ts';
 import { changedTests, isTestFile, parseTestCounts, stripAnsi } from '../proof/receipt.ts';
@@ -35,7 +38,8 @@ const MAX_ATTEMPTS = 2;
 export interface PipelineDeps {
   store: TaskStore;
   cfg: FactoryConfig;
-  runnerFor: (p: ProjectConfig, role: AgentRole) => AgentRunner;
+  /** `kind` picks the agent for the challenger; other roles use the project's settings. */
+  runnerFor: (p: ProjectConfig, role: AgentRole, kind?: AgentKind) => AgentRunner;
   sandbox: { available(): Promise<boolean>; run(o: SandboxRun): Promise<ExecResult> };
   workspace: Pick<Workspace, 'clone' | 'reset' | 'diff' | 'commitAll' | 'push' | 'fetchBranch' | 'isAncestor' | 'resetTo' | 'head' | 'treeHash' | 'treeOf' | 'changedSince' | 'publish'>;
   writerFor: (p: ProjectConfig, token: string) => Pick<GitHubWriter, 'createPullRequest' | 'updatePullRequest' | 'setDraft' | 'branchProtected'>;
@@ -213,8 +217,8 @@ export class Pipeline {
   }
 
   /** Runs one agent, records the run, returns its output, throws StepError when it fails. */
-  private async agent(p: ProjectConfig, task: Task, role: AgentRole, prompt: string, readOnly: boolean): Promise<string> {
-    const runner = this.d.runnerFor(p, role);
+  private async agent(p: ProjectConfig, task: Task, role: AgentRole, prompt: string, readOnly: boolean, kind?: AgentKind): Promise<string> {
+    const runner = this.d.runnerFor(p, role, kind);
     const { repo, runs } = this.dirs(p, task);
     const runId = await this.d.store.startRun({ taskId: task.id, role, runner: runner.name, startedAt: new Date().toISOString() });
     const r = await runner.run({ role, prompt, workdir: repo, timeoutMs: this.timeoutMs(p), readOnly });
@@ -321,6 +325,8 @@ export class Pipeline {
     let review: ReturnType<typeof parseReview>;
     if (tooBig) {
       review = { summary: `Not reviewed: ${size} changed lines is over this workflow's limit of ${wf.settings.maxReviewLines}. A person needs to review it.`, findings: [], checklist: null };
+    } else if (wf.settings.review === 'off') {
+      review = { summary: 'No agent review: review is off in this workflow. Tests and the gate still run.', findings: [], checklist: null };
     } else {
       const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', reviewPrompt(task, diff.patch, tests, extras.planSteps, extras.deviations), true));
       await this.d.workspace.reset(repo); // the reviewer may not edit; staged build changes survive
@@ -329,6 +335,7 @@ export class Pipeline {
       } catch (e) {
         throw new StepError(`the review agent's answer had ${(e as Error).message}`);
       }
+      if (wf.settings.review === 'debate') review = await this.challenge(p, task, wf.settings.challenger, review, diff.patch, tests);
     }
     const findings = [...review.findings];
     if (!tests.ok) findings.unshift({ severity: 'blocking', priority: 5, message: `Tests failed:\n${tests.output.slice(-1500)}` });
@@ -387,6 +394,63 @@ export class Pipeline {
         payload: { reason: 'fix limit', pr: pr.prNumber },
       }),
     );
+  }
+
+  /**
+   * The Careful workflow's second opinion: a challenger (the other vendor by default) confirms, refutes
+   * or downgrades the reviewer's findings and may add serious ones; the reviewer makes the final call on
+   * what was refuted. A challenger that fails or cannot run leaves the reviewer's findings as they were.
+   */
+  private async challenge(
+    p: ProjectConfig,
+    task: Task,
+    preferred: AgentKind | null,
+    review: ReturnType<typeof parseReview>,
+    patch: string,
+    tests: { ok: boolean; output: string },
+  ): Promise<ReturnType<typeof parseReview>> {
+    const env = this.d.env ?? process.env;
+    const reviewer = agentFor(p, 'review');
+    let who = agentFor(p, 'challenge', preferred);
+    let note = '';
+    if (!env[who.credentialEnv] && who.kind !== reviewer.kind) {
+      note = `${AGENT_NAME[who.kind]} could not run (${who.credentialEnv} is not set), so a second ${AGENT_NAME[reviewer.kind]} session challenged instead.`;
+      who = reviewer;
+    }
+    const name = AGENT_NAME[who.kind];
+    let verdicts: ChallengeVerdict[];
+    let added: Finding[];
+    try {
+      const out = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'challenge', challengePrompt(task, patch, tests, review.findings), true, who.kind));
+      ({ verdicts, added } = parseChallenge(out, review.findings.length));
+    } catch (e) {
+      const why = `The challenger did not give a usable answer (${(e as Error).message.slice(0, 200)}), so the reviewer's findings stand.`;
+      this.d.log(`[${p.id}] task ${task.id}: ${why}`);
+      return { ...review, summary: `${review.summary}
+
+${why}` };
+    } finally {
+      await this.d.workspace.reset(this.dirs(p, task).repo);
+    }
+    const refuted = verdicts.filter((v) => v.verdict === 'refute');
+    let finalCall = new Map<number, { keep: boolean; reason: string }>();
+    if (refuted.length) {
+      const contested = refuted.map((v) => ({ finding: review.findings[v.finding - 1], reason: v.reason, evidence: v.evidence }));
+      try {
+        const out = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', finalCallPrompt(task, patch, contested), true));
+        const byContested = parseFinalCall(out, contested.length);
+        finalCall = new Map([...byContested].map(([i, d]) => [refuted[i - 1].finding, d]));
+      } catch (e) {
+        this.d.log(`[${p.id}] task ${task.id}: the reviewer's final call failed (${(e as Error).message}); refuted findings stay, marked contested`);
+      } finally {
+        await this.d.workspace.reset(this.dirs(p, task).repo);
+      }
+    }
+    const r = mergeDebate(review.findings, verdicts, added, finalCall);
+    await this.d.store.ledger.recordEvent(p.id, 'task.debated', { task: task.id, challenger: who.kind, ...r.counts });
+    return { ...review, findings: r.findings, summary: `${review.summary}
+
+${debateSummary(name, r.counts, note)}` };
   }
 
   /**
@@ -584,7 +648,7 @@ export class Pipeline {
       lines.push('', '| Severity | Where | Finding |', '|---|---|---|');
       const sorted = [...findings].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
       for (const f of sorted) {
-        const sev = f.priority ? `P${f.priority} ${f.severity === 'blocking' ? '(blocks)' : ''}`.trim() : f.severity;
+        const sev = [f.priority ? `P${f.priority}${f.severity === 'blocking' ? ' (blocks)' : ''}` : f.severity, f.debate && f.debate !== 'agreed' ? f.debate : ''].filter(Boolean).join(', ');
         const where = f.file ? `${f.file}${f.lines ? `:${f.lines[0]}-${f.lines[1]}` : ''}` : '';
         lines.push(`| ${sev} | ${where} | ${f.message.split('\n')[0].replaceAll('|', '\\|')} |`);
       }

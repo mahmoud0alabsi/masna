@@ -1,7 +1,7 @@
 // The Pipeline tab: the stages a project's work goes through, each with what it does, this
 // project's settings for it, what sits there now, and the last 30 days.
 
-import { agentSettings, enforceSettings, prScope, workerSettings, workflowOf, yourLogin, type ProjectConfig } from '../config.ts';
+import { agentFor, agentSettings, enforceSettings, prScope, workerSettings, workflowOf, yourLogin, type ProjectConfig } from '../config.ts';
 import { PRESET_INFO, PRESET_SETTINGS, PRESETS, stagesOf, workflowLockReason } from '../workflow/workflow.ts';
 import { IN_FLIGHT_STATES } from '../tasks/types.ts';
 import { loadPolicy } from '../gate.ts';
@@ -176,12 +176,13 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     recent: build.recent,
   });
 
-  const review = runStats(['review', 'fix']);
+  const review = runStats(['review', 'challenge', 'fix']);
   stages.push({
     id: 'review', title: 'Review', path: 'task', actor: 'agent', on: taskOn, off: taskOff,
     does: 'A second agent reviews the change against the plan. Blocking findings go back to the builder to fix, a limited number of times.',
     config: [
       { label: 'Reviewer', value: runnerName(a.reviewer), edit: edit('cfg-runner') },
+      ...(wf.settings.review === 'debate' ? [{ label: 'Challenger', value: `${runnerName(agentFor(p, 'challenge', wf.settings.challenger).kind)}, argues with the reviewer`, edit: edit('cfg-workflow') }] : []),
       { label: 'Fix rounds', value: wf.settings.fixRounds ? `${wf.settings.fixRounds}, then it waits for you` : 'none: blocking findings wait for you', edit: edit('cfg-workflow') },
       { label: 'Screenshots', value: !wf.settings.screenshots ? 'off' : policy?.proof.screenshots ? 'before and after, when the UI changes' : 'on, once the policy sets up proof.screenshots', edit: wf.settings.screenshots && !policy?.proof.screenshots ? POLICY : edit('cfg-workflow') },
     ],

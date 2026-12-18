@@ -2,7 +2,7 @@
 // writer with the push token, and one Linear sync per project that has Linear.
 
 import { ClaudeCodeRunner, CodexRunner, realExec, Sandbox, type AgentRunner } from '../agents/runner.ts';
-import { agentSettings, type FactoryConfig, type ProjectConfig } from '../config.ts';
+import { agentFor, agentSettings, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
 import { loadPolicy } from '../gate.ts';
 import { GitHubWriter } from '../hosts/github.ts';
 import type { GitHost } from '../hosts/host.ts';
@@ -39,13 +39,10 @@ export function createTaskSystem(
     }
     return syncs.get(p.id)!;
   };
-  const runnerFor = (p: ProjectConfig, role: AgentRole): AgentRunner => {
-    const a = agentSettings(p);
-    const sb = new Sandbox(realExec, a.image);
-    const review = role === 'review';
-    const kind = review ? a.reviewer : a.runner;
-    const cred = review ? a.reviewerCredentialEnv : a.credentialEnv;
-    return kind === 'codex' ? new CodexRunner(sb, cred) : new ClaudeCodeRunner(sb, cred);
+  const runnerFor = (p: ProjectConfig, role: AgentRole, kind?: AgentKind): AgentRunner => {
+    const sb = new Sandbox(realExec, agentSettings(p).image);
+    const who = agentFor(p, role, kind ?? null);
+    return who.kind === 'codex' ? new CodexRunner(sb, who.credentialEnv) : new ClaudeCodeRunner(sb, who.credentialEnv);
   };
   const pipeline = new Pipeline({
     store,

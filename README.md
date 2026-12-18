@@ -328,8 +328,12 @@ evidence; the workflow's `block_at` (P5, P4 or P3) decides which ones send the c
 fixed. Failing tests are always P5. Before the reviewer runs, the change's agent config
 (`.claude`, `.codex`, `.cursor`, `.mcp.json`, ...) is moved out of its working copy, so a change
 cannot set its own reviewer's hooks or instructions. With `max_review_lines` set, a bigger change
-skips the agent review and opens as a draft PR for a person. Not run yet: the challenger review,
-fixing PR comments and reviewing your own PRs are stored now and take effect in later releases.
+skips the agent review and opens as a draft PR for a person. With review set to `debate` (Careful),
+a challenger, the other vendor by default, confirms, refutes (quoting the code) or downgrades each
+finding and may add only P4 or P5 ones it can prove; the reviewer makes the final call on what was
+refuted, and the PR shows each finding as agreed, downgraded, contested or added. If the other
+vendor's credential is not set, a second session of the reviewer's agent challenges instead. Not run
+yet: fixing PR comments and reviewing your own PRs are stored now and take effect in later releases.
 
 ### Stacks: the toolchain agents and tests run with
 
