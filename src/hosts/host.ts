@@ -13,6 +13,16 @@ export interface PullRequestSummary {
   headSha?: string;
 }
 
+/** A failing CI check, as the PR page explains it. */
+export interface FailingCheck {
+  name: string;
+  /** The job step that failed (GitHub Actions only). */
+  step?: string;
+  /** The first error lines of that step's log, or the check's own summary. */
+  error?: string;
+  url?: string;
+}
+
 export interface GitHost {
   getDefaultBranch(): Promise<string>;
   getPullRequest(number: number): Promise<PullRequestFacts>;
@@ -24,4 +34,6 @@ export interface GitHost {
   getReviews(number: number): Promise<Review[]>;
   /** Each check on a commit (runs and statuses, newest per name, without the gate's own); optional. */
   listChecks?(sha: string): Promise<{ name: string; state: 'success' | 'failure' | 'pending' | 'neutral' }[]>;
+  /** The failing checks on a commit, each with the step that failed and its first error line where the log can be read; optional. */
+  failingChecks?(sha: string): Promise<FailingCheck[]>;
 }

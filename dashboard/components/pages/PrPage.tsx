@@ -89,6 +89,8 @@ export function PrPage() {
     ci: data.ci,
     approvedBy: data.approvedBy,
     files: data.files,
+    failing: data.failing,
+    approveHere: canMerge,
   };
   const status = prStatus(input);
   const mergeable = open && (d.verdict === 'needs_human' || d.verdict === 'would_auto_merge');

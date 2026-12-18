@@ -411,6 +411,8 @@ export async function prDetail(d: ApiDeps, project: string, pr: number, actor: s
   const task = (await tasksOf(d).list(p.id)).find((t) => t.prNumber === pr);
   const outcome = (await ledger.outcomes(p.id)).get(`${p.id}#${pr}`) ?? null;
   const runs = isOpen(outcome) ? await d.service.checkRunsFor(p.id, history[0].headSha) : null;
+  const ci = ciFrom(runs, history[0].verdict);
+  const failing = ci.ci === 'failing' && isOpen(outcome) ? await d.service.failingChecksFor(p.id, history[0].headSha) : null;
   return {
     project: p.id,
     repo: p.repo,
@@ -419,12 +421,13 @@ export async function prDetail(d: ApiDeps, project: string, pr: number, actor: s
     taskId: task?.id ?? null,
     files: facts?.files ?? [],
     outcome,
-    ...ciFrom(runs, history[0].verdict),
+    ...ci,
     report: await ledger.getReport(p.id, pr, p.advisoryChannel),
     inFlight: (await ledger.recentJobs(500)).some((j) => j.project === p.id && j.prNumber === pr && (j.status === 'queued' || j.status === 'running')),
     watch: await revertsOf(d).get(p.id, pr),
     mergeBlocked: await mergeBlocked(d.service, p, actor),
     approvedBy: await approvedBy(d, p.id, pr, history[0].headSha),
+    failing,
   };
 }
 

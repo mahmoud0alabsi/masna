@@ -12,6 +12,8 @@ import type { Proof } from '../proof/store.ts';
 import type { MergeWatch, WatchStatus } from '../revert/store.ts';
 import type { AgentRole, AgentRun, Task, TaskState } from '../tasks/types.ts';
 import type { ActivityEntry, ChangedFile, ChecksState, PollStatus } from '../types.ts';
+import type { FailingCheck } from '../hosts/host.ts';
+export type { FailingCheck };
 
 export type { AgentRole, AutoTier, MergeWatch, Task, TaskState };
 
@@ -162,6 +164,8 @@ export interface PrDetail {
   mergeBlocked: string | null;
   /** The person who approved the current head in the dashboard, if anyone. */
   approvedBy: string | null;
+  /** Why CI is failing, when it is and GitHub let us read it. */
+  failing: FailingCheck[] | null;
 }
 
 export type { WatchStatus };

@@ -2,7 +2,7 @@
 // with where it came from, what has to be true before it merges, and which files set it off.
 // Pure, so each case is unit-tested; the PR page only draws it.
 
-import type { CiState, ReasonItem } from '@api/types.ts';
+import type { CiState, FailingCheck, ReasonItem } from '@api/types.ts';
 import { reasonText } from './reasons.ts';
 
 export type StatusTone = 'needs' | 'stuck' | 'done' | 'working' | 'idle';
@@ -12,7 +12,11 @@ export interface Check {
   label: string;
   mark: CheckMark;
   text: string;
+  /** A line of evidence under the text, such as the error CI printed. */
+  detail?: string;
   action?: CheckAction;
+  /** A direct link for the action, such as the failing job. */
+  href?: string;
 }
 
 export interface PrStatus {
@@ -37,15 +41,24 @@ export interface PrStatusInput {
   ci: CiState;
   approvedBy: string | null;
   files: { path: string }[];
+  /** Why CI is failing, when GitHub let us read it. */
+  failing?: FailingCheck[] | null;
+  /** The person can approve and merge right here in the dashboard. */
+  approveHere?: boolean;
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** Lower-case the first letter mid-sentence, unless it starts an acronym like PIN. */
 const low = (s: string) => (/^[A-Z][A-Z]/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
 
-function ciCheck(ci: CiState): Check {
+function ciCheck(ci: CiState, failing?: FailingCheck[] | null): Check {
   if (ci === 'passing') return { label: 'CI', mark: 'ok', text: 'Passing', action: 'checks' };
-  if (ci === 'failing') return { label: 'CI', mark: 'bad', text: 'Failing: fix it before this can merge', action: 'checks' };
+  if (ci === 'failing') {
+    const f = failing?.[0];
+    if (!f) return { label: 'CI', mark: 'bad', text: 'Failing: fix it before this can merge', action: 'checks' };
+    const more = failing!.length > 1 ? ` (and ${failing!.length - 1} more)` : '';
+    return { label: 'CI', mark: 'bad', text: `${f.step ? `“${f.step}” in ${f.name}` : f.name} failed${more}`, detail: f.error, action: 'checks', href: f.url };
+  }
   if (ci === 'running') return { label: 'CI', mark: 'wait', text: 'Still running', action: 'checks' };
   return { label: 'CI', mark: 'none', text: 'No checks reported yet' };
 }
@@ -65,14 +78,21 @@ export function prStatus(p: PrStatusInput): PrStatus {
   }
   if (state === 'closed') return { tone: 'idle', title: 'Closed without merging', lead: 'Nothing more happens to this pull request.', checks: [], left: 0 };
 
-  const ci = ciCheck(p.ci);
+  const ci = ciCheck(p.ci, p.failing);
   if (p.approvedBy) return { tone: 'working', title: 'Approved, merging', lead: `${p.approvedBy} approved it here; the factory merges it once GitHub allows.`, checks: [ci], left: 0 };
   switch (p.verdict) {
     case 'needs_human': {
       const checks: Check[] = [
         { label: 'Gate decision', mark: 'ok', text: `${cap(p.tier)} risk: a person merges it` },
         ci,
-        { label: 'Your approval', mark: 'wait', text: 'Read the change, then approve it', action: 'files' },
+        {
+          label: 'Your approval',
+          mark: 'wait',
+          text: p.approveHere
+            ? 'Read the change, then approve it here with the button below. No GitHub review needed, even on your own PRs.'
+            : 'Read the change, then approve and merge it on GitHub.',
+          action: 'files',
+        },
       ];
       const left = done(checks);
       return { tone: 'needs', title: p.ci === 'failing' ? 'Not ready to merge' : 'Waiting for you', lead: `${left} of ${checks.length} left`, checks, left };

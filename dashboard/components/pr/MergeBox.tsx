@@ -35,7 +35,7 @@ export function MergeBox({ s, gh, primary, hint, footer }: { s: PrStatus; gh: st
         <ul className="flex flex-col px-5">
           {s.checks.map((c) => {
             const m = MARK[c.mark];
-            const href = gh && c.action ? `${gh}/${c.action === 'files' ? 'files' : 'checks'}` : null;
+            const href = c.href ?? (gh && c.action ? `${gh}/${c.action === 'files' ? 'files' : 'checks'}` : null);
             return (
               <li key={c.label} className="flex items-start gap-3 border-t border-line py-3 first:border-t-0">
                 <m.icon aria-hidden className={`mt-0.5 size-4 shrink-0 ${m.cls}`} />
@@ -45,10 +45,13 @@ export function MergeBox({ s, gh, primary, hint, footer }: { s: PrStatus; gh: st
                     <span className="sr-only"> ({m.sr})</span>
                   </span>
                   <span className={`text-sm ${c.mark === 'bad' ? 'text-st-stuck' : 'text-dim'}`}>{c.text}</span>
+                  {c.detail && <span className="mt-1.5 rounded-md border-l-2 border-st-stuck/60 bg-st-stuck/5 py-1.5 pr-2 pl-2.5">
+                      <span title={c.detail} className="line-clamp-6 text-xs leading-snug [overflow-wrap:anywhere] text-ink">{c.detail}</span>
+                    </span>}
                 </div>
                 {href && (
                   <a href={href} target="_blank" rel="noreferrer" className={SMALL}>
-                    {c.action === 'files' ? 'Diff' : 'Checks'}
+                    {c.action === 'files' ? 'Diff' : c.href ? 'Log' : 'Checks'}
                   </a>
                 )}
               </li>
