@@ -15,6 +15,7 @@ import { RevertStore, type MergeWatch, type WatchStatus } from '../revert/store.
 import type { MachineInfo } from '../machine.ts';
 import { mergeBlocked } from './merge-here.ts';
 import type { FactoryService } from '../service.ts';
+import { linkErrorKey } from '../linear/sync.ts';
 import { TaskStore } from '../tasks/store.ts';
 import { buildHistory } from './history.ts';
 import { parseReasons } from './reasons.ts';
@@ -452,6 +453,10 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
       ? `You are signed in to this factory as ${actor}.`
       : 'Set FACTORY_USER to your email to approve here.';
   const decision = decisions.find((x) => x.prNumber === task.prNumber) ?? null;
+  const linearPending =
+    project?.linear && task.source === 'dashboard' && !task.linearId && task.state !== 'done' && task.state !== 'cancelled'
+      ? ((await store.getCursor(linkErrorKey(task.id))) ?? '')
+      : undefined;
   const priced = runs.filter((r) => typeof r.usage?.costUsd === 'number');
   const watch = task.prNumber ? await revertsOf(d).get(task.project, task.prNumber) : null;
   return {
@@ -468,6 +473,7 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
     need,
     canApproveHere: !team && Boolean(actor),
     approveNote,
+    ...(linearPending !== undefined ? { linearPending } : {}),
     proof,
   };
 }

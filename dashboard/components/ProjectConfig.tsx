@@ -292,7 +292,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
       </SettingsSection>
 
       <SettingsSection id="linear" title="Linear">
-        <Row title="Use Linear" hint="Issues with the label become tasks, and each task’s status follows in Linear.">
+        <Row title="Use Linear" hint="Only issues with the label become tasks; others are left alone. Each task’s status follows in Linear, and removing the label stops the task.">
           <Switch label="Use Linear" on={c.linear !== null} onChange={(v) => setC({ ...c, linear: v ? (base.linear ?? { team: '', label: 'factory', project: null, apiKeyEnv: 'LINEAR_API_KEY' }) : null })} />
         </Row>
         {c.linear && (

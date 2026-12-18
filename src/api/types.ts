@@ -218,6 +218,8 @@ export interface TaskDetail {
   canApproveHere: boolean;
   approveNote: string;
   proof: Proof | null;
+  /** Set while a dashboard task of a Linear project has no Linear issue yet: why, or '' when it is simply waiting. */
+  linearPending?: string;
 }
 
 export interface EnforceViewJson {

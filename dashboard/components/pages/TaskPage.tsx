@@ -315,6 +315,11 @@ export function TaskPage() {
             ) : (
               <span>Linear {t.linearKey}</span>
             ))}
+          {data.linearPending !== undefined && (
+            <span className={data.linearPending ? 'text-st-stuck' : undefined} title={data.linearPending || undefined}>
+              {data.linearPending ? 'Not in Linear yet: creating the issue failed, trying again on the next check' : 'Not in Linear yet'}
+            </span>
+          )}
           {t.prNumber && (
             <Link href={`/p/${p}/prs/${t.prNumber}`} className="hover:text-ink hover:underline underline-offset-2">
               PR #{t.prNumber}
