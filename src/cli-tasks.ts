@@ -249,6 +249,7 @@ export const WORKFLOW_FLAGS: Record<string, keyof WorkflowSettings> = {
   'fix-rounds': 'fixRounds',
   'block-at': 'blockAt',
   screenshots: 'screenshots',
+  'local-ci': 'localCi',
   'fix-pr-comments': 'fixPrComments',
   'ci-fix-rounds': 'ciFixRounds',
   'fix-own-pr-ci': 'fixOwnPrCi',

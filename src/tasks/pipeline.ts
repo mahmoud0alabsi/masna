@@ -16,11 +16,12 @@ import path from 'node:path';
 import type { AgentRunner, ExecResult, SandboxRun } from '../agents/runner.ts';
 import { buildPrompt, challengePrompt, ciFixPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseDeviations, parseFinalCall, parsePlan, parseReview, planPrompt, reviewPrompt, type ChallengeVerdict } from '../agents/prompts.ts';
 import { debateSummary, mergeDebate } from './debate.ts';
-import { agentFor, agentSettings, projectWorkspace, workflowOf, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
+import { agentFor, agentSettings, enforceSettings, projectWorkspace, workflowOf, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
 
 const AGENT_NAME: Record<AgentKind, string> = { 'claude-code': 'Claude Code', codex: 'Codex' };
 import { blobUrl, proofImageUrl, type GitHubWriter } from '../hosts/github.ts';
 import type { FailingCheck } from '../hosts/host.ts';
+import { DEFAULT_LOCAL_CI_IMAGE, localCiSummary, type LocalCiOptions, type LocalCiResult } from '../ci/local.ts';
 import type { ChecksState } from '../types.ts';
 import { checklistFindings, testNameIndex, verifyChecklist, type ChecklistRow } from '../proof/checklist.ts';
 import { changedTests, isTestFile, parseTestCounts, stripAnsi } from '../proof/receipt.ts';
@@ -105,6 +106,8 @@ export interface PipelineDeps {
   prFeedback?: (p: ProjectConfig, pr: number, token: string) => Promise<PrComment[]>;
   /** Why CI failed on a commit, with the end of each failed step's log (the CI fix loop). */
   ciFailures?: (p: ProjectConfig, sha: string) => Promise<FailingCheck[]>;
+  /** Runs the repository's CI jobs locally with act (workflow local_ci). */
+  localCi?: { available(): Promise<boolean>; ensureImage(image: string, timeoutMs: number): Promise<void>; run(o: LocalCiOptions): Promise<LocalCiResult> };
   /** Current state of a PR on GitHub, for tasks whose outcome the gate has not recorded. */
   prState?: (p: ProjectConfig, pr: number) => Promise<'open' | 'merged' | 'closed'>;
   linearFor: (p: ProjectConfig) => LinearSync | null;
@@ -297,6 +300,34 @@ export class Pipeline {
     return r.output;
   }
 
+  /**
+   * The repository's own CI jobs, run locally with act before the PR (workflow local_ci). Never stops
+   * the task on its own: when act is missing or cannot run, the PR says so and GitHub CI decides.
+   */
+  private async runLocalCi(p: ProjectConfig, task: Task, repo: string, base: string | null): Promise<LocalCiResult> {
+    const lc = this.d.localCi;
+    const runId = await this.d.store.startRun({ taskId: task.id, role: 'test', runner: 'act', startedAt: new Date().toISOString() });
+    let result: LocalCiResult;
+    try {
+      if (!lc || !(await lc.available())) result = { jobs: [], note: 'act is not installed on this machine (brew install act)' };
+      else if (!base) result = { jobs: [], note: 'the commit the task started from is not known' };
+      else {
+        const env = this.d.env ?? process.env;
+        const image = env.FACTORY_LOCAL_CI_IMAGE || DEFAULT_LOCAL_CI_IMAGE;
+        await lc.ensureImage(image, this.timeoutMs(p));
+        result = await lc.run({ repo, base, workdir: path.join(this.dirs(p, task).base, 'local-ci'), checks: enforceSettings(p).ciChecks, image, timeoutMs: this.timeoutMs(p) });
+      }
+    } catch (e) {
+      result = { jobs: [], note: `it could not run: ${(e as Error).message.slice(0, 300)}` };
+    }
+    const failed = result.jobs.filter((j) => j.ok === false);
+    await this.d.store.finishRun(runId, { exitCode: failed.length ? 1 : 0, ok: !failed.length, summary: localCiSummary(result).slice(0, 500), usage: null, transcriptPath: null });
+    await this.d.store.ledger.recordEvent(p.id, 'task.local_ci', {
+      taskId: task.id, note: result.note ?? null, jobs: result.jobs.map((j) => ({ name: j.name, ok: j.ok, seconds: j.seconds ?? null, skipped: j.skipped ?? null, step: j.step ?? null })),
+    });
+    return result;
+  }
+
   /** Runs a repo command (install/test) in the sandbox and records it. */
   private async command(p: ProjectConfig, task: Task, role: 'install' | 'test', cmd: string): Promise<{ ok: boolean; output: string; code: number }> {
     const runId = await this.d.store.startRun({ taskId: task.id, role, runner: 'docker', startedAt: new Date().toISOString() });
@@ -387,6 +418,7 @@ export class Pipeline {
     const whole = baseSha ? await this.proofStep(p, task, 'whole diff', () => this.d.workspace.diff(repo, baseSha), diff) : diff;
     const extras = await this.d.store.extras(task.id);
     const wf = await this.d.store.workflow(task.id);
+    const local = wf.settings.localCi ? await this.runLocalCi(p, task, repo, baseSha) : null;
     const size = changedLines(whole.patch);
     const tooBig = wf.settings.maxReviewLines !== null && size > wf.settings.maxReviewLines;
     let review: ReturnType<typeof parseReview>;
@@ -406,6 +438,15 @@ export class Pipeline {
     }
     const findings = [...review.findings];
     if (!tests.ok) findings.unshift({ severity: 'blocking', priority: 5, message: `Tests failed:\n${tests.output.slice(-1500)}` });
+    for (const j of local?.jobs ?? []) {
+      if (j.ok !== false) continue;
+      findings.unshift({
+        severity: 'blocking', priority: 5,
+        message: `Local CI: the repository's CI job \`${j.name}\` (${j.workflow}) failed${j.step ? ` at step "${j.step}"` : ''}${j.error ? `: ${j.error}` : ''}. Make it pass the way GitHub would run it.`,
+        ...(j.log ? { evidence: j.log } : {}),
+      });
+    }
+    if (local) review = { ...review, summary: `${review.summary}\n\n${localCiSummary(local)}` };
     const hasSteps = extras.planSteps.length > 0 && !tooBig;
     const checklist = hasSteps
       ? await this.proofStep(p, task, 'checklist', async () =>

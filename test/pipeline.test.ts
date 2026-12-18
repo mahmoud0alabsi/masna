@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import type { LocalCiOptions, LocalCiResult } from '../src/ci/local.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -53,6 +54,8 @@ async function setup(
     feedback?: PrComment[];
     /** Your GitHub login (whose PRs are yours). */
     you?: string;
+    /** Local CI results in order, or 'missing' when act is not installed. */
+    localCi?: LocalCiResult[] | 'missing';
   } = {},
 ) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-pipe-'));
@@ -77,6 +80,7 @@ async function setup(
   const feedback: PrComment[] = opts.feedback ?? [];
   const ci: FailingCheck[] = [];
   const prBranchPushes: { branch: string; expect: string }[] = [];
+  const localCiRuns: LocalCiOptions[] = [];
   let diffNow: string[] | null = null;
   const bodies: string[] = [];
   const comments: { n: number; marker: string; body: string }[] = [];
@@ -158,6 +162,11 @@ async function setup(
     prState: async () => opts.prState ?? 'open',
     prFeedback: async () => feedback,
     ciFailures: async () => ci,
+    localCi: {
+      available: async () => opts.localCi !== 'missing',
+      ensureImage: async () => undefined,
+      run: async (o) => (localCiRuns.push(o), (Array.isArray(opts.localCi) ? opts.localCi.shift() : undefined) ?? { jobs: [] }),
+    },
     linearFor: () => sync,
     loadPolicy: async () => {
       if (opts.policyError) throw new Error(opts.policyError);
@@ -177,7 +186,7 @@ async function setup(
   };
   const setRemote = (r: { sha: string; ancestor: boolean } | null) => void (remote = r);
   const setDiff = (files: string[] | null) => void (diffNow = files);
-  return { prBranchPushes, ci, setDiff, comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
+  return { localCiRuns, prBranchPushes, ci, setDiff, comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
 }
 
 describe('task pipeline', () => {
@@ -655,6 +664,48 @@ describe('task pipeline under a workflow', () => {
     assert.equal(s.runner.calls.filter((c) => c.role === 'fix').length, 0);
     await s.pipe.retry(t.id);
     assert.equal((await s.store.get(t.id))!.fixGrant, 1);
+  });
+
+  it('runs the repo\'s CI locally before the PR, sends a failing job back to be fixed, and the PR says it passed', async () => {
+    const failed = { jobs: [{ id: 'check', name: 'check', workflow: 'ci.yml', ok: false, seconds: 9, step: 'npm ci', error: 'npm error Missing: date-fns@4.4.0 from lock file', log: 'npm ci\nnpm error Missing: date-fns@4.4.0 from lock file' }] };
+    const passed = { jobs: [{ id: 'check', name: 'check', workflow: 'ci.yml', ok: true, seconds: 12 }, { id: 'mac', name: 'mac', workflow: 'ci.yml', ok: null, skipped: 'it runs on macos-latest, and only Linux jobs run locally' }] };
+    const s = await setup({ localCi: [failed, passed] });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('standard', { localCi: true }) });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    const cur = (await s.store.get(t.id))!;
+    assert.equal(cur.state, 'pr_open');
+    assert.equal(s.localCiRuns.length, 2, 'once before the fix, once after');
+    assert.ok(s.localCiRuns[0].base, 'the workflow files come from the commit the task started from');
+    assert.deepEqual(s.localCiRuns[0].checks, [], 'no CI checks listed: every pull_request job');
+    const fix = s.runner.calls.find((c) => c.role === 'fix')!;
+    assert.match(fix.prompt, /Local CI: the repository's CI job `check` \(ci.yml\) failed at step "npm ci": npm error Missing/);
+    assert.match(fix.prompt, /from lock file/, 'the log goes to the fix agent');
+    assert.match(s.prs.at(-1)!.body, /Local CI \(act\): `check` passed in 12s, `mac` skipped \(it runs on macos-latest/);
+    const ev = (await s.ledger.events({ project: 'web', limit: 50 })).filter((e) => e.type === 'task.local_ci');
+    assert.equal(ev.length, 2);
+  });
+
+  it('opens the PR anyway when act is not installed, and says local CI did not run', async () => {
+    const s = await setup({ localCi: 'missing' });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('standard', { localCi: true }) });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+    assert.equal(s.localCiRuns.length, 0);
+    assert.match(s.prs.at(-1)!.body, /Local CI: not run \(act is not installed on this machine/);
+  });
+
+  it('runs no local CI when the workflow leaves it off', async () => {
+    const s = await setup({ localCi: [{ jobs: [] }] });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('standard') });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    assert.equal(s.localCiRuns.length, 0);
+    assert.doesNotMatch(s.prs.at(-1)!.body, /Local CI/);
   });
 
   it('takes no screenshots when the workflow turns them off', async () => {

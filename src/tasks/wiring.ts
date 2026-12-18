@@ -11,6 +11,7 @@ import type { Ledger } from '../ledger.ts';
 import { LinearClient } from '../linear/client.ts';
 import { LinearSync } from '../linear/sync.ts';
 import { CI_LOG_LINES, Pipeline } from './pipeline.ts';
+import { LocalCi } from '../ci/local.ts';
 import { loadEnvFile } from '../env-file.ts';
 import { hashText, TaskStore } from './store.ts';
 import type { AgentRole } from './types.ts';
@@ -69,6 +70,7 @@ export function createTaskSystem(
       },
     },
     workspace: new Workspace(realExec),
+    localCi: new LocalCi(realExec),
     writerFor: (p, token) => new GitHubWriter({ apiUrl: p.apiUrl, repo: p.repo, token }),
     prState: async (p, n) => (await opts.hostFor(p).getPullRequest(n)).state,
     ciFailures: async (p, sha) => {

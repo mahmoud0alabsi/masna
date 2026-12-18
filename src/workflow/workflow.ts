@@ -38,6 +38,8 @@ export interface WorkflowSettings {
   blockAt: Severity;
   /** Before and after screenshots in the proof (the repo policy still has to set them up). */
   screenshots: boolean;
+  /** Run the repository's own CI jobs (GitHub Actions, with act) on this machine before the PR opens. */
+  localCi: boolean;
   /** After a factory PR opens, check review comments on it against the code, fix what is real and reply. */
   fixPrComments: boolean;
   /** When CI fails on a factory PR, rounds of reading the failed log and pushing a fix before a person takes over. 0 is off. */
@@ -61,6 +63,7 @@ const STANDARD: WorkflowSettings = {
   fixRounds: 2,
   blockAt: 4,
   screenshots: true,
+  localCi: false,
   fixPrComments: false,
   ciFixRounds: 2,
   fixOwnPrCi: false,
@@ -70,14 +73,14 @@ const STANDARD: WorkflowSettings = {
 
 export const PRESET_SETTINGS: Record<PresetName, WorkflowSettings> = {
   standard: STANDARD,
-  careful: { ...STANDARD, review: 'debate', fixRounds: 3, fixPrComments: true, ciFixRounds: 3 },
+  careful: { ...STANDARD, review: 'debate', fixRounds: 3, fixPrComments: true, ciFixRounds: 3, localCi: true },
   fast: { ...STANDARD, planApproval: 'skip-low-risk', fixRounds: 1, blockAt: 5, screenshots: false, ciFixRounds: 1 },
   'review-only': { ...STANDARD, buildTasks: false, review: 'debate', fixRounds: 0, screenshots: false, reviewOwnPrs: true, ciFixRounds: 0 },
 };
 
 export const PRESET_INFO: Record<PresetName, { name: string; summary: string }> = {
   standard: { name: 'Standard', summary: 'Plan, your approval, build, one review, up to 2 fix rounds, then a PR. Failing CI gets up to 2 fix rounds.' },
-  careful: { name: 'Careful', summary: 'Two reviewers that argue, up to 3 fix rounds, fixes for review comments on the PR, and up to 3 for failing CI.' },
+  careful: { name: 'Careful', summary: 'Two reviewers that argue, the repo\'s CI run locally before the PR, up to 3 fix rounds, fixes for review comments on the PR, and up to 3 for failing CI.' },
   fast: { name: 'Fast', summary: 'Low-risk plans start without waiting for you, one fix round, only critical findings block, one round for failing CI.' },
   'review-only': { name: 'Review only', summary: 'No building: the factory reviews the pull requests you open yourself.' },
 };
@@ -108,6 +111,7 @@ export const YAML_KEYS: Record<keyof WorkflowSettings, string> = {
   fixRounds: 'fix_rounds',
   blockAt: 'block_at',
   screenshots: 'screenshots',
+  localCi: 'local_ci',
   fixPrComments: 'fix_pr_comments',
   ciFixRounds: 'ci_fix_rounds',
   fixOwnPrCi: 'fix_own_pr_ci',
@@ -127,6 +131,7 @@ export function checkSetting<K extends keyof WorkflowSettings>(key: K, v: unknow
   switch (key) {
     case 'buildTasks':
     case 'screenshots':
+    case 'localCi':
     case 'fixPrComments':
     case 'fixOwnPrCi':
     case 'reviewOwnPrs':
@@ -173,6 +178,7 @@ export function workflowProblems(s: WorkflowSettings): string[] {
   if (s.review === 'off' && s.fixPrComments) out.push('fixing PR comments needs review on, to check the fixes');
   if (!s.buildTasks && !s.fixOwnPrCi && s.ciFixRounds > 0) out.push('fixing failing CI needs building tasks on, or fixing CI on your own PRs: set CI fix rounds to 0');
   if (s.fixOwnPrCi && s.ciFixRounds === 0) out.push('fixing CI on your own PRs needs CI fix rounds above 0');
+  if (!s.buildTasks && s.localCi) out.push('local CI runs on what the factory builds, so it needs building tasks on');
   if (s.review === 'off' && s.fixRounds > 0) out.push('fix rounds need review on: set fix rounds to 0 or turn review on');
   return out;
 }
@@ -247,7 +253,7 @@ export function validateWorkflow(w: WorkflowConfig | undefined): void {
 // ---- The stage catalogue ----
 
 export type StageId =
-  | 'plan' | 'approve' | 'build' | 'review' | 'challenge' | 'fix' | 'screenshots' | 'pr' | 'pr-fixes' | 'ci-fixes'
+  | 'plan' | 'approve' | 'build' | 'review' | 'challenge' | 'fix' | 'screenshots' | 'local-ci' | 'pr' | 'pr-fixes' | 'ci-fixes'
   | 'own-pr-review' | 'own-pr-ci' | 'gate' | 'merge' | 'watch';
 
 export interface StageInfo {
@@ -268,6 +274,7 @@ export const STAGES: readonly StageInfo[] = [
   { id: 'challenge', name: 'Challenge the review', path: 'task' },
   { id: 'fix', name: 'Fix', path: 'task' },
   { id: 'screenshots', name: 'Screenshots', path: 'task' },
+  { id: 'local-ci', name: 'Local CI', path: 'task' },
   { id: 'pr', name: 'Pull request', path: 'task' },
   { id: 'pr-fixes', name: 'Fix PR comments', path: 'task' },
   { id: 'ci-fixes', name: 'Fix failing CI', path: 'task' },
@@ -295,6 +302,7 @@ export function stagesOf(s: WorkflowSettings): StageState[] {
     challenge: [task && s.review === 'debate'],
     fix: [task && s.review !== 'off' && s.fixRounds > 0, task && s.fixRounds > 0 ? `Up to ${s.fixRounds} round${s.fixRounds === 1 ? '' : 's'}.` : undefined],
     screenshots: [task && s.screenshots, task && s.screenshots ? 'Runs when the repo policy sets up proof.screenshots.' : undefined],
+    'local-ci': [task && s.localCi, task && s.localCi ? 'Runs the CI jobs the project lists with act, before the PR. Needs act installed.' : undefined],
     pr: [task],
     'pr-fixes': [task && s.fixPrComments],
     'ci-fixes': [task && s.ciFixRounds > 0, task && s.ciFixRounds > 0 ? `Up to ${s.ciFixRounds} round${s.ciFixRounds === 1 ? '' : 's'}, then the PR is yours.` : undefined],
