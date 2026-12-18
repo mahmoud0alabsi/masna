@@ -120,6 +120,23 @@ describe('local CI: the act image', () => {
 
 describe('local CI: running', () => {
   /** A git repo whose base commit has ci.yml, and whose working copy weakens it. */
+  /** Like the factory's task workspace: <tmp>/repo with its git dir at <tmp>/repo.git, no repo/.git. */
+  function separateRepo(): { dir: string; base: string } {
+    const root = tmp();
+    const dir = path.join(root, 'repo');
+    const gitDir = `${dir}.git`;
+    fs.mkdirSync(dir);
+    const git = (...a: string[]) => execFileSync('git', ['--git-dir', gitDir, '--work-tree', dir, ...a], { encoding: 'utf8' }).trim();
+    execFileSync('git', ['init', '-q', '--separate-git-dir', gitDir, dir]);
+    write(dir, '.github/workflows/ci.yml', CI);
+    write(dir, 'package.json', '{}');
+    git('add', '.');
+    git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'base');
+    const base = git('rev-parse', 'HEAD');
+    fs.rmSync(path.join(dir, '.git'), { force: true });
+    return { dir, base };
+  }
+
   function repo(): { dir: string; base: string } {
     const dir = tmp();
     const git = (...a: string[]) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' }).trim();
@@ -163,6 +180,21 @@ describe('local CI: running', () => {
       assert.ok(c.args.includes('ubuntu-latest=img'));
     }
     assert.deepEqual(r.jobs.map((j) => [j.name, j.ok]), [['check', true], ['mac', null], ['Deploy preview', null]]);
+  });
+
+  it('reads the workflow files from a workspace cloned with a separate git dir (no repo/.git)', async () => {
+    const { dir, base } = separateRepo();
+    let ran = false;
+    const exec: Exec = async (cmd, args, o = {}) => {
+      if (cmd === 'docker' && args[0] === 'run') {
+        ran = true;
+        return { code: 0, stdout: JSON.stringify({ jobResult: 'success' }), stderr: '', timedOut: false };
+      }
+      return realExec(cmd, args, o);
+    };
+    const r = await new LocalCi(exec).run({ repo: dir, base, workdir: path.join(tmp(), 'w'), checks: ['check'], image: 'img', timeoutMs: 600_000 });
+    assert.ok(ran, 'the check job ran');
+    assert.deepEqual(r.jobs.map((j) => [j.name, j.ok]), [['check', true]]);
   });
 
   it('reports a failed job with its step, first error and log', async () => {

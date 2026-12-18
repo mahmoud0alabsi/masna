@@ -200,10 +200,14 @@ export class LocalCi {
     fs.cpSync(o.repo, o.workdir, { recursive: true, verbatimSymlinks: true, filter: (src) => path.basename(src) !== 'node_modules' || path.dirname(src) !== o.repo });
     const wf = path.join(o.workdir, '.github', 'workflows');
     fs.rmSync(wf, { recursive: true, force: true });
-    const ls = await this.exec('git', ['-C', o.repo, 'ls-tree', '-r', '--name-only', o.base, '--', '.github/workflows'], { timeoutMs: 30_000 });
+    // The factory clones with --separate-git-dir (<repo>.git) and the working copy has no .git, so
+    // `git -C repo` would walk up to whatever repository holds the workspace. Point at the git dir.
+    const sep = `${o.repo.replace(/\/+$/, '')}.git`;
+    const where = fs.existsSync(sep) ? ['--git-dir', sep] : ['-C', o.repo];
+    const ls = await this.exec('git', [...where, 'ls-tree', '-r', '--name-only', o.base, '--', '.github/workflows'], { timeoutMs: 30_000 });
     if (ls.code !== 0) throw new Error(`could not read the workflow files at ${o.base.slice(0, 7)}: ${ls.stderr.trim().slice(0, 200)}`);
     for (const f of ls.stdout.split('\n').filter(Boolean)) {
-      const show = await this.exec('git', ['-C', o.repo, 'show', `${o.base}:${f}`], { timeoutMs: 30_000 });
+      const show = await this.exec('git', [...where, 'show', `${o.base}:${f}`], { timeoutMs: 30_000 });
       if (show.code !== 0) continue;
       fs.mkdirSync(path.dirname(path.join(o.workdir, f)), { recursive: true });
       fs.writeFileSync(path.join(o.workdir, f), show.stdout);
