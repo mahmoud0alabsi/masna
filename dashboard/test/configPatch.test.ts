@@ -9,7 +9,7 @@ const base: Config = {
   linear: null,
   workflow: {
     preset: 'standard', customized: [], hash: '000000000000',
-    settings: { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, fixPrComments: false, ciFixRounds: 2, reviewOwnPrs: false, maxReviewLines: null },
+    settings: { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null },
   },
 };
 

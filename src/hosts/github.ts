@@ -86,6 +86,8 @@ export class GitHubHost implements GitHost {
       baseRef: pr.base.ref,
       baseSha: pr.base.sha,
       headSha: pr.head.sha,
+      headRef: pr.head.ref,
+      headRepo: pr.head.repo?.full_name,
       mergeCommitSha: pr.merged_at ? pr.merge_commit_sha : undefined,
       createdAt: pr.created_at,
       mergedAt: pr.merged_at ?? undefined,

@@ -23,7 +23,7 @@ const PRIMARY = 'h-9 rounded-md bg-st-working px-4 text-sm font-semibold text-on
 
 export const LABEL: Record<SettingKey, string> = {
   buildTasks: 'Build tasks', planApproval: 'Plan approval', review: 'Review', challenger: 'Challenger', fixRounds: 'Fix rounds',
-  blockAt: 'Blocks at', screenshots: 'Screenshots', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review',
+  blockAt: 'Blocks at', screenshots: 'Screenshots', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review',
 };
 
 function Switch({ id, on, set, disabled, label }: { id: string; on: boolean; set: (v: boolean) => void; disabled: boolean; label?: string }) {
@@ -161,6 +161,23 @@ export function WorkflowEditor({
     setError(r.error ?? 'The factory refused.');
   };
 
+  const ciRounds = (
+                <Setting k="ciFixRounds" reset={back('ciFixRounds')} hint="When CI fails on a factory PR (or yours, with Fix CI on your PRs), it reads the log and pushes a fix. After these rounds the PR is yours. 0 is off." changed={ch('ciFixRounds')} from={presetName}>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="wf-ciFixRounds"
+                      type="number"
+                      min={0}
+                      max={5}
+                      className={`${INPUT} w-20`}
+                      value={s.ciFixRounds}
+                      disabled={off}
+                      onChange={(e) => set('ciFixRounds', Math.max(0, Math.min(5, Math.round(Number(e.target.value) || 0))))}
+                    />
+                    <span className="text-sm text-dim">{s.ciFixRounds === 1 ? 'round' : 'rounds'}, at most 5</span>
+                  </div>
+                </Setting>
+  );
   return (
     <section aria-labelledby="wf-edit-h" aria-busy={busy} className="flex min-h-full flex-col">
       <header className="flex flex-col gap-1 border-b border-line px-5 pt-5 pb-4 pr-14 xl:px-6 xl:pt-6 xl:pr-14">
@@ -258,21 +275,7 @@ export function WorkflowEditor({
                 <Setting k="fixPrComments" reset={back('fixPrComments')} hint="Check review comments on the factory’s PRs and fix the real ones." changed={ch('fixPrComments')} from={presetName} inline>
                   <Switch id="wf-fixPrComments" on={s.fixPrComments} set={(v) => set('fixPrComments', v)} disabled={off} />
                 </Setting>
-                <Setting k="ciFixRounds" reset={back('ciFixRounds')} hint="When CI fails on a factory PR, it reads the log and pushes a fix. After these rounds the PR is yours. 0 is off." changed={ch('ciFixRounds')} from={presetName}>
-                  <div className="flex items-center gap-2">
-                    <input
-                      id="wf-ciFixRounds"
-                      type="number"
-                      min={0}
-                      max={5}
-                      className={`${INPUT} w-20`}
-                      value={s.ciFixRounds}
-                      disabled={off}
-                      onChange={(e) => set('ciFixRounds', Math.max(0, Math.min(5, Math.round(Number(e.target.value) || 0))))}
-                    />
-                    <span className="text-sm text-dim">{s.ciFixRounds === 1 ? 'round' : 'rounds'}, at most 5</span>
-                  </div>
-                </Setting>
+                {ciRounds}
               </>
             ) : (
               <p className="px-4 py-3 text-sm text-dim">Off: the factory plans and builds nothing from your requests{ch('buildTasks') ? '' : ` in ${presetName}`}.</p>
@@ -350,6 +353,10 @@ export function WorkflowEditor({
             <Setting k="reviewOwnPrs" reset={back('reviewOwnPrs')} hint="The factory reviews the pull requests you open yourself too." changed={ch('reviewOwnPrs')} from={presetName} inline>
               <Switch id="wf-reviewOwnPrs" on={s.reviewOwnPrs} set={(v) => set('reviewOwnPrs', v)} disabled={off} />
             </Setting>
+            <Setting k="fixOwnPrCi" reset={back('fixOwnPrCi')} hint="When CI fails on a PR you opened, the factory pushes a fix onto your branch, for the rounds set under Fix failing CI. Never anyone else's PR." changed={ch('fixOwnPrCi')} from={presetName} inline>
+              <Switch id="wf-fixOwnPrCi" on={s.fixOwnPrCi} set={(v) => set('fixOwnPrCi', v)} disabled={off} />
+            </Setting>
+            {!s.buildTasks && s.fixOwnPrCi && ciRounds}
           </Group>
         </fieldset>
 

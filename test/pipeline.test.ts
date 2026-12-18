@@ -51,6 +51,8 @@ async function setup(
     openai?: boolean;
     /** Review comments on the PR, as the writers-only feedback reader returns them. */
     feedback?: PrComment[];
+    /** Your GitHub login (whose PRs are yours). */
+    you?: string;
   } = {},
 ) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-pipe-'));
@@ -62,7 +64,7 @@ async function setup(
     ...(opts.allowUnprotected ? { allowUnprotectedBranch: true } : {}),
     ...(opts.linear ? { linear: { apiKeyEnv: 'L', team: 'ENG', label: 'factory', states: { ...DEFAULT_LINEAR_STATES } } } : {}),
   });
-  const cfg: FactoryConfig = { home, deployment: 'individual', projects: [p] };
+  const cfg: FactoryConfig = { home, deployment: 'individual', projects: [p], ...(opts.you ? { githubLogin: opts.you } : {}) };
   const runner = new FakeRunner();
   const testsPass = opts.testsPass ?? [];
   const sandboxCalls: string[][] = [];
@@ -74,6 +76,7 @@ async function setup(
   const prs: { draft: boolean; body: string; head: string }[] = [];
   const feedback: PrComment[] = opts.feedback ?? [];
   const ci: FailingCheck[] = [];
+  const prBranchPushes: { branch: string; expect: string }[] = [];
   let diffNow: string[] | null = null;
   const bodies: string[] = [];
   const comments: { n: number; marker: string; body: string }[] = [];
@@ -126,6 +129,10 @@ async function setup(
         }
         publishes.push({ add: o.add, remove: o.remove, squash: o.squash });
       },
+      pushPrBranch: async (o) => {
+        prBranchPushes.push({ branch: o.branch, expect: o.expect });
+        remote = { sha: 'abc123', ancestor: true };
+      },
       push: async (o) => {
         pushes.push(o.branch);
         pushExpect.push(o.expect);
@@ -170,7 +177,7 @@ async function setup(
   };
   const setRemote = (r: { sha: string; ancestor: boolean } | null) => void (remote = r);
   const setDiff = (files: string[] | null) => void (diffNow = files);
-  return { ci, setDiff, comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
+  return { prBranchPushes, ci, setDiff, comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
 }
 
 describe('task pipeline', () => {
@@ -1034,5 +1041,45 @@ describe('task pipeline under a workflow', () => {
     s2.ci.push(FAILED);
     const t = await openUnder(s2, wf('careful', { ciFixRounds: 0 }));
     assert.equal(await s2.pipe.onCi(s2.project, { number: t.prNumber!, headSha: 'h1' }, 'failure'), null);
+  });
+  const YOUR_PR = { number: 6, headSha: 'h1', author: 'Mahmoud', headRef: 'feat/dates', headRepo: 'acme/web', title: 'Add date-fns', url: 'https://github.com/acme/web/pull/6' };
+
+  it('with fix_own_pr_ci, failing CI on your PR is fixed on your own branch, at the head it failed on', async () => {
+    const s = await setup({ you: 'mahmoud' });
+    s.project.workflow = { preset: 'standard', overrides: { fixOwnPrCi: true } };
+    s.ci.push(FAILED);
+    s.setDiff(['package-lock.json']);
+    s.setRemote({ sha: 'h1', ancestor: true });
+    const t = (await s.pipe.onCi(s.project, YOUR_PR, 'failure'))!;
+    assert.equal(t.source, 'pr');
+    assert.equal(t.state, 'fixing');
+    assert.equal(t.branch, 'feat/dates');
+    assert.equal(t.prNumber, 6);
+    await s.runUntilIdle(t.id);
+    const cur = (await s.store.get(t.id))!;
+    assert.equal(cur.state, 'pr_open');
+    assert.deepEqual(s.prBranchPushes, [{ branch: 'feat/dates', expect: 'h1' }]);
+    assert.deepEqual(s.pushes, [], 'nothing goes to a factory branch');
+    assert.equal(s.prs.length, 0);
+    assert.match(s.comments.at(-1)!.body, /CI fix round 1 of 2/);
+    assert.ok(!s.runner.calls.some((c) => c.role === 'review'));
+    // Next failure on the same PR uses the same task.
+    s.setRemote({ sha: 'h2', ancestor: true });
+    assert.equal((await s.pipe.onCi(s.project, { ...YOUR_PR, headSha: 'h2' }, 'failure'))!.id, t.id);
+  });
+
+  it('never on your PR unless switched on, and never on anyone else\'s PR or a fork', async () => {
+    const s = await setup({ you: 'mahmoud' });
+    s.ci.push(FAILED);
+    assert.equal(await s.pipe.onCi(s.project, YOUR_PR, 'failure'), null, 'off by default');
+    s.project.workflow = { preset: 'standard', overrides: { fixOwnPrCi: true } };
+    assert.equal(await s.pipe.onCi(s.project, { ...YOUR_PR, author: 'contributor' }, 'failure'), null, 'someone else\'s PR');
+    assert.equal(await s.pipe.onCi(s.project, { ...YOUR_PR, headRepo: 'mahmoud/web' }, 'failure'), null, 'a fork');
+    assert.equal(await s.pipe.onCi(s.project, { ...YOUR_PR, author: undefined }, 'failure'), null);
+    const s2 = await setup(); // no login known: nobody's PR is "yours"
+    s2.ci.push(FAILED);
+    s2.project.workflow = { preset: 'standard', overrides: { fixOwnPrCi: true } };
+    assert.equal(await s2.pipe.onCi(s2.project, YOUR_PR, 'failure'), null);
+    assert.equal((await s.store.list('web')).length, 0);
   });
 });

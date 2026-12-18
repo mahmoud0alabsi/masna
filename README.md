@@ -347,7 +347,12 @@ round, since CI running again is the check, and one comment on the PR says what 
 changes nothing, says the failure is not in the code (a flaky runner, a missing secret), or touches
 `.github/` or the policy file is not pushed. After the workflow's rounds, or such a fix, the task
 stops as Stuck and the PR is yours: fix it by hand (green CI opens the task again), or press Retry
-for as many rounds again. Green CI starts the count over. It works only on the factory's own PRs.
+for as many rounds again. Green CI starts the count over.
+
+With `fix_own_pr_ci` on (off in every preset), pull requests you open yourself get the same CI fixes,
+and the fix is pushed onto your branch. Only yours (`github_login`, or the owner of a person-owned
+App), only on a branch of the repository (never a fork), never the default branch, and only if the
+branch is still at the commit CI failed on. Anyone else's PR is never pushed to, even with `prs: all`.
 
 With `review_own_prs` on (Review only), pull requests you write get the same agent review: when the
 gate judges a new head, the factory checks the PR out in the sandbox, runs the install and test

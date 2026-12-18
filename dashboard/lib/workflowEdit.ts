@@ -13,7 +13,7 @@ export interface Draft {
   settings: Settings;
 }
 
-const KEYS: SettingKey[] = ['buildTasks', 'planApproval', 'review', 'challenger', 'fixRounds', 'blockAt', 'screenshots', 'fixPrComments', 'ciFixRounds', 'reviewOwnPrs', 'maxReviewLines'];
+const KEYS: SettingKey[] = ['buildTasks', 'planApproval', 'review', 'challenger', 'fixRounds', 'blockAt', 'screenshots', 'fixPrComments', 'ciFixRounds', 'fixOwnPrCi', 'reviewOwnPrs', 'maxReviewLines'];
 
 /** Settings stored now that the pipeline does not run yet. Shown, but marked. */
 export const LATER: Partial<Record<SettingKey, string>> = {
@@ -52,11 +52,12 @@ export function workflowPatch(v: WorkflowView, d: Draft): { workflow: { preset: 
 /** Problems the engine would refuse, so the Save button can say why before trying. */
 export function problems(s: Settings): string[] {
   const out: string[] = [];
-  if (!s.buildTasks && !s.reviewOwnPrs) out.push('This workflow does nothing: turn on building tasks or reviewing your own PRs.');
+  if (!s.buildTasks && !s.reviewOwnPrs && !s.fixOwnPrCi) out.push('This workflow does nothing: turn on building tasks or reviewing your own PRs.');
   if (s.reviewOwnPrs && s.review === 'off') out.push('Reviewing your own PRs needs review on.');
   if (!s.buildTasks && s.fixPrComments) out.push('Fixing PR comments needs building tasks on.');
   if (s.review === 'off' && s.fixPrComments) out.push('Fixing PR comments needs review on.');
-  if (!s.buildTasks && s.ciFixRounds > 0) out.push('Fixing failing CI needs building tasks on: set it to 0.');
+  if (!s.buildTasks && !s.fixOwnPrCi && s.ciFixRounds > 0) out.push('Fixing failing CI needs building tasks on, or fixing CI on your PRs: set it to 0.');
+  if (s.fixOwnPrCi && s.ciFixRounds === 0) out.push('Fixing CI on your PRs needs at least 1 CI fix round.');
   if (s.review === 'off' && s.fixRounds > 0) out.push('Fix rounds need review on: set them to 0 or turn review on.');
   return out;
 }

@@ -4,7 +4,8 @@
 //   new → planning → plan_review ⇢ (a person approves) → approved → building
 //       → reviewing ⇄ fixing (≤ fixGrant rounds) → pr_open → done
 //
-//   pr_open ⇄ fixing (CI fails: ≤ ci_fix_rounds pushes of a fix, then stuck for a person)
+//   pr_open ⇄ fixing (CI fails: ≤ ci_fix_rounds pushes of a fix, then stuck for a person); also on
+//   your own PRs with fix_own_pr_ci, where the fix goes onto your branch
 //
 // Agents only ever run inside the sandbox; git and GitHub writes happen here,
 // on the host, with tokens the agents never see.
@@ -15,7 +16,7 @@ import path from 'node:path';
 import type { AgentRunner, ExecResult, SandboxRun } from '../agents/runner.ts';
 import { buildPrompt, challengePrompt, ciFixPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseDeviations, parseFinalCall, parsePlan, parseReview, planPrompt, reviewPrompt, type ChallengeVerdict } from '../agents/prompts.ts';
 import { debateSummary, mergeDebate } from './debate.ts';
-import { agentFor, agentSettings, projectWorkspace, workflowOf, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
+import { agentFor, agentSettings, projectWorkspace, workflowOf, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
 
 const AGENT_NAME: Record<AgentKind, string> = { 'claude-code': 'Claude Code', codex: 'Codex' };
 import { blobUrl, proofImageUrl, type GitHubWriter } from '../hosts/github.ts';
@@ -98,7 +99,7 @@ export interface PipelineDeps {
   /** `kind` picks the agent for the challenger; other roles use the project's settings. */
   runnerFor: (p: ProjectConfig, role: AgentRole, kind?: AgentKind) => AgentRunner;
   sandbox: { available(): Promise<boolean>; run(o: SandboxRun): Promise<ExecResult> };
-  workspace: Pick<Workspace, 'fetchPr' | 'clone' | 'reset' | 'diff' | 'commitAll' | 'push' | 'fetchBranch' | 'isAncestor' | 'resetTo' | 'head' | 'treeHash' | 'treeOf' | 'changedSince' | 'publish'>;
+  workspace: Pick<Workspace, 'fetchPr' | 'clone' | 'reset' | 'diff' | 'commitAll' | 'push' | 'fetchBranch' | 'isAncestor' | 'resetTo' | 'head' | 'treeHash' | 'treeOf' | 'changedSince' | 'publish' | 'pushPrBranch'>;
   writerFor: (p: ProjectConfig, token: string) => Pick<GitHubWriter, 'createPullRequest' | 'updatePullRequest' | 'setDraft' | 'branchProtected' | 'upsertComment'>;
   /** People's review comments on a PR, from people who can write to the repository (fix_pr_comments). */
   prFeedback?: (p: ProjectConfig, pr: number, token: string) => Promise<PrComment[]>;
@@ -996,38 +997,52 @@ ${debateSummary(name, r.counts, note)}` };
   }
 
   /**
-   * CI finished on the head of one of the factory's open PRs (the gate calls this each time it judges).
-   * Failing: the task goes back to fixing with the failed checks and their logs, up to the workflow's
-   * ci_fix_rounds; after that the PR is handed to a person (stuck, with Retry). Passing: the count starts
-   * over, and a PR the loop handed over is open again. Only the factory's own PRs: a person's PR is never pushed to.
+   * CI finished on a PR's head (the gate calls this each time it judges). On the factory's open PR,
+   * failing CI sends its task back to fixing with the failed checks and their logs, up to the workflow's
+   * ci_fix_rounds; after that the PR is handed to a person (stuck, with Retry). With fix_own_pr_ci, a PR
+   * you opened yourself, on a branch of the repository, gets the same (the fix goes onto your branch);
+   * nobody else's PR ever does. Passing: the count starts over, and a PR the loop handed over is open again.
    */
-  async onCi(p: ProjectConfig, pr: { number: number; headSha: string }, ci: ChecksState): Promise<Task | null> {
+  async onCi(p: ProjectConfig, pr: { number: number; headSha: string; author?: string; headRef?: string; headRepo?: string; title?: string; url?: string }, ci: ChecksState): Promise<Task | null> {
     if (!p.pipeline) return null;
-    const task = (await this.d.store.list(p.id)).find((t) => t.prNumber === pr.number && t.source !== 'pr' && (t.state === 'pr_open' || t.state === 'stuck'));
-    if (!task) return null;
-    const st = await this.ciState(task.id);
+    const tasks = (await this.d.store.list(p.id)).filter((t) => t.prNumber === pr.number);
+    let task: Task | undefined = tasks.find((t) => t.source !== 'pr' && (t.state === 'pr_open' || t.state === 'stuck'));
+    const yours = !task && this.isYourPr(p, pr);
+    if (yours) {
+      task = tasks.find((t) => t.source === 'pr' && !['done', 'cancelled'].includes(t.state));
+      if (task && task.state !== 'pr_open' && task.state !== 'stuck') return null; // its review or fix is running
+    }
+    const st: CiFixState = task ? await this.ciState(task.id) : { rounds: 0 };
     if (ci === 'success') {
-      if (!st.rounds && !st.stuck) return null;
+      if (!task || (!st.rounds && !st.stuck)) return null;
       await this.setCiState(task.id, { rounds: 0, head: pr.headSha });
       if (task.state !== 'stuck' || !st.stuck) return null;
-      // Someone fixed it by hand: the PR is the factory's again, and nothing is left to fix.
+      // Someone fixed it by hand: the PR is the task's again, and nothing is left to fix.
       const t = await this.d.store.transition(task.id, ['stuck'], 'pr_open', { stuckReason: null, resumeState: null, findings: st.review ?? [], attempts: 0 }, {
         type: 'task.ci_green', payload: { pr: pr.number, head: pr.headSha },
       });
       return this.moved(p, t);
     }
-    if (ci !== 'failure' || task.state !== 'pr_open' || st.head === pr.headSha) return null;
-    const wf = await this.d.store.workflow(task.id);
-    const limit = wf.settings.buildTasks ? wf.settings.ciFixRounds : 0;
+    if (ci !== 'failure' || (!task && !yours) || (task && task.state !== 'pr_open') || st.head === pr.headSha) return null;
+    // Your PR follows the project's workflow as it is now; a factory task keeps the one it started with.
+    const settings = yours ? workflowOf(p).settings : (await this.d.store.workflow(task!.id)).settings;
+    const limit = (yours ? settings.fixOwnPrCi : settings.buildTasks) ? settings.ciFixRounds : 0;
     if (!limit || !this.d.ciFailures) return null;
     let checks: FailingCheck[];
     try {
       checks = await this.d.ciFailures(p, pr.headSha);
     } catch (e) {
-      this.d.log(`[${p.id}] task ${task.id}: could not read why CI failed on PR #${pr.number}: ${(e as Error).message}`);
+      this.d.log(`[${p.id}] PR #${pr.number}: could not read why CI failed: ${(e as Error).message}`);
       return null;
     }
     if (!checks.length) return null; // nothing a fix agent could read (statuses only, or CI is being re-run)
+    if (!task) {
+      // Your PR's first CI fix: a task of its own, on your branch.
+      const created = await this.d.store.create({ project: p.id, source: 'pr', title: `Fix CI on PR #${pr.number}: ${pr.title ?? ''}`.slice(0, 200), body: '', workflow: workflowOf(p) });
+      task = (await this.d.store.update(created.id, { prNumber: pr.number, prUrl: pr.url ?? null, branch: pr.headRef! }, { type: 'task.pr_ci_fix_requested', payload: { pr: pr.number, head: pr.headSha, branch: pr.headRef } }))!;
+    } else if (yours && task.branch !== pr.headRef) {
+      task = (await this.d.store.update(task.id, { branch: pr.headRef! }))!;
+    }
     const findings = checks.map(ciFinding);
     const names = checks.map((c) => `\`${c.name}\``).join(', ');
     const review = isCiFix(task) ? st.review : task.findings;
@@ -1041,15 +1056,22 @@ ${debateSummary(name, r.counts, note)}` };
       return this.moved(p, t);
     }
     await this.setCiState(task.id, { ...st, head: pr.headSha, review });
-    const t = await this.d.store.transition(task.id, ['pr_open'], 'fixing', { findings, attempts: 0 }, {
-      type: 'task.ci_failed', payload: { pr: pr.number, head: pr.headSha, checks: checks.map((c) => c.name), round: st.rounds + 1, of: limit },
+    const t = await this.d.store.transition(task.id, ['pr_open', 'new'], 'fixing', { findings, attempts: 0 }, {
+      type: 'task.ci_failed', payload: { pr: pr.number, head: pr.headSha, checks: checks.map((c) => c.name), round: st.rounds + 1, of: limit, yours },
     });
     return this.moved(p, t);
   }
 
+  /** A PR you opened yourself, on a branch of this repository (a fork's branch is never pushed to). */
+  private isYourPr(p: ProjectConfig, pr: { author?: string; headRef?: string; headRepo?: string }): boolean {
+    const me = yourLogin(this.d.cfg);
+    if (!me || !pr.author || pr.author.toLowerCase() !== me.toLowerCase()) return false;
+    return Boolean(pr.headRef && pr.headRepo && pr.headRepo.toLowerCase() === p.repo.toLowerCase());
+  }
+
   /**
    * One CI fix round: start from the branch as it is on GitHub, let the fix agent make CI pass, and push
-   * the fix to the factory's branch. No review round: CI running again is the check. A fix that changes
+   * the fix to the PR's branch (the factory's, or yours under fix_own_pr_ci). No review round: CI running again is the check. A fix that changes
    * nothing, says it cannot be fixed in the code, or touches CI configuration or the policy is not pushed.
    */
   private async fixCi(p: ProjectConfig, task: Task): Promise<void> {
@@ -1084,7 +1106,12 @@ ${debateSummary(name, r.counts, note)}` };
     }
     const author = await this.access(p).author().catch(() => undefined);
     await this.d.workspace.commitAll(repo, `Fix CI: ${names.replaceAll('`', '')}\n\nFactory task ${task.linearKey ?? `#${task.id}`}.`, author);
-    await this.d.workspace.push({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch: task.branch, token, expect: remote });
+    if (task.source === 'pr') {
+      // Your PR: onto your own branch, only if it still is where the fix started.
+      await this.d.workspace.pushPrBranch({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch: task.branch, token, expect: remote, defaultBranch });
+    } else {
+      await this.d.workspace.push({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch: task.branch, token, expect: remote });
+    }
     const head = await this.d.workspace.head(repo);
     const st = await this.ciState(task.id);
     const limit = (await this.d.store.workflow(task.id)).settings.ciFixRounds;

@@ -200,6 +200,41 @@ describe('git workspace (real git)', () => {
     });
   });
 
+  it('pushes a CI fix onto a person\'s PR branch only from the head it was made on', async () => {
+    const { bare, tmp } = origin();
+    const work = path.join(tmp, 'work');
+    git(tmp, 'clone', '-q', bare, work);
+    git(work, 'checkout', '-q', '-b', 'feat/dates');
+    fs.writeFileSync(path.join(work, 'f.txt'), 'mine\n');
+    git(work, 'add', '.');
+    git(work, 'commit', '-q', '-m', 'mine');
+    git(work, 'push', '-q', 'origin', 'feat/dates');
+    const ws = new Workspace(realExec);
+    const dir = path.join(tmp, 'fix');
+    await ws.clone({ ...base, url: bare, branch: 'main', dir });
+    const head = (await ws.fetchBranch({ ...base, url: bare, dir, branch: 'feat/dates' }))!;
+    await ws.resetTo(dir, head);
+    fs.writeFileSync(path.join(dir, 'lock.txt'), 'fixed\n');
+    await ws.commitAll(dir, 'Fix CI');
+    const o = { ...base, url: bare, dir, token: 't', defaultBranch: 'main' };
+    for (const branch of ['main', 'factory/x', 'a..b']) await assert.rejects(ws.pushPrBranch({ ...o, branch, expect: head }), /refusing to push/);
+    await assert.rejects(ws.pushPrBranch({ ...o, branch: 'feat/dates', expect: 'abc' }), /without the head/);
+    // The person pushed again meanwhile: the lease refuses, and their commit stays.
+    fs.writeFileSync(path.join(work, 'g.txt'), 'more\n');
+    git(work, 'add', '.');
+    git(work, 'commit', '-q', '-m', 'more');
+    git(work, 'push', '-q', 'origin', 'feat/dates');
+    const theirs = git(work, 'rev-parse', 'HEAD');
+    await assert.rejects(ws.pushPrBranch({ ...o, branch: 'feat/dates', expect: head }));
+    assert.equal(git(bare, 'rev-parse', 'feat/dates'), theirs);
+    // From their new head it goes through.
+    await ws.resetTo(dir, (await ws.fetchBranch({ ...base, url: bare, dir, branch: 'feat/dates' }))!);
+    fs.writeFileSync(path.join(dir, 'lock.txt'), 'fixed\n');
+    const fix = await ws.commitAll(dir, 'Fix CI');
+    await ws.pushPrBranch({ ...o, branch: 'feat/dates', expect: theirs });
+    assert.equal(git(bare, 'rev-parse', 'feat/dates'), fix);
+  });
+
   it('checks out a pull request head and finds where it branched off, even after main moved on', async () => {
     const { bare, tmp } = origin();
     const work = path.join(tmp, 'work');

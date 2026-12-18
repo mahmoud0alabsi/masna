@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { WorkflowView } from '@api/types.ts';
 import { customized, dirty, draftOf, pickPreset, problems, setSetting, summaryLine, summarySteps, workflowPatch } from '../lib/workflowEdit.ts';
 
-const STD = { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, fixPrComments: false, ciFixRounds: 2, reviewOwnPrs: false, maxReviewLines: null } as const;
+const STD = { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null } as const;
 const view: WorkflowView = {
   preset: 'standard', name: 'Standard', summary: '', customized: [], hash: 'h', settings: { ...STD },
   stages: [], lockedBy: [], lockReason: null, editable: true,
@@ -40,7 +40,7 @@ describe('workflow editor', () => {
     assert.equal(summarySteps(view.settings)[0], 'plan');
     assert.equal(summarySteps(view.settings).at(-1), 'the gate');
     assert.ok(summarySteps(view.settings).includes('up to 2 CI fix rounds'));
-    assert.deepEqual(problems({ ...view.settings, buildTasks: false, reviewOwnPrs: true, ciFixRounds: 1 }), ['Fixing failing CI needs building tasks on: set it to 0.']);
+    assert.deepEqual(problems({ ...view.settings, buildTasks: false, reviewOwnPrs: true, ciFixRounds: 1 }), ['Fixing failing CI needs building tasks on, or fixing CI on your PRs: set it to 0.']);
   });
 
   it('catches settings the engine would refuse', () => {

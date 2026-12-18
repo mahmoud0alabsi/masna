@@ -42,6 +42,8 @@ export interface WorkflowSettings {
   fixPrComments: boolean;
   /** When CI fails on a factory PR, rounds of reading the failed log and pushing a fix before a person takes over. 0 is off. */
   ciFixRounds: number;
+  /** Also fix failing CI on PRs you open yourself, pushing the fix onto your branch (never anyone else's). */
+  fixOwnPrCi: boolean;
   /** Review the PRs you open yourself, not only the ones the factory writes. */
   reviewOwnPrs: boolean;
   /** Changes bigger than this many changed lines are marked too big to review; null means no limit. */
@@ -61,6 +63,7 @@ const STANDARD: WorkflowSettings = {
   screenshots: true,
   fixPrComments: false,
   ciFixRounds: 2,
+  fixOwnPrCi: false,
   reviewOwnPrs: false,
   maxReviewLines: null,
 };
@@ -107,6 +110,7 @@ export const YAML_KEYS: Record<keyof WorkflowSettings, string> = {
   screenshots: 'screenshots',
   fixPrComments: 'fix_pr_comments',
   ciFixRounds: 'ci_fix_rounds',
+  fixOwnPrCi: 'fix_own_pr_ci',
   reviewOwnPrs: 'review_own_prs',
   maxReviewLines: 'max_review_lines',
 };
@@ -124,6 +128,7 @@ export function checkSetting<K extends keyof WorkflowSettings>(key: K, v: unknow
     case 'buildTasks':
     case 'screenshots':
     case 'fixPrComments':
+    case 'fixOwnPrCi':
     case 'reviewOwnPrs':
       if (v === 'on') return true as WorkflowSettings[K];
       if (v === 'off') return false as WorkflowSettings[K];
@@ -162,11 +167,12 @@ export function checkSetting<K extends keyof WorkflowSettings>(key: K, v: unknow
 /** Settings that make no sense together. Returns the problems (empty = fine). */
 export function workflowProblems(s: WorkflowSettings): string[] {
   const out: string[] = [];
-  if (!s.buildTasks && !s.reviewOwnPrs) out.push('the workflow does nothing: turn on building tasks or reviewing your own PRs');
+  if (!s.buildTasks && !s.reviewOwnPrs && !s.fixOwnPrCi) out.push('the workflow does nothing: turn on building tasks or reviewing your own PRs');
   if (s.reviewOwnPrs && s.review === 'off') out.push('reviewing your own PRs needs review on');
   if (!s.buildTasks && s.fixPrComments) out.push('fixing PR comments works on PRs the factory opened, so it needs building tasks on');
   if (s.review === 'off' && s.fixPrComments) out.push('fixing PR comments needs review on, to check the fixes');
-  if (!s.buildTasks && s.ciFixRounds > 0) out.push('fixing failing CI works on PRs the factory opened, so it needs building tasks on: set CI fix rounds to 0');
+  if (!s.buildTasks && !s.fixOwnPrCi && s.ciFixRounds > 0) out.push('fixing failing CI needs building tasks on, or fixing CI on your own PRs: set CI fix rounds to 0');
+  if (s.fixOwnPrCi && s.ciFixRounds === 0) out.push('fixing CI on your own PRs needs CI fix rounds above 0');
   if (s.review === 'off' && s.fixRounds > 0) out.push('fix rounds need review on: set fix rounds to 0 or turn review on');
   return out;
 }
@@ -242,7 +248,7 @@ export function validateWorkflow(w: WorkflowConfig | undefined): void {
 
 export type StageId =
   | 'plan' | 'approve' | 'build' | 'review' | 'challenge' | 'fix' | 'screenshots' | 'pr' | 'pr-fixes' | 'ci-fixes'
-  | 'own-pr-review' | 'gate' | 'merge' | 'watch';
+  | 'own-pr-review' | 'own-pr-ci' | 'gate' | 'merge' | 'watch';
 
 export interface StageInfo {
   id: StageId;
@@ -266,6 +272,7 @@ export const STAGES: readonly StageInfo[] = [
   { id: 'pr-fixes', name: 'Fix PR comments', path: 'task' },
   { id: 'ci-fixes', name: 'Fix failing CI', path: 'task' },
   { id: 'own-pr-review', name: 'Review your PRs', path: 'pr' },
+  { id: 'own-pr-ci', name: 'Fix CI on your PRs', path: 'pr' },
   { id: 'gate', name: 'Gate', path: 'pr', locked: 'Every PR is judged by the gate; no workflow skips it.' },
   { id: 'merge', name: 'Merge', path: 'pr', locked: 'Only what passes the gate merges, and risky or owned paths still need a person.' },
   { id: 'watch', name: 'Watch after merge', path: 'pr', locked: 'Merges are watched so a break can be reverted.' },
@@ -292,6 +299,7 @@ export function stagesOf(s: WorkflowSettings): StageState[] {
     'pr-fixes': [task && s.fixPrComments],
     'ci-fixes': [task && s.ciFixRounds > 0, task && s.ciFixRounds > 0 ? `Up to ${s.ciFixRounds} round${s.ciFixRounds === 1 ? '' : 's'}, then the PR is yours.` : undefined],
     'own-pr-review': [s.reviewOwnPrs],
+    'own-pr-ci': [s.fixOwnPrCi && s.ciFixRounds > 0, s.fixOwnPrCi ? `Pushes the fix onto your branch, up to ${s.ciFixRounds} round${s.ciFixRounds === 1 ? '' : 's'}. Never anyone else's PR.` : undefined],
     gate: [true],
     merge: [true],
     watch: [true],

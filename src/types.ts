@@ -45,6 +45,9 @@ export interface PullRequestFacts {
   baseRef: string;
   baseSha: string;
   headSha: string;
+  /** The PR's branch, and the repository it lives in (owner/name; another one for a fork). */
+  headRef?: string;
+  headRepo?: string;
   mergeCommitSha?: string;
   createdAt: string;
   mergedAt?: string;
