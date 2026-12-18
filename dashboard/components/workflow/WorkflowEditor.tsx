@@ -203,6 +203,20 @@ export function WorkflowEditor({ view, project, onSaved }: { view: WorkflowView;
                     <option value={3}>P3 and up</option>
                   </select>
                 </Row>
+                <Row k="maxReviewLines" hint="Bigger changes skip the agent review and open as a draft PR for you. Empty means no limit." changed={changedKeys.includes('maxReviewLines')}>
+                  <input
+                    id="wf-maxReviewLines"
+                    type="number"
+                    min={1}
+                    placeholder="no limit"
+                    className={`${INPUT} w-24`}
+                    value={s.maxReviewLines ?? ''}
+                    onChange={(e) => {
+                      const n = Math.round(Number(e.target.value));
+                      set('maxReviewLines', e.target.value === '' || !(n >= 1) ? null : Math.min(n, 100000));
+                    }}
+                  />
+                </Row>
                 <Row k="screenshots" hint="Before and after, when the change touches the UI and the policy sets them up." changed={changedKeys.includes('screenshots')}>
                   <Switch id="wf-screenshots" on={s.screenshots} set={(v) => set('screenshots', v)} disabled={off} />
                 </Row>

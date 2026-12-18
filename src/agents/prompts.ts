@@ -3,6 +3,7 @@
 // "no findings": a reviewer that cannot answer must not wave a change through.
 
 import type { ChecklistClaim, Deviation, Finding, Task } from '../tasks/types.ts';
+import { priorityOfOld } from '../workflow/workflow.ts';
 
 const MAX_DIFF = 120_000;
 
@@ -81,18 +82,26 @@ ${d}
 \`\`\`
 
 Check that the change does what the task and plan say, is correct, has tests, and does nothing unrelated or unsafe.
-A finding is "blocking" only if the change should not be merged without fixing it; everything else is "minor".
+Give every finding a severity from P1 to P5:
+- P5 critical: data loss, a security hole, a crash on a main path, or the change does the opposite of the task.
+- P4 major: a real bug or a missing part of the plan that a user or the next developer would hit.
+- P3 normal: a bug in an edge case, or a missing test for something that matters.
+- P2 minor: clarity, naming, small duplication.
+- P1 nitpick: style and taste.
+Point at the code: "file", "lines" ([first, last] in the new file) and "evidence" (the lines or test output that show it). Say how sure you are in "confidence" (high, medium, low). Only report P4 or P5 when you can point at the code that proves it.
 ${steps.length ? `For every plan step, add a "checklist" entry: status "done", "partial", "not_done", or "changed" (only for steps listed as changed on purpose);
 "where" lists the changed lines that do it (file and [first, last] line numbers in the new file); "tests" names the tests that show it, exactly as written in the test files.
 ` : ''}End your answer with a fenced JSON block exactly like this:
 
 \`\`\`json
-{"summary": "one or two sentences", "findings": [{"severity": "blocking", "file": "src/a.ts", "message": "what is wrong and how to fix it"}]${steps.length ? ', "checklist": [{"step": 1, "status": "done", "where": [{"file": "src/a.ts", "lines": [10, 24]}], "tests": ["exports history as CSV"]}]' : ''}}
+{"summary": "one or two sentences", "findings": [{"severity": "P4", "file": "src/a.ts", "lines": [12, 14], "evidence": "the code or output that shows it", "confidence": "high", "message": "what is wrong and how to fix it"}]${steps.length ? ', "checklist": [{"step": 1, "status": "done", "where": [{"file": "src/a.ts", "lines": [10, 24]}], "tests": ["exports history as CSV"]}]' : ''}}
 \`\`\``;
 }
 
 export function fixPrompt(t: Task, findings: Finding[], steps: string[] = []): string {
-  const list = findings.map((f, i) => `${i + 1}. [${f.severity}]${f.file ? ` ${f.file}:` : ''} ${f.message}`).join('\n');
+  const list = findings
+    .map((f, i) => `${i + 1}. [${f.priority ? `P${f.priority} ` : ''}${f.severity}]${f.file ? ` ${f.file}${f.lines ? `:${f.lines[0]}-${f.lines[1]}` : ''}:` : ''} ${f.message}${f.evidence ? `\n   Evidence: ${f.evidence.slice(0, 600)}` : ''}`)
+    .join('\n');
   return `You are fixing review findings on a change in the repository in the current directory.
 
 ${taskBlock(t)}
@@ -178,13 +187,30 @@ function checklistOf(v: unknown): ChecklistClaim[] | null {
 export function parseReview(output: string): { summary: string; findings: Finding[]; checklist: ChecklistClaim[] | null } {
   const j = lastJson(output);
   const v = j?.value;
-  const ok =
-    v && Array.isArray(v.findings) &&
-    v.findings.every((f: any) => (f?.severity === 'blocking' || f?.severity === 'minor') && typeof f.message === 'string');
+  const ok = v && Array.isArray(v.findings) && v.findings.every((f: any) => priorityOf(f?.severity) !== null && typeof f.message === 'string');
   if (!ok) throw new Error('no review JSON with valid findings');
   return {
     summary: String(v.summary ?? ''),
-    findings: v.findings.map((f: any) => ({ severity: f.severity, ...(f.file ? { file: String(f.file) } : {}), message: f.message })),
+    findings: v.findings.map((f: any): Finding => {
+      const priority = priorityOf(f.severity)!;
+      const lines = Array.isArray(f.lines) && f.lines.length === 2 && f.lines.every((n: unknown) => Number.isInteger(n) && (n as number) > 0) ? ([f.lines[0], f.lines[1]] as [number, number]) : undefined;
+      return {
+        severity: priority >= 4 ? 'blocking' : 'minor', // the pipeline applies the workflow's line
+        priority,
+        ...(f.file ? { file: String(f.file) } : {}),
+        ...(lines ? { lines } : {}),
+        ...(typeof f.evidence === 'string' && f.evidence.trim() ? { evidence: f.evidence.slice(0, 2000) } : {}),
+        ...(['high', 'medium', 'low'].includes(f.confidence) ? { confidence: f.confidence } : {}),
+        message: f.message,
+      };
+    }),
     checklist: checklistOf(v.checklist),
   };
+}
+
+/** P1..P5 from "P3", "p3", 3, or the old "blocking" / "minor". Null when it is none of these. */
+export function priorityOf(v: unknown): 1 | 2 | 3 | 4 | 5 | null {
+  if (v === 'blocking' || v === 'minor') return priorityOfOld(v);
+  const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v.trim().replace(/^p/i, '')) : NaN;
+  return n === 1 || n === 2 || n === 3 || n === 4 || n === 5 ? n : null;
 }

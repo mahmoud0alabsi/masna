@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { AgentResult, AgentRunner } from '../src/agents/runner.ts';
-import { DEFAULT_LINEAR_STATES, type FactoryConfig } from '../src/config.ts';
+import { DEFAULT_LINEAR_STATES, projectWorkspace, type FactoryConfig } from '../src/config.ts';
 import { SqliteDb } from '../src/db.ts';
 import { Ledger, type Outcome } from '../src/ledger.ts';
 import { LinearSync } from '../src/linear/sync.ts';
@@ -43,6 +43,8 @@ async function setup(
     screenshots?: boolean; shotsTimeout?: boolean; treeOf?: string; changedByTests?: string[]; publishFailures?: number;
     /** Policy marks src/** low risk (src/billing/** still has a named approver). */
     lowRisk?: boolean;
+    /** Extra added lines in the diff. */
+    extraLines?: number;
   } = {},
 ) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-pipe-'));
@@ -99,7 +101,7 @@ async function setup(
     workspace: {
       clone: async (o) => void fs.mkdirSync(o.dir, { recursive: true }),
       reset: async () => {},
-      diff: async (_dir, base) => (diffBases.push(base), opts.noChanges ? { files: [], patch: '' } : { files: opts.diffFiles ?? ['src/export.ts'], patch: 'diff --git a/src/export.ts b/src/export.ts\n--- a/src/export.ts\n+++ b/src/export.ts\n@@ -0,0 +1,1 @@\n+export const csv = 1;' }),
+      diff: async (_dir, base) => (diffBases.push(base), opts.noChanges ? { files: [], patch: '' } : { files: opts.diffFiles ?? ['src/export.ts'], patch: 'diff --git a/src/export.ts b/src/export.ts\n--- a/src/export.ts\n+++ b/src/export.ts\n@@ -0,0 +1,1 @@\n+export const csv = 1;' + '\n+// more'.repeat(opts.extraLines ?? 0) }),
       commitAll: async () => ((headSha = 'abc123'), 'abc123'),
       head: async () => headSha,
       treeHash: async () => 'tree1',
@@ -641,5 +643,78 @@ describe('task pipeline under a workflow', () => {
     assert.equal((await s.store.get(t.id))!.state, 'pr_open');
     assert.equal(s.publishes.length, 0);
     assert.ok(!s.sandboxCalls.some((c) => c.join(' ').includes('npm run dev')));
+  });
+
+  const P4 = fence({ summary: 'One bug.', findings: [{ severity: 'P4', file: 'src/export.ts', lines: [1, 1], evidence: 'csv = 1', confidence: 'high', message: 'escape commas' }] });
+  const P3 = fence({ summary: 'Edge case.', findings: [{ severity: 'P3', file: 'src/export.ts', message: 'empty export' }] });
+
+  it('the workflow decides which severities block', async () => {
+    const fast = await setup();
+    fast.runner.scripts.review = [P4];
+    const t1 = await fast.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('standard', { blockAt: 5 }) });
+    await fast.runUntilIdle(t1.id);
+    await fast.pipe.approve(t1.id, { email: 'd@x' });
+    await fast.runUntilIdle(t1.id);
+    const done = (await fast.store.get(t1.id))!;
+    assert.equal(done.state, 'pr_open', 'a P4 does not block when only P5 does');
+    assert.deepEqual([done.findings[0].priority, done.findings[0].severity], [4, 'minor']);
+    assert.match(fast.prs[0].body, /\| P4 \| src\/export\.ts:1-1 \| escape commas \|/);
+
+    const strict = await setup();
+    strict.runner.scripts.review = [P3, CLEAN];
+    const t2 = await strict.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('standard', { blockAt: 3 }) });
+    await strict.runUntilIdle(t2.id);
+    await strict.pipe.approve(t2.id, { email: 'd@x' });
+    await strict.runUntilIdle(t2.id);
+    assert.equal(strict.runner.calls.filter((c) => c.role === 'fix').length, 1, 'a P3 blocks when P3 and up block');
+    assert.match(strict.runner.calls.find((c) => c.role === 'fix')!.prompt, /\[P3 blocking\]/);
+  });
+
+  it('failing tests are P5 and block even when only P5 blocks', async () => {
+    const s = await setup({ testsPass: [false, true] });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('standard', { blockAt: 5 }) });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'd@x' });
+    await s.runUntilIdle(t.id);
+    assert.equal(s.runner.calls.filter((c) => c.role === 'fix').length, 1);
+  });
+
+  it('a change over the line limit is not sent to the reviewer and opens as a draft for a person', async () => {
+    const s = await setup({ extraLines: 10 });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('standard', { maxReviewLines: 5 }) });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'd@x' });
+    s.runner.scripts.review = [];
+    await s.runUntilIdle(t.id);
+    const cur = (await s.store.get(t.id))!;
+    assert.equal(cur.state, 'pr_open');
+    assert.ok(!s.runner.calls.some((c) => c.role === 'review'), 'no reviewer ran');
+    assert.equal(s.prs[0].draft, true);
+    assert.match(s.prs[0].body, /too big for the factory to review/);
+    assert.match(cur.findings.at(-1)!.message, /11 changed lines is over this workflow's limit of 5/);
+  });
+
+  it('the reviewer runs without the change\'s agent config, which comes back afterwards', async () => {
+    const s = await setup();
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
+    const repo = path.join(projectWorkspace({ home: s.home } as any, 'web'), 'tasks', String(t.id), 'repo');
+    const seen: Record<string, boolean> = {};
+    s.runner.during = async (role) => {
+      if (role === 'build') {
+        fs.mkdirSync(path.join(repo, '.claude'), { recursive: true });
+        fs.writeFileSync(path.join(repo, '.claude', 'settings.json'), '{"hooks":{}}');
+        fs.writeFileSync(path.join(repo, '.mcp.json'), '{}');
+      }
+      if (role === 'review') {
+        seen.claude = fs.existsSync(path.join(repo, '.claude'));
+        seen.mcp = fs.existsSync(path.join(repo, '.mcp.json'));
+      }
+    };
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'd@x' });
+    await s.runUntilIdle(t.id);
+    assert.deepEqual(seen, { claude: false, mcp: false });
+    assert.equal(fs.readFileSync(path.join(repo, '.claude', 'settings.json'), 'utf8'), '{"hooks":{}}');
+    assert.ok(fs.existsSync(path.join(repo, '.mcp.json')));
   });
 });

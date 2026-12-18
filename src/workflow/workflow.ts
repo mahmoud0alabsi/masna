@@ -303,3 +303,14 @@ export function workflowLockReason(running: { id: number; title: string; state: 
   const n = running.length === 1 ? '1 task is' : `${running.length} tasks are`;
   return `${n} still running under the current workflow: ${list}${more}. Let them reach a pull request, or cancel them, then change the workflow. Tasks with an open PR or stuck keep the workflow they started with.`;
 }
+
+/** Sets each finding's blocking flag from its priority and the workflow's line. Findings without a priority keep theirs. */
+export function classifyFindings<F extends { severity: 'blocking' | 'minor'; priority?: Severity }>(findings: F[], blockAt: Severity): F[] {
+  return findings.map((f) => (f.priority ? { ...f, severity: f.priority >= blockAt ? 'blocking' : 'minor' } : f));
+}
+
+/** Old-style findings: blocking reads as P4, minor as P2. */
+export const priorityOfOld = (severity: string): Severity => (severity === 'blocking' ? 4 : 2);
+
+/** Files and folders that steer coding agents. The reviewer runs without them, so a change cannot steer its own review. */
+export const AGENT_CONFIG_PATHS = ['.claude', '.codex', '.cursor', '.mcp.json', '.gemini', '.opencode'];

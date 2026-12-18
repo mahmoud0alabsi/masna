@@ -26,6 +26,7 @@ import type { Policy } from '../policy.ts';
 import { approveTask, cancelTask, reviseTask, type ApprovalResult } from './actions.ts';
 import { planIsLowRisk, requiredApprovers, type Actor } from './approvals.ts';
 import { hashText, type TaskStore } from './store.ts';
+import { AGENT_CONFIG_PATHS, classifyFindings } from '../workflow/workflow.ts';
 import { AUTOMATIC_STATES, BUILD_SLOT_STATES, type AgentRole, type Deviation, type Finding, type Task, type TaskState } from './types.ts';
 
 export const RETRY_DELAY_MS = 60_000;
@@ -65,6 +66,13 @@ interface ProofParts {
 }
 
 const PROOF_COMPACT_MS = 7 * 24 * 3600_000;
+
+/** Lines added or removed in a unified diff, headers left out. */
+export function changedLines(patch: string): number {
+  let n = 0;
+  for (const l of patch.split('\n')) if ((l.startsWith('+') && !l.startsWith('+++')) || (l.startsWith('-') && !l.startsWith('---'))) n++;
+  return n;
+}
 
 /** Fix rounds a Retry grants after the limit: the workflow's own number, and at least one. */
 export const retryRounds = (fixRounds: number): number => Math.max(1, fixRounds);
@@ -307,17 +315,24 @@ export class Pipeline {
     const baseSha = await this.d.store.getCursor(`proof_base:${task.id}`);
     const whole = baseSha ? await this.proofStep(p, task, 'whole diff', () => this.d.workspace.diff(repo, baseSha), diff) : diff;
     const extras = await this.d.store.extras(task.id);
-    const output = await this.agent(p, task, 'review', reviewPrompt(task, diff.patch, tests, extras.planSteps, extras.deviations), true);
-    await this.d.workspace.reset(repo); // the reviewer may not edit; staged build changes survive
+    const wf = await this.d.store.workflow(task.id);
+    const size = changedLines(whole.patch);
+    const tooBig = wf.settings.maxReviewLines !== null && size > wf.settings.maxReviewLines;
     let review: ReturnType<typeof parseReview>;
-    try {
-      review = parseReview(output);
-    } catch (e) {
-      throw new StepError(`the review agent's answer had ${(e as Error).message}`);
+    if (tooBig) {
+      review = { summary: `Not reviewed: ${size} changed lines is over this workflow's limit of ${wf.settings.maxReviewLines}. A person needs to review it.`, findings: [], checklist: null };
+    } else {
+      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', reviewPrompt(task, diff.patch, tests, extras.planSteps, extras.deviations), true));
+      await this.d.workspace.reset(repo); // the reviewer may not edit; staged build changes survive
+      try {
+        review = parseReview(output);
+      } catch (e) {
+        throw new StepError(`the review agent's answer had ${(e as Error).message}`);
+      }
     }
     const findings = [...review.findings];
-    if (!tests.ok) findings.unshift({ severity: 'blocking', message: `Tests failed:\n${tests.output.slice(-1500)}` });
-    const hasSteps = extras.planSteps.length > 0;
+    if (!tests.ok) findings.unshift({ severity: 'blocking', priority: 5, message: `Tests failed:\n${tests.output.slice(-1500)}` });
+    const hasSteps = extras.planSteps.length > 0 && !tooBig;
     const checklist = hasSteps
       ? await this.proofStep(p, task, 'checklist', async () =>
           verifyChecklist(extras.planSteps, review.checklist, extras.deviations, { patch: whole.patch, testNameExists: testNameIndex(repo, isTestFile) }), null)
@@ -331,13 +346,24 @@ export class Pipeline {
       : null;
     const parts: ProofParts = { receipt, checklist, hasSteps, deviations: extras.deviations, shots: null };
     const drift = await this.drift(p, task, policy, diff.files);
-    if (drift) findings.push({ severity: 'minor', message: drift });
+    if (drift) findings.push({ severity: 'minor', priority: 2, message: drift });
+    if (tooBig) findings.push({ severity: 'minor', priority: 3, message: review.summary });
+    const classified = classifyFindings(findings, wf.settings.blockAt);
+    findings.splice(0, findings.length, ...classified);
     const blocking = findings.filter((f) => f.severity === 'blocking');
     const s = this.d.store;
-    const wf = await s.workflow(task.id);
     // A person may have cancelled while the reviewer ran: never push or open a PR for a task that moved on.
     const stillReviewing = async () => (await s.get(task.id))?.state === 'reviewing';
     if (wf.settings.screenshots && (!blocking.length || task.fixRounds >= task.fixGrant)) parts.shots = await this.screenshots(p, task, policy, diff.files, extras.planPages);
+    if (tooBig && !blocking.length) {
+      // Nothing the factory checked blocks it, but no agent read it: a draft PR waits for a person.
+      if (!(await stillReviewing())) return;
+      const pr = await this.openPr(p, task, true, review.summary, findings, parts);
+      const t = await s.transition(task.id, ['reviewing'], 'pr_open', { ...pr, findings, attempts: 0 }, { type: 'task.pr_opened', payload: { pr: pr.prNumber, too_big: size } });
+      if (!t) await this.orphanedPr(task, pr);
+      await this.moved(p, t);
+      return;
+    }
     if (!blocking.length) {
       if (!(await stillReviewing())) return;
       const pr = await this.openPr(p, task, false, review.summary, findings, parts);
@@ -361,6 +387,33 @@ export class Pipeline {
         payload: { reason: 'fix limit', pr: pr.prNumber },
       }),
     );
+  }
+
+  /**
+   * Runs `f` with the agent config files of the change (.claude, .mcp.json, ...) moved out of the
+   * working copy, so the change under review cannot set the reviewer's hooks, tools or instructions.
+   */
+  private async withoutAgentConfig<T>(p: ProjectConfig, task: Task, f: () => Promise<T>): Promise<T> {
+    const { base, repo } = this.dirs(p, task);
+    const aside = path.join(base, 'agent-config-aside');
+    fs.rmSync(aside, { recursive: true, force: true });
+    const moved: string[] = [];
+    for (const name of AGENT_CONFIG_PATHS) {
+      const from = path.join(repo, name);
+      if (!fs.existsSync(from)) continue;
+      fs.mkdirSync(aside, { recursive: true });
+      fs.renameSync(from, path.join(aside, name));
+      moved.push(name);
+    }
+    try {
+      return await f();
+    } finally {
+      for (const name of moved) {
+        fs.rmSync(path.join(repo, name), { recursive: true, force: true }); // anything made in its place while hidden
+        fs.renameSync(path.join(aside, name), path.join(repo, name));
+      }
+      fs.rmSync(aside, { recursive: true, force: true });
+    }
   }
 
   /** Runs one part of the proof; a failure is logged and gives `fallback`, never stops the task. */
@@ -514,7 +567,11 @@ export class Pipeline {
         ? 'Plan started without waiting for approval: every file it names is low risk, and the workflow allows that.'
         : `Plan approved by ${task.approvedBy ?? 'unknown'} (${task.approvedVia ?? 'unknown'}).`,
       '',
-      draft ? '> **Draft:** the reviewer still has blocking findings after the fix rounds. A person needs to look.' : '',
+      draft
+        ? findings.some((f) => f.severity === 'blocking')
+          ? '> **Draft:** the reviewer still has blocking findings after the fix rounds. A person needs to look.'
+          : '> **Draft:** this change was too big for the factory to review. A person needs to look.'
+        : '',
       '## Plan',
       '',
       task.plan ?? '',
@@ -525,7 +582,12 @@ export class Pipeline {
     ];
     if (findings.length) {
       lines.push('', '| Severity | Where | Finding |', '|---|---|---|');
-      for (const f of findings) lines.push(`| ${f.severity} | ${f.file ?? ''} | ${f.message.split('\n')[0].replaceAll('|', '\\|')} |`);
+      const sorted = [...findings].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+      for (const f of sorted) {
+        const sev = f.priority ? `P${f.priority} ${f.severity === 'blocking' ? '(blocks)' : ''}`.trim() : f.severity;
+        const where = f.file ? `${f.file}${f.lines ? `:${f.lines[0]}-${f.lines[1]}` : ''}` : '';
+        lines.push(`| ${sev} | ${where} | ${f.message.split('\n')[0].replaceAll('|', '\\|')} |`);
+      }
     }
     return lines.filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n');
   }

@@ -19,10 +19,8 @@ const KEYS: SettingKey[] = ['buildTasks', 'planApproval', 'review', 'challenger'
 export const LATER: Partial<Record<SettingKey, string>> = {
   review: 'The challenger review comes in a later release; until then one reviewer runs.',
   challenger: 'Used once the challenger review runs.',
-  blockAt: 'Findings get P1 to P5 severities in a later release; until then blocking findings block.',
   fixPrComments: 'Comes in a later release.',
   reviewOwnPrs: 'Comes in a later release.',
-  maxReviewLines: 'Comes in a later release.',
 };
 
 export const draftOf = (v: WorkflowView): Draft => ({ preset: v.preset, settings: { ...v.settings } });

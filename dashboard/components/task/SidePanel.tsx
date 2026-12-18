@@ -179,7 +179,7 @@ function ChangedFiles({ d }: { d: TaskDetail }) {
 
 function ReviewerNotes({ d }: { d: TaskDetail }) {
   const t = d.task;
-  const notes = [...t.findings].sort((a, b) => Number(b.severity === 'blocking') - Number(a.severity === 'blocking'));
+  const notes = [...t.findings].sort((a, b) => Number(b.severity === 'blocking') - Number(a.severity === 'blocking') || (b.priority ?? 0) - (a.priority ?? 0));
   return (
     <section id="findings" aria-labelledby="notes-h" className={`${BOX} scroll-mt-20`}>
       <h2 id="notes-h" className={H}>
@@ -193,11 +193,17 @@ function ReviewerNotes({ d }: { d: TaskDetail }) {
             <li key={i}>
               <StatusLight
                 tone={f.severity === 'blocking' ? 'stuck' : 'needs'}
-                label={f.severity === 'blocking' ? 'Blocking' : f.severity.charAt(0).toUpperCase() + f.severity.slice(1)}
+                label={`${f.priority ? `P${f.priority} · ` : ''}${f.severity === 'blocking' ? 'Blocking' : 'Minor'}${f.confidence && f.confidence !== 'high' ? ` · ${f.confidence} confidence` : ''}`}
                 className="text-xs text-dim"
               />
-              {f.file && <code className="code block truncate text-xs text-dim">{f.file}</code>}
+              {f.file && (
+                <code className="code block truncate text-xs text-dim">
+                  {f.file}
+                  {f.lines ? `:${f.lines[0]}-${f.lines[1]}` : ''}
+                </code>
+              )}
               <p>{f.message.split('\n')[0]}</p>
+              {f.evidence && <pre className="code mt-1 max-h-24 overflow-auto rounded-md bg-raise px-2 py-1 text-xs whitespace-pre-wrap text-dim">{f.evidence}</pre>}
             </li>
           ))}
         </ul>

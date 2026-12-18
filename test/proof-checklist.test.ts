@@ -63,9 +63,9 @@ describe('proof: checklist', () => {
     const rows = verifyChecklist(steps, [claim({ step: 1, status: 'not_done' }), claim({ step: 2, status: 'partial' })], [], ctx)!;
     const f = checklistFindings(rows);
     assert.deepEqual(f, [
-      { severity: 'blocking', message: 'Plan step 1 not done: Add export' },
-      { severity: 'minor', message: 'Plan step 2 only partly done: Escape notes' },
-      { severity: 'minor', message: 'Plan step 3 was not mentioned by the reviewer: Update docs' },
+      { severity: 'blocking', priority: 4, message: 'Plan step 1 not done: Add export' },
+      { severity: 'minor', priority: 2, message: 'Plan step 2 only partly done: Escape notes' },
+      { severity: 'minor', priority: 2, message: 'Plan step 3 was not mentioned by the reviewer: Update docs' },
     ]);
     assert.deepEqual(checklistFindings(verifyChecklist(['a'], [claim({ step: 1, where: [{ file: 'src/a.ts', lines: [2, 2] }] })], [], ctx)!), []);
   });
