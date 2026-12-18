@@ -35,6 +35,12 @@ describe('where a PR stands', () => {
     assert.equal(prStatus(p).title, 'Merged');
     assert.equal(said(p), 'This PR changed package.json. The rule “dependencies-and-build” rated that file high risk, so it needed a person. It was merged after sam approved it.');
   });
+  it('names the failing check, step and error, and says approval happens here', () => {
+    const s = prStatus({ ...base, approveHere: true, failing: [{ name: 'check', step: 'npm ci', error: 'Missing: date-fns from lock file', url: 'https://x/job/1' }] });
+    assert.deepEqual([s.checks[1].text, s.checks[1].detail, s.checks[1].href], ['“npm ci” in check failed', 'Missing: date-fns from lock file', 'https://x/job/1']);
+    assert.match(s.checks[2].text, /approve it here with the button below/);
+    assert.match(prStatus(base).checks[2].text, /on GitHub/);
+  });
   it('covers the other verdicts', () => {
     assert.equal(prStatus({ ...base, verdict: 'blocked' }).title, 'Blocked by CI');
     assert.equal(prStatus({ ...base, verdict: 'pending', ci: 'running' }).title, 'Waiting for CI');

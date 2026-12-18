@@ -5,9 +5,10 @@ import type { PrComment } from '../tasks/types.ts';
 // Needs read-only permissions: contents, pull_requests, checks, statuses, metadata.
 
 import { checkList } from './check-list.ts';
+import { firstError } from './ci-error.ts';
 import { GATE_CHECK } from '../config.ts';
 import type { ChecksState, PullRequestFacts, Review } from '../types.ts';
-import type { GitHost, PullRequestSummary } from './host.ts';
+import type { FailingCheck, GitHost, PullRequestSummary } from './host.ts';
 
 export type FetchFn = typeof fetch;
 
@@ -107,6 +108,40 @@ export class GitHubHost implements GitHost {
     const runs = await this.paged(`${this.r()}/commits/${sha}/check-runs`, 500, (b) => b.check_runs);
     const status = await this.json(`${this.r()}/commits/${sha}/status`);
     return checkList(runs, status.statuses ?? []);
+  }
+
+  /**
+   * Why CI failed: the newest failing run of each check (at most three), with the failed step and the
+   * first error lines of its log for GitHub Actions jobs. Reading a log needs the actions:read
+   * permission; without it the check's own title or summary is used, or nothing.
+   */
+  async failingChecks(sha: string): Promise<FailingCheck[]> {
+    const runs = await this.paged(`${this.r()}/commits/${sha}/check-runs`, 500, (b) => b.check_runs);
+    const newest = new Map<string, any>();
+    for (const r of runs) {
+      if (r.name === GATE_CHECK) continue;
+      const had = newest.get(r.name);
+      if (!had || (r.id ?? 0) > (had.id ?? 0)) newest.set(r.name, r);
+    }
+    const failed = [...newest.values()].filter((r) => r.status === 'completed' && ['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure'].includes(r.conclusion)).slice(0, 3);
+    const out: FailingCheck[] = [];
+    for (const r of failed) {
+      const c: FailingCheck = { name: r.name, url: typeof r.html_url === 'string' ? r.html_url : undefined };
+      const own = [r.output?.title, r.output?.summary].find((x) => typeof x === 'string' && x.trim());
+      if (own) c.error = String(own).split('\n')[0].slice(0, 220);
+      if (r.app?.slug === 'github-actions') {
+        try {
+          const job = await this.json(`${this.r()}/actions/jobs/${r.id}`);
+          c.step = (job.steps ?? []).find((s: any) => s.conclusion === 'failure')?.name;
+          const res = await this.request(`${this.r()}/actions/jobs/${r.id}/logs`);
+          if (res.ok) c.error = firstError(await res.text(), c.step) ?? c.error;
+        } catch {
+          // no actions:read permission, or the log has expired: keep what the check run says
+        }
+      }
+      out.push(c);
+    }
+    return out;
   }
 
   async getChecksState(sha: string): Promise<ChecksState> {

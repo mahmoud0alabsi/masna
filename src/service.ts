@@ -18,7 +18,7 @@ import { enforceClientFor, type EnforceClient } from './hosts/github-enforce.ts'
 import { gateSpend, loadPolicy, runGate, type GateDecision } from './gate.ts';
 import { SpendStore } from './cost/spend.ts';
 import { GitHubHost } from './hosts/github.ts';
-import type { GitHost, PullRequestSummary } from './hosts/host.ts';
+import type { FailingCheck, GitHost, PullRequestSummary } from './hosts/host.ts';
 import type { Job, Ledger, Outcome } from './ledger.ts';
 import { BUILTIN_CONTENT_TRIPWIRES, BUILTIN_TRIPWIRES, type Policy } from './policy.ts';
 import { syncOne } from './outcomes.ts';
@@ -588,6 +588,23 @@ export class FactoryService {
       this.checkCache.set(key, { at: Date.now(), runs: read });
     }
     return this.withTimeout(this.checkCache.get(key)!.runs, null);
+  }
+
+  private failCache = new Map<string, { at: number; runs: Promise<FailingCheck[] | null> }>();
+
+  /** Why a commit's CI failed (failed step and first error lines), read from GitHub and kept for 2 minutes; null when it cannot be read. */
+  async failingChecksFor(projectId: string, sha: string): Promise<FailingCheck[] | null> {
+    const project = this.project(projectId);
+    if (!project) return null;
+    const key = `${projectId}:${sha}`;
+    const hit = this.failCache.get(key);
+    if (!hit || Date.now() - hit.at >= 120_000) {
+      for (const [k, v] of this.failCache) if (Date.now() - v.at >= 120_000) this.failCache.delete(k);
+      const host = this.hostOf(project);
+      const read = host.failingChecks ? host.failingChecks(sha).catch(() => null) : Promise.resolve(null);
+      this.failCache.set(key, { at: Date.now(), runs: read });
+    }
+    return this.withTimeout(this.failCache.get(key)!.runs, null);
   }
 
   start(opts: { pollSeconds: number; concurrency?: number }): void {
