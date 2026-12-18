@@ -81,6 +81,18 @@ interface ConflictState {
   stuck?: boolean;
 }
 
+const LOCK_FILES: Record<string, string> = {
+  'package-lock.json': 'package.json', 'npm-shrinkwrap.json': 'package.json', 'yarn.lock': 'package.json', 'pnpm-lock.yaml': 'package.json',
+  'bun.lockb': 'package.json', 'bun.lock': 'package.json', 'Cargo.lock': 'Cargo.toml', 'poetry.lock': 'pyproject.toml', 'uv.lock': 'pyproject.toml',
+  'Gemfile.lock': 'Gemfile', 'composer.lock': 'composer.json', 'go.sum': 'go.mod',
+};
+
+/** A lock file whose manifest, in the same folder, is in the plan: installing updates it, so it is not drift. */
+function lockOfPlanned(file: string, planFiles: string[]): boolean {
+  const manifest = LOCK_FILES[path.basename(file)];
+  return Boolean(manifest && planFiles.includes(path.join(path.dirname(file), manifest).replace(/^\.\//, '')));
+}
+
 /** Files in the working copy that still hold a conflict marker. */
 function withMarkers(repo: string, files: string[]): string[] {
   return files.filter((f) => {
@@ -489,8 +501,7 @@ export class Pipeline {
         }
       : null;
     const parts: ProofParts = { receipt, checklist, hasSteps, deviations: extras.deviations, shots: null };
-    const drift = await this.drift(p, task, policy, diff.files);
-    if (drift) findings.push({ severity: 'minor', priority: 2, message: drift });
+    findings.push(...(await this.drift(p, task, policy, whole.files)));
     if (tooBig) findings.push({ severity: 'minor', priority: 3, message: review.summary });
     const classified = classifyFindings(findings, wf.settings.blockAt);
     findings.splice(0, findings.length, ...classified);
@@ -738,24 +749,35 @@ ${debateSummary(name, r.counts, note)}` };
   }
 
   /**
-   * Files the build touched that the approved plan did not list, when an approval rule guards them.
-   * Returned as a note for the PR, and said once on the Linear issue.
+   * Files the change touches that the approved plan did not list. Each is a minor finding on the PR, so a
+   * person sees work outside the plan (it can collide with other PRs); a lock file next to a planned
+   * manifest does not count. When an approval rule guards some of them, their approvers are named and it
+   * is said once on the Linear issue.
    */
-  private async drift(p: ProjectConfig, task: Task, policy: Policy, files: string[]): Promise<string | null> {
+  private async drift(p: ProjectConfig, task: Task, policy: Policy, files: string[]): Promise<Finding[]> {
+    if (!task.planFiles.length) return [];
     const key = `drift:${task.id}`;
     const seen: string[] = JSON.parse((await this.d.store.getCursor(key)) || '[]');
-    const all = [...new Set([...seen, ...files.filter((f) => !task.planFiles.includes(f))])].sort();
+    const all = [...new Set([...seen, ...files.filter((f) => !task.planFiles.includes(f) && !lockOfPlanned(f, task.planFiles))])].sort();
     await this.d.store.setCursor(key, JSON.stringify(all));
+    if (!all.length) return [];
     const guarded = all.filter((f) => requiredApprovers(policy, [f]) !== null);
-    if (!guarded.length) return null;
-    const who = requiredApprovers(policy, guarded) ?? [];
-    const note = `The build changed guarded files the approved plan did not list: ${guarded.join(', ')}. Their approvers (${who.join(', ')}) should look at this PR.`;
-    const noted = `drift_noted:${task.id}`;
-    if ((await this.d.store.getCursor(noted)) !== guarded.join(',')) {
-      await this.d.store.setCursor(noted, guarded.join(','));
-      await this.tellLinear(p, task, { comment: note });
+    const plain = all.filter((f) => !guarded.includes(f));
+    const out: Finding[] = [];
+    if (plain.length) {
+      out.push({ severity: 'minor', priority: 2, message: `The change touches files the approved plan did not list: ${plain.join(', ')}. Check they belong in this change.` });
     }
-    return note;
+    if (guarded.length) {
+      const who = requiredApprovers(policy, guarded) ?? [];
+      const note = `The build changed guarded files the approved plan did not list: ${guarded.join(', ')}. Their approvers (${who.join(', ')}) should look at this PR.`;
+      const noted = `drift_noted:${task.id}`;
+      if ((await this.d.store.getCursor(noted)) !== guarded.join(',')) {
+        await this.d.store.setCursor(noted, guarded.join(','));
+        await this.tellLinear(p, task, { comment: note });
+      }
+      out.push({ severity: 'minor', priority: 2, message: note });
+    }
+    return out;
   }
 
   private async orphanedPr(task: Task, pr: Pick<Task, 'branch' | 'prNumber' | 'prUrl'>): Promise<void> {
