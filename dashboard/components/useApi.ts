@@ -13,10 +13,11 @@ export function useApi<T>(path: string | null, scope: Scope) {
   const scopeKey = JSON.stringify(scope);
   const seq = useRef(0);
 
-  const reload = useCallback(() => {
-    if (!path) return;
+  /** Refetches; the promise settles once the new data (or the error) is in place. */
+  const reload = useCallback((): Promise<void> => {
+    if (!path) return Promise.resolve();
     const mine = ++seq.current;
-    getJson<T>(path).then(
+    return getJson<T>(path).then(
       (d) => {
         if (mine !== seq.current) return;
         setStored({ path, data: d, error: null });
@@ -30,7 +31,7 @@ export function useApi<T>(path: string | null, scope: Scope) {
   }, [path]);
 
   useEffect(() => {
-    reload();
+    void reload();
   }, [reload]);
 
   useEffect(() => {
@@ -40,7 +41,7 @@ export function useApi<T>(path: string | null, scope: Scope) {
     const off = hub.subscribe((m) => {
       if (m !== 'reconnected' && !affects(m, s)) return;
       if (timer) clearTimeout(timer);
-      timer = setTimeout(reload, 250);
+      timer = setTimeout(() => void reload(), 250);
     });
     return () => {
       off();

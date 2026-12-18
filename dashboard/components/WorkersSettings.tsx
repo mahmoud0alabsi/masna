@@ -3,6 +3,7 @@
 // Factory settings: how many jobs and agents run at once, and how big each agent container is.
 
 import { SkeletonRows } from './Skeleton';
+import { SavedNote, SaveLabel } from './Saving';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { QueueView, WorkerSettingsView } from '@api/types.ts';
@@ -24,7 +25,7 @@ const FIELDS: { key: keyof WorkerSettingsView; label: string; hint: string; step
 
 export function WorkersSettings({ editable }: { editable: boolean }) {
   const { session } = useSession();
-  const { data, error } = useApi<QueueView>('/api/queue', { jobs: true });
+  const { data, error, reload } = useApi<QueueView>('/api/queue', { jobs: true });
   const [form, setForm] = useState<WorkerSettingsView | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -39,9 +40,12 @@ export function WorkersSettings({ editable }: { editable: boolean }) {
     if (!session) return;
     setBusy(true);
     const r = await postAction('/api/factory/workers', { workers: next }, session.csrf);
+    if (r.ok) {
+      setForm(next);
+      await reload();
+    }
     setBusy(false);
     setNote({ ok: r.ok, text: r.ok ? (r.note ?? 'Saved.') : (r.error ?? 'The factory refused.') });
-    if (r.ok) setForm(next);
   };
   const suggestion = { ...form, ...data.suggested };
   const suggestionDiffers = data.suggested.jobs !== form.jobs || data.suggested.agents !== form.agents;
@@ -88,7 +92,7 @@ export function WorkersSettings({ editable }: { editable: boolean }) {
       {editable && (
         <div className="flex flex-wrap items-center gap-2 px-6 py-3">
           <button type="button" className="rounded-md bg-ink px-3 py-1.5 text-sm font-semibold text-bg hover:opacity-90 disabled:opacity-40" disabled={busy || !changed} onClick={() => save(form)}>
-            Save workers
+            <SaveLabel busy={busy} idle="Save workers" />
           </button>
           {suggestionDiffers && (
             <button type="button" className={BTN} disabled={busy} onClick={() => save(suggestion)}>
@@ -96,7 +100,7 @@ export function WorkersSettings({ editable }: { editable: boolean }) {
             </button>
           )}
           <span className="text-xs text-dim">Applies at once; work already running finishes first.</span>
-          {note && <span role="status" className={`basis-full text-sm ${note.ok ? 'text-dim' : 'text-st-stuck'}`}>{note.text}</span>}
+          {note && (note.ok ? <SavedNote text={note.text} className="basis-full" /> : <span role="status" className="basis-full text-sm text-st-stuck">{note.text}</span>)}
         </div>
       )}
     </SettingsSection>

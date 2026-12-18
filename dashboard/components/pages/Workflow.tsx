@@ -11,6 +11,7 @@ import { applyWorkflow, defaultStep, stepDiff, visibleSteps } from '../../lib/wo
 import type { Settings } from '../../lib/workflowEdit';
 import { useSession } from '../LiveProvider';
 import { RightPanel } from '../RightPanel';
+import { SavedNote } from '../Saving';
 import { State } from '../State';
 import { useApi } from '../useApi';
 import { useNow } from '../useNow';
@@ -48,6 +49,7 @@ export function Workflow() {
   // Bumped on each Edit click, so a collapsed panel opens to show the editor.
   const [expand, setExpand] = useState(0);
   const [saved, setSaved] = useState<string | null>(null);
+  const [savedAt, setSavedAt] = useState(0);
   // Settings being edited and not saved yet: the graph shows them as a preview.
   const [draft, setDraft] = useState<Settings | null>(null);
   const onDraft = useCallback((s: Settings | null) => setDraft(s), []);
@@ -120,11 +122,7 @@ export function Workflow() {
             ) : (
               <p className="text-sm text-dim">How work moves through {project}, from your request to a merge that stays green.</p>
             )}
-            {saved && (
-              <p role="status" className="text-sm text-st-done">
-                {saved}
-              </p>
-            )}
+            <SavedNote text={saved} stamp={savedAt} className={saved ? '' : 'hidden'} />
           </div>
           {wf && !editing && (
             <button
@@ -152,10 +150,11 @@ export function Workflow() {
               project={project}
               onDraft={onDraft}
               onClose={() => edit(false)}
-              onSaved={(note) => {
-                reload();
+              onSaved={async (note) => {
+                await reload();
                 edit(false);
                 setSaved(note);
+                setSavedAt(Date.now());
               }}
             />
           ) : (
