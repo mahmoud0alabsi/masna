@@ -36,3 +36,14 @@ export function firstError(log: string, step?: string, max = 220): string | null
   const out = found.join(' ').replace(/\s+/g, ' ');
   return out.length > max ? `${out.slice(0, max - 1).trimEnd()}…` : out;
 }
+
+/**
+ * The failed step's log in at most `lines` lines, without timestamps and colours: the whole step when it
+ * fits, else its start and its end (an error often comes first and a long usage text or stack after it).
+ */
+export function logTail(log: string, step: string | undefined, lines: number): string {
+  const all = stepLines(log, step).filter((l) => l.trim() && l !== '##[endgroup]');
+  if (all.length <= lines) return all.join('\n');
+  const head = Math.floor(lines / 3);
+  return [...all.slice(0, head), `… ${all.length - lines} lines left out …`, ...all.slice(-(lines - head))].join('\n');
+}

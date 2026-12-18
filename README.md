@@ -310,11 +310,11 @@ has nothing to go on. `factory doctor` flags either one missing.
 Each project runs a workflow: a preset plus the settings you change on top of it. Pick it on the
 Workflow page or with `factory project set <id> --workflow careful --fix-rounds 4`.
 
-| Preset | Plan approval | Review | Fix rounds | Screenshots | Fix PR comments |
-|---|---|---|---|---|---|
-| Standard (default) | always | one reviewer | 2 | yes | no |
-| Careful | always | reviewer and challenger | 3 | yes | yes |
-| Fast | low-risk plans start on their own | one reviewer | 1 | no | no |
+| Preset | Plan approval | Review | Fix rounds | Screenshots | Fix PR comments | CI fix rounds |
+|---|---|---|---|---|---|---|
+| Standard (default) | always | one reviewer | 2 | yes | no | 2 |
+| Careful | always | reviewer and challenger | 3 | yes | yes | 3 |
+| Fast | low-risk plans start on their own | one reviewer | 1 | no | no | 1 |
 | Review only | no tasks are built: the factory reviews the PRs you open | | | | |
 
 Some things no workflow changes: every PR goes through the gate, only what passes merges, paths
@@ -338,6 +338,21 @@ back to work: inline comments and the text of submitted reviews count, from peop
 the repository (bots and conversation comments do not). The factory waits until the newest comment is
 two minutes old, fixes, reviews the fix as usual, updates the PR and lists the comments it worked on.
 A stuck task's draft PR is not picked up; press Retry.
+
+With `ci_fix_rounds` above 0, failing CI on the factory's open PR sends the task back to work. When
+the gate sees a check fail on the PR's head, the factory reads why (the failed step and its log,
+which needs the `actions:read` permission), and a fix agent makes the smallest change that makes CI
+pass, nothing else. The fix is pushed to the PR's own `factory/*` branch without another review
+round, since CI running again is the check, and one comment on the PR says what was done. A fix that
+changes nothing, says the failure is not in the code (a flaky runner, a missing secret), or touches
+`.github/` or the policy file is not pushed. After the workflow's rounds, or such a fix, the task
+stops as Stuck and the PR is yours: fix it by hand (green CI opens the task again), or press Retry
+for as many rounds again. Green CI starts the count over.
+
+With `fix_own_pr_ci` on (off in every preset), pull requests you open yourself get the same CI fixes,
+and the fix is pushed onto your branch. Only yours (`github_login`, or the owner of a person-owned
+App), only on a branch of the repository (never a fork), never the default branch, and only if the
+branch is still at the commit CI failed on. Anyone else's PR is never pushed to, even with `prs: all`.
 
 With `review_own_prs` on (Review only), pull requests you write get the same agent review: when the
 gate judges a new head, the factory checks the PR out in the sandbox, runs the install and test

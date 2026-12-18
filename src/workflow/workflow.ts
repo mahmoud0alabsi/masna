@@ -5,8 +5,8 @@
 // not assembled from scratch. Some stages cannot be switched off by any workflow (the merge
 // check, the approvers the repo policy names): those are guardrails, listed in STAGES with why.
 //
-// Standard is exactly the pipeline the factory ran before workflows existed, and every project
-// without a `workflow:` entry gets it.
+// Standard is the pipeline the factory ran before workflows existed, plus fixing failing CI on its
+// own PRs (ci_fix_rounds), and every project without a `workflow:` entry gets it.
 
 import crypto from 'node:crypto';
 import type { AgentKind } from '../config.ts';
@@ -40,6 +40,10 @@ export interface WorkflowSettings {
   screenshots: boolean;
   /** After a factory PR opens, check review comments on it against the code, fix what is real and reply. */
   fixPrComments: boolean;
+  /** When CI fails on a factory PR, rounds of reading the failed log and pushing a fix before a person takes over. 0 is off. */
+  ciFixRounds: number;
+  /** Also fix failing CI on PRs you open yourself, pushing the fix onto your branch (never anyone else's). */
+  fixOwnPrCi: boolean;
   /** Review the PRs you open yourself, not only the ones the factory writes. */
   reviewOwnPrs: boolean;
   /** Changes bigger than this many changed lines are marked too big to review; null means no limit. */
@@ -58,21 +62,23 @@ const STANDARD: WorkflowSettings = {
   blockAt: 4,
   screenshots: true,
   fixPrComments: false,
+  ciFixRounds: 2,
+  fixOwnPrCi: false,
   reviewOwnPrs: false,
   maxReviewLines: null,
 };
 
 export const PRESET_SETTINGS: Record<PresetName, WorkflowSettings> = {
   standard: STANDARD,
-  careful: { ...STANDARD, review: 'debate', fixRounds: 3, fixPrComments: true },
-  fast: { ...STANDARD, planApproval: 'skip-low-risk', fixRounds: 1, blockAt: 5, screenshots: false },
-  'review-only': { ...STANDARD, buildTasks: false, review: 'debate', fixRounds: 0, screenshots: false, reviewOwnPrs: true },
+  careful: { ...STANDARD, review: 'debate', fixRounds: 3, fixPrComments: true, ciFixRounds: 3 },
+  fast: { ...STANDARD, planApproval: 'skip-low-risk', fixRounds: 1, blockAt: 5, screenshots: false, ciFixRounds: 1 },
+  'review-only': { ...STANDARD, buildTasks: false, review: 'debate', fixRounds: 0, screenshots: false, reviewOwnPrs: true, ciFixRounds: 0 },
 };
 
 export const PRESET_INFO: Record<PresetName, { name: string; summary: string }> = {
-  standard: { name: 'Standard', summary: 'Plan, your approval, build, one review, up to 2 fix rounds, then a PR.' },
-  careful: { name: 'Careful', summary: 'Two reviewers that argue, up to 3 fix rounds, and fixes for review comments on the PR.' },
-  fast: { name: 'Fast', summary: 'Low-risk plans start without waiting for you, one fix round, only critical findings block.' },
+  standard: { name: 'Standard', summary: 'Plan, your approval, build, one review, up to 2 fix rounds, then a PR. Failing CI gets up to 2 fix rounds.' },
+  careful: { name: 'Careful', summary: 'Two reviewers that argue, up to 3 fix rounds, fixes for review comments on the PR, and up to 3 for failing CI.' },
+  fast: { name: 'Fast', summary: 'Low-risk plans start without waiting for you, one fix round, only critical findings block, one round for failing CI.' },
   'review-only': { name: 'Review only', summary: 'No building: the factory reviews the pull requests you open yourself.' },
 };
 
@@ -103,6 +109,8 @@ export const YAML_KEYS: Record<keyof WorkflowSettings, string> = {
   blockAt: 'block_at',
   screenshots: 'screenshots',
   fixPrComments: 'fix_pr_comments',
+  ciFixRounds: 'ci_fix_rounds',
+  fixOwnPrCi: 'fix_own_pr_ci',
   reviewOwnPrs: 'review_own_prs',
   maxReviewLines: 'max_review_lines',
 };
@@ -120,6 +128,7 @@ export function checkSetting<K extends keyof WorkflowSettings>(key: K, v: unknow
     case 'buildTasks':
     case 'screenshots':
     case 'fixPrComments':
+    case 'fixOwnPrCi':
     case 'reviewOwnPrs':
       if (v === 'on') return true as WorkflowSettings[K];
       if (v === 'off') return false as WorkflowSettings[K];
@@ -134,7 +143,8 @@ export function checkSetting<K extends keyof WorkflowSettings>(key: K, v: unknow
     case 'challenger':
       if (v !== null && v !== 'claude-code' && v !== 'codex') bad('claude-code or codex (or empty for the other one from the reviewer)');
       return v as WorkflowSettings[K];
-    case 'fixRounds': {
+    case 'fixRounds':
+    case 'ciFixRounds': {
       const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
       if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > FIX_ROUNDS_MAX) bad(`a whole number from 0 to ${FIX_ROUNDS_MAX}`);
       return n as WorkflowSettings[K];
@@ -157,10 +167,12 @@ export function checkSetting<K extends keyof WorkflowSettings>(key: K, v: unknow
 /** Settings that make no sense together. Returns the problems (empty = fine). */
 export function workflowProblems(s: WorkflowSettings): string[] {
   const out: string[] = [];
-  if (!s.buildTasks && !s.reviewOwnPrs) out.push('the workflow does nothing: turn on building tasks or reviewing your own PRs');
+  if (!s.buildTasks && !s.reviewOwnPrs && !s.fixOwnPrCi) out.push('the workflow does nothing: turn on building tasks or reviewing your own PRs');
   if (s.reviewOwnPrs && s.review === 'off') out.push('reviewing your own PRs needs review on');
   if (!s.buildTasks && s.fixPrComments) out.push('fixing PR comments works on PRs the factory opened, so it needs building tasks on');
   if (s.review === 'off' && s.fixPrComments) out.push('fixing PR comments needs review on, to check the fixes');
+  if (!s.buildTasks && !s.fixOwnPrCi && s.ciFixRounds > 0) out.push('fixing failing CI needs building tasks on, or fixing CI on your own PRs: set CI fix rounds to 0');
+  if (s.fixOwnPrCi && s.ciFixRounds === 0) out.push('fixing CI on your own PRs needs CI fix rounds above 0');
   if (s.review === 'off' && s.fixRounds > 0) out.push('fix rounds need review on: set fix rounds to 0 or turn review on');
   return out;
 }
@@ -235,8 +247,8 @@ export function validateWorkflow(w: WorkflowConfig | undefined): void {
 // ---- The stage catalogue ----
 
 export type StageId =
-  | 'plan' | 'approve' | 'build' | 'review' | 'challenge' | 'fix' | 'screenshots' | 'pr' | 'pr-fixes'
-  | 'own-pr-review' | 'gate' | 'merge' | 'watch';
+  | 'plan' | 'approve' | 'build' | 'review' | 'challenge' | 'fix' | 'screenshots' | 'pr' | 'pr-fixes' | 'ci-fixes'
+  | 'own-pr-review' | 'own-pr-ci' | 'gate' | 'merge' | 'watch';
 
 export interface StageInfo {
   id: StageId;
@@ -258,7 +270,9 @@ export const STAGES: readonly StageInfo[] = [
   { id: 'screenshots', name: 'Screenshots', path: 'task' },
   { id: 'pr', name: 'Pull request', path: 'task' },
   { id: 'pr-fixes', name: 'Fix PR comments', path: 'task' },
+  { id: 'ci-fixes', name: 'Fix failing CI', path: 'task' },
   { id: 'own-pr-review', name: 'Review your PRs', path: 'pr' },
+  { id: 'own-pr-ci', name: 'Fix CI on your PRs', path: 'pr' },
   { id: 'gate', name: 'Gate', path: 'pr', locked: 'Every PR is judged by the gate; no workflow skips it.' },
   { id: 'merge', name: 'Merge', path: 'pr', locked: 'Only what passes the gate merges, and risky or owned paths still need a person.' },
   { id: 'watch', name: 'Watch after merge', path: 'pr', locked: 'Merges are watched so a break can be reverted.' },
@@ -283,7 +297,9 @@ export function stagesOf(s: WorkflowSettings): StageState[] {
     screenshots: [task && s.screenshots, task && s.screenshots ? 'Runs when the repo policy sets up proof.screenshots.' : undefined],
     pr: [task],
     'pr-fixes': [task && s.fixPrComments],
+    'ci-fixes': [task && s.ciFixRounds > 0, task && s.ciFixRounds > 0 ? `Up to ${s.ciFixRounds} round${s.ciFixRounds === 1 ? '' : 's'}, then the PR is yours.` : undefined],
     'own-pr-review': [s.reviewOwnPrs],
+    'own-pr-ci': [s.fixOwnPrCi && s.ciFixRounds > 0, s.fixOwnPrCi ? `Pushes the fix onto your branch, up to ${s.ciFixRounds} round${s.ciFixRounds === 1 ? '' : 's'}. Never anyone else's PR.` : undefined],
     gate: [true],
     merge: [true],
     watch: [true],

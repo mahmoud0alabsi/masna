@@ -25,7 +25,7 @@ describe('workflows', () => {
     assert.deepEqual(w.customized, []);
     assert.deepEqual(w.settings, {
       buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4,
-      screenshots: true, fixPrComments: false, reviewOwnPrs: false, maxReviewLines: null,
+      screenshots: true, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null,
     });
   });
 
@@ -86,8 +86,14 @@ describe('workflows', () => {
       }
     }
     const on = (preset: keyof typeof PRESET_SETTINGS) => stagesOf(PRESET_SETTINGS[preset]).filter((s) => s.on && !s.locked).map((s) => s.id);
-    assert.deepEqual(on('standard'), ['plan', 'approve', 'build', 'review', 'fix', 'screenshots', 'pr']);
-    assert.deepEqual(on('careful'), ['plan', 'approve', 'build', 'review', 'challenge', 'fix', 'screenshots', 'pr', 'pr-fixes']);
+    assert.deepEqual(on('standard'), ['plan', 'approve', 'build', 'review', 'fix', 'screenshots', 'pr', 'ci-fixes']);
+    assert.deepEqual(on('careful'), ['plan', 'approve', 'build', 'review', 'challenge', 'fix', 'screenshots', 'pr', 'pr-fixes', 'ci-fixes']);
+    assert.match(stagesOf(PRESET_SETTINGS.fast).find((s) => s.id === 'ci-fixes')!.note!, /Up to 1 round, then the PR is yours/);
+    assert.equal(stagesOf({ ...PRESET_SETTINGS.standard, ciFixRounds: 0 }).find((s) => s.id === 'ci-fixes')!.on, false);
+    assert.equal(stagesOf(PRESET_SETTINGS.standard).find((s) => s.id === 'own-pr-ci')!.on, false, 'off unless you switch it on');
+    assert.match(stagesOf({ ...PRESET_SETTINGS.standard, fixOwnPrCi: true }).find((s) => s.id === 'own-pr-ci')!.note!, /onto your branch, up to 2 rounds\. Never anyone else's PR/);
+    assert.deepEqual(workflowProblems({ ...PRESET_SETTINGS.standard, fixOwnPrCi: true, ciFixRounds: 0 }), ['fixing CI on your own PRs needs CI fix rounds above 0']);
+    assert.deepEqual(workflowProblems({ ...PRESET_SETTINGS['review-only'], fixOwnPrCi: true, ciFixRounds: 2 }), [], 'Review only can fix CI on your PRs');
     assert.deepEqual(on('review-only'), ['own-pr-review']);
     assert.match(stagesOf(PRESET_SETTINGS.fast).find((s) => s.id === 'approve')!.note!, /Low-risk/);
   });

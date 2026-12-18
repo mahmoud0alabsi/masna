@@ -13,6 +13,7 @@ import { Pipeline } from '../src/tasks/pipeline.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import { resolveWorkflow } from '../src/workflow/workflow.ts';
 import type { AgentRole, PrComment } from '../src/tasks/types.ts';
+import type { FailingCheck } from '../src/hosts/host.ts';
 import { FakeLinear } from './fakes.ts';
 import { project } from './helpers.ts';
 
@@ -50,6 +51,8 @@ async function setup(
     openai?: boolean;
     /** Review comments on the PR, as the writers-only feedback reader returns them. */
     feedback?: PrComment[];
+    /** Your GitHub login (whose PRs are yours). */
+    you?: string;
   } = {},
 ) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-pipe-'));
@@ -61,7 +64,7 @@ async function setup(
     ...(opts.allowUnprotected ? { allowUnprotectedBranch: true } : {}),
     ...(opts.linear ? { linear: { apiKeyEnv: 'L', team: 'ENG', label: 'factory', states: { ...DEFAULT_LINEAR_STATES } } } : {}),
   });
-  const cfg: FactoryConfig = { home, deployment: 'individual', projects: [p] };
+  const cfg: FactoryConfig = { home, deployment: 'individual', projects: [p], ...(opts.you ? { githubLogin: opts.you } : {}) };
   const runner = new FakeRunner();
   const testsPass = opts.testsPass ?? [];
   const sandboxCalls: string[][] = [];
@@ -72,6 +75,9 @@ async function setup(
   let remote = opts.remote ? { ...opts.remote } : null;
   const prs: { draft: boolean; body: string; head: string }[] = [];
   const feedback: PrComment[] = opts.feedback ?? [];
+  const ci: FailingCheck[] = [];
+  const prBranchPushes: { branch: string; expect: string }[] = [];
+  let diffNow: string[] | null = null;
   const bodies: string[] = [];
   const comments: { n: number; marker: string; body: string }[] = [];
   const queued: { id: number; delay: number }[] = [];
@@ -110,7 +116,7 @@ async function setup(
       fetchPr: async () => ((headSha = 'pr0head'), { head: 'pr0head', base: 'base000' }),
       clone: async (o) => void fs.mkdirSync(o.dir, { recursive: true }),
       reset: async () => {},
-      diff: async (_dir, base) => (diffBases.push(base), opts.noChanges ? { files: [], patch: '' } : { files: opts.diffFiles ?? ['src/export.ts'], patch: 'diff --git a/src/export.ts b/src/export.ts\n--- a/src/export.ts\n+++ b/src/export.ts\n@@ -0,0 +1,1 @@\n+export const csv = 1;' + '\n+// more'.repeat(opts.extraLines ?? 0) }),
+      diff: async (_dir, base) => (diffBases.push(base), diffNow ? { files: diffNow, patch: diffNow.length ? 'diff' : '' } : opts.noChanges ? { files: [], patch: '' } : { files: opts.diffFiles ?? ['src/export.ts'], patch: 'diff --git a/src/export.ts b/src/export.ts\n--- a/src/export.ts\n+++ b/src/export.ts\n@@ -0,0 +1,1 @@\n+export const csv = 1;' + '\n+// more'.repeat(opts.extraLines ?? 0) }),
       commitAll: async () => ((headSha = 'abc123'), 'abc123'),
       head: async () => headSha,
       treeHash: async () => 'tree1',
@@ -122,6 +128,10 @@ async function setup(
           throw new Error('stale info: the lease on factory/proof failed');
         }
         publishes.push({ add: o.add, remove: o.remove, squash: o.squash });
+      },
+      pushPrBranch: async (o) => {
+        prBranchPushes.push({ branch: o.branch, expect: o.expect });
+        remote = { sha: 'abc123', ancestor: true };
       },
       push: async (o) => {
         pushes.push(o.branch);
@@ -147,6 +157,7 @@ async function setup(
     }),
     prState: async () => opts.prState ?? 'open',
     prFeedback: async () => feedback,
+    ciFailures: async () => ci,
     linearFor: () => sync,
     loadPolicy: async () => {
       if (opts.policyError) throw new Error(opts.policyError);
@@ -165,7 +176,8 @@ async function setup(
     }
   };
   const setRemote = (r: { sha: string; ancestor: boolean } | null) => void (remote = r);
-  return { comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
+  const setDiff = (files: string[] | null) => void (diffNow = files);
+  return { prBranchPushes, ci, setDiff, comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
 }
 
 describe('task pipeline', () => {
@@ -921,5 +933,153 @@ describe('task pipeline under a workflow', () => {
     await s.pipe.advance(t.id);
     assert.equal((await s.store.get(t.id))!.state, 'reviewing');
     assert.deepEqual(await s.store.inFlight('web'), []);
+  });
+  const FAILED: FailingCheck = { name: 'check', step: 'Run npm ci', error: 'npm ci can only install packages when your package.json and package-lock.json are in sync', url: 'https://github.com/acme/web/actions/runs/1/job/2', log: 'npm error Missing: date-fns@4.4.0 from lock file' };
+
+  it('CI failing on the factory\'s PR: the fix agent reads the log, the fix is pushed to the same branch, and CI decides', async () => {
+    const s = await setup();
+    const t = await openUnder(s);
+    const pushesBefore = s.pushes.length;
+    const reviewsBefore = s.runner.calls.filter((c) => c.role === 'review').length;
+    s.ci.push(FAILED);
+    s.setDiff(['package-lock.json']);
+    const moved = (await s.pipe.onCi(s.project, { number: t.prNumber!, headSha: 'h1' }, 'failure'))!;
+    assert.equal(moved.state, 'fixing');
+    assert.deepEqual(moved.findings.map((f) => f.ci), ['check']);
+    await s.runUntilIdle(t.id);
+    const fix = s.runner.calls.filter((c) => c.role === 'fix').at(-1)!;
+    assert.match(fix.prompt, /CI failed on a pull request/);
+    assert.match(fix.prompt, /Missing: date-fns@4\.4\.0 from lock file/);
+    assert.match(fix.prompt, /Fix only what CI reports/);
+    assert.equal(fix.readOnly, false);
+    const cur = (await s.store.get(t.id))!;
+    assert.equal(cur.state, 'pr_open');
+    assert.deepEqual(cur.findings, t.findings, 'the review findings are back once the fix is pushed');
+    assert.deepEqual(s.pushes.slice(pushesBefore), [t.branch], 'pushed to the PR\'s own factory branch');
+    assert.equal(s.runner.calls.filter((c) => c.role === 'review').length, reviewsBefore, 'no review round: CI is the check');
+    assert.equal(s.prs.length, 1, 'no new PR');
+    const c = s.comments.at(-1)!;
+    assert.equal(c.n, t.prNumber);
+    assert.match(c.body, /CI fix round 1 of 3: `check` failed\. Pushed `abc123`, changing `package-lock\.json`/);
+    // The same head is never acted on twice; pending or unknown CI does nothing.
+    assert.equal(await s.pipe.onCi(s.project, { number: t.prNumber!, headSha: 'h1' }, 'failure'), null);
+    assert.equal(await s.pipe.onCi(s.project, { number: t.prNumber!, headSha: 'h2' }, 'pending'), null);
+    const ev = (await s.ledger.events({ project: 'web', limit: 80 })).find((e) => e.type === 'task.ci_fixed')!;
+    assert.deepEqual((ev.payload as any).files, ['package-lock.json']);
+  });
+
+  it('after the workflow\'s CI fix rounds the PR is handed to a person; Retry grants the rounds again', async () => {
+    const s = await setup();
+    const t = await openUnder(s, wf('fast')); // one CI fix round
+    s.ci.push(FAILED);
+    s.setDiff(['package-lock.json']);
+    await s.pipe.onCi(s.project, { number: t.prNumber!, headSha: 'h1' }, 'failure');
+    await s.runUntilIdle(t.id);
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+    const pushes = s.pushes.length;
+    const stuck = (await s.pipe.onCi(s.project, { number: t.prNumber!, headSha: 'h2' }, 'failure'))!;
+    assert.equal(stuck.state, 'stuck');
+    assert.match(stuck.stuckReason!, /CI still fails \(`check`\) after 1 fix round, so the PR is yours now/);
+    assert.equal(s.pushes.length, pushes);
+    assert.match(s.comments.at(-1)!.body, /\*\*Over to you:\*\*/);
+    const again = (await s.pipe.retry(t.id))!;
+    assert.equal(again.state, 'fixing');
+    await s.runUntilIdle(t.id);
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+    assert.equal(s.pushes.length, pushes + 1);
+  });
+
+  it('a fix that changes nothing, says it cannot be fixed, or touches CI configuration is not pushed', async () => {
+    for (const [diff, out, why] of [
+      [[], 'Looked at it.', /found nothing to change/],
+      [['src/x.ts'], 'NOT FIXABLE: the runner ran out of disk', /cannot be fixed in the code: the runner ran out of disk/],
+      [['.github/workflows/ci.yml'], 'Skipped the step.', /changed \.github\/workflows\/ci\.yml, which the factory never changes/],
+    ] as [string[], string, RegExp][]) {
+      const s = await setup();
+      const t = await openUnder(s);
+      const pushes = s.pushes.length;
+      s.ci.push(FAILED);
+      s.setDiff(diff);
+      s.runner.scripts.fix = [out];
+      await s.pipe.onCi(s.project, { number: t.prNumber!, headSha: 'h1' }, 'failure');
+      await s.runUntilIdle(t.id);
+      const cur = (await s.store.get(t.id))!;
+      assert.equal(cur.state, 'stuck');
+      assert.match(cur.stuckReason!, why);
+      assert.equal(cur.resumeState, 'fixing');
+      assert.equal(s.pushes.length, pushes);
+    }
+  });
+
+  it('green CI starts the count over, and opens a handed-over PR again', async () => {
+    const s = await setup();
+    const t = await openUnder(s, wf('fast'));
+    s.ci.push(FAILED);
+    s.setDiff(['package-lock.json']);
+    await s.pipe.onCi(s.project, { number: t.prNumber!, headSha: 'h1' }, 'failure');
+    await s.runUntilIdle(t.id);
+    await s.pipe.onCi(s.project, { number: t.prNumber!, headSha: 'h2' }, 'failure');
+    assert.equal((await s.store.get(t.id))!.state, 'stuck');
+    const open = (await s.pipe.onCi(s.project, { number: t.prNumber!, headSha: 'h3' }, 'success'))!;
+    assert.equal(open.state, 'pr_open');
+    assert.equal(open.stuckReason, null);
+    assert.deepEqual(open.findings, t.findings);
+    // The count started over: the next failure gets its round again.
+    assert.equal((await s.pipe.onCi(s.project, { number: t.prNumber!, headSha: 'h4' }, 'failure'))!.state, 'fixing');
+  });
+
+  it('only the factory\'s own PRs, and only when the workflow has CI fix rounds', async () => {
+    const s = await setup();
+    s.ci.push(FAILED);
+    assert.equal(await s.pipe.onCi(s.project, { number: 77, headSha: 'h1' }, 'failure'), null, 'a PR no task opened');
+    reviewOnly(s);
+    s.runner.scripts.review = [CLEAN];
+    const own = (await s.pipe.reviewOwnPr(s.project, PR))!;
+    await s.runUntilIdle(own.id);
+    assert.equal(await s.pipe.onCi(s.project, { number: 77, headSha: 'h1' }, 'failure'), null, 'your PR is never pushed to');
+    const s2 = await setup();
+    s2.ci.push(FAILED);
+    const t = await openUnder(s2, wf('careful', { ciFixRounds: 0 }));
+    assert.equal(await s2.pipe.onCi(s2.project, { number: t.prNumber!, headSha: 'h1' }, 'failure'), null);
+  });
+  const YOUR_PR = { number: 6, headSha: 'h1', author: 'Mahmoud', headRef: 'feat/dates', headRepo: 'acme/web', title: 'Add date-fns', url: 'https://github.com/acme/web/pull/6' };
+
+  it('with fix_own_pr_ci, failing CI on your PR is fixed on your own branch, at the head it failed on', async () => {
+    const s = await setup({ you: 'mahmoud' });
+    s.project.workflow = { preset: 'standard', overrides: { fixOwnPrCi: true } };
+    s.ci.push(FAILED);
+    s.setDiff(['package-lock.json']);
+    s.setRemote({ sha: 'h1', ancestor: true });
+    const t = (await s.pipe.onCi(s.project, YOUR_PR, 'failure'))!;
+    assert.equal(t.source, 'pr');
+    assert.equal(t.state, 'fixing');
+    assert.equal(t.branch, 'feat/dates');
+    assert.equal(t.prNumber, 6);
+    await s.runUntilIdle(t.id);
+    const cur = (await s.store.get(t.id))!;
+    assert.equal(cur.state, 'pr_open');
+    assert.deepEqual(s.prBranchPushes, [{ branch: 'feat/dates', expect: 'h1' }]);
+    assert.deepEqual(s.pushes, [], 'nothing goes to a factory branch');
+    assert.equal(s.prs.length, 0);
+    assert.match(s.comments.at(-1)!.body, /CI fix round 1 of 2/);
+    assert.ok(!s.runner.calls.some((c) => c.role === 'review'));
+    // Next failure on the same PR uses the same task.
+    s.setRemote({ sha: 'h2', ancestor: true });
+    assert.equal((await s.pipe.onCi(s.project, { ...YOUR_PR, headSha: 'h2' }, 'failure'))!.id, t.id);
+  });
+
+  it('never on your PR unless switched on, and never on anyone else\'s PR or a fork', async () => {
+    const s = await setup({ you: 'mahmoud' });
+    s.ci.push(FAILED);
+    assert.equal(await s.pipe.onCi(s.project, YOUR_PR, 'failure'), null, 'off by default');
+    s.project.workflow = { preset: 'standard', overrides: { fixOwnPrCi: true } };
+    assert.equal(await s.pipe.onCi(s.project, { ...YOUR_PR, author: 'contributor' }, 'failure'), null, 'someone else\'s PR');
+    assert.equal(await s.pipe.onCi(s.project, { ...YOUR_PR, headRepo: 'mahmoud/web' }, 'failure'), null, 'a fork');
+    assert.equal(await s.pipe.onCi(s.project, { ...YOUR_PR, author: undefined }, 'failure'), null);
+    const s2 = await setup(); // no login known: nobody's PR is "yours"
+    s2.ci.push(FAILED);
+    s2.project.workflow = { preset: 'standard', overrides: { fixOwnPrCi: true } };
+    assert.equal(await s2.pipe.onCi(s2.project, YOUR_PR, 'failure'), null);
+    assert.equal((await s.store.list('web')).length, 0);
   });
 });

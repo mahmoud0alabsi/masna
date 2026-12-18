@@ -250,6 +250,8 @@ export const WORKFLOW_FLAGS: Record<string, keyof WorkflowSettings> = {
   'block-at': 'blockAt',
   screenshots: 'screenshots',
   'fix-pr-comments': 'fixPrComments',
+  'ci-fix-rounds': 'ciFixRounds',
+  'fix-own-pr-ci': 'fixOwnPrCi',
   'review-own-prs': 'reviewOwnPrs',
   'max-review-lines': 'maxReviewLines',
 };

@@ -221,6 +221,18 @@ export class Workspace {
    * `expect` is the SHA the branch must still have (null: it must not exist yet), so a person's
    * commits pushed in between are never overwritten.
    */
+  /**
+   * Pushes a CI fix onto a person's PR branch (workflow fix_own_pr_ci). Never the default branch or a
+   * factory/* branch, never without a lease on the head the fix was made on, and never a force.
+   */
+  async pushPrBranch(o: Remote & { dir: string; branch: string; token: string; expect: string; defaultBranch: string }): Promise<void> {
+    if (!/^[A-Za-z0-9._\/-]+$/.test(o.branch) || o.branch.includes('..') || o.branch === o.defaultBranch || o.branch.startsWith('factory/')) {
+      throw new Error(`refusing to push "${o.branch}" as a PR branch`);
+    }
+    if (!/^[0-9a-f]{40}$/.test(o.expect)) throw new Error('refusing to push a PR branch without the head it was made on');
+    await this.git(o.dir, ['push', '-q', `--force-with-lease=refs/heads/${o.branch}:${o.expect}`, urlOf(o), `HEAD:refs/heads/${o.branch}`], authEnv(o.token), 300_000);
+  }
+
   async push(o: Remote & { dir: string; branch: string; token: string; expect?: string | null }): Promise<void> {
     if (!/^factory\/[A-Za-z0-9._\/-]+$/.test(o.branch) || o.branch.includes('..')) {
       throw new Error(`refusing to push "${o.branch}": the factory only pushes factory/* branches`);

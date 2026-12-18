@@ -69,7 +69,7 @@ Setup:
   Workflow flags for project set (a preset plus your changes; refused while tasks are on their way to a PR):
         [--workflow standard|careful|fast|review-only] [--workflow-reset]
         [--plan-approval always|skip-low-risk] [--review off|single|debate] [--challenger claude-code|codex|none]
-        [--fix-rounds 0-5] [--block-at P3|P4|P5] [--screenshots on|off] [--fix-pr-comments on|off]
+        [--fix-rounds 0-5] [--block-at P3|P4|P5] [--screenshots on|off] [--fix-pr-comments on|off] [--ci-fix-rounds 0-5] [--fix-own-pr-ci on|off]
         [--build-tasks on|off] [--review-own-prs on|off] [--max-review-lines N|none]
         any setting can be given as "preset" to go back to the preset's value
   Enforce flags for project set (phase 3; needs the identity's env vars set):
@@ -188,6 +188,8 @@ async function main(): Promise<void> {
       review: { type: 'string' },
       challenger: { type: 'string' },
       'fix-rounds': { type: 'string' },
+      'ci-fix-rounds': { type: 'string' },
+      'fix-own-pr-ci': { type: 'string' },
       'block-at': { type: 'string' },
       screenshots: { type: 'string' },
       'fix-pr-comments': { type: 'string' },

@@ -10,7 +10,7 @@ import { Workspace } from '../git/workspace.ts';
 import type { Ledger } from '../ledger.ts';
 import { LinearClient } from '../linear/client.ts';
 import { LinearSync } from '../linear/sync.ts';
-import { Pipeline } from './pipeline.ts';
+import { CI_LOG_LINES, Pipeline } from './pipeline.ts';
 import { loadEnvFile } from '../env-file.ts';
 import { hashText, TaskStore } from './store.ts';
 import type { AgentRole } from './types.ts';
@@ -71,6 +71,10 @@ export function createTaskSystem(
     workspace: new Workspace(realExec),
     writerFor: (p, token) => new GitHubWriter({ apiUrl: p.apiUrl, repo: p.repo, token }),
     prState: async (p, n) => (await opts.hostFor(p).getPullRequest(n)).state,
+    ciFailures: async (p, sha) => {
+      const host = opts.hostFor(p);
+      return host.failingChecks ? host.failingChecks(sha, { logLines: CI_LOG_LINES }) : [];
+    },
     // Only people who can write to the repository can send the factory back to work on its PR.
     prFeedback: async (p, n, token) => {
       const gh = new GitHubWriter({ apiUrl: p.apiUrl, repo: p.repo, token });
