@@ -323,9 +323,13 @@ starts without approval only when every file it names is low risk in the policy 
 rule covers it.
 
 Each task keeps the workflow it started with. While any task is still on its way to a PR, the
-workflow cannot change: let those tasks reach a PR, or cancel them, first. Not run yet: the
-challenger review, fixing PR comments, reviewing your own PRs and the severity line (`block_at`)
-are stored now and take effect in later releases.
+workflow cannot change: let those tasks reach a PR, or cancel them, first. The reviewer grades each finding from P1 (a nitpick) to P5 (critical) and points at the lines and
+evidence; the workflow's `block_at` (P5, P4 or P3) decides which ones send the change back to be
+fixed. Failing tests are always P5. Before the reviewer runs, the change's agent config
+(`.claude`, `.codex`, `.cursor`, `.mcp.json`, ...) is moved out of its working copy, so a change
+cannot set its own reviewer's hooks or instructions. With `max_review_lines` set, a bigger change
+skips the agent review and opens as a draft PR for a person. Not run yet: the challenger review,
+fixing PR comments and reviewing your own PRs are stored now and take effect in later releases.
 
 ### Stacks: the toolchain agents and tests run with
 

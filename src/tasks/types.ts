@@ -51,8 +51,16 @@ export interface Task {
 }
 
 export interface Finding {
+  /** Whether it stops the PR, from its priority and the workflow's "blocks at" line. */
   severity: 'blocking' | 'minor';
+  /** P1 (a nitpick) to P5 (critical). Findings recorded before priorities existed have none. */
+  priority?: 1 | 2 | 3 | 4 | 5;
   file?: string;
+  /** First and last line in the new file. */
+  lines?: [number, number];
+  /** The code or test output that shows the problem. */
+  evidence?: string;
+  confidence?: 'high' | 'medium' | 'low';
   message: string;
 }
 

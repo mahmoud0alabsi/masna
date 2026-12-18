@@ -96,11 +96,11 @@ export function verifyChecklist(
 export function checklistFindings(rows: ChecklistRow[]): Finding[] {
   const out: Finding[] = [];
   for (const r of rows) {
-    if (r.status === 'not_done') out.push({ severity: 'blocking', message: `Plan step ${r.step} not done: ${r.text}` });
+    if (r.status === 'not_done') out.push({ severity: 'blocking', priority: 4, message: `Plan step ${r.step} not done: ${r.text}` });
     // The fix agent cannot fix what the reviewer left out or could not show, so these never block.
-    else if (r.status === 'missing') out.push({ severity: 'minor', message: `Plan step ${r.step} was not mentioned by the reviewer: ${r.text}` });
-    else if (r.status === 'unverified') out.push({ severity: 'minor', message: `Plan step ${r.step} was claimed done but not verified: ${r.text}` });
-    else if (r.status === 'partial') out.push({ severity: 'minor', message: `Plan step ${r.step} only partly done: ${r.text}` });
+    else if (r.status === 'missing') out.push({ severity: 'minor', priority: 2, message: `Plan step ${r.step} was not mentioned by the reviewer: ${r.text}` });
+    else if (r.status === 'unverified') out.push({ severity: 'minor', priority: 2, message: `Plan step ${r.step} was claimed done but not verified: ${r.text}` });
+    else if (r.status === 'partial') out.push({ severity: 'minor', priority: 2, message: `Plan step ${r.step} only partly done: ${r.text}` });
   }
   return out;
 }

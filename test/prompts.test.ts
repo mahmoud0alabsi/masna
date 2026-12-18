@@ -42,9 +42,38 @@ describe('parsing agent output', () => {
 
   it('reads review findings and refuses anything else', () => {
     const r = parseReview(`Looks mostly fine.\n${fence({ summary: 'ok', findings: [{ severity: 'minor', message: 'naming' }] })}`);
-    assert.deepEqual(r, { summary: 'ok', findings: [{ severity: 'minor', message: 'naming' }], checklist: null });
+    assert.deepEqual(r, { summary: 'ok', findings: [{ severity: 'minor', priority: 2, message: 'naming' }], checklist: null }, 'an old-style answer still reads: minor is P2');
+    assert.equal(parseReview(fence({ summary: 's', findings: [{ severity: 'blocking', message: 'x' }] })).findings[0].priority, 4, 'blocking is P4');
     assert.throws(() => parseReview(fence({ summary: 's', findings: [{ severity: 'urgent', message: 'x' }] })), /no review JSON/);
+    assert.throws(() => parseReview(fence({ summary: 's', findings: [{ severity: 'P6', message: 'x' }] })), /no review JSON/);
     assert.throws(() => parseReview('All good!'), /no review JSON/);
+  });
+});
+
+describe('review findings with P1 to P5', () => {
+  it('reads severity, lines, evidence and confidence, and drops what is malformed', () => {
+    const r = parseReview(fence({
+      summary: 's',
+      findings: [
+        { severity: 'P5', file: 'src/a.ts', lines: [3, 9], evidence: 'rm -rf $DIR', confidence: 'high', message: 'deletes the home folder' },
+        { severity: 'p3', lines: [0, 'x'], confidence: 'sure', evidence: '  ', message: 'edge case' },
+        { severity: 1, message: 'style' },
+      ],
+    }));
+    assert.deepEqual(r.findings, [
+      { severity: 'blocking', priority: 5, file: 'src/a.ts', lines: [3, 9], evidence: 'rm -rf $DIR', confidence: 'high', message: 'deletes the home folder' },
+      { severity: 'minor', priority: 3, message: 'edge case' },
+      { severity: 'minor', priority: 1, message: 'style' },
+    ]);
+  });
+
+  it('asks the reviewer for P1 to P5 with evidence, and the fixer sees them', () => {
+    const t = { id: 1, title: 'x', body: '', plan: 'p' } as any;
+    const prompt = reviewPrompt(t, 'diff', { ok: true, output: '' });
+    assert.match(prompt, /P5 critical/);
+    assert.match(prompt, /"severity": "P4".*"evidence"/);
+    const fix = fixPrompt(t, [{ severity: 'blocking', priority: 5, file: 'src/a.ts', lines: [3, 9], evidence: 'rm -rf', message: 'bad' }]);
+    assert.match(fix, /\[P5 blocking\] src\/a\.ts:3-9: bad\n   Evidence: rm -rf/);
   });
 });
 
