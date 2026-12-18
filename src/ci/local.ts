@@ -5,7 +5,10 @@
 //   - the workflow files come from the commit the task started from, never from the change, so an
 //     agent cannot make CI easier on itself;
 //   - no secrets and no GitHub token are passed; a job that needs secrets is skipped, not failed;
-//   - the job containers get no Docker socket (act mounts it by default);
+//   - act itself runs in a container the factory builds from act's official release (pinned version,
+//     checked against its published checksum), so nothing is installed on this machine. That one
+//     container gets the Docker socket, because act starts the job containers; the job containers,
+//     where the repository's code runs, get no Docker socket (act mounts it by default);
 //   - only Linux jobs run; macOS and Windows jobs are skipped and left to GitHub.
 // GitHub CI still runs everything on the PR: local CI is an early warning, not the final word.
 
@@ -17,6 +20,34 @@ import { firstError } from '../hosts/ci-error.ts';
 
 /** act's medium Ubuntu image: close enough to GitHub's runner for most Node, Python and Go jobs (about 1.5 GB). */
 export const DEFAULT_LOCAL_CI_IMAGE = 'catthehacker/ubuntu:act-latest';
+/** act's official release, built into a small image on first use. */
+export const ACT_VERSION = '0.2.99';
+const ACT_SHA256: Record<string, string> = {
+  arm64: 'e7544abd0d74a06fd63a158a45c0f935c54a3f8759bf4c615034b1eb66d3a950',
+  x86_64: '244abf6b011257ae959be907d618a8243863991020190c9107e151b545e32cdd',
+};
+export const ACT_IMAGE = `software-factory/act:${ACT_VERSION}`;
+/** A named volume for act's cache of downloaded actions, so actions/checkout is not fetched every run. */
+const ACT_CACHE_VOLUME = 'software-factory-act-cache';
+
+/** The Dockerfile of the act image: Alpine, CA certificates, and act's release binary after its checksum matches. */
+export function actDockerfile(): string {
+  return [
+    'FROM alpine:3.21',
+    'ARG TARGETARCH',
+    'RUN apk add --no-cache ca-certificates curl \\',
+    ' && case "${TARGETARCH:-$(uname -m)}" in arm64|aarch64) A=arm64; S=' + ACT_SHA256.arm64 + ' ;; *) A=x86_64; S=' + ACT_SHA256.x86_64 + ' ;; esac \\',
+    ` && curl -fsSL -o /tmp/act.tgz "https://github.com/nektos/act/releases/download/v${ACT_VERSION}/act_Linux_$A.tar.gz" \\`,
+    ' && echo "$S  /tmp/act.tgz" | sha256sum -c - \\',
+    ' && tar -xzf /tmp/act.tgz -C /usr/local/bin act && rm /tmp/act.tgz && apk del curl',
+    // act asks which runner image to use on its first run unless it has a config file.
+    'RUN touch /root/.actrc',
+    'WORKDIR /work',
+    'ENTRYPOINT ["act"]',
+    '',
+  ].join('\n');
+}
+
 /** Lines of a failed job's log the fix agent gets. */
 const LOG_LINES = 150;
 
@@ -147,6 +178,8 @@ export interface LocalCiOptions {
   checks: string[];
   image: string;
   timeoutMs: number;
+  /** The act image (default ACT_IMAGE). */
+  actImage?: string;
 }
 
 export class LocalCi {
@@ -155,9 +188,9 @@ export class LocalCi {
     this.exec = exec;
   }
 
-  /** Whether act is installed. */
+  /** Whether Docker is running (act runs in a container, so nothing else is needed). */
   async available(): Promise<boolean> {
-    const r = await this.exec('act', ['--version'], { timeoutMs: 15_000 }).catch(() => null);
+    const r = await this.exec('docker', ['version', '--format', '{{.Server.Version}}'], { timeoutMs: 15_000 }).catch(() => null);
     return Boolean(r && r.code === 0);
   }
 
@@ -195,11 +228,21 @@ export class LocalCi {
       }
       const started = Date.now();
       const platforms = [...new Set(j.runsOn.filter((r) => LINUX.test(r)))].flatMap((r) => ['-P', `${r}=${o.image}`]);
+      const name = `sf-act-${process.pid}-${Date.now().toString(36)}`;
       const r = await this.exec(
-        'act',
-        ['pull_request', '-W', `.github/workflows/${j.workflow}`, '-j', j.id, '--json', '--rm', '--pull=false', '--container-daemon-socket', '-', ...platforms],
-        { cwd: o.workdir, timeoutMs: left },
+        'docker',
+        [
+          'run', '--rm', '--name', name,
+          // act starts the job containers through Docker; the jobs themselves never get this socket.
+          '-v', '/var/run/docker.sock:/var/run/docker.sock',
+          '-v', `${o.workdir}:/work`,
+          '-v', `${ACT_CACHE_VOLUME}:/root/.cache/act`,
+          o.actImage ?? ACT_IMAGE,
+          'pull_request', '-W', `.github/workflows/${j.workflow}`, '-j', j.id, '--json', '--rm', '--pull=false', '--container-daemon-socket', '-', ...platforms,
+        ],
+        { timeoutMs: left },
       );
+      if (r.timedOut) await this.exec('docker', ['rm', '-f', name], { timeoutMs: 30_000 }).catch(() => undefined);
       const parsed = parseActOutput(r.stdout);
       const seconds = Math.round((Date.now() - started) / 1000);
       if (r.timedOut) {
@@ -220,12 +263,18 @@ export class LocalCi {
     return { jobs };
   }
 
-  /** Pulls the runner image unless it is already here (the first time takes a while). */
+  /** Builds the act image and pulls the runner image, unless they are already here (the first time takes a while). */
   async ensureImage(image: string, timeoutMs: number): Promise<void> {
-    const have = await this.exec('docker', ['image', 'inspect', image], { timeoutMs: 30_000 });
-    if (have.code === 0) return;
-    const pull = await this.exec('docker', ['pull', image], { timeoutMs });
-    if (pull.code !== 0) throw new Error(`could not pull ${image}: ${(pull.stderr || pull.stdout).trim().split('\n').at(-1)}`);
+    const has = async (i: string) => (await this.exec('docker', ['image', 'inspect', i], { timeoutMs: 30_000 })).code === 0;
+    const last = (r: { stdout: string; stderr: string }) => (r.stderr || r.stdout).trim().split('\n').at(-1);
+    if (!(await has(ACT_IMAGE))) {
+      const b = await this.exec('docker', ['build', '-t', ACT_IMAGE, '-'], { input: actDockerfile(), timeoutMs });
+      if (b.code !== 0) throw new Error(`could not build the act image: ${last(b)}`);
+    }
+    if (!(await has(image))) {
+      const pull = await this.exec('docker', ['pull', image], { timeoutMs });
+      if (pull.code !== 0) throw new Error(`could not pull ${image}: ${last(pull)}`);
+    }
   }
 }
 

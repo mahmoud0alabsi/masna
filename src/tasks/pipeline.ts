@@ -309,7 +309,7 @@ export class Pipeline {
     const runId = await this.d.store.startRun({ taskId: task.id, role: 'test', runner: 'act', startedAt: new Date().toISOString() });
     let result: LocalCiResult;
     try {
-      if (!lc || !(await lc.available())) result = { jobs: [], note: 'act is not installed on this machine (brew install act)' };
+      if (!lc || !(await lc.available())) result = { jobs: [], note: 'Docker is not running, and act runs in a container' };
       else if (!base) result = { jobs: [], note: 'the commit the task started from is not known' };
       else {
         const env = this.d.env ?? process.env;

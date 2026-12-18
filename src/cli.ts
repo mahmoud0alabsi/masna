@@ -40,7 +40,7 @@ import { applyPipelineFlags, applyWorkflowFlags, localActor, parseTaskCommand, p
 import { GitHubWriter } from './hosts/github.ts';
 import { LinearClient } from './linear/client.ts';
 import { agentSettings, pricesOf, workflowOf } from './config.ts';
-import { LocalCi } from './ci/local.ts';
+import { ACT_IMAGE, LocalCi } from './ci/local.ts';
 import { TaskStore } from './tasks/store.ts';
 import { workflowLockReason } from './workflow/workflow.ts';
 import { appConfigured, appTokens, factoryAppEnv, githubAccess } from './hosts/identity.ts';
@@ -578,7 +578,7 @@ async function main(): Promise<void> {
       const localCiProjects = cfg.projects.filter((p) => p.pipeline && workflowOf(p).settings.localCi);
       if (localCiProjects.length) {
         const ok = await new LocalCi(realExec).available();
-        for (const p of localCiProjects) checks.push({ project: p.id, ok, line: ok ? 'local CI: act is installed' : 'local CI is on but act is not installed: brew install act (or turn local CI off in the workflow)' });
+        for (const p of localCiProjects) checks.push({ project: p.id, ok, line: ok ? `local CI: act runs in a container (built on first use: ${ACT_IMAGE})` : 'local CI is on but Docker is not running: start Docker (act runs in a container)' });
       }
       const enforced = [];
       for (const p of cfg.projects.filter((x) => x.mode === 'enforce' || x.enforce)) enforced.push({ project: p.id, ...enforceDoctor(p, process.env, await probeEnforce(p)) });

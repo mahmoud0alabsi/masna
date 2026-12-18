@@ -687,7 +687,7 @@ describe('task pipeline under a workflow', () => {
     assert.equal(ev.length, 2);
   });
 
-  it('opens the PR anyway when act is not installed, and says local CI did not run', async () => {
+  it('opens the PR anyway when Docker is not running, and says local CI did not run', async () => {
     const s = await setup({ localCi: 'missing' });
     const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('standard', { localCi: true }) });
     await s.runUntilIdle(t.id);
@@ -695,7 +695,7 @@ describe('task pipeline under a workflow', () => {
     await s.runUntilIdle(t.id);
     assert.equal((await s.store.get(t.id))!.state, 'pr_open');
     assert.equal(s.localCiRuns.length, 0);
-    assert.match(s.prs.at(-1)!.body, /Local CI: not run \(act is not installed on this machine/);
+    assert.match(s.prs.at(-1)!.body, /Local CI: not run \(Docker is not running/);
   });
 
   it('runs no local CI when the workflow leaves it off', async () => {

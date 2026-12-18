@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { LocalCi, localCiSummary, parseActOutput, pickJobs, pullRequestJobs, skipReason } from '../src/ci/local.ts';
+import { ACT_IMAGE, actDockerfile, LocalCi, localCiSummary, parseActOutput, pickJobs, pullRequestJobs, skipReason } from '../src/ci/local.ts';
 import { realExec, type Exec } from '../src/agents/runner.ts';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'sf-lci-'));
@@ -96,6 +96,28 @@ describe('local CI: act output', () => {
   });
 });
 
+describe('local CI: the act image', () => {
+  it("builds act from its official release, pinned and checked against the release's checksum", () => {
+    const d = actDockerfile();
+    assert.match(d, /releases\/download\/v0\.2\.99\/act_Linux_\$A\.tar\.gz/);
+    assert.match(d, /sha256sum -c -/);
+    assert.match(d, /S=e7544abd0d74a06fd63a158a45c0f935c54a3f8759bf4c615034b1eb66d3a950/);
+    assert.match(d, /ENTRYPOINT \["act"\]/);
+  });
+
+  it('builds the act image and pulls the runner image only when they are missing', async () => {
+    const calls: string[] = [];
+    const have = new Set(['runner']);
+    const exec: Exec = async (cmd, args) => {
+      calls.push(args.slice(0, 2).join(' '));
+      if (args[0] === 'image') return { code: have.has(args[2]) ? 0 : 1, stdout: '', stderr: '', timedOut: false };
+      return { code: 0, stdout: '', stderr: '', timedOut: false };
+    };
+    await new LocalCi(exec).ensureImage('runner', 60_000);
+    assert.deepEqual(calls, ['image inspect', 'build -t', 'image inspect']);
+  });
+});
+
 describe('local CI: running', () => {
   /** A git repo whose base commit has ci.yml, and whose working copy weakens it. */
   function repo(): { dir: string; base: string } {
@@ -118,9 +140,10 @@ describe('local CI: running', () => {
     let seen = '';
     const exec: Exec = async (cmd, args, o = {}) => {
       calls.push({ cmd, args, cwd: o.cwd, env: o.env });
-      if (cmd === 'act') {
-        seen = fs.readFileSync(path.join(o.cwd!, '.github/workflows/ci.yml'), 'utf8');
-        assert.ok(fs.existsSync(path.join(o.cwd!, 'src/new.ts')), 'the change is in the copy');
+      if (cmd === 'docker' && args[0] === 'run') {
+        const mount = args[args.indexOf(`-v`, args.indexOf('/var/run/docker.sock:/var/run/docker.sock')) + 1].replace(/:\/work$/, '');
+        seen = fs.readFileSync(path.join(mount, '.github/workflows/ci.yml'), 'utf8');
+        assert.ok(fs.existsSync(path.join(mount, 'src/new.ts')), 'the change is in the copy');
         return { code: 0, stdout: JSON.stringify({ jobResult: 'success' }), stderr: '', timedOut: false };
       }
       return realExec(cmd, args, o);
@@ -128,9 +151,12 @@ describe('local CI: running', () => {
     const work = path.join(tmp(), 'local-ci');
     const r = await new LocalCi(exec).run({ repo: dir, base, workdir: work, checks: [], image: 'img', timeoutMs: 600_000 });
     assert.equal(seen, CI, 'the base commit\'s workflow ran, not the weakened one');
-    const act = calls.filter((c) => c.cmd === 'act');
-    assert.deepEqual(act.map((c) => c.args[act[0].args.indexOf('-j') + 1]), ['check'], 'only Linux jobs without secrets run');
+    const act = calls.filter((c) => c.cmd === 'docker' && c.args[0] === 'run');
+    assert.deepEqual(act.map((c) => c.args[c.args.indexOf('-j') + 1]), ['check'], 'only Linux jobs without secrets run');
+    assert.ok(!calls.some((c) => c.cmd === 'act'), 'act is never run on this machine');
     for (const c of act) {
+      assert.equal(c.args[c.args.indexOf(ACT_IMAGE) - 1].endsWith(':/root/.cache/act'), true, 'act runs from its own image');
+      assert.deepEqual(c.args.filter((a) => a.includes('docker.sock')), ['/var/run/docker.sock:/var/run/docker.sock'], 'only the act container gets the socket');
       assert.deepEqual(c.args.slice(c.args.indexOf('--container-daemon-socket'), c.args.indexOf('--container-daemon-socket') + 2), ['--container-daemon-socket', '-']);
       assert.ok(!c.args.some((a) => a === '-s' || a.startsWith('--secret')), 'no secrets');
       assert.equal(c.env, undefined, 'no extra environment');
@@ -142,7 +168,7 @@ describe('local CI: running', () => {
   it('reports a failed job with its step, first error and log', async () => {
     const { dir, base } = repo();
     const exec: Exec = async (cmd, args, o = {}) =>
-      cmd === 'act'
+      cmd === 'docker' && args[0] === 'run'
         ? { code: 1, stdout: [JSON.stringify({ step: 'Main npm ci', msg: 'npm error Missing: date-fns@4.4.0 from lock file' }), JSON.stringify({ step: 'Main npm ci', stepResult: 'failure' }), JSON.stringify({ jobResult: 'failure' })].join('\n'), stderr: '', timedOut: false }
         : realExec(cmd, args, o);
     const r = await new LocalCi(exec).run({ repo: dir, base, workdir: path.join(tmp(), 'w'), checks: ['check'], image: 'img', timeoutMs: 600_000 });
@@ -160,11 +186,11 @@ describe('local CI: running', () => {
   });
 
   // A real run, only where act and Docker are installed (it pulls the image the first time).
-  it('runs a real workflow with act', { skip: !hasAct() || !process.env.FACTORY_TEST_ACT ? 'set FACTORY_TEST_ACT=1 with act and Docker installed' : false, timeout: 15 * 60_000 }, async () => {
+  it('runs a real workflow with act', { skip: !process.env.FACTORY_TEST_ACT ? 'set FACTORY_TEST_ACT=1 with Docker running' : false, timeout: 15 * 60_000 }, async () => {
     const dir = tmp();
     const git = (...a: string[]) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' }).trim();
     git('init', '-q');
-    write(dir, '.github/workflows/ci.yml', 'on: pull_request\njobs:\n  ok:\n    runs-on: ubuntu-latest\n    steps:\n      - run: test -f hello.txt\n  bad:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Needs a missing file\n        run: test -f missing.txt\n');
+    write(dir, '.github/workflows/ci.yml', 'on: pull_request\njobs:\n  ok:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: test -f hello.txt\n  bad:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - name: Needs a missing file\n        run: test -f missing.txt\n');
     write(dir, 'hello.txt', 'hi');
     git('add', '.');
     git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'base');
@@ -176,12 +202,3 @@ describe('local CI: running', () => {
     assert.equal(r.jobs[1].step, 'Needs a missing file');
   });
 });
-
-function hasAct(): boolean {
-  try {
-    execFileSync('act', ['--version'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-}

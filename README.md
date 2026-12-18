@@ -359,11 +359,13 @@ With `local_ci` on (Careful), the repository's own GitHub Actions jobs run on th
 every `pull_request` job when none are listed. A failing job is a P5 finding, with its log, and goes
 through the fix rounds like failing tests; the PR says which jobs passed locally. The workflow files
 come from the commit the task started from, so a change cannot make its own CI easier. No secrets
-or GitHub token are passed, the job containers get no Docker socket, and jobs that need secrets or
-run on macOS or Windows are skipped and left to GitHub. Install act first (`brew install act`;
-`factory doctor` checks); without it the PR still opens and says local CI did not run. The runner
-image is `catthehacker/ubuntu:act-latest` (about 1.5 GB, pulled once); `FACTORY_LOCAL_CI_IMAGE`
-picks another.
+or GitHub token are passed, and jobs that need secrets or run on macOS or Windows are skipped and
+left to GitHub. Nothing is installed on this machine: act runs in a container the factory builds on
+first use (`software-factory/act:0.2.99`, from act's official release, checked against its published
+checksum). That container gets the Docker socket so it can start the job containers; the job
+containers, where the repository's code runs, never do. Without Docker the PR still opens and says
+local CI did not run. The runner image is `catthehacker/ubuntu:act-latest` (about 2.3 GB, pulled
+once); `FACTORY_LOCAL_CI_IMAGE` picks another.
 
 With `review_own_prs` on (Review only), pull requests you write get the same agent review: when the
 gate judges a new head, the factory checks the PR out in the sandbox, runs the install and test
