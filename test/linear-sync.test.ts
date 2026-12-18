@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { DEFAULT_LINEAR_STATES } from '../src/config.ts';
 import { SqliteDb } from '../src/db.ts';
 import { Ledger } from '../src/ledger.ts';
-import { LinearSync, TASK_MARKER } from '../src/linear/sync.ts';
+import { LinearSync, linkErrorKey, TASK_MARKER } from '../src/linear/sync.ts';
 import { parsePolicy } from '../src/policy.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import { FakeLinear } from './fakes.ts';
@@ -22,8 +22,9 @@ async function setup(loadPolicy: () => Promise<typeof policy> = async () => poli
   const store = new TaskStore(ledger);
   const api = new FakeLinear();
   const p = project('web', { linear: { apiKeyEnv: 'LINEAR_API_KEY', team: 'ENG', label: 'factory', states: { ...DEFAULT_LINEAR_STATES }, ...(linearProject ? { project: linearProject } : {}) } });
-  const sync = new LinearSync(p, store, api, loadPolicy, () => {});
-  return { ledger, store, api, sync };
+  const logs: string[] = [];
+  const sync = new LinearSync(p, store, api, loadPolicy, (m) => logs.push(m));
+  return { ledger, store, api, sync, p, logs };
 }
 
 /** Puts a task into plan_review with a plan touching `files`, as the pipeline would. */
@@ -193,6 +194,92 @@ describe('Linear sync', () => {
     await sync.push(withPr!);
     await sync.push(withPr!);
     assert.equal(api.attachments.length, 1);
+  });
+});
+
+describe('Linear sync: nothing is dropped', () => {
+  it('links a dashboard task on a later poll when creating its issue failed', async () => {
+    const { store, api, sync, logs } = await setup();
+    const t = await store.create({ project: 'web', source: 'dashboard', title: 'From the dashboard', body: 'b' });
+    await store.transition(t.id, ['new'], 'planning', {}, { type: 'task.planning' });
+    const real = api.createIssue.bind(api);
+    api.createIssue = async () => {
+      throw new Error('Linear 503');
+    };
+    await assert.rejects(sync.createFor(t));
+    assert.equal(await store.getCursor(linkErrorKey(t.id)), 'Linear 503');
+    await sync.pull();
+    await sync.pull();
+    // The pipeline already logged this failure; polls repeating it say nothing new.
+    assert.equal(logs.filter((l) => l.includes('could not create')).length, 0);
+    api.createIssue = real;
+    await sync.pull();
+    const linked = await store.get(t.id);
+    assert.ok(linked!.linearId);
+    assert.equal(await store.getCursor(linkErrorKey(t.id)), '');
+  });
+
+  it('leaves a brand-new dashboard task to the pipeline, so it never gets two issues', async () => {
+    const { store, api, sync } = await setup();
+    await store.create({ project: 'web', source: 'dashboard', title: 'Just made', body: 'b' });
+    await sync.pull();
+    assert.equal(api.issues.size, 0);
+  });
+
+  it('takes issues that came in while the workflow built nothing once it builds again', async () => {
+    const { store, api, sync, p } = await setup();
+    p.workflow = { preset: 'review-only' } as typeof p.workflow;
+    api.addIssue({ title: 'Waiting' });
+    await sync.pull();
+    assert.equal((await store.list('web')).length, 0);
+    api.addIssue({ title: 'Later' });
+    await sync.pull();
+    p.workflow = undefined;
+    assert.equal((await sync.pull()).created, 2);
+  });
+
+  it('reads issues again from the start when the label changes', async () => {
+    const { api, sync, p } = await setup();
+    api.addIssue({ labels: ['build'] });
+    await sync.pull();
+    p.linear!.label = 'build';
+    assert.equal((await sync.pull()).created, 1);
+  });
+
+  it('says once that a finished task is not restarted when its issue is reopened', async () => {
+    const { store, api, sync } = await setup();
+    const issue = api.addIssue();
+    await sync.pull();
+    const [t] = await store.list('web');
+    const done = await store.transition(t.id, ['new'], 'done', {}, { type: 'task.done' });
+    await sync.push(done!);
+    assert.equal(api.issues.get(issue.id)!.state, 'Done');
+    api.move(issue.id, 'Todo', 'sara@example.com');
+    await sync.pull();
+    api.edit(issue.id, { title: 'touched' });
+    await sync.pull();
+    const notes = api.factoryComments(issue.id).filter((c) => /does not start it again/.test(c.body));
+    assert.equal(notes.length, 1);
+    assert.equal((await store.get(t.id))!.state, 'done');
+  });
+
+  it('stops a task when its label is removed, but not when the label setting is renamed', async () => {
+    const { store, api, sync, p } = await setup();
+    const a = api.addIssue();
+    const b = api.addIssue();
+    await sync.pull();
+    p.linear!.label = 'build'; // renamed in the settings: running tasks keep going
+    await sync.pull();
+    assert.ok((await store.list('web')).every((t) => t.state === 'new'));
+    a.labels = [];
+    api.edit(a.id, {});
+    await sync.pull();
+    const ta = await store.byLinearId(a.id);
+    const tb = await store.byLinearId(b.id);
+    assert.equal(ta!.state, 'cancelled');
+    assert.equal(tb!.state, 'new');
+    assert.ok(api.factoryComments(a.id).some((c) => /label was removed/.test(c.body)));
+    assert.equal(api.issues.get(a.id)!.state, 'Canceled');
   });
 });
 

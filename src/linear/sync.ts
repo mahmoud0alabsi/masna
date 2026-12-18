@@ -16,6 +16,9 @@ import type { LinearApi, LinearIssue } from './client.ts';
 
 export const TASK_MARKER = '<!-- software-factory:task -->';
 
+/** Where the last failure to create a dashboard task's Linear issue is kept, for the task page. */
+export const linkErrorKey = (taskId: number) => `linear:link_error:${taskId}`;
+
 const CLOSED: TaskState[] = ['done', 'cancelled'];
 const STATE_WORDS: Record<TaskState, string> = {
   new: 'queued', planning: 'writing a plan', plan_review: 'waiting for plan approval', approved: 'approved, waiting to build',
@@ -61,29 +64,49 @@ export class LinearSync {
     const out: PullResult = { created: 0, updated: 0, commands: 0, touched: [] };
     const touch = (id: number) => out.touched.includes(id) || out.touched.push(id);
     const cursorKey = `linear:issues:${this.p.id}`;
-    const issues = await this.api.listIssues(this.cfg.team, this.cfg.label, await this.store.getCursor(cursorKey), this.cfg.project);
+    // A new team, label or project is a different set of issues: read it from the start.
+    const scopeKey = `linear:scope:${this.p.id}`;
+    const scope = JSON.stringify([this.cfg.team, this.cfg.label, this.cfg.project ?? null]);
+    if ((await this.store.getCursor(scopeKey)) !== scope) {
+      await this.store.setCursor(cursorKey, '');
+      await this.store.setCursor(scopeKey, scope);
+      this.statesCache = null;
+    }
+    await this.linkUnlinked();
+    const issues = await this.api.listIssues(this.cfg.team, this.cfg.label, (await this.store.getCursor(cursorKey)) || null, this.cfg.project);
     issues.sort((a, b) => (a.updatedAt < b.updatedAt ? -1 : 1));
+    // An issue the factory cannot take yet must be read again on a later poll, so the cursor stops before it.
+    let holdAt: string | null = null;
 
     for (const issue of issues) {
       let task = await this.store.byLinearId(issue.id);
       if (!task) {
         if (issue.state === this.cfg.states.done || issue.state === this.cfg.states.cancelled) continue;
         const workflow = workflowOf(this.p);
-        if (!workflow.settings.buildTasks) continue; // this workflow does not build tasks
+        if (!workflow.settings.buildTasks) {
+          holdAt ??= issue.updatedAt; // this workflow does not build tasks: keep the issue for when one does
+          continue;
+        }
         task = await this.store.create({
           project: this.p.id, source: 'linear', title: issue.title, body: issue.description,
           linearId: issue.id, linearKey: issue.identifier, linearUrl: issue.url, workflow,
         });
         await this.store.setCursor(this.stateKey(task.id), issue.state);
+        await this.store.setCursor(this.labelKey(task.id), this.cfg.label);
         out.created++;
         touch(task.id);
         continue;
       }
-      if (CLOSED.includes(task.state)) continue;
+      if (CLOSED.includes(task.state)) {
+        await this.closedIssueMoved(task, issue);
+        continue;
+      }
       task = await this.syncContent(task, issue, touch, out);
       task = await this.syncStatus(task, issue, touch);
     }
-    if (issues.length) await this.store.setCursor(cursorKey, issues[issues.length - 1].updatedAt);
+    if (holdAt) await this.store.setCursor(cursorKey, new Date(Date.parse(holdAt) - 1).toISOString());
+    else if (issues.length) await this.store.setCursor(cursorKey, issues[issues.length - 1].updatedAt);
+    await this.checkLabels(touch);
 
     // Commands are read for every task waiting on a person, even if its issue did not show as updated.
     for (const task of (await this.store.list(this.p.id)).filter((t) => t.state === 'plan_review' && t.linearId)) {
@@ -163,6 +186,68 @@ export class LinearSync {
         `To steer it, reply /approve or /revise <notes> while the plan waits, or move it to ${this.cfg.states.cancelled} to stop it.`,
     });
     return task;
+  }
+
+  /** Dashboard tasks whose Linear issue could not be created yet get another try on every poll. */
+  private async linkUnlinked(): Promise<void> {
+    // A task still in 'new' is linked by the pipeline as it starts; trying here too could make two issues.
+    const waiting = (await this.store.list(this.p.id)).filter((t) => t.source === 'dashboard' && !t.linearId && t.state !== 'new' && !CLOSED.includes(t.state));
+    for (const t of waiting) {
+      const before = await this.store.getCursor(linkErrorKey(t.id));
+      try {
+        await this.createFor(t);
+      } catch (e) {
+        // Said once per new reason, not on every poll.
+        if ((e as Error).message.slice(0, 300) !== before) this.log(`[${this.p.id}] task ${t.id}: could not create the Linear issue: ${(e as Error).message}`);
+      }
+    }
+  }
+
+  /**
+   * A person moved the issue of a finished task to an open status. The factory does not restart
+   * finished work, so it says that once instead of ignoring the move.
+   */
+  private async closedIssueMoved(task: Task, issue: LinearIssue): Promise<void> {
+    const closedNames = [this.cfg.states.done, this.cfg.states.cancelled];
+    if (closedNames.includes(issue.state)) return;
+    if (issue.state === (await this.store.getCursor(this.stateKey(task.id)))) return;
+    await this.noteOnce(
+      task,
+      issue.state,
+      `This task is already ${STATE_WORDS[task.state]} in the factory, so moving the issue to ${issue.state} does not start it again. ` +
+        `To build more, open a new issue with the \`${this.cfg.label}\` label.`,
+    );
+  }
+
+  /**
+   * Removing the label from an open task's issue stops the task. Only the label the task was
+   * started with counts, so renaming the label in the settings never stops running tasks.
+   */
+  private async checkLabels(touch: (id: number) => void): Promise<void> {
+    const open = (await this.store.list(this.p.id)).filter((t) => t.linearId && !CLOSED.includes(t.state));
+    if (!open.length) return;
+    const found = new Map((await this.api.issuesById(open.map((t) => t.linearId!))).map((i) => [i.id, i]));
+    for (const task of open) {
+      const issue = found.get(task.linearId!);
+      if (!issue) continue; // not readable right now (deleted, archived or no access): never stop work on a guess
+      const started = await this.store.getCursor(this.labelKey(task.id));
+      if (!started) {
+        if (issue.labels.includes(this.cfg.label)) await this.store.setCursor(this.labelKey(task.id), this.cfg.label);
+        continue;
+      }
+      if (issue.labels.includes(started)) continue;
+      const t = await cancelTask(this.store, task, `Linear: the ${started} label was removed`);
+      if (!t) continue;
+      touch(t.id);
+      await this.push(t, {
+        comment: `The \`${started}\` label was removed from this issue, so the factory stopped the task. ` +
+          'Anything it already pushed stays as it is. Add the label to a new issue to start again.',
+      });
+    }
+  }
+
+  private labelKey(taskId: number) {
+    return `linear:label:${taskId}`;
   }
 
   private async hasStatus(name: string): Promise<boolean> {
@@ -292,8 +377,18 @@ export class LinearSync {
   /** A task created on the dashboard gets its Linear issue right away. */
   async createFor(task: Task): Promise<Task> {
     if (task.linearId) return task;
-    const issue = await this.api.createIssue(this.cfg.team, this.cfg.label, task.title, task.body, this.cfg.project);
+    const errKey = linkErrorKey(task.id);
+    let issue: LinearIssue;
+    try {
+      issue = await this.api.createIssue(this.cfg.team, this.cfg.label, task.title, task.body, this.cfg.project);
+    } catch (e) {
+      // Shown on the task page; the next poll tries again.
+      await this.store.setCursor(errKey, (e as Error).message.slice(0, 300));
+      throw e;
+    }
+    await this.store.setCursor(errKey, '');
     await this.store.setCursor(this.stateKey(task.id), issue.state);
+    await this.store.setCursor(this.labelKey(task.id), this.cfg.label);
     const t = await this.store.update(task.id, { linearId: issue.id, linearKey: issue.identifier, linearUrl: issue.url }, {
       type: 'task.linked',
       payload: { linear: issue.identifier },

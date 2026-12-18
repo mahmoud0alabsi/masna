@@ -54,6 +54,9 @@ export class FakeLinear implements LinearApi {
       .filter((i) => i.labels.includes(label) && (!since || i.updatedAt > since) && (!project || i.project === project))
       .map((i) => ({ ...i }));
   }
+  async issuesById(ids: string[]): Promise<LinearIssue[]> {
+    return ids.flatMap((id) => (this.issues.has(id) ? [{ ...this.issues.get(id)! }] : []));
+  }
   async comments(issueId: string): Promise<LinearComment[]> {
     return [...(this.commentsBy.get(issueId) ?? [])];
   }

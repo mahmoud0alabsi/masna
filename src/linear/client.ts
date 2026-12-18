@@ -25,6 +25,8 @@ export interface LinearComment {
 
 export interface LinearApi {
   listIssues(team: string, label: string, updatedSince: string | null, project?: string): Promise<LinearIssue[]>;
+  /** These issues as they are now, whatever their label; ones that cannot be read are left out. */
+  issuesById(ids: string[]): Promise<LinearIssue[]>;
   comments(issueId: string): Promise<LinearComment[]>;
   teamStates(team: string): Promise<{ id: string; name: string }[]>;
   createIssue(team: string, label: string, title: string, description: string, project?: string): Promise<LinearIssue>;
@@ -90,6 +92,17 @@ export class LinearClient implements LinearApi {
       out.push(...d.issues.nodes.map(toIssue));
       if (!d.issues.pageInfo?.hasNextPage) break;
       after = d.issues.pageInfo.endCursor;
+    }
+    return out;
+  }
+
+  async issuesById(ids: string[]): Promise<LinearIssue[]> {
+    const out: LinearIssue[] = [];
+    for (let i = 0; i < ids.length; i += 50) {
+      const d: any = await this.gql(`query($ids: [ID!]) { issues(first: 50, filter: { id: { in: $ids } }) { nodes { ${ISSUE_FIELDS} } } }`, {
+        ids: ids.slice(i, i + 50),
+      });
+      out.push(...d.issues.nodes.map(toIssue));
     }
     return out;
   }
