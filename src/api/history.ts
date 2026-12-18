@@ -65,6 +65,10 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
       return step('review', `Reviewer found ${plural(Number(pl.blocking ?? 0), 'blocking issue')}`, {
         kind: 'info', actor: 'Reviewer', links: [{ label: 'See findings', href: '#findings' }],
       });
+    case 'task.pr_comments': {
+      const who = Array.isArray(pl.authors) ? (pl.authors as unknown[]).map((a) => `@${String(a)}`).join(', ') : 'a reviewer';
+      return step('review', `Working on ${plural(Number(pl.comments ?? 0), 'review comment')} from ${who}`, { kind: 'info', actor: 'GitHub', links: prLink });
+    }
     case 'task.fixed':
       return step('review', `Fix round ${Number(pl.round ?? 0)} done`);
     case 'task.pr_opened':

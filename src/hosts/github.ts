@@ -1,3 +1,4 @@
+import type { PrComment } from '../tasks/types.ts';
 // GitHub REST adapter (github.com or GitHub Enterprise Server).
 // Authenticates with a token from an env var named in the project config,
 // e.g. an installation token for a team GitHub App or a CI secret.
@@ -218,6 +219,46 @@ export class GitHubWriter {
   async createPullRequest(o: { head: string; base: string; title: string; body: string; draft: boolean }): Promise<{ number: number; url: string }> {
     const pr = await this.call('POST', '/pulls', o);
     return { number: pr.number, url: pr.html_url };
+  }
+
+  /**
+   * People's review feedback on a PR: inline comments and the text of submitted reviews (not
+   * approvals). Bots are left out. Conversation comments are not feedback the factory acts on.
+   */
+  async reviewFeedback(number: number): Promise<PrComment[]> {
+    const out: PrComment[] = [];
+    const pages = async (what: string) => {
+      const all: any[] = [];
+      for (let page = 1; page <= 5; page++) {
+        const items = await this.call<any[]>('GET', `/pulls/${number}/${what}?per_page=100&page=${page}`);
+        all.push(...items);
+        if (items.length < 100) break;
+      }
+      return all;
+    };
+    for (const c of await pages('comments')) {
+      if (c.user?.type === 'Bot' || !c.user?.login) continue;
+      out.push({
+        id: `c${c.id}`, author: c.user.login, body: String(c.body ?? ''), file: c.path ?? undefined,
+        line: c.line ?? c.original_line ?? undefined, at: c.updated_at ?? c.created_at, url: c.html_url ?? undefined,
+      });
+    }
+    for (const r of await pages('reviews')) {
+      if (r.user?.type === 'Bot' || !r.user?.login || !String(r.body ?? '').trim()) continue;
+      if (r.state !== 'CHANGES_REQUESTED' && r.state !== 'COMMENTED') continue;
+      out.push({ id: `r${r.id}`, author: r.user.login, body: String(r.body), at: r.submitted_at, url: r.html_url ?? undefined });
+    }
+    return out;
+  }
+
+  /** Whether a GitHub user can write to the repository. */
+  async canWrite(login: string): Promise<boolean> {
+    try {
+      const r = await this.call<{ permission?: string; role_name?: string }>('GET', `/collaborators/${encodeURIComponent(login)}/permission`);
+      return ['admin', 'maintain', 'write'].includes(r.permission ?? '') || ['admin', 'maintain', 'write'].includes(r.role_name ?? '');
+    } catch {
+      return false;
+    }
   }
 
   async updatePullRequest(number: number, o: { body?: string; title?: string }): Promise<void> {

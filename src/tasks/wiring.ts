@@ -59,6 +59,14 @@ export function createTaskSystem(
     workspace: new Workspace(realExec),
     writerFor: (p, token) => new GitHubWriter({ apiUrl: p.apiUrl, repo: p.repo, token }),
     prState: async (p, n) => (await opts.hostFor(p).getPullRequest(n)).state,
+    // Only people who can write to the repository can send the factory back to work on its PR.
+    prFeedback: async (p, n, token) => {
+      const gh = new GitHubWriter({ apiUrl: p.apiUrl, repo: p.repo, token });
+      const all = await gh.reviewFeedback(n);
+      const writers = new Map<string, boolean>();
+      for (const a of new Set(all.map((c) => c.author))) writers.set(a, await gh.canWrite(a));
+      return all.filter((c) => writers.get(c.author));
+    },
     linearFor,
     loadPolicy: policyOf,
     enqueue: async (taskId, delayMs = 0) => {

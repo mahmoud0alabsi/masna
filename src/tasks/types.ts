@@ -69,6 +69,8 @@ export interface Finding {
   debate?: 'agreed' | 'downgraded' | 'contested' | 'added';
   /** The challenger's reason, when it disagreed. */
   challenge?: string;
+  /** Set when the finding is a person's review comment on the factory's PR, not the reviewer's. */
+  author?: string;
   message: string;
 }
 
@@ -112,4 +114,16 @@ export interface AgentRun {
   summary: string;
   usage: Usage | null;
   transcriptPath: string | null;
+}
+
+/** A person's review comment on a factory PR: an inline comment, or the text of a submitted review. */
+export interface PrComment {
+  /** "c<id>" for an inline comment, "r<id>" for a review. */
+  id: string;
+  author: string;
+  body: string;
+  file?: string;
+  line?: number;
+  at: string;
+  url?: string;
 }

@@ -332,8 +332,13 @@ skips the agent review and opens as a draft PR for a person. With review set to 
 a challenger, the other vendor by default, confirms, refutes (quoting the code) or downgrades each
 finding and may add only P4 or P5 ones it can prove; the reviewer makes the final call on what was
 refuted, and the PR shows each finding as agreed, downgraded, contested or added. If the other
-vendor's credential is not set, a second session of the reviewer's agent challenges instead. Not run
-yet: fixing PR comments and reviewing your own PRs are stored now and take effect in later releases.
+vendor's credential is not set, a second session of the reviewer's agent challenges instead. With
+`fix_pr_comments` on (Careful), review comments people leave on the factory's open PR send the task
+back to work: inline comments and the text of submitted reviews count, from people who can write to
+the repository (bots and conversation comments do not). The factory waits until the newest comment is
+two minutes old, fixes, reviews the fix as usual, updates the PR and lists the comments it worked on.
+A stuck task's draft PR is not picked up; press Retry. Not run yet: reviewing your own PRs is stored
+now and takes effect in a later release.
 
 ### Stacks: the toolchain agents and tests run with
 

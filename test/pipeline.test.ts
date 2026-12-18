@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { AgentResult, AgentRunner } from '../src/agents/runner.ts';
-import { DEFAULT_LINEAR_STATES, projectWorkspace, type FactoryConfig } from '../src/config.ts';
+import { DEFAULT_LINEAR_STATES, projectWorkspace, type FactoryConfig, type ProjectConfig } from '../src/config.ts';
 import { SqliteDb } from '../src/db.ts';
 import { Ledger, type Outcome } from '../src/ledger.ts';
 import { LinearSync } from '../src/linear/sync.ts';
@@ -12,7 +12,7 @@ import { parsePolicy } from '../src/policy.ts';
 import { Pipeline } from '../src/tasks/pipeline.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import { resolveWorkflow } from '../src/workflow/workflow.ts';
-import type { AgentRole } from '../src/tasks/types.ts';
+import type { AgentRole, PrComment } from '../src/tasks/types.ts';
 import { FakeLinear } from './fakes.ts';
 import { project } from './helpers.ts';
 
@@ -48,6 +48,8 @@ async function setup(
     extraLines?: number;
     /** OPENAI_API_KEY is set, so Codex can challenge. */
     openai?: boolean;
+    /** Review comments on the PR, as the writers-only feedback reader returns them. */
+    feedback?: PrComment[];
   } = {},
 ) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-pipe-'));
@@ -69,6 +71,8 @@ async function setup(
   const resets: string[] = [];
   let remote = opts.remote ? { ...opts.remote } : null;
   const prs: { draft: boolean; body: string; head: string }[] = [];
+  const feedback: PrComment[] = opts.feedback ?? [];
+  const bodies: string[] = [];
   const queued: { id: number; delay: number }[] = [];
   const api = new FakeLinear();
   const policy = parsePolicy(
@@ -134,11 +138,12 @@ async function setup(
         prs.push(o);
         return { number: 40 + prs.length, url: `https://github.com/acme/web/pull/${40 + prs.length}` };
       },
-      updatePullRequest: async () => {},
+      updatePullRequest: async (_n, o) => void (o.body && bodies.push(o.body)),
       setDraft: async (n, draft) => { drafts.push([n, draft]); },
       branchProtected: async () => !opts.unprotected,
     }),
     prState: async () => opts.prState ?? 'open',
+    prFeedback: async () => feedback,
     linearFor: () => sync,
     loadPolicy: async () => {
       if (opts.policyError) throw new Error(opts.policyError);
@@ -157,7 +162,7 @@ async function setup(
     }
   };
   const setRemote = (r: { sha: string; ancestor: boolean } | null) => void (remote = r);
-  return { drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
+  return { project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
 }
 
 describe('task pipeline', () => {
@@ -782,5 +787,70 @@ describe('task pipeline under a workflow', () => {
     await s.runUntilIdle(t.id);
     assert.ok(!s.runner.calls.some((c) => c.role === 'review'));
     assert.match(s.prs[0].body, /review is off in this workflow/);
+  });
+
+  const COMMENT = (id: string, at: string, extra: Partial<PrComment> = {}): PrComment => ({ id, author: 'mahmoud', body: 'Use a header row too', file: 'src/export.ts', line: 1, at, url: `https://github.com/acme/web/pull/41#${id}`, ...extra });
+  const LONG_AGO = '2026-12-18T08:00:00Z';
+  const NOW = Date.parse('2026-12-18T09:00:00Z');
+
+  const projectOf = (s: { project: ProjectConfig }) => s.project;
+
+  async function openUnder(s: Awaited<ReturnType<typeof setup>>, w = wf('careful')) {
+    s.runner.scripts.challenge = [fence({ verdicts: [], added: [] }), fence({ verdicts: [], added: [] })];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: w });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'd@x' });
+    await s.runUntilIdle(t.id);
+    const cur = (await s.store.get(t.id))!;
+    assert.equal(cur.state, 'pr_open');
+    return cur;
+  }
+
+  it('a person\'s review comments send the task back to fix, and the PR lists them', async () => {
+    const s = await setup();
+    const t = await openUnder(s);
+    s.feedback.push(COMMENT('c1', LONG_AGO), COMMENT('r2', LONG_AGO, { file: undefined, line: undefined, body: 'Also add a test.' }));
+    const moved = await s.pipe.pickUpFeedback(projectOf(s), t, NOW);
+    assert.equal(moved!.state, 'fixing');
+    assert.deepEqual(moved!.findings.map((f) => [f.author, f.file, f.priority]), [['mahmoud', 'src/export.ts', 4], ['mahmoud', undefined, 4]]);
+    assert.equal(moved!.fixGrant, t.fixRounds + 1 + 3, 'one round for the comments, then the workflow\'s rounds');
+    await s.runUntilIdle(t.id);
+    const fix = s.runner.calls.filter((c) => c.role === 'fix').at(-1)!;
+    assert.match(fix.prompt, /Review comment from @mahmoud: Use a header row too/);
+    assert.match(fix.prompt, /review comments a person left on the pull request/);
+    const cur = (await s.store.get(t.id))!;
+    assert.equal(cur.state, 'pr_open');
+    assert.equal(s.prs.length, 1, 'the same PR is updated');
+    assert.match(s.bodies.at(-1)!, /## Review comments the factory worked on/);
+    assert.match(s.bodies.at(-1)!, /- @mahmoud on `src\/export\.ts:1`: Use a header row too \(\[comment\]/);
+    // Already handled: nothing happens the next time.
+    assert.equal(await s.pipe.pickUpFeedback(projectOf(s), cur, NOW), null);
+    const ev = (await s.ledger.events({ project: 'web', limit: 80 })).find((e) => e.type === 'task.pr_comments')!;
+    assert.deepEqual((ev.payload as any).authors, ['mahmoud']);
+  });
+
+  it('waits until the newest comment is two minutes old', async () => {
+    const s = await setup();
+    const t = await openUnder(s);
+    s.feedback.push(COMMENT('c1', new Date(NOW - 30_000).toISOString()));
+    assert.equal(await s.pipe.pickUpFeedback(projectOf(s), t, NOW), null);
+    assert.equal((await s.pipe.pickUpFeedback(projectOf(s), t, NOW + 3 * 60_000))!.state, 'fixing');
+  });
+
+  it('only when the task\'s workflow says so, and only on open PRs', async () => {
+    const s = await setup();
+    const t = await openUnder(s, wf('standard'));
+    s.feedback.push(COMMENT('c1', LONG_AGO));
+    assert.equal(await s.pipe.pickUpFeedback(projectOf(s), t, NOW), null, 'Standard does not fix PR comments');
+    await s.pipe.reconcile('web', new Map());
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+  });
+
+  it('the poll picks comments up for Careful tasks', async () => {
+    const s = await setup();
+    const t = await openUnder(s);
+    s.feedback.push(COMMENT('c1', LONG_AGO));
+    await s.pipe.reconcile('web', new Map());
+    assert.equal((await s.store.get(t.id))!.state, 'fixing');
   });
 });
