@@ -23,7 +23,7 @@ const PRIMARY = 'h-9 rounded-md bg-st-working px-4 text-sm font-semibold text-on
 
 export const LABEL: Record<SettingKey, string> = {
   buildTasks: 'Build tasks', planApproval: 'Plan approval', review: 'Review', challenger: 'Challenger', fixRounds: 'Fix rounds',
-  blockAt: 'Blocks at', screenshots: 'Screenshots', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review',
+  blockAt: 'Blocks at', screenshots: 'Screenshots', localCi: 'Local CI', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review',
 };
 
 function Switch({ id, on, set, disabled, label }: { id: string; on: boolean; set: (v: boolean) => void; disabled: boolean; label?: string }) {
@@ -271,6 +271,9 @@ export function WorkflowEditor({
                 </Setting>
                 <Setting k="screenshots" reset={back('screenshots')} hint="Before and after, when the change touches the UI and the policy sets them up." changed={ch('screenshots')} from={presetName} inline>
                   <Switch id="wf-screenshots" on={s.screenshots} set={(v) => set('screenshots', v)} disabled={off} />
+                </Setting>
+                <Setting k="localCi" reset={back('localCi')} hint="Runs the repo’s own GitHub Actions jobs on this Mac with act before the PR opens. A failing job goes back to be fixed. Needs act installed." changed={ch('localCi')} from={presetName} inline>
+                  <Switch id="wf-localCi" on={s.localCi} set={(v) => set('localCi', v)} disabled={off} />
                 </Setting>
                 <Setting k="fixPrComments" reset={back('fixPrComments')} hint="Check review comments on the factory’s PRs and fix the real ones." changed={ch('fixPrComments')} from={presetName} inline>
                   <Switch id="wf-fixPrComments" on={s.fixPrComments} set={(v) => set('fixPrComments', v)} disabled={off} />

@@ -40,6 +40,7 @@ import { applyPipelineFlags, applyWorkflowFlags, localActor, parseTaskCommand, p
 import { GitHubWriter } from './hosts/github.ts';
 import { LinearClient } from './linear/client.ts';
 import { agentSettings, pricesOf, workflowOf } from './config.ts';
+import { ACT_IMAGE, LocalCi } from './ci/local.ts';
 import { TaskStore } from './tasks/store.ts';
 import { workflowLockReason } from './workflow/workflow.ts';
 import { appConfigured, appTokens, factoryAppEnv, githubAccess } from './hosts/identity.ts';
@@ -69,7 +70,7 @@ Setup:
   Workflow flags for project set (a preset plus your changes; refused while tasks are on their way to a PR):
         [--workflow standard|careful|fast|review-only] [--workflow-reset]
         [--plan-approval always|skip-low-risk] [--review off|single|debate] [--challenger claude-code|codex|none]
-        [--fix-rounds 0-5] [--block-at P3|P4|P5] [--screenshots on|off] [--fix-pr-comments on|off] [--ci-fix-rounds 0-5] [--fix-own-pr-ci on|off]
+        [--fix-rounds 0-5] [--block-at P3|P4|P5] [--screenshots on|off] [--local-ci on|off] [--fix-pr-comments on|off] [--ci-fix-rounds 0-5] [--fix-own-pr-ci on|off]
         [--build-tasks on|off] [--review-own-prs on|off] [--max-review-lines N|none]
         any setting can be given as "preset" to go back to the preset's value
   Enforce flags for project set (phase 3; needs the identity's env vars set):
@@ -189,6 +190,7 @@ async function main(): Promise<void> {
       challenger: { type: 'string' },
       'fix-rounds': { type: 'string' },
       'ci-fix-rounds': { type: 'string' },
+      'local-ci': { type: 'string' },
       'fix-own-pr-ci': { type: 'string' },
       'block-at': { type: 'string' },
       screenshots: { type: 'string' },
@@ -573,6 +575,11 @@ async function main(): Promise<void> {
         },
         localActor(),
       );
+      const localCiProjects = cfg.projects.filter((p) => p.pipeline && workflowOf(p).settings.localCi);
+      if (localCiProjects.length) {
+        const ok = await new LocalCi(realExec).available();
+        for (const p of localCiProjects) checks.push({ project: p.id, ok, line: ok ? `local CI: act runs in a container (built on first use: ${ACT_IMAGE})` : 'local CI is on but Docker is not running: start Docker (act runs in a container)' });
+      }
       const enforced = [];
       for (const p of cfg.projects.filter((x) => x.mode === 'enforce' || x.enforce)) enforced.push({ project: p.id, ...enforceDoctor(p, process.env, await probeEnforce(p)) });
       const bundle = dashboardBundleCheck(appOutDir(), appSrcDir());

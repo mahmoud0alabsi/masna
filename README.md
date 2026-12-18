@@ -310,11 +310,11 @@ has nothing to go on. `factory doctor` flags either one missing.
 Each project runs a workflow: a preset plus the settings you change on top of it. Pick it on the
 Workflow page or with `factory project set <id> --workflow careful --fix-rounds 4`.
 
-| Preset | Plan approval | Review | Fix rounds | Screenshots | Fix PR comments | CI fix rounds |
-|---|---|---|---|---|---|---|
-| Standard (default) | always | one reviewer | 2 | yes | no | 2 |
-| Careful | always | reviewer and challenger | 3 | yes | yes | 3 |
-| Fast | low-risk plans start on their own | one reviewer | 1 | no | no | 1 |
+| Preset | Plan approval | Review | Fix rounds | Screenshots | Local CI | Fix PR comments | CI fix rounds |
+|---|---|---|---|---|---|---|---|
+| Standard (default) | always | one reviewer | 2 | yes | no | no | 2 |
+| Careful | always | reviewer and challenger | 3 | yes | yes | yes | 3 |
+| Fast | low-risk plans start on their own | one reviewer | 1 | no | no | no | 1 |
 | Review only | no tasks are built: the factory reviews the PRs you open | | | | |
 
 Some things no workflow changes: every PR goes through the gate, only what passes merges, paths
@@ -353,6 +353,19 @@ With `fix_own_pr_ci` on (off in every preset), pull requests you open yourself g
 and the fix is pushed onto your branch. Only yours (`github_login`, or the owner of a person-owned
 App), only on a branch of the repository (never a fork), never the default branch, and only if the
 branch is still at the commit CI failed on. Anyone else's PR is never pushed to, even with `prs: all`.
+
+With `local_ci` on (Careful), the repository's own GitHub Actions jobs run on this machine with
+[act](https://github.com/nektos/act) before the PR opens: the jobs in the project's `ci_checks`, or
+every `pull_request` job when none are listed. A failing job is a P5 finding, with its log, and goes
+through the fix rounds like failing tests; the PR says which jobs passed locally. The workflow files
+come from the commit the task started from, so a change cannot make its own CI easier. No secrets
+or GitHub token are passed, and jobs that need secrets or run on macOS or Windows are skipped and
+left to GitHub. Nothing is installed on this machine: act runs in a container the factory builds on
+first use (`software-factory/act:0.2.99`, from act's official release, checked against its published
+checksum). That container gets the Docker socket so it can start the job containers; the job
+containers, where the repository's code runs, never do. Without Docker the PR still opens and says
+local CI did not run. The runner image is `catthehacker/ubuntu:act-latest` (about 2.3 GB, pulled
+once); `FACTORY_LOCAL_CI_IMAGE` picks another.
 
 With `review_own_prs` on (Review only), pull requests you write get the same agent review: when the
 gate judges a new head, the factory checks the PR out in the sandbox, runs the install and test
