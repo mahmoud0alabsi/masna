@@ -113,7 +113,8 @@ export function WorkflowGraph({ view, selected, onSelect }: { view: PipelineView
     focusable: false,
     zIndex: -1,
   });
-  const bands = [band('band-task', 'Tasks the factory builds', 0, rows - 2, false), band('band-pr', view.prs === 'all' ? 'Every pull request on the repository' : 'Every pull request the gate sees', rows - 1, rows - 1, true)];
+  const hasTasks = graph.nodes.some((n) => n.stage?.path === 'task');
+  const bands = [...(hasTasks ? [band('band-task', 'Tasks the factory builds', 0, rows - 2, false)] : []), band('band-pr', view.prs === 'all' ? 'Every pull request on the repository' : 'Every pull request the gate sees', rows - 1, rows - 1, true)];
   const nodes: Node[] = [...bands, ...graph.nodes.map((n) => ({
     id: n.id,
     type: 'step',

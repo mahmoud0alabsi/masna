@@ -6,7 +6,8 @@
 import { RightPanel } from '../RightPanel';
 import { useEffect, useState } from 'react';
 import type { PipelineStageId, PipelineView } from '@api/types.ts';
-import { defaultStep } from '../../lib/workflowGraph';
+import { applyWorkflow, defaultStep } from '../../lib/workflowGraph';
+import type { Settings } from '../../lib/workflowEdit';
 import { State } from '../State';
 import { useApi } from '../useApi';
 import { useNow } from '../useNow';
@@ -26,6 +27,8 @@ export function Workflow() {
   });
   const now = useNow(30_000);
   const [picked, setPicked] = useState<PipelineStageId | null>(null);
+  // Settings being edited and not saved yet: the graph shows them as a preview.
+  const [draft, setDraft] = useState<Settings | null>(null);
   useEffect(() => {
     const q = new URLSearchParams(location.search).get('step') ?? location.hash.slice(1); // #gate: an old Pipeline link
     if (q) setPicked(q as PipelineStageId);
@@ -34,7 +37,9 @@ export function Workflow() {
   if (error && !data) return <State kind="error" text={error} />;
   if (!data || !project) return <State kind="loading" text="Loading the workflow…" layout="graph" className="xl:p-6" />;
 
-  const selected = data.stages.find((s) => s.id === picked) ?? data.stages.find((s) => s.id === defaultStep(data.stages))!;
+  const settings = draft ?? data.workflow?.settings;
+  const shown = settings ? applyWorkflow(data, settings) : data;
+  const selected = shown.stages.find((s) => s.id === picked) ?? shown.stages.find((s) => s.id === defaultStep(shown.stages))!;
   const pick = (id: PipelineStageId) => {
     setPicked(id);
     history.replaceState(null, '', `${location.pathname}?step=${id}`);
@@ -59,13 +64,18 @@ export function Workflow() {
             ))}
           </ul>
         </div>
-        {data.workflow && <WorkflowEditor view={data.workflow} project={project} onSaved={reload} />}
+        {data.workflow && <WorkflowEditor view={data.workflow} project={project} onSaved={reload} onDraft={setDraft} />}
         {data.policyError && (
           <p role="alert" className="rounded-md border border-st-needs/50 bg-panel px-3 py-2 text-sm">
             The policy file could not be read, so some gate settings are missing: {data.policyError}
           </p>
         )}
-        <WorkflowGraph view={data} selected={selected.id} onSelect={pick} />
+        {draft && (
+          <p role="status" className="rounded-md border border-st-needs/50 bg-panel px-3 py-2 text-sm">
+            Preview: the graph shows the workflow you are editing. Save to use it; tasks keep the workflow they started with.
+          </p>
+        )}
+        <WorkflowGraph view={shown} selected={selected.id} onSelect={pick} />
       </section>
       <RightPanel id="workflow" label="Selected step" defaultWidth={416} className="rounded-xl border border-line bg-panel xl:overflow-y-auto xl:rounded-none xl:border-0 xl:border-l">
         <StepPanel key={selected.id} s={selected} project={project} repo={data.repo} days={data.days} now={now} mine={data.prs === 'mine'} />

@@ -384,7 +384,7 @@ export interface QueueView {
   counts: { running: number; waiting: number; failed: number };
 }
 
-export type PipelineStageId = 'request' | 'plan' | 'approve' | 'build' | 'review' | 'pr' | 'gate' | 'merge' | 'watch';
+export type PipelineStageId = 'request' | 'plan' | 'approve' | 'build' | 'review' | 'challenge' | 'pr' | 'pr-fixes' | 'own-pr-review' | 'gate' | 'merge' | 'watch';
 
 /** A task or PR sitting at a stage now. */
 export interface PipelineItem {
@@ -406,6 +406,8 @@ export interface PipelineStage {
   does: string;
   on: boolean;
   off: string | null;
+  /** The step's job in a few words, for the graph; the dashboard fills it from the workflow it shows. */
+  short?: string;
   /** This project's settings for the stage. edit: a dashboard link, 'policy' (.factory/policy.yml, by PR), or null. */
   config: { label: string; value: string; edit: string | null }[];
   now: PipelineItem[];
@@ -422,6 +424,8 @@ export interface PipelineView {
   /** Whose PRs the gate works on. */
   prs: 'mine' | 'all';
   policyError: string | null;
+  /** Whether the task pipeline is on for the project, whatever the workflow says. */
+  pipelineOn: boolean;
   /** The project's workflow: preset, its one-line summary, and the settings changed on top of it. */
   workflow?: WorkflowView;
   stages: PipelineStage[];

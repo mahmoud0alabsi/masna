@@ -491,7 +491,9 @@ describe('api views', () => {
     await decide(8, 'pending');
 
     const v = (await pipelineView(d, 'web'))!;
-    assert.deepEqual(v.stages.map((s) => s.id), ['request', 'plan', 'approve', 'build', 'review', 'pr', 'gate', 'merge', 'watch']);
+    assert.deepEqual(v.stages.map((s) => s.id), ['request', 'plan', 'approve', 'build', 'review', 'challenge', 'pr', 'pr-fixes', 'own-pr-review', 'gate', 'merge', 'watch']);
+    assert.equal(v.pipelineOn, true);
+    assert.deepEqual(['challenge', 'pr-fixes', 'own-pr-review'].map((id) => v.stages.find((s) => s.id === id)!.on), [false, false, false], 'Standard has none of the optional steps');
     const st = (id: string) => v.stages.find((s) => s.id === id)!;
     assert.equal(st('request').stats.runs, 2);
     assert.deepEqual(st('approve').now.map((i) => i.title), ['needs approval']);
@@ -523,6 +525,11 @@ describe('api views', () => {
     const ro = (await pipelineView(d, 'web'))!;
     assert.ok(ro.stages.filter((s) => s.path === 'task').every((s) => !s.on && /does not build tasks/.test(s.off!)));
     assert.ok(ro.stages.find((s) => s.id === 'gate')!.on !== undefined);
+    assert.equal(ro.stages.find((s) => s.id === 'own-pr-review')!.on, true);
+    cfg.projects[0].workflow = { preset: 'careful', overrides: {} };
+    const careful = (await pipelineView(d, 'web'))!;
+    assert.deepEqual(['challenge', 'pr-fixes'].map((id) => careful.stages.find((s) => s.id === id)!.on), [true, true]);
+    assert.match(careful.stages.find((s) => s.id === 'challenge')!.does, /Codex/);
     delete cfg.projects[0].workflow;
 
     const plain = (await pipelineView(d, 'api'))!;
