@@ -164,6 +164,9 @@ export class Actions {
     if ((p.mode === 'enforce' || p.enforce) && !service.enforce) restart.push('enforce mode');
     const notes = [`Saved: ${r.changed.join(', ')}.`];
     if (restart.length) notes.push(`Restart the factory to start ${restart.join(' and ')}.`);
+    if (p.linear && r.changed.includes('linear') && service.tasks && !service.tasks.linearFor(p)) {
+      notes.push(`Linear starts once ${p.linear.apiKeyEnv} is set: add it to .factory/.env, no restart needed.`);
+    }
     if (imageBefore !== JSON.stringify([p.agent?.stack, p.agent?.baseImage, p.agent?.image])) notes.push('Build the new agent image with: factory agent build-image');
     void service.poll([p.id]).then(() => service.drain());
     return this.done(ok({ note: notes.join(' ') }));

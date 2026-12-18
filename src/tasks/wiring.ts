@@ -11,7 +11,8 @@ import type { Ledger } from '../ledger.ts';
 import { LinearClient } from '../linear/client.ts';
 import { LinearSync } from '../linear/sync.ts';
 import { Pipeline } from './pipeline.ts';
-import { TaskStore } from './store.ts';
+import { loadEnvFile } from '../env-file.ts';
+import { hashText, TaskStore } from './store.ts';
 import type { AgentRole } from './types.ts';
 
 export interface TaskSystem {
@@ -26,18 +27,29 @@ export function createTaskSystem(
   opts: { hostFor: (p: ProjectConfig) => GitHost; log: (m: string) => void },
 ): TaskSystem {
   const store = new TaskStore(ledger);
-  const syncs = new Map<string, LinearSync | null>();
+  // One sync per project, made again when Linear is switched on or off or its key changes,
+  // so settings saved on the dashboard and keys added to .factory/.env work without a restart.
+  const syncs = new Map<string, { sig: string; sync: LinearSync | null }>();
   const policyOf = async (p: ProjectConfig) => {
     const host = opts.hostFor(p);
     const [loaded, defaultBranch] = await Promise.all([loadPolicy(p, host), host.getDefaultBranch()]);
     return { policy: loaded.policy, defaultBranch };
   };
   const linearFor = (p: ProjectConfig): LinearSync | null => {
-    if (!syncs.has(p.id)) {
-      const key = p.linear ? process.env[p.linear.apiKeyEnv] : undefined;
-      syncs.set(p.id, p.linear && key ? new LinearSync(p, store, new LinearClient({ apiKey: key }), async () => (await policyOf(p)).policy, opts.log) : null);
+    if (p.linear && !process.env[p.linear.apiKeyEnv]) {
+      try {
+        loadEnvFile(cfg.home); // the key may have been added to .env since the factory started
+      } catch {
+        // no readable .env: the key is simply not there
+      }
     }
-    return syncs.get(p.id)!;
+    const key = p.linear ? process.env[p.linear.apiKeyEnv] : undefined;
+    const sig = p.linear && key ? `${p.linear.apiKeyEnv}:${hashText(key)}` : '';
+    const had = syncs.get(p.id);
+    if (had && had.sig === sig) return had.sync;
+    const sync = p.linear && key ? new LinearSync(p, store, new LinearClient({ apiKey: key }), async () => (await policyOf(p)).policy, opts.log) : null;
+    syncs.set(p.id, { sig, sync });
+    return sync;
   };
   const runnerFor = (p: ProjectConfig, role: AgentRole, kind?: AgentKind): AgentRunner => {
     const sb = new Sandbox(realExec, agentSettings(p).image);
