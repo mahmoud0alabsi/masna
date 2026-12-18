@@ -3,6 +3,7 @@
 import { RightPanel } from '../RightPanel';
 import Link from 'next/link';
 import { useEffect } from 'react';
+import { setCrumbTitle } from '../shellEvents';
 import type { TaskDetail } from '@api/types.ts';
 import { ago, durationText, usd } from '../../lib/format';
 import { stagesFor, stageTimes, stageTone, taskOutcome } from '../../lib/pipeline';
@@ -257,6 +258,11 @@ export function TaskPage() {
   const now = useNow(5_000);
   const { data, error } = useApi<TaskDetail>(id ? `/api/tasks/${id}` : null, { task: id ?? undefined, runs: true });
   const [tab, setTab] = useQueryParam('tab', '');
+  const taskTitle = data?.task.title;
+  const taskProject = route?.kind === 'task' ? route.project : null;
+  useEffect(() => {
+    if (taskTitle && taskProject && id) setCrumbTitle(`task:${taskProject}#${id}`, taskTitle);
+  }, [taskTitle, taskProject, id]);
   useEffect(() => {
     // The timeline's "Show plan" link points at #plan: open the Plan tab.
     const check = () => {

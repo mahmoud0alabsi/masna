@@ -1,50 +1,81 @@
 'use client';
 
-// The bar above every page: where you are, what waits for you, search, theme and sign-out.
+// The bar above every page: where you are (a trail you can click back up), what waits for you,
+// what the factory is doing, search, theme and sign-out.
 
-import { Menu, Search } from 'lucide-react';
+import { Activity, BookText, ChevronLeft, ChevronRight, CircleDollarSign, Factory, GitPullRequest, Layers, LayoutGrid, ListChecks, Menu, Monitor, Moon, Plus, Search, SlidersHorizontal, Sun, Workflow, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { ProjectSummary } from '@api/types.ts';
 import { postAction } from '../lib/api';
 import { needsYou } from '../lib/nav';
+import { crumbs, type Crumb } from '../lib/crumbs';
 import type { Route } from '../lib/route';
 import { applyTheme, storedChoice, type ThemeChoice } from '../lib/theme';
 import { useSession } from './LiveProvider';
 import { QueueIndicator } from './QueueIndicator';
-import { openPalette, THEME_EVENT } from './shellEvents';
-import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group';
+import { Initial } from './ProjectSwitcher';
+import { CRUMB_EVENT, crumbTitle, openPalette, THEME_EVENT, type CrumbTitle } from './shellEvents';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from './ui/dropdown-menu';
 
-const PAGE: Record<string, string> = { workflow: 'Workflow', prs: 'Pull requests', tasks: 'Tasks', activity: 'Activity', settings: 'Settings', spend: 'Spend', ledger: 'Ledger' };
+const ICONS: Record<Exclude<Crumb['icon'], 'project'>, LucideIcon> = {
+  home: LayoutGrid,
+  workflow: Workflow,
+  tasks: ListChecks,
+  prs: GitPullRequest,
+  activity: Activity,
+  spend: CircleDollarSign,
+  settings: SlidersHorizontal,
+  queue: Layers,
+  ledger: BookText,
+  factory: Factory,
+  new: Plus,
+};
 
-/** The breadcrumb's parts: where the page sits, then the page. */
-function crumbs(route: Route | null, project: string | null): [string, string] | null {
-  if (!route) return null;
-  switch (route.kind) {
-    case 'project':
-      return [project ?? '', PAGE[route.tab]];
-    case 'pr':
-      return [project ?? '', `Pull request #${route.pr}`];
-    case 'task':
-      return [project ?? '', `Task #${route.task}`];
-    case 'newTask':
-      return [project ?? 'All projects', 'New task'];
-    case 'tasks':
-      return [project ?? 'All projects', 'Tasks'];
-    case 'queue':
-      return ['Factory', 'Queue'];
-    case 'ledger':
-      return ['All projects', 'Ledger'];
-    case 'factory':
-      return ['Factory', 'Settings'];
-    case 'home':
-      return ['Factory', 'All projects'];
-    default:
-      return null;
-  }
+/** Where you are: every level a link with a hover pill, the page you are on in bold. */
+function Trail({ items }: { items: Crumb[] }) {
+  return (
+    <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
+      <ol className="flex min-w-0 items-center gap-0.5 text-sm">
+        {items.map((c, i) => {
+          const last = i === items.length - 1;
+          const parent = i === items.length - 2;
+          const Icon = c.icon === 'project' ? null : ICONS[c.icon];
+          const body = (
+            <>
+              {parent && <ChevronLeft aria-hidden className="-ml-1 size-3.5 shrink-0 lg:hidden" />}
+              {c.icon === 'project' ? <Initial id={c.label} tiny /> : Icon && <Icon aria-hidden className={`size-3.5 shrink-0 ${last && i > 0 ? 'max-sm:hidden' : ''}`} />}
+              <span className={last ? 'shrink-0 font-semibold text-ink' : `truncate ${parent ? 'max-sm:sr-only' : ''}`}>{c.label}</span>
+              {c.title && <span className="truncate font-normal text-dim">{c.title}</span>}
+            </>
+          );
+          // Below desktop width only the parent and the page stay, the parent marked as the way back;
+          // on a phone the parent shrinks to its icon.
+          const shrink = last ? 'min-w-0 shrink' : parent ? 'max-w-48 shrink-0' : 'max-w-48 shrink-0 max-lg:hidden';
+          return (
+            <li key={i} className={`flex items-center gap-0.5 ${shrink}`}>
+              {i > 0 && <ChevronRight aria-hidden className={`size-3.5 shrink-0 text-dim/50 ${parent ? 'max-lg:hidden' : ''}`} />}
+              {c.href ? (
+                <Link href={c.href} className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-dim hover:bg-raise hover:text-ink focus-visible:outline-2 focus-visible:outline-teal">
+                  {body}
+                </Link>
+              ) : (
+                <span aria-current="page" className="flex h-7 min-w-0 items-center gap-1.5 px-2 text-ink">
+                  {body}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
 }
 
-function ThemeSwitch() {
+const THEME_ICON: Record<ThemeChoice, LucideIcon> = { dark: Moon, light: Sun, system: Monitor };
+
+/** One button for the theme; the menu offers dark, light or follow the system. */
+function ThemeMenu() {
   const [choice, setChoice] = useState<ThemeChoice>('system');
   useEffect(() => {
     const c = storedChoice();
@@ -54,18 +85,30 @@ function ThemeSwitch() {
     window.addEventListener(THEME_EVENT, sync);
     return () => window.removeEventListener(THEME_EVENT, sync);
   }, []);
-  const pick = (c: ThemeChoice) => {
-    setChoice(c);
-    applyTheme(c);
+  const pick = (c: string) => {
+    setChoice(c as ThemeChoice);
+    applyTheme(c as ThemeChoice);
   };
+  const Icon = THEME_ICON[choice];
   return (
-    <ToggleGroup type="single" value={choice} onValueChange={(v) => v && pick(v as ThemeChoice)} aria-label="Theme" className="hidden rounded-md border border-line p-0.5 lg:flex">
-      {(['dark', 'light', 'system'] as const).map((c) => (
-        <ToggleGroupItem key={c} value={c} className="h-6 rounded px-2 text-xs capitalize text-dim hover:bg-transparent hover:text-ink data-[state=on]:bg-raise data-[state=on]:text-ink">
-          {c}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
+    <DropdownMenu>
+      <DropdownMenuTrigger aria-label={`Theme: ${choice}`} className="grid size-8 shrink-0 place-items-center rounded-md border border-line bg-panel text-dim hover:bg-raise hover:text-ink focus-visible:outline-2 focus-visible:outline-teal">
+        <Icon aria-hidden className="size-4" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-44">
+        <DropdownMenuRadioGroup value={choice} onValueChange={pick}>
+          {(['dark', 'light', 'system'] as const).map((c) => {
+            const I = THEME_ICON[c];
+            return (
+              <DropdownMenuRadioItem key={c} value={c} className="gap-2">
+                <I aria-hidden className="size-4 text-dim" />
+                {c === 'system' ? 'Match system' : c === 'dark' ? 'Dark' : 'Light'}
+              </DropdownMenuRadioItem>
+            );
+          })}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -84,55 +127,49 @@ function SignOut() {
 }
 
 export function TopBar({ route, project, projects, onMenu }: { route: Route | null; project: string | null; projects: ProjectSummary[] | null; onMenu(): void }) {
-  const c = crumbs(route, project);
+  const key = route?.kind === 'pr' ? `pr:${route.project}#${route.pr}` : route?.kind === 'task' ? `task:${route.project}#${route.task}` : '';
+  const [named, setNamed] = useState<CrumbTitle | null>(null);
+  useEffect(() => {
+    setNamed(crumbTitle());
+    const on = (e: Event) => setNamed((e as CustomEvent<CrumbTitle>).detail);
+    window.addEventListener(CRUMB_EVENT, on);
+    return () => window.removeEventListener(CRUMB_EVENT, on);
+  }, []);
+  const c = crumbs(route, project, named && named.key === key ? named.title : undefined);
   const current = projects?.find((p) => p.id === project);
   const waiting = current ? needsYou(current) : null;
   const total = waiting ? waiting.tasks + waiting.prs : 0;
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-bg/95 px-4 backdrop-blur">
-      <button type="button" onClick={onMenu} aria-label="Open menu" className="grid size-9 place-items-center rounded-md text-dim hover:bg-raise hover:text-ink md:hidden">
+    <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-bg/95 px-3 backdrop-blur sm:px-4">
+      <button type="button" onClick={onMenu} aria-label="Open menu" className="grid size-9 shrink-0 place-items-center rounded-md text-dim hover:bg-raise hover:text-ink md:hidden">
         <Menu aria-hidden className="size-5" />
       </button>
-      {c && (
-        <p className="min-w-0 truncate text-sm">
-          {c[0] === 'All projects' || c[0] === 'Factory' ? (
-            <Link href="/" className="text-dim hover:text-ink hover:underline">
-              {c[0]}
-            </Link>
-          ) : project ? (
-            <Link href={`/p/${encodeURIComponent(project)}`} className="text-dim hover:text-ink hover:underline">
-              {c[0]}
-            </Link>
-          ) : (
-            <span className="text-dim">{c[0]}</span>
-          )}
-          <span className="text-dim"> / </span>
-          <span className="font-semibold">{c[1]}</span>
-        </p>
-      )}
-      <div className="ml-auto flex items-center gap-3">
+      <Trail items={c} />
+      <div className="ml-auto flex shrink-0 items-center gap-2">
         {project && total > 0 && (
           <Link
             href={waiting!.prs ? `/p/${encodeURIComponent(project)}/prs` : `/p/${encodeURIComponent(project)}/tasks`}
-            className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-st-needs/15 px-2.5 py-1 text-sm font-semibold text-st-needs hover:bg-st-needs/25"
+            className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full bg-st-needs/15 px-3 text-xs font-semibold text-st-needs hover:bg-st-needs/25"
           >
-            <span aria-hidden className="size-2 rounded-full bg-st-needs" />
-            {total} need{total === 1 ? 's' : ''} you
+            <span aria-hidden className="size-1.5 rounded-full bg-st-needs" />
+            {total}
+            <span className="max-sm:hidden"> need{total === 1 ? 's' : ''} you</span>
           </Link>
         )}
-        <span className="hidden xl:block">
+        <span className="hidden lg:block">
           <QueueIndicator active={route?.kind === 'queue'} />
         </span>
         <button
           type="button"
           onClick={openPalette}
-          className="flex items-center gap-2 whitespace-nowrap rounded-md border border-line bg-panel px-2.5 py-1 text-sm text-dim hover:text-ink sm:min-w-56"
+          aria-label={project ? `Search ${project}` : 'Jump or act'}
+          className="flex h-8 items-center gap-2 whitespace-nowrap rounded-md border border-line bg-panel px-2.5 text-sm text-dim hover:bg-raise hover:text-ink xl:min-w-60"
         >
           <Search aria-hidden className="size-3.5" />
-          <span className="hidden flex-1 text-left sm:inline">{project ? `Search ${project}` : 'Jump or act'}</span>
-          <kbd className="code hidden text-xs sm:inline">⌘K</kbd>
+          <span className="hidden flex-1 text-left xl:inline">{project ? `Search ${project}` : 'Jump or act'}</span>
+          <kbd className="code hidden rounded border border-line bg-raise px-1 text-[0.7rem] sm:inline">⌘K</kbd>
         </button>
-        <ThemeSwitch />
+        <ThemeMenu />
         <SignOut />
       </div>
     </header>

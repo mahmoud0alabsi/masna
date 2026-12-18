@@ -8,9 +8,9 @@ import type { ProjectSummary } from '@api/types.ts';
 import { needsYou } from '../lib/nav';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu';
 
-export function Initial({ id, small }: { id: string; small?: boolean }) {
+export function Initial({ id, small, tiny }: { id: string; small?: boolean; tiny?: boolean }) {
   return (
-    <span aria-hidden className={`grid shrink-0 place-items-center rounded-md bg-gradient-to-br from-[#0f9f8f] to-[#1f6fd0] font-semibold text-white ${small ? 'size-6 text-xs' : 'size-8 text-sm'}`}>
+    <span aria-hidden className={`grid shrink-0 place-items-center rounded-md bg-gradient-to-br from-[#0f9f8f] to-[#1f6fd0] font-semibold text-white ${tiny ? 'size-4 rounded text-[0.6rem]' : small ? 'size-6 text-xs' : 'size-8 text-sm'}`}>
       {id.slice(0, 1).toUpperCase()}
     </span>
   );
@@ -22,7 +22,7 @@ export function ProjectSwitcher({ project, projects, collapsed }: { project: str
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        className={`flex w-full items-center gap-2.5 rounded-lg text-left hover:bg-raise focus-visible:outline-2 focus-visible:outline-teal ${collapsed ? 'justify-center p-1' : 'border border-line bg-panel px-2 py-1.5'}`}
+        className={`flex w-full items-center gap-2.5 rounded-lg text-left hover:bg-raise focus-visible:outline-2 focus-visible:outline-teal ${collapsed ? 'justify-center p-1' : 'border border-line bg-panel px-2 py-1'}`}
         aria-label={project ? `Project ${project}. Switch project` : 'Choose a project'}
       >
         {project ? <Initial id={project} /> : <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-md bg-raise text-dim"><FolderOpen className="size-4" /></span>}
