@@ -55,7 +55,8 @@ function Row({ k, hint, children, changed }: { k: SettingKey; hint: string; chil
   );
 }
 
-export function WorkflowEditor({ view, project, onSaved }: { view: WorkflowView; project: string; onSaved: () => void }) {
+/** `onDraft` gets the settings being edited while they differ from the saved ones (null otherwise), so the graph can preview them. */
+export function WorkflowEditor({ view, project, onSaved, onDraft }: { view: WorkflowView; project: string; onSaved: () => void; onDraft?: (s: Settings | null) => void }) {
   const { session } = useSession();
   const [open, setOpen] = useState(false);
   const [d, setD] = useState<Draft>(() => draftOf(view));
@@ -63,6 +64,8 @@ export function WorkflowEditor({ view, project, onSaved }: { view: WorkflowView;
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   // A save, or a change from the CLI, comes back as new data: start from it.
   useEffect(() => setD(draftOf(view)), [view.hash]); // eslint-disable-line react-hooks/exhaustive-deps
+  const changed = open && dirty(view, d);
+  useEffect(() => onDraft?.(changed ? d.settings : null), [changed, d, onDraft]);
 
   const locked = view.lockedBy.length > 0;
   const canEdit = view.editable && Boolean(session?.can?.config);

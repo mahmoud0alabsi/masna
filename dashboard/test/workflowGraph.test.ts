@@ -1,22 +1,24 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { PipelineItem, PipelineStage, PipelineStageId, PipelineView } from '@api/types.ts';
-import { defaultStep, layoutWorkflow, WF } from '../lib/workflowGraph.ts';
+import { applyWorkflow, defaultStep, layoutWorkflow, WF } from '../lib/workflowGraph.ts';
 
 const ACTOR: Record<PipelineStageId, PipelineStage['actor']> = {
-  request: 'you', plan: 'agent', approve: 'you', build: 'agent', review: 'agent', pr: 'factory', gate: 'factory', merge: 'factory', watch: 'factory',
+  request: 'you', plan: 'agent', approve: 'you', build: 'agent', review: 'agent', challenge: 'agent', pr: 'factory', 'pr-fixes': 'agent', 'own-pr-review': 'agent', gate: 'factory', merge: 'factory', watch: 'factory',
 };
-const IDS = Object.keys(ACTOR) as PipelineStageId[];
+/** The steps every workflow draws; the optional ones are added where a test needs them. */
+const IDS: PipelineStageId[] = ['request', 'plan', 'approve', 'build', 'review', 'pr', 'gate', 'merge', 'watch'];
+const ALL: PipelineStageId[] = ['request', 'plan', 'approve', 'build', 'review', 'challenge', 'pr', 'pr-fixes', 'own-pr-review', 'gate', 'merge', 'watch'];
 const item = (ref: number, stuck: string | null = null): PipelineItem => ({ kind: 'pr', ref, title: `#${ref}`, since: null, stuck });
 
 function stage(id: PipelineStageId, over: Partial<PipelineStage> = {}): PipelineStage {
   return {
-    id, title: id, path: ['gate', 'merge', 'watch'].includes(id) ? 'both' : 'task', actor: ACTOR[id], does: '', on: true, off: null, config: [], now: [],
+    id, title: id, path: ['own-pr-review', 'gate', 'merge', 'watch'].includes(id) ? 'both' : 'task', actor: ACTOR[id], does: '', on: true, off: null, config: [], now: [],
     stats: { runs: 0, ok: 0, stuck: 0, medianMs: null, costUsd: null, label: '' }, breakdown: [], recent: [], ...over,
   };
 }
 function view(over: Partial<Record<PipelineStageId, Partial<PipelineStage>>> = {}, prs: PipelineView['prs'] = 'mine'): PipelineView {
-  return { project: 'w', repo: 'o/w', days: 30, prs, policyError: null, stages: IDS.map((id) => stage(id, over[id])) };
+  return { project: 'w', repo: 'o/w', days: 30, prs, policyError: null, pipelineOn: true, stages: IDS.map((id) => stage(id, over[id])) };
 }
 
 describe('workflow graph', () => {
@@ -62,5 +64,46 @@ describe('workflow graph', () => {
     assert.equal(defaultStep(view({ build: { now: [item(2, 'x')] }, watch: { now: [item(3)] } }).stages), 'build');
     assert.equal(defaultStep(view({ watch: { now: [item(3)] } }).stages), 'watch');
     assert.equal(defaultStep(view().stages), 'request');
+  });
+
+  const full = (): PipelineView => ({ ...view(), stages: ALL.map((id) => stage(id)) });
+  const SET = {
+    standard: { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, fixPrComments: false, reviewOwnPrs: false, maxReviewLines: null },
+  } as const;
+  const S = (over: Partial<Record<string, unknown>> = {}) => ({ ...SET.standard, ...over }) as any;
+  const ids = (v: PipelineView) => v.stages.map((s) => s.id);
+
+  it('the graph follows the workflow: Standard, Careful, Fast and Review only draw different steps', () => {
+    assert.deepEqual(ids(applyWorkflow(full(), S())), IDS);
+    const careful = applyWorkflow(full(), S({ review: 'debate', fixRounds: 3, fixPrComments: true }));
+    assert.deepEqual(ids(careful), ['request', 'plan', 'approve', 'build', 'review', 'challenge', 'pr', 'pr-fixes', 'gate', 'merge', 'watch']);
+    assert.equal(careful.stages.find((s) => s.id === 'review')!.short, '3 fix rounds, P4+ blocks');
+    const fast = applyWorkflow(full(), S({ planApproval: 'skip-low-risk', fixRounds: 1, blockAt: 5 }));
+    assert.equal(fast.stages.find((s) => s.id === 'approve')!.short, 'low risk starts alone');
+    assert.equal(fast.stages.find((s) => s.id === 'review')!.short, '1 fix round, P5+ blocks');
+    const ro = applyWorkflow(full(), S({ buildTasks: false, review: 'debate', fixRounds: 0, reviewOwnPrs: true }));
+    assert.deepEqual(ids(ro), ['own-pr-review', 'gate', 'merge', 'watch']);
+  });
+
+  it('a longer task path widens the first row, and with no task path the PR row is the only one', () => {
+    const careful = layoutWorkflow(applyWorkflow(full(), S({ review: 'debate', fixPrComments: true })));
+    const at = (g: typeof careful, id: string) => { const n = g.nodes.find((x) => x.id === id)!; return [n.x / WF.colW, n.y / WF.rowH]; };
+    assert.deepEqual(at(careful, 'pr'), [6, 0]);
+    assert.deepEqual(at(careful, 'pr-fixes'), [6, 1]);
+    assert.deepEqual(at(careful, 'gate'), [1, 2]);
+    const ro = layoutWorkflow(applyWorkflow(full(), S({ buildTasks: false, reviewOwnPrs: true })));
+    assert.deepEqual(['byhand', 'own-pr-review', 'gate', 'merge', 'watch'].map((id) => at(ro, id)), [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]]);
+    assert.equal(ro.edges.find((e) => e.from === 'byhand')!.to, 'own-pr-review');
+  });
+
+  it('review off stays on the graph, switched off', () => {
+    const v = applyWorkflow(full(), S({ review: 'off', fixRounds: 0 }));
+    const r = v.stages.find((s) => s.id === 'review')!;
+    assert.deepEqual([r.on, r.short], [false, 'off']);
+  });
+
+  it('with the task pipeline off, task steps stay but are off whatever the workflow', () => {
+    const v = applyWorkflow({ ...full(), pipelineOn: false }, S());
+    assert.ok(v.stages.filter((s) => s.path === 'task').every((s) => !s.on && s.off === 'The task pipeline is off.'));
   });
 });

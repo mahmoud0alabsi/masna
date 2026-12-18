@@ -19,6 +19,9 @@ const SHORT: Record<string, string> = {
   approve: 'you sign off',
   build: 'in a container',
   review: 'agent reviewer',
+  challenge: 'argues with the review',
+  'pr-fixes': 'your review comments',
+  'own-pr-review': 'comments on your PR',
   pr: 'pushes the branch',
   gate: 'judges the risk',
   merge: 'squash, as the bot',
@@ -39,7 +42,7 @@ export function StepNodeCard({ node, selected, onSelect, note }: { node: StepNod
   const t = TONE[node.id === 'byhand' ? 'off' : node.tone];
   const st = status(node, note);
   const title = node.id === 'byhand' ? 'Other PRs' : node.stage!.title;
-  const sub = node.id === 'byhand' ? 'by hand, bots' : SHORT[node.id] ?? '';
+  const sub = node.id === 'byhand' ? 'by hand, bots' : node.stage?.short ?? SHORT[node.id] ?? '';
   const body = (
     <>
       <span className="flex items-center gap-1.5 text-xs font-medium">

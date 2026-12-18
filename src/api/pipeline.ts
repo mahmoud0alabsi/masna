@@ -29,7 +29,7 @@ export function stageOfTask(t: Pick<Task, 'state' | 'resumeState'>): PipelineSta
   return STAGE_OF[t.state] ?? null;
 }
 
-interface RunRow { task_id: number; role: string; started_at: string; ended_at: string | null; ok: number; title: string; usd: number | null }
+interface RunRow { task_id: number; role: string; started_at: string; ended_at: string | null; ok: number; title: string; source: string; usd: number | null }
 
 export async function pipelineView(d: ApiDeps, projectId: string, now = new Date()): Promise<PipelineView | null> {
   const p = d.service.project(projectId);
@@ -48,7 +48,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
 
   const tasks = d.service.tasks ? await d.service.tasks.store.list(p.id) : [];
   const runs = await ledger.db.query<RunRow>(
-    `SELECT r.task_id, r.role, r.started_at, r.ended_at, r.ok, t.title, s.usd
+    `SELECT r.task_id, r.role, r.started_at, r.ended_at, r.ok, t.title, t.source, s.usd
        FROM agent_runs r JOIN tasks t ON t.id = r.task_id LEFT JOIN spend s ON s.run_id = r.id
       WHERE t.project = $1 AND r.started_at >= $2 ORDER BY r.started_at DESC`,
     [p.id, since],
@@ -75,9 +75,10 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const POLICY = 'policy';
 
   const taskItem = (t: Task): PipelineItem => ({ kind: 'task', ref: t.id, title: t.title, since: t.updatedAt, stuck: t.state === 'stuck' ? (t.stuckReason ?? 'stuck') : null });
-  const tasksAt = (id: PipelineStageId) => tasks.filter((t) => stageOfTask(t) === id).map(taskItem);
-  const runStats = (roles: string[]) => {
-    const mine = runs.filter((r) => roles.includes(r.role) && r.ended_at);
+  // Reviews of your own PRs are tasks too, but they sit on their own step, not on the task path.
+  const tasksAt = (id: PipelineStageId) => tasks.filter((t) => t.source !== 'pr' && stageOfTask(t) === id).map(taskItem);
+  const runStats = (roles: string[], ownPrs = false) => {
+    const mine = runs.filter((r) => roles.includes(r.role) && r.ended_at && (r.source === 'pr') === ownPrs);
     const cost = mine.reduce((s, r) => s + (r.usd ?? 0), 0);
     return {
       runs: mine.length,
@@ -95,7 +96,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
       return {};
     }
   };
-  const stuckCount = (id: PipelineStageId) => tasks.filter((t) => t.state === 'stuck' && stageOfTask(t) === id).length;
+  const stuckCount = (id: PipelineStageId) => tasks.filter((t) => t.source !== 'pr' && t.state === 'stuck' && stageOfTask(t) === id).length;
 
   const stages: PipelineStage[] = [];
 
@@ -176,7 +177,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     recent: build.recent,
   });
 
-  const review = runStats(['review', 'challenge', 'fix']);
+  const review = runStats(['review', 'fix']);
   stages.push({
     id: 'review', title: 'Review', path: 'task', actor: 'agent', on: taskOn, off: taskOff,
     does: 'A second agent reviews the change against the plan. Blocking findings go back to the builder to fix, a limited number of times.',
@@ -190,6 +191,25 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     stats: { ...review, stuck: stuckCount('review'), label: 'reviews and fixes' },
     breakdown: [{ label: 'fix rounds', n: runs.filter((r) => r.role === 'fix').length }],
     recent: review.recent,
+  });
+
+  // Optional steps: the dashboard shows them only under a workflow that has them.
+  const debate = wf.settings.review === 'debate';
+  const challenger = runnerName(agentFor(p, 'challenge', wf.settings.challenger).kind);
+  const challenged = runStats(['challenge']);
+  const debated = evs('task.debated').map(payload);
+  const sum = (k: string) => debated.reduce((s, x) => s + Number(x[k] ?? 0), 0);
+  stages.push({
+    id: 'challenge', title: 'Challenge', path: 'task', actor: 'agent', on: taskOn && debate, off: !taskOn ? taskOff : debate ? null : `Only when review is "debate" (the Careful workflow).`,
+    does: `A second reviewer, ${challenger}, checks each finding against the code: it confirms, downgrades or refutes it, and may add serious ones it can prove. The reviewer then makes the final call on what was refuted. Only what survives can block.`,
+    config: [
+      { label: 'Challenger', value: wf.settings.challenger ? challenger : `${challenger} (the other vendor)`, edit: edit('cfg-workflow') },
+      { label: 'Refutations', value: 'only count when they quote the code', edit: null },
+    ],
+    now: [],
+    stats: { ...challenged, stuck: 0, label: 'challenges' },
+    breakdown: [{ label: 'agreed', n: sum('agreed') }, { label: 'downgraded', n: sum('downgraded') }, { label: 'withdrawn', n: sum('withdrawn') }, { label: 'added', n: sum('added') }],
+    recent: challenged.recent,
   });
 
   const opened = evs('task.pr_opened');
@@ -210,7 +230,44 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     }),
   });
 
+  const commentRounds = evs('task.pr_comments');
+  stages.push({
+    id: 'pr-fixes', title: 'Fix PR comments', path: 'task', actor: 'agent', on: taskOn && wf.settings.fixPrComments, off: !taskOn ? taskOff : wf.settings.fixPrComments ? null : 'Off in this workflow.',
+    does: 'Review comments you leave on the factory’s open PR send the task back: an agent fixes them, the fix is reviewed again, and the same PR is updated with a list of the comments it worked on.',
+    config: [
+      { label: 'Whose comments', value: 'people who can write to the repository; not bots', edit: null },
+      { label: 'Waits for', value: 'the newest comment to be 2 minutes old', edit: null },
+      { label: 'Fix PR comments', value: wf.settings.fixPrComments ? 'on' : 'off', edit: edit('cfg-workflow') },
+    ],
+    now: [],
+    stats: { runs: commentRounds.length, ok: commentRounds.length, stuck: 0, medianMs: null, costUsd: null, label: 'comment rounds' },
+    breakdown: [],
+    recent: commentRounds.slice(-6).reverse().map((e) => {
+      const pl = payload(e);
+      const t = tasks.find((x) => x.id === Number(pl.task));
+      return { kind: 'task' as const, ref: Number(pl.task), title: t?.title ?? `Task #${pl.task}`, at: e.ts, ok: null, note: `${Number(pl.comments ?? 0)} comment(s)` };
+    }),
+  });
+
   // ---- Shared path: every PR ----------------------------------------------
+  const ownOn = pipelineOn && wf.settings.reviewOwnPrs;
+  const own = runStats(['review', 'challenge'], true);
+  const ownReviews = tasks.filter((t) => t.source === 'pr');
+  stages.push({
+    id: 'own-pr-review', title: 'Review your PR', path: 'both', actor: 'agent', on: ownOn,
+    off: ownOn ? null : !pipelineOn ? 'The task pipeline is off.' : 'Off in this workflow.',
+    does: 'Each new commit on a PR you wrote gets the agent review: the PR is checked out in the sandbox, tests run, the reviewer (and the challenger under debate) read it, and one factory comment on the PR is kept up to date. Nothing is pushed to your branch.',
+    config: [
+      { label: 'Reviewer', value: runnerName(a.reviewer), edit: edit('cfg-runner') },
+      ...(debate ? [{ label: 'Challenger', value: challenger, edit: edit('cfg-workflow') }] : []),
+      { label: 'Skips', value: 'drafts, and commits already reviewed', edit: null },
+    ],
+    now: ownReviews.filter((t) => t.state === 'reviewing' || t.state === 'new' || t.state === 'stuck').map(taskItem),
+    stats: { ...own, stuck: ownReviews.filter((t) => t.state === 'stuck').length, label: 'PR reviews' },
+    breakdown: [],
+    recent: own.recent,
+  });
+
   const byVerdict = (v: string) => decisions.filter((x) => x.verdict === v).length;
   const openJudged = (await ledger.latestDecisions(p.id)).filter((x) => x.verdict === 'pending' || x.verdict === 'needs_human');
   const outcomeMap = await ledger.outcomes(p.id);
@@ -279,5 +336,5 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     lockReason: workflowLockReason(running),
     editable: d.service.cfg.deployment === 'individual',
   };
-  return { project: p.id, repo: p.repo, days: PIPELINE_DAYS, policyError, prs: mine ? 'mine' : 'all', workflow, stages };
+  return { project: p.id, repo: p.repo, days: PIPELINE_DAYS, policyError, pipelineOn, prs: mine ? 'mine' : 'all', workflow, stages };
 }
