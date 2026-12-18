@@ -7,7 +7,7 @@
 import { Lock, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import type { PipelineStageId, PipelineView } from '@api/types.ts';
-import { applyWorkflow, defaultStep, visibleSteps } from '../../lib/workflowGraph';
+import { applyWorkflow, defaultStep, stepDiff, visibleSteps } from '../../lib/workflowGraph';
 import type { Settings } from '../../lib/workflowEdit';
 import { useSession } from '../LiveProvider';
 import { RightPanel } from '../RightPanel';
@@ -67,6 +67,8 @@ export function Workflow() {
   const wf = data.workflow;
   const settings = draft ?? wf?.settings;
   const shown = settings ? applyWorkflow(data, settings) : visibleSteps(data);
+  // While previewing, mark what the change adds, drops or runs differently from the saved workflow.
+  const diff = draft && wf ? stepDiff(applyWorkflow(data, wf.settings), shown) : null;
   const selected = shown.stages.find((s) => s.id === picked) ?? shown.stages.find((s) => s.id === defaultStep(shown.stages))!;
   const url = (step: PipelineStageId, edit: boolean) => `${location.pathname}?step=${step}${edit ? '&edit=1' : ''}`;
   const pick = (id: PipelineStageId) => {
@@ -141,7 +143,7 @@ export function Workflow() {
             The policy file could not be read, so some gate settings are missing: {data.policyError}
           </p>
         )}
-        <WorkflowGraph view={shown} selected={selected.id} onSelect={pick} legend={<Legend />} preview={Boolean(draft)} />
+        <WorkflowGraph view={shown} selected={selected.id} onSelect={pick} legend={<Legend />} preview={Boolean(draft)} diff={diff} />
       </section>
         <RightPanel id="workflow" expand={expand} label={editing ? 'Edit workflow' : 'Selected step'} defaultWidth={416} className="rounded-xl border border-line bg-panel xl:overflow-y-auto xl:rounded-none xl:border-0 xl:border-l">
           {editing && wf ? (

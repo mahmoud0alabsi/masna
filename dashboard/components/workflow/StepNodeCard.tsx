@@ -38,7 +38,10 @@ function status(n: StepNode, note?: string): { text: string; cls: string } {
   return { text: `${s.stats.runs} ${s.stats.label}`, cls: 'text-dim' };
 }
 
-export function StepNodeCard({ node, selected, onSelect, note }: { node: StepNode; selected: boolean; onSelect?: () => void; note?: string }) {
+/** How a step compares with the saved workflow while a change is previewed. */
+export type StepMark = 'new' | 'changed';
+
+export function StepNodeCard({ node, selected, onSelect, note, mark }: { node: StepNode; selected: boolean; onSelect?: () => void; note?: string; mark?: StepMark }) {
   const t = TONE[node.id === 'byhand' ? 'off' : node.tone];
   const st = status(node, note);
   const title = node.id === 'byhand' ? 'Other PRs' : node.stage!.title;
@@ -50,14 +53,19 @@ export function StepNodeCard({ node, selected, onSelect, note }: { node: StepNod
           {node.id === 'byhand' ? 'S' : t.letter}
         </span>
         <span className={t.chip}>{node.id === 'byhand' ? 'Source' : t.label}</span>
-        {node.stuck > 0 && node.forYou > 0 && <span className="ml-auto text-st-stuck">{node.stuck} stuck</span>}
+        {node.stuck > 0 && node.forYou > 0 && !mark && <span className="ml-auto text-st-stuck">{node.stuck} stuck</span>}
+        {mark && (
+          <span className={`ml-auto rounded px-1 text-[10px] font-semibold tracking-wide ${mark === 'new' ? 'bg-st-done text-on-accent' : 'bg-st-needs/20 text-st-needs'}`}>
+            {mark === 'new' ? 'New' : 'Changed'}
+          </span>
+        )}
       </span>
       <span className="truncate text-base font-semibold leading-tight text-ink">{title}</span>
       <span className="truncate text-[13px] text-dim">{sub}</span>
       <span className={`truncate text-[13px] ${st.cls}`}>{st.text}</span>
     </>
   );
-  const tint = node.tone === 'off' || node.id === 'byhand' ? 'border-dashed border-line' : node.forYou ? 'border-amber/70 bg-amber/10' : node.stuck ? 'border-st-stuck/60' : 'border-line';
+  const tint = mark === 'new' ? 'border-st-done bg-st-done/10 ring-1 ring-st-done/50' : mark === 'changed' ? 'border-st-needs/70 border-dashed' : node.tone === 'off' || node.id === 'byhand' ? 'border-dashed border-line' : node.forYou ? 'border-amber/70 bg-amber/10' : node.stuck ? 'border-st-stuck/60' : 'border-line';
   const cls = `flex h-full w-full flex-col justify-center gap-0.5 rounded-lg border bg-panel px-3 py-2 text-left shadow-[0_1px_2px_rgb(0_0_0/0.06)] ${tint} ${
     node.tone === 'off' ? 'opacity-60' : ''
   } ${selected ? 'outline-2 outline-offset-2 outline-st-working' : ''}`;

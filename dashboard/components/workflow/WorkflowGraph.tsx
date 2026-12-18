@@ -7,8 +7,8 @@ import { Handle, MarkerType, Panel, Position, ReactFlow, useReactFlow, useViewpo
 import { Maximize, ZoomIn, ZoomOut } from 'lucide-react';
 import { useEffect, useMemo, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import type { PipelineStageId, PipelineView } from '@api/types.ts';
-import { layoutWorkflow, WF, type StepNode } from '../../lib/workflowGraph';
-import { StepNodeCard } from './StepNodeCard';
+import { layoutWorkflow, WF, type stepDiff, type StepNode } from '../../lib/workflowGraph';
+import { StepNodeCard, type StepMark } from './StepNodeCard';
 
 /** Fits the graph again whenever its box changes size, as when the side panel is resized or hidden. */
 const FIT = { padding: 0.03, maxZoom: 1, duration: 200 } as const;
@@ -74,17 +74,17 @@ function RefitOnResize({ box, shape }: { box: RefObject<HTMLDivElement | null>; 
   return null;
 }
 
-type Data = { node: StepNode; selected: boolean; onSelect(id: PipelineStageId): void; note?: string };
+type Data = { node: StepNode; selected: boolean; onSelect(id: PipelineStageId): void; note?: string; mark?: StepMark };
 
 const HANDLE = '!size-1.5 !min-w-0 !border-0 !bg-transparent';
 
 function StepFlowNode({ data }: NodeProps<Node<Data>>) {
-  const { node, selected, onSelect, note } = data;
+  const { node, selected, onSelect, note, mark } = data;
   return (
     <div style={{ width: WF.nodeW, height: WF.nodeH }}>
       <Handle type="target" position={Position.Left} className={HANDLE} />
       <Handle type="target" position={Position.Top} id="t" className={HANDLE} />
-      <StepNodeCard node={node} note={note} selected={selected} onSelect={node.stage ? () => onSelect(node.stage!.id) : undefined} />
+      <StepNodeCard node={node} note={note} mark={mark} selected={selected} onSelect={node.stage ? () => onSelect(node.stage!.id) : undefined} />
       <Handle type="source" position={Position.Right} className={HANDLE} />
       <Handle type="source" position={Position.Bottom} id="b" className={HANDLE} />
     </div>
@@ -109,6 +109,7 @@ export function WorkflowGraph({
   onSelect,
   legend,
   preview,
+  diff,
 }: {
   view: PipelineView;
   selected: PipelineStageId;
@@ -117,7 +118,10 @@ export function WorkflowGraph({
   legend?: ReactNode;
   /** The graph shows unsaved workflow changes. */
   preview?: boolean;
+  /** While previewing: how the steps differ from the saved workflow. */
+  diff?: ReturnType<typeof stepDiff> | null;
 }) {
+  const markOf = (id: string): StepMark | undefined => (diff?.added.has(id as PipelineStageId) ? 'new' : diff?.changed.has(id as PipelineStageId) ? 'changed' : undefined);
   const box = useRef<HTMLDivElement>(null);
   const graph = useMemo(() => layoutWorkflow(view), [view]);
   // The edge from your own PRs is too short for a label, so its words go on the node instead.
@@ -144,7 +148,7 @@ export function WorkflowGraph({
     id: n.id,
     type: 'step',
     position: { x: n.x, y: n.y },
-    data: { node: n, selected: n.id === selected, onSelect, note: n.id === 'byhand' ? note : undefined },
+    data: { node: n, selected: n.id === selected, onSelect, note: n.id === 'byhand' ? note : undefined, mark: markOf(n.id) },
     draggable: false,
     selectable: false,
     focusable: false,
@@ -197,10 +201,38 @@ export function WorkflowGraph({
           )}
           {preview && (
             <Panel position="top-right" className="!m-3">
-              <span role="status" className="inline-flex items-center gap-1.5 rounded-full border border-st-needs/60 bg-panel px-2.5 py-1 text-xs font-medium text-st-needs shadow-sm">
-                <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-st-needs motion-reduce:animate-none" />
-                Preview of unsaved changes
-              </span>
+              <div role="status" className="flex max-w-80 flex-col items-end gap-1.5">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-st-needs/60 bg-panel px-2.5 py-1 text-xs font-medium text-st-needs shadow-sm">
+                  <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-st-needs motion-reduce:animate-none" />
+                  Preview of unsaved changes
+                </span>
+                {diff && (diff.added.size > 0 || diff.changed.size > 0 || diff.removed.length > 0) && (
+                  <div className="flex flex-col gap-1 rounded-lg border border-line bg-panel/95 px-2.5 py-2 text-xs shadow-sm">
+                    {diff.added.size > 0 && (
+                      <span className="flex items-center gap-1.5">
+                        <span aria-hidden className="size-2 rounded-sm bg-st-done" />
+                        {diff.added.size} new step{diff.added.size === 1 ? '' : 's'}
+                      </span>
+                    )}
+                    {diff.changed.size > 0 && (
+                      <span className="flex items-center gap-1.5">
+                        <span aria-hidden className="size-2 rounded-sm border border-dashed border-st-needs" />
+                        {diff.changed.size} step{diff.changed.size === 1 ? '' : 's'} run differently
+                      </span>
+                    )}
+                    {diff.removed.length > 0 && (
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-dim">Dropped:</span>
+                        {diff.removed.map((r) => (
+                          <span key={r.id} className="rounded border border-st-stuck/40 px-1 text-st-stuck line-through decoration-st-stuck/60">
+                            {r.title}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
             </Panel>
           )}
           <Panel position="bottom-left" className="!m-3 hidden text-xs text-dim xl:block">
@@ -213,7 +245,7 @@ export function WorkflowGraph({
           .filter((n) => n.stage)
           .map((n) => (
             <li key={n.id}>
-              <StepNodeCard node={n} selected={n.id === selected} onSelect={() => onSelect(n.stage!.id)} />
+              <StepNodeCard node={n} mark={markOf(n.id)} selected={n.id === selected} onSelect={() => onSelect(n.stage!.id)} />
             </li>
           ))}
       </ol>
