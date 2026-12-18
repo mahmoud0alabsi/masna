@@ -1,39 +1,39 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { prStatus, whyList, type PrStatusInput } from '../lib/prStatus.ts';
+import { flaggedFiles, prStatus, reasonRows, summary, type PrStatusInput } from '../lib/prStatus.ts';
 
 const base: PrStatusInput = {
   verdict: 'needs_human', tier: 'high', ruleTier: 'high', tripwires: [], reasons: [{ id: 'policy-high' }, { id: 'start', detail: 'dependencies-and-build' }],
-  state: 'open', ci: 'failing', approvedBy: null, canMerge: true, mergeBlocked: null, files: [{ path: 'package.json' }],
+  state: 'open', ci: 'failing', approvedBy: null, files: [{ path: 'package.json' }],
 };
+const said = (p: PrStatusInput) => summary(p).map((s) => s.text).join('');
 
 describe('where a PR stands', () => {
-  it('says why it waits for you, naming the rule and the files it covers', () => {
+  it('says why it waits for you in one sentence', () => {
+    assert.equal(said(base), 'This PR changes package.json. The rule “dependencies-and-build” rates that file high risk, so the factory won’t merge it without you, and right now CI is failing.');
+    assert.deepEqual(summary(base).filter((s) => s.tone).map((s) => s.tone), ['file', 'risk', 'bad']);
+  });
+  it('names the tripwire when one fired', () => {
+    const p = { ...base, tripwires: ['database:db/m.sql'], reasons: [{ id: 'database', detail: 'db/m.sql', text: 'schema and data changes' }, { id: 'start', detail: 'default' }], ci: null, files: [{ path: 'db/m.sql' }] };
+    assert.equal(said(p), 'This PR changes db/m.sql. It touches schema and data changes (a tripwire), which makes it high risk, so the factory won’t merge it without you.');
+    assert.deepEqual([...flaggedFiles(p)], [['db/m.sql', 'Schema and data changes']]);
+  });
+  it('lists what is left before it can merge', () => {
     const s = prStatus(base);
-    assert.equal(s.title, 'Waiting for you');
-    assert.match(s.lead, /high risk/);
-    assert.deepEqual(s.why, ['It changes package.json, and the rule “dependencies-and-build” rates that high risk', 'High risk always needs a person']);
+    assert.equal(s.title, 'Not ready to merge');
+    assert.deepEqual(s.checks.map((c) => [c.label, c.mark]), [['Gate decision', 'ok'], ['CI', 'bad'], ['Your approval', 'wait']]);
+    assert.equal(s.lead, '2 of 3 left');
+    assert.equal(prStatus({ ...base, ci: 'passing' }).title, 'Waiting for you');
   });
-  it('puts fixing CI first when it fails, and approving here last', () => {
-    const s = prStatus(base);
-    assert.deepEqual(s.checks.map((c) => [c.label, c.mark]), [['Your review', 'wait'], ['CI', 'bad']]);
-    assert.deepEqual(s.next.map((n) => n.action), ['checks', 'files', 'approve']);
-    assert.match(s.next[2].text, /once CI passes/);
-  });
-  it('sends you to GitHub when the dashboard cannot merge', () => {
-    const s = prStatus({ ...base, ci: 'passing', canMerge: false, mergeBlocked: 'Observe mode.' });
-    assert.deepEqual(s.next.map((n) => n.action), ['files', 'github']);
-    assert.match(s.next[1].text, /Observe mode\)/);
-  });
-  it('puts specific reasons before the policy', () => {
-    assert.deepEqual(whyList({ reasons: [{ id: 'policy-medium' }, { id: 'size', detail: '300' }], files: [], ruleTier: 'low' }), ['300 lines, over the small-change limit', 'Medium risk always needs a person']);
+  it('puts tripwires first and the policy last, each with its source', () => {
+    const rows = reasonRows({ ruleTier: 'high', tripwires: ['auth:src/a.ts'], reasons: [{ id: 'policy-high' }, { id: 'start', detail: 'default' }, { id: 'auth', detail: 'src/a.ts', text: 'PIN lock' }] });
+    assert.deepEqual(rows.map((r) => r.kind), ['tripwire', 'rule', 'policy']);
+    assert.equal(rows[0].detail, 'src/a.ts');
   });
   it('a merged PR is merged, whatever its old verdict', () => {
-    const s = prStatus({ ...base, state: 'merged', approvedBy: 'sam' });
-    assert.equal(s.title, 'Merged');
-    assert.match(s.lead, /sam approved/);
-    assert.equal(s.next.length, 0);
-    assert.equal(s.whyTitle, 'Why it needed a person');
+    const p = { ...base, state: 'merged', approvedBy: 'sam' };
+    assert.equal(prStatus(p).title, 'Merged');
+    assert.equal(said(p), 'This PR changed package.json. The rule “dependencies-and-build” rated that file high risk, so it needed a person. It was merged after sam approved it.');
   });
   it('covers the other verdicts', () => {
     assert.equal(prStatus({ ...base, verdict: 'blocked' }).title, 'Blocked by CI');
