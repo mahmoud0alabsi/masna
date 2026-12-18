@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { HistoryStep, TaskRow } from '@api/types.ts';
-import { groupHistory, matchesFilter, STAGE_TITLES, stageLabel, stagesFor, stageTimes, stageTone, taskOutcome, type StageInput } from '../lib/pipeline.ts';
+import { groupHistory, matchesFilter, STAGE_TITLES, stageLabel, stageOrder, stagesFor, stageTimes, stageTone, taskOutcome, type StageInput } from '../lib/pipeline.ts';
 
 const base: StageInput = { state: 'new', resumeState: null, fixRounds: 0, fixGrant: 2, prNumber: null, linearKey: null, approvedBy: null };
 const states = (o: Partial<StageInput>) => stagesFor({ ...base, ...o }).map((s) => s.state);
@@ -67,6 +67,51 @@ describe('pipeline stages', () => {
   });
   it('maps each state to a light', () => {
     assert.deepEqual((['done', 'now', 'needs', 'stuck', 'skipped', 'todo'] as const).map(stageTone), ['done', 'working', 'needs', 'stuck', 'idle', 'idle']);
+  });
+});
+
+describe('stages follow the task\'s workflow', () => {
+  const STD = { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null } as const;
+  const careful = { settings: { ...STD, review: 'debate', fixRounds: 3, fixPrComments: true, ciFixRounds: 3 } } as const;
+  const fast = { settings: { ...STD, planApproval: 'skip-low-risk', fixRounds: 1, blockAt: 5, screenshots: false, ciFixRounds: 1 } } as const;
+  const ids = (o: Partial<StageInput>) => stagesFor({ ...base, ...o }).map((s) => s.id);
+
+  it('draws each preset with the same steps as the Pipeline tab', () => {
+    assert.deepEqual(ids({ workflow: { settings: STD } }), ['request', 'plan', 'approve', 'build', 'review', 'pr', 'merge', 'watch']);
+    assert.deepEqual(ids({ workflow: careful }), ['request', 'plan', 'approve', 'build', 'review', 'challenge', 'pr', 'pr-fixes', 'merge', 'watch']);
+    assert.deepEqual(ids({ workflow: fast }), ids({}), 'Fast has the Standard steps');
+    assert.deepEqual(stageOrder({ review: 'off', fixPrComments: false, buildTasks: true }), ['request', 'plan', 'approve', 'build', 'pr', 'merge', 'watch']);
+    assert.deepEqual(stagesFor({ ...base, workflow: careful }).map((s) => s.title).slice(4, 8), ['Review', 'Challenge', 'PR', 'Fix PR comments']);
+  });
+  it('says how this workflow runs the steps ahead', () => {
+    const f = stagesFor({ ...base, state: 'building', workflow: fast });
+    assert.equal(f.find((s) => s.id === 'review')!.fact, '1 fix round, P5+ blocks');
+    assert.equal(stagesFor({ ...base, state: 'planning', workflow: fast })[2].fact, 'low risk starts alone');
+    assert.equal(stagesFor({ ...base, state: 'building', approvedVia: 'workflow', workflow: fast })[2].fact, 'low risk, started alone');
+    const c = stagesFor({ ...base, state: 'building', workflow: careful });
+    assert.deepEqual(c.slice(4, 8).map(stageLabel), ['3 fix rounds, P4+ blocks', 'argues with the review', 'not yet', 'your review comments']);
+  });
+  it('shows the challenger running as its own step', () => {
+    const h = [step('challenge', t('10:50'), 'now'), step('review', t('10:45')), step('build', t('10:30'))];
+    const s = stagesFor({ ...base, state: 'reviewing', history: h, workflow: careful });
+    assert.deepEqual(s.map((x) => x.state), ['done', 'done', 'done', 'done', 'done', 'now', 'todo', 'todo', 'todo', 'todo']);
+    assert.equal(s[5].fact, 'argues with the review');
+    const reviewing = stagesFor({ ...base, state: 'reviewing', history: [step('review', t('10:50'), 'now')], workflow: careful });
+    assert.deepEqual(reviewing.map((x) => x.state).slice(4, 6), ['now', 'todo']);
+  });
+  it('puts a PR comment round on Fix PR comments, and passes it by when no comments came', () => {
+    assert.deepEqual(states({ state: 'fixing', prNumber: 12, workflow: careful }), ['done', 'done', 'done', 'done', 'done', 'done', 'done', 'now', 'todo', 'todo']);
+    assert.equal(facts({ state: 'fixing', prNumber: 12, fixRounds: 3, fixGrant: 7, workflow: careful })[7], 'fix 4/7');
+    assert.deepEqual(states({ state: 'stuck', resumeState: 'fixing', prNumber: 12, workflow: careful }).slice(6, 9), ['done', 'stuck', 'todo']);
+    assert.deepEqual(states({ state: 'fixing', workflow: careful }).slice(4, 8), ['now', 'todo', 'todo', 'todo'], 'before the PR, fixing is the review loop');
+    const merged = { state: 'done', prNumber: 12, mergedBy: 'factory', watch: null, workflow: careful } as const;
+    assert.deepEqual(states({ ...merged, history: [step('merge', t('11:00')), step('pr', t('10:50'))] }).slice(6, 8), ['done', 'skipped']);
+    assert.equal(facts({ ...merged, history: [step('merge', t('11:00')), step('pr', t('10:50'))] })[7], 'no comments');
+    assert.deepEqual(states({ ...merged, history: [step('merge', t('11:00')), step('pr-fixes', t('10:55')), step('pr', t('10:50'))] }).slice(6, 8), ['done', 'done']);
+  });
+  it('moves a stuck task on a step the workflow does not have to the next one', () => {
+    const off = { settings: { ...STD, review: 'off', fixRounds: 0 } } as const;
+    assert.deepEqual(stagesFor({ ...base, state: 'stuck', resumeState: 'reviewing', workflow: off }).map((s) => [s.id, s.state]).slice(4, 5), [['pr', 'stuck']]);
   });
 });
 

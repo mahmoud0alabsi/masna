@@ -1,7 +1,7 @@
-// Where a task is in the factory's eight stages, how its timeline groups, what to call its outcome,
+// Where a task is in its workflow's stages, how its timeline groups, what to call its outcome,
 // and which list filter it falls under. Pure, so every rule is unit-tested.
 
-import type { HistoryStep, StageId, Task, TaskRow, TaskState, WatchStatus } from '@api/types.ts';
+import type { HistoryStep, StageId, Task, TaskRow, TaskState, TaskWorkflowView, WatchStatus } from '@api/types.ts';
 import type { Tone } from './projects.ts';
 
 export type StageState = 'done' | 'now' | 'needs' | 'stuck' | 'skipped' | 'todo';
@@ -11,16 +11,37 @@ export interface Stage {
   state: StageState;
   fact: string;
 }
-export type StageInput = Pick<Task, 'state' | 'resumeState' | 'fixRounds' | 'fixGrant' | 'prNumber' | 'linearKey' | 'approvedBy'> & {
-  mergedBy?: 'factory' | 'person';
-  watch?: { status: WatchStatus } | null;
-  history?: HistoryStep[];
+export type StageInput = Pick<Task, 'state' | 'resumeState' | 'fixRounds' | 'fixGrant' | 'prNumber' | 'linearKey' | 'approvedBy'> &
+  Partial<Pick<Task, 'approvedVia'>> & {
+    mergedBy?: 'factory' | 'person';
+    watch?: { status: WatchStatus } | null;
+    history?: HistoryStep[];
+    /** The workflow the task runs under. Without it the task is drawn as Standard, with no workflow notes. */
+    workflow?: Pick<TaskWorkflowView, 'settings'>;
+  };
+type Settings = TaskWorkflowView['settings'];
+
+export const STAGE_TITLES: Record<StageId, string> = {
+  request: 'Request', plan: 'Plan', approve: 'Approve', build: 'Build', review: 'Review', challenge: 'Challenge', pr: 'PR',
+  'pr-fixes': 'Fix PR comments', merge: 'Merge', watch: 'Watch',
 };
 
-const ORDER: StageId[] = ['request', 'plan', 'approve', 'build', 'review', 'pr', 'merge', 'watch'];
-export const STAGE_TITLES: Record<StageId, string> = {
-  request: 'Request', plan: 'Plan', approve: 'Approve', build: 'Build', review: 'Review', pr: 'PR', merge: 'Merge', watch: 'Watch',
-};
+/**
+ * The stages a task goes through under its workflow, in order: the same rules as the Pipeline tab's
+ * graph, so the two always agree. Review off drops Review; debate adds Challenge after it; fixing PR
+ * comments adds Fix PR comments after the PR.
+ */
+export function stageOrder(s?: Pick<Settings, 'review' | 'fixPrComments' | 'buildTasks'>): StageId[] {
+  const review = s?.review ?? 'single';
+  return [
+    'request', 'plan', 'approve', 'build',
+    ...(review !== 'off' ? (['review'] as const) : []),
+    ...(review === 'debate' ? (['challenge'] as const) : []),
+    'pr',
+    ...(s?.fixPrComments && (s.buildTasks ?? true) && review !== 'off' ? (['pr-fixes'] as const) : []),
+    'merge', 'watch',
+  ];
+}
 
 /** The stage a live (or resumable) state sits on. */
 const AT: Partial<Record<TaskState, StageId>> = {
@@ -34,15 +55,27 @@ const WATCH: Record<WatchStatus, [StageState, string]> = {
   reported: ['stuck', 'reported'],
 };
 
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
 function factOf(id: StageId, t: StageInput, state: StageState): string {
   if (state === 'stuck') return 'stuck';
+  const wf = t.workflow?.settings;
   switch (id) {
     case 'request':
       return t.linearKey ?? 'dashboard';
     case 'approve':
-      return state === 'needs' ? 'you' : state === 'done' && t.approvedBy ? t.approvedBy.split('@')[0] : '';
+      if (state === 'needs') return 'you';
+      if (state === 'done' && t.approvedVia === 'workflow') return 'low risk, started alone';
+      if (state === 'done' && t.approvedBy) return t.approvedBy.split('@')[0];
+      return state === 'todo' && wf?.planApproval === 'skip-low-risk' ? 'low risk starts alone' : '';
     case 'review':
-      return t.state === 'fixing' ? `fix ${t.fixRounds + 1}/${t.fixGrant}` : '';
+      if (t.state === 'fixing' && state === 'now') return `fix ${t.fixRounds + 1}/${t.fixGrant}`;
+      return state === 'todo' && wf ? `${wf.fixRounds ? plural(wf.fixRounds, 'fix round') : 'no fixes'}, P${wf.blockAt}+ blocks` : '';
+    case 'challenge':
+      return state === 'now' || state === 'todo' ? 'argues with the review' : '';
+    case 'pr-fixes':
+      if (t.state === 'fixing' && state === 'now') return `fix ${t.fixRounds + 1}/${t.fixGrant}`;
+      return state === 'todo' ? 'your review comments' : state === 'skipped' ? 'no comments' : '';
     case 'pr':
       return t.prNumber ? `#${t.prNumber}` : '';
     case 'merge':
@@ -52,34 +85,63 @@ function factOf(id: StageId, t: StageInput, state: StageState): string {
   }
 }
 
-/** The eight stages for a task, in order. */
+/** A stage this workflow does not have (review off) moves to the next one it does. */
+function fit(at: StageId, order: StageId[]): StageId {
+  if (order.includes(at)) return at;
+  const all = stageOrder({ review: 'debate', fixPrComments: true, buildTasks: true });
+  return order.find((id) => all.indexOf(id) > all.indexOf(at)) ?? order[order.length - 1];
+}
+
+/** A task with a PR that is fixing or reviewing again is in a round of PR comments. */
+const prRound = (t: StageInput, state: TaskState | null, order: StageId[]) =>
+  Boolean(t.prNumber && (state === 'fixing' || state === 'reviewing') && order.includes('pr-fixes'));
+
+/**
+ * The stage a live task sits on. The timeline's step on top says it best (it knows when the challenger
+ * runs, or a PR comment round); else the state says.
+ */
+function liveStage(t: StageInput, live: StageId, order: StageId[]): StageId {
+  const top = t.history?.[0];
+  if (top && (top.kind === 'now' || top.kind === 'needs') && order.includes(top.stage)) return top.stage;
+  return prRound(t, t.state, order) ? 'pr-fixes' : fit(live, order);
+}
+
+/** The stages of a task's workflow, in order, each with where the task stands on it. */
 export function stagesFor(t: StageInput): Stage[] {
+  const order = stageOrder(t.workflow?.settings);
   const make = (states: StageState[]) =>
-    ORDER.map((id, i) => ({ id, title: STAGE_TITLES[id], state: states[i], fact: id === 'watch' && t.watch ? WATCH[t.watch.status][1] : factOf(id, t, states[i]) }));
-  const upTo = (at: StageId, here: StageState) => ORDER.map((id, i): StageState => (i < ORDER.indexOf(at) ? 'done' : id === at ? here : 'todo'));
+    order.map((id, i) => ({ id, title: STAGE_TITLES[id], state: states[i], fact: id === 'watch' && t.watch ? WATCH[t.watch.status][1] : factOf(id, t, states[i]) }));
+  const upTo = (at: StageId, here: StageState) => order.map((id, i): StageState => (i < order.indexOf(at) ? 'done' : id === at ? here : 'todo'));
+  const reached = new Set((t.history ?? []).filter((s) => s.kind === 'done').map((s) => s.stage));
 
   const live = AT[t.state];
-  if (live) return make(upTo(live, t.state === 'plan_review' ? 'needs' : 'now'));
+  if (live) {
+    const states = upTo(liveStage(t, live, order), t.state === 'plan_review' ? 'needs' : 'now');
+    // Fix PR comments only runs when comments come in: a PR that got none passed it by.
+    const fix = order.indexOf('pr-fixes');
+    if (fix >= 0 && states[fix] === 'done' && !reached.has('pr-fixes')) states[fix] = 'skipped';
+    return make(states);
+  }
 
   if (t.state === 'stuck') {
-    const at = (t.resumeState && RESUME_AT[t.resumeState]) || t.history?.[0]?.stage || 'plan';
-    return make(upTo(at === 'request' ? 'plan' : at, 'stuck'));
+    const at = prRound(t, t.resumeState, order) ? 'pr-fixes' : (t.resumeState && RESUME_AT[t.resumeState]) || t.history?.[0]?.stage || 'plan';
+    return make(upTo(fit(at === 'request' ? 'plan' : at, order), 'stuck'));
   }
 
   if (t.state === 'done' && t.prNumber && t.mergedBy) {
-    const states = ORDER.map((): StageState => 'done');
-    states[7] = t.watch ? WATCH[t.watch.status][0] : 'skipped';
+    const states = order.map((id): StageState => (id === 'pr-fixes' && t.history && !reached.has('pr-fixes') ? 'skipped' : 'done'));
+    states[order.length - 1] = t.watch ? WATCH[t.watch.status][0] : 'skipped';
     return make(states);
   }
 
   // Finished without a merge: a stage counts as done when the timeline shows it finished there.
-  const reached = new Set((t.history ?? []).filter((s) => s.kind === 'done').map((s) => s.stage));
   const noHistory = !t.history;
+  const prAt = order.indexOf('pr');
   return make(
-    ORDER.map((id, i): StageState => {
+    order.map((id, i): StageState => {
       if (id === 'request') return 'done';
       if (t.state === 'done' && id === 'pr') return t.prNumber ? 'done' : 'skipped';
-      if (t.state === 'done' && i > ORDER.indexOf('pr')) return 'skipped';
+      if (t.state === 'done' && i > prAt) return id === 'pr-fixes' && reached.has(id) ? 'done' : 'skipped';
       if (noHistory) return t.state === 'done' ? 'done' : 'skipped';
       return reached.has(id) ? 'done' : 'skipped';
     }),

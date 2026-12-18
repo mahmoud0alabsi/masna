@@ -97,4 +97,33 @@ describe('task history', () => {
     assert.deepEqual([building.stage, building.kind, building.text], ['build', 'now', 'Building']);
     assert.equal(buildHistory(task({ state: 'cancelled' }), [], [], null).length, 0);
   });
+
+  it('puts the challenger on its own Challenge stage (Careful)', () => {
+    const runs = [run({ id: 1, role: 'review', startedAt: at(20), endedAt: at(24) }), run({ id: 2, role: 'challenge', runner: 'codex', startedAt: at(24), endedAt: at(28) })];
+    const h = buildHistory(task(), [ev(28, 'task.debated', { challenger: 'codex', agreed: 2, downgraded: 0, contested: 0, withdrawn: 0, added: 0 })], runs, null);
+    const challenge = h.filter((s) => s.stage === 'challenge');
+    assert.equal(challenge.length, 2, 'the challenger run and its result');
+    assert.ok(challenge.every((s) => s.actor === 'Challenger'));
+    assert.ok(challenge.some((s) => s.text === 'Challenged by Codex: 2 agreed.'), 'the result says what the challenger did');
+    assert.equal(h.find((s) => s.actor === 'Reviewer')!.stage, 'review');
+    const live = buildHistory(task({ state: 'reviewing' }), [], [run({ id: 3, role: 'challenge', startedAt: at(24), endedAt: null })], null)[0];
+    assert.deepEqual([live.stage, live.kind, live.text], ['challenge', 'now', 'Challenging the review']);
+    const reviewing = buildHistory(task({ state: 'reviewing' }), [], [run({ id: 1, role: 'review', startedAt: at(20), endedAt: null })], null)[0];
+    assert.deepEqual([reviewing.stage, reviewing.text], ['review', 'Reviewing']);
+  });
+
+  it('files PR comment rounds under Fix PR comments, and the work before them where it was', () => {
+    const events = [ev(10, 'task.fixed', { round: 1 }), ev(30, 'task.pr_opened', { pr: 12 }), ev(40, 'task.pr_comments', { pr: 12, comments: 2, authors: ['sam'] }), ev(50, 'task.fixed', { round: 2 })];
+    const runs = [run({ id: 1, role: 'fix', startedAt: at(5), endedAt: at(9) }), run({ id: 2, role: 'fix', startedAt: at(41), endedAt: at(49) }), run({ id: 3, role: 'review', startedAt: at(50), endedAt: at(55) })];
+    const h = buildHistory(task({ state: 'reviewing', prNumber: 12, updatedAt: at(56) }), events, runs, null);
+    const stageAt = (min: number) => h.filter((s) => s.at === at(min)).map((s) => s.stage);
+    assert.deepEqual(stageAt(10), ['review']);
+    assert.deepEqual(stageAt(9), ['review']);
+    assert.deepEqual(stageAt(30), ['pr']);
+    assert.deepEqual(stageAt(40), ['pr-fixes']);
+    assert.deepEqual(stageAt(49), ['pr-fixes']);
+    assert.deepEqual(stageAt(50), ['pr-fixes']);
+    assert.deepEqual(stageAt(55), ['pr-fixes']);
+    assert.deepEqual([h[0].stage, h[0].kind], ['pr-fixes', 'now']);
+  });
 });

@@ -1,9 +1,11 @@
 // A task's timeline: its ledger events and agent runs turned into plain steps, each placed on one of
-// the eight pipeline stages and credited to whoever did it. Pure, so it is tested without a database.
+// the pipeline stages and credited to whoever did it. The challenger's work goes on Challenge, and
+// everything after the first round of PR comments goes on Fix PR comments. Pure, so it is tested without a database.
 
 import type { LedgerEvent } from '../ledger.ts';
 import type { AgentRole, AgentRun, Task, TaskState } from '../tasks/types.ts';
 import type { HistoryStep, StageId } from './types.ts';
+import { debateSummary } from '../tasks/debate.ts';
 import { eventText } from './views.ts';
 
 /** The stage a task state belongs to. */
@@ -11,7 +13,7 @@ const STAGE_OF_STATE: Record<TaskState, StageId> = {
   new: 'plan', planning: 'plan', plan_review: 'plan', approved: 'build', building: 'build', reviewing: 'review', fixing: 'review',
   pr_open: 'pr', done: 'merge', cancelled: 'request', stuck: 'plan',
 };
-const STAGE_OF_ROLE: Record<AgentRole, StageId> = { plan: 'plan', build: 'build', review: 'review', challenge: 'review', fix: 'review', test: 'build', install: 'build' };
+const STAGE_OF_ROLE: Record<AgentRole, StageId> = { plan: 'plan', build: 'build', review: 'review', challenge: 'challenge', fix: 'review', test: 'build', install: 'build' };
 const ROLE_WORD: Record<AgentRole, string> = { plan: 'Plan', build: 'Build', review: 'Review', challenge: 'Challenger', fix: 'Fix', test: 'Test', install: 'Install' };
 const RUNNERS: Record<string, string> = { claude: 'Claude Code', 'claude-code': 'Claude Code', codex: 'Codex' };
 
@@ -68,12 +70,17 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
       });
     case 'task.pr_comments': {
       const who = Array.isArray(pl.authors) ? (pl.authors as unknown[]).map((a) => `@${String(a)}`).join(', ') : 'a reviewer';
-      return step('review', `Working on ${plural(Number(pl.comments ?? 0), 'review comment')} from ${who}`, { kind: 'info', actor: 'GitHub', links: prLink });
+      return step('pr-fixes', `Working on ${plural(Number(pl.comments ?? 0), 'review comment')} from ${who}`, { kind: 'info', actor: 'GitHub', links: prLink });
     }
     case 'task.pr_reviewed':
       return step('review', `Reviewed commit ${String(pl.head ?? '').slice(0, 7)}: ${plural(Number(pl.findings ?? 0), 'finding')}, ${Number(pl.blocking ?? 0)} at the blocking line. Comment updated on the PR.`, {
         actor: 'Reviewer', links: [...prLink, { label: 'See findings', href: '#findings' }],
       });
+    case 'task.debated': {
+      const n = (k: string) => Number(pl[k] ?? 0);
+      const counts = { agreed: n('agreed'), downgraded: n('downgraded'), contested: n('contested'), withdrawn: n('withdrawn'), added: n('added') };
+      return step('challenge', debateSummary(RUNNERS[String(pl.challenger)] ?? 'the challenger', counts), { actor: 'Challenger' });
+    }
     case 'task.fixed':
       return step('review', `Fix round ${Number(pl.round ?? 0)} done`);
     case 'task.pr_opened':
@@ -116,7 +123,7 @@ function fromRun(r: AgentRun): HistoryStep {
 }
 
 /** What the task is waiting on right now, as a step on top of the timeline. */
-function current(task: Task): HistoryStep | null {
+function current(task: Task, runs: AgentRun[]): HistoryStep | null {
   const s = (stage: StageId, kind: HistoryStep['kind'], text: string): HistoryStep => ({ at: task.updatedAt, stage, kind, actor: 'Factory', text, links: [] });
   switch (task.state) {
     case 'new':
@@ -129,7 +136,7 @@ function current(task: Task): HistoryStep | null {
     case 'building':
       return s('build', 'now', 'Building');
     case 'reviewing':
-      return s('review', 'now', 'Reviewing');
+      return runs.some((r) => r.taskId === task.id && r.role === 'challenge' && !r.endedAt) ? s('challenge', 'now', 'Challenging the review') : s('review', 'now', 'Reviewing');
     case 'fixing':
       return s('review', 'now', `Fixing, round ${task.fixRounds + 1} of ${task.fixGrant}`);
     case 'pr_open':
@@ -153,6 +160,12 @@ export function buildHistory(task: Task, events: LedgerEvent[], runs: AgentRun[]
   }
   steps.push(...runs.filter((r) => r.taskId === task.id).map(fromRun));
   steps.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  const now = current(task);
-  return now ? [now, ...steps] : steps;
+  const now = current(task, runs);
+  const all = now ? [now, ...steps] : steps;
+  // Once PR comments came in, the fixing, testing, reviewing and challenging that follow are that round's work.
+  const comments = mine.find((e) => e.type === 'task.pr_comments');
+  if (!comments) return all;
+  const from = Date.parse(comments.ts);
+  const AFTER_PR = new Set<StageId>(['build', 'review', 'challenge']);
+  return all.map((s) => (AFTER_PR.has(s.stage) && Date.parse(s.at) > from ? { ...s, stage: 'pr-fixes' } : s));
 }

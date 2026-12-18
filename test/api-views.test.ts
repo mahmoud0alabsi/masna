@@ -8,6 +8,7 @@ import { RevertStore } from '../src/revert/store.ts';
 import { FactoryService } from '../src/service.ts';
 import { EnforceState } from '../src/enforce/state.ts';
 import { TaskStore } from '../src/tasks/store.ts';
+import { resolveWorkflow } from '../src/workflow/workflow.ts';
 import type { TaskState } from '../src/tasks/types.ts';
 import { eventText, healthOf, ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, signalOfWatch, spendView, taskDetail, taskRows, type ApiDeps } from '../src/api/views.ts';
 import { pipelineView } from '../src/api/pipeline.ts';
@@ -218,6 +219,16 @@ describe('api views', () => {
     const d = (await taskDetail(deps, early.id, null))!;
     assert.ok(d.history.some((h) => h.stage === 'request'));
     assert.ok(d.history.every((h) => !h.text.startsWith('Attempt')));
+  });
+
+  it('task detail and rows carry the workflow the task runs under', async () => {
+    const plain = await store.create({ project: 'web', source: 'dashboard', title: 'plain', body: 'b' });
+    const d = (await taskDetail(deps, plain.id, null))!;
+    assert.deepEqual([d.workflow.preset, d.workflow.name, d.workflow.settings.review], ['standard', 'Standard', 'single']);
+    const careful = await store.create({ project: 'web', source: 'dashboard', title: 'careful', body: 'b', workflow: resolveWorkflow({ preset: 'careful', overrides: {} }) });
+    const c = (await taskDetail(deps, careful.id, null))!;
+    assert.deepEqual([c.workflow.preset, c.workflow.name, c.workflow.settings.review, c.workflow.settings.fixPrComments], ['careful', 'Careful', 'debate', true]);
+    assert.equal((await taskRows(deps, 'web')).find((r) => r.id === careful.id)!.workflow!.name, 'Careful');
   });
 
   it('task detail reports cost only when a run was priced', async () => {
