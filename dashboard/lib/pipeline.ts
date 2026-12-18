@@ -140,3 +140,29 @@ export function matchesFilter(t: Pick<TaskRow, 'state' | 'updatedAt'>, f: TaskFi
       return !((t.state === 'done' || t.state === 'cancelled') && nowMs - Date.parse(t.updatedAt) > WEEK_MS);
   }
 }
+
+/**
+ * How long the task spent in each stage it has reached, from the timeline: a stage runs from its
+ * first event until a later stage starts, the current stage runs until now, and a finished stage
+ * with nothing after it ends at its own last event. Stages with no events, or no time, are left out.
+ */
+export function stageTimes(stages: Stage[], history: HistoryStep[] | undefined, nowMs: number): Partial<Record<StageId, number>> {
+  const first = new Map<StageId, number>();
+  const last = new Map<StageId, number>();
+  for (const h of history ?? []) {
+    const at = Date.parse(h.at);
+    if (!Number.isFinite(at)) continue;
+    if (!first.has(h.stage) || at < first.get(h.stage)!) first.set(h.stage, at);
+    if (!last.has(h.stage) || at > last.get(h.stage)!) last.set(h.stage, at);
+  }
+  const out: Partial<Record<StageId, number>> = {};
+  stages.forEach((s, i) => {
+    const start = first.get(s.id);
+    if (start === undefined || s.state === 'todo' || s.state === 'skipped') return;
+    const later = stages.slice(i + 1).map((x) => first.get(x.id)).filter((x): x is number => x !== undefined && x >= start);
+    const current = s.state === 'now' || s.state === 'needs' || s.state === 'stuck';
+    const end = later.length ? Math.min(...later) : current ? nowMs : last.get(s.id)!;
+    if (end - start >= 1000) out[s.id] = end - start;
+  });
+  return out;
+}

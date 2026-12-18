@@ -4,6 +4,8 @@
 // and the steps still ahead, faded.
 
 import { Check, Loader, X } from 'lucide-react';
+import type { StageId } from '@api/types.ts';
+import { durationText } from '../../lib/format';
 import type { Stage, StageState } from '../../lib/pipeline';
 import { stageLabel } from '../../lib/pipeline';
 
@@ -36,7 +38,7 @@ function Icon({ state }: { state: StageState }) {
   );
 }
 
-export function RunGraph({ stages }: { stages: Stage[] }) {
+export function RunGraph({ stages, times = {} }: { stages: Stage[]; times?: Partial<Record<StageId, number>> }) {
   return (
     <ol aria-label="Workflow run" className="mx-auto flex w-full max-w-sm flex-col items-stretch">
       {stages.map((s, i) => {
@@ -46,10 +48,16 @@ export function RunGraph({ stages }: { stages: Stage[] }) {
           <li key={s.id} aria-current={current ? 'step' : undefined} className="flex flex-col items-center">
             <div className={`flex w-full items-center gap-3 rounded-xl border px-4 py-2.5 shadow-[0_1px_2px_rgb(0_0_0/0.05)] ${CARD[s.state]}`}>
               <Icon state={s.state} />
-              <div className="flex min-w-0 flex-col">
+              <div className="flex min-w-0 flex-1 flex-col">
                 <span className="font-semibold text-ink">{s.title}</span>
                 <span className={`truncate text-sm ${SUB[s.state]}`}>{stageLabel(s)}</span>
               </div>
+              {times[s.id] !== undefined && (
+                <span className="mono shrink-0 text-sm text-dim" title={current ? 'Time so far in this step' : 'Time spent in this step'}>
+                  <span className="sr-only">{current ? 'so far ' : 'took '}</span>
+                  {durationText(times[s.id]!)}
+                </span>
+              )}
             </div>
             {i < stages.length - 1 && <span aria-hidden className={`h-4 w-0.5 ${nextDone ? 'bg-st-done' : 'border-l-2 border-dashed border-st-idle'}`} />}
           </li>

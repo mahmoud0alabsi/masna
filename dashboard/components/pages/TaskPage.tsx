@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useEffect } from 'react';
 import type { TaskDetail } from '@api/types.ts';
 import { ago, durationText, usd } from '../../lib/format';
-import { stagesFor, stageTone, taskOutcome } from '../../lib/pipeline';
+import { stagesFor, stageTimes, stageTone, taskOutcome } from '../../lib/pipeline';
 import { safeHttp } from '../../lib/words';
 import { defaultTaskTab, TASK_TABS, type TaskTab } from '../../lib/tasks';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
@@ -346,7 +346,7 @@ export function TaskPage() {
           </div>
         )}
         <div className="hidden py-2 xl:block">
-          <RunGraph stages={stages} />
+          <RunGraph stages={stages} times={stageTimes(stages, data.history, now)} />
         </div>
         <SidePanel d={data} />
       </div>

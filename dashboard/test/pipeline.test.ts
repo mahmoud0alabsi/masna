@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { HistoryStep, TaskRow } from '@api/types.ts';
-import { groupHistory, matchesFilter, STAGE_TITLES, stageLabel, stagesFor, stageTone, taskOutcome, type StageInput } from '../lib/pipeline.ts';
+import { groupHistory, matchesFilter, STAGE_TITLES, stageLabel, stagesFor, stageTimes, stageTone, taskOutcome, type StageInput } from '../lib/pipeline.ts';
 
 const base: StageInput = { state: 'new', resumeState: null, fixRounds: 0, fixGrant: 2, prNumber: null, linearKey: null, approvedBy: null };
 const states = (o: Partial<StageInput>) => stagesFor({ ...base, ...o }).map((s) => s.state);
@@ -111,5 +111,25 @@ describe('task filters', () => {
     assert.equal(matchesFilter(row({ state: 'done' }), 'default', NOW), true);
     assert.equal(matchesFilter(row({ state: 'stuck', updatedAt: old }), 'default', NOW), true);
     assert.equal(matchesFilter(row({ state: 'done', updatedAt: old }), 'all', NOW), true);
+  });
+});
+
+describe('stage times', () => {
+  const nowMs = Date.parse(t('12:00'));
+  it('times each stage from its first event to the next stage starting', () => {
+    // newest first, as the API sends it
+    const h = [step('merge', t('11:00')), step('pr', t('10:50')), step('review', t('10:45')), step('review', t('10:40')), step('build', t('10:30')), step('approve', t('10:20')), step('plan', t('10:10')), step('request', t('10:00'))];
+    const done = stagesFor({ ...base, state: 'done', prNumber: 12, mergedBy: 'factory', watch: null, history: h });
+    assert.deepEqual(stageTimes(done, h, nowMs), { request: 600_000, plan: 600_000, approve: 600_000, build: 600_000, review: 600_000, pr: 600_000 });
+  });
+  it('runs the current stage up to now and leaves later stages out', () => {
+    const h = [step('build', t('11:30'), 'now'), step('approve', t('11:20')), step('plan', t('11:00')), step('request', t('10:55'))];
+    const live = stagesFor({ ...base, state: 'building', history: h });
+    assert.deepEqual(stageTimes(live, h, nowMs), { request: 300_000, plan: 1_200_000, approve: 600_000, build: 1_800_000 });
+  });
+  it('gives nothing without a history, and skips stages with no events', () => {
+    assert.deepEqual(stageTimes(stagesFor(base), undefined, nowMs), {});
+    const h = [step('build', t('11:00'), 'now'), step('request', t('10:00'))];
+    assert.deepEqual(stageTimes(stagesFor({ ...base, state: 'building', history: h }), h, nowMs), { request: 3_600_000, build: 3_600_000 });
   });
 });
