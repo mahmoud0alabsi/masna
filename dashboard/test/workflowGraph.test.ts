@@ -96,14 +96,15 @@ describe('workflow graph', () => {
     assert.equal(ro.edges.find((e) => e.from === 'byhand')!.to, 'own-pr-review');
   });
 
-  it('review off stays on the graph, switched off', () => {
+  it('steps that are off are not drawn: review off, merge and watch outside enforce mode', () => {
     const v = applyWorkflow(full(), S({ review: 'off', fixRounds: 0 }));
-    const r = v.stages.find((s) => s.id === 'review')!;
-    assert.deepEqual([r.on, r.short], [false, 'off']);
+    assert.ok(!ids(v).includes('review'));
+    const observe = { ...full(), stages: full().stages.map((s) => (s.id === 'merge' || s.id === 'watch' ? { ...s, on: false, off: 'observe mode' } : s)) };
+    assert.deepEqual(ids(applyWorkflow(observe, S())), ['request', 'plan', 'approve', 'build', 'review', 'pr', 'gate']);
   });
 
-  it('with the task pipeline off, task steps stay but are off whatever the workflow', () => {
+  it('with the task pipeline off, the task path is not drawn whatever the workflow', () => {
     const v = applyWorkflow({ ...full(), pipelineOn: false }, S());
-    assert.ok(v.stages.filter((s) => s.path === 'task').every((s) => !s.on && s.off === 'The task pipeline is off.'));
+    assert.deepEqual(ids(v), ['gate', 'merge', 'watch']);
   });
 });

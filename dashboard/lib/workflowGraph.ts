@@ -17,8 +17,9 @@ const OPTIONAL: Partial<Record<PipelineStageId, (s: Settings) => boolean>> = {
 
 /**
  * The view as it looks under these workflow settings: the saved ones, or a draft being edited, so the
- * graph follows the preset as you pick it. Steps a workflow does not have are left out (all the task
- * steps when it builds nothing); the rest are on or off, with a short line on how they run.
+ * graph follows the preset as you pick it. Only the steps that run are drawn: steps the workflow does
+ * not have, and steps that are off (review off, merging outside enforce mode, the task path with the
+ * pipeline off), are left out. Approve and review get a short line on how they run.
  */
 export function applyWorkflow(view: PipelineView, s: Settings): PipelineView {
   const pipelineOn = view.pipelineOn ?? true;
@@ -51,7 +52,12 @@ export function applyWorkflow(view: PipelineView, s: Settings): PipelineView {
           return st;
       }
     });
-  return { ...view, stages };
+  return visibleSteps({ ...view, stages });
+}
+
+/** The view with only the steps that run. */
+export function visibleSteps(view: PipelineView): PipelineView {
+  return { ...view, stages: view.stages.filter((s) => s.on) };
 }
 
 export type StepTone = 'you' | 'agent' | 'factory' | 'off';
