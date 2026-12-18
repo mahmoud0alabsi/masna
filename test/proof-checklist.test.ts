@@ -70,6 +70,21 @@ describe('proof: checklist', () => {
     assert.deepEqual(checklistFindings(verifyChecklist(['a'], [claim({ step: 1, where: [{ file: 'src/a.ts', lines: [2, 2] }] })], [], ctx)!), []);
   });
 
+  it('a step that only runs the tests is verified by the factory\'s own passing run of that command', () => {
+    const run = ['Run `npm test && npm run typecheck`', 'Run the tests', 'Run `npm run lint`', 'Add export'];
+    const claims = [1, 2, 3, 4].map((step) => claim({ step }));
+    const rows = verifyChecklist(run, claims, [], { ...ctx, ran: { command: 'npm test && npm run typecheck', ok: true } })!;
+    assert.deepEqual(rows.map((r) => r.status), ['done', 'done', 'unverified', 'unverified'], 'lint was not run; a code step still needs evidence');
+    assert.equal(rows[0].reason, 'The factory ran `npm test && npm run typecheck` and it passed.');
+    assert.deepEqual(checklistFindings(rows).map((f) => f.message), [
+      'Plan step 3 was claimed done but not verified: Run `npm run lint`',
+      'Plan step 4 was claimed done but not verified: Add export',
+    ]);
+    const failed = verifyChecklist(run, claims, [], { ...ctx, ran: { command: 'npm test && npm run typecheck', ok: false } })!;
+    assert.equal(failed[0].status, 'unverified', 'a failing run proves nothing');
+    assert.equal(verifyChecklist(run, claims, [], ctx)![0].status, 'unverified', 'no run, no evidence');
+  });
+
   it('finds test names in the repository test files only', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-names-'));
     fs.mkdirSync(path.join(dir, 'test'));

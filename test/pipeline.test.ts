@@ -429,6 +429,21 @@ describe('review fixes', () => {
     assert.ok(s.api.factoryComments(issue).some((c) => /did not list/.test(c.body) && /src\/billing\/charge\.ts/.test(c.body)));
   });
 
+  it('flags every file outside the approved plan on the PR, but not a lock file next to a planned manifest', async () => {
+    const s = await setup({ diffFiles: ['src/export.ts', 'docs/user-guide.md', 'package-lock.json'], linear: true });
+    const t = await toPlanReview(s);
+    await s.store.update(t.id, { planFiles: ['src/export.ts', 'package.json'] });
+    await s.pipe.approve(t.id, { email: 'd@x' });
+    await s.runUntilIdle(t.id);
+    const cur = (await s.store.get(t.id))!;
+    const drift = cur.findings.filter((f) => /did not list/.test(f.message));
+    assert.deepEqual(drift.map((f) => f.message), ['The change touches files the approved plan did not list: docs/user-guide.md. Check they belong in this change.']);
+    assert.equal(drift[0].severity, 'minor');
+    assert.match(s.prs[0].body, /did not list: docs\/user-guide\.md/);
+    const issue = cur.linearId!;
+    assert.ok(!s.api.factoryComments(issue).some((c) => /did not list/.test(c.body)), 'unguarded files are not said on Linear');
+  });
+
   it('refuses to push while the default branch is unprotected', async () => {
     const s = await setup({ unprotected: true });
     const t = await toPlanReview(s);

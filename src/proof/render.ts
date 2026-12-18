@@ -53,7 +53,8 @@ function checklistBlock(p: Proof, links: ProofLinks): string[] {
   out.push('| | Step | Where | Shown by |', '|---|---|---|---|');
   for (const r of p.checklist) {
     const where = r.where.map((w) => `[${inline(w.file, 200)}#L${w.lines[0]}-L${w.lines[1]}](${links.blob(w.file, w.lines)})${notVerified(w.check)}`).join('<br>') || '—';
-    const tests = r.tests.map((t) => `"${inline(t.name, 200)}"${notVerified(t.check)}`).join('<br>') || '—';
+    const ranByFactory = r.status === 'done' && !r.where.length && !r.tests.length && r.reason;
+    const tests = r.tests.map((t) => `"${inline(t.name, 200)}"${notVerified(t.check)}`).join('<br>') || (ranByFactory ? inline(r.reason!) : '—');
     const note = r.status === 'missing' ? ' _(the reviewer did not mention this step)_' : r.status === 'unverified' ? ' _(claimed done, not verified)_' : '';
     out.push(`| ${ICON[r.status]} | ${cell(`${r.step}. ${inline(r.text)}${note}`)} | ${cell(where)} | ${cell(tests)} |`);
   }

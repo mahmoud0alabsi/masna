@@ -55,12 +55,30 @@ const OK: Check = { ok: true };
 /** A claimed range wider than this says nothing about where the step was done. */
 const MAX_RANGE = 200;
 
+const norm = (x: string) => x.replace(/\s+/g, ' ').trim();
+
+/**
+ * Whether a plan step only asks to run commands the factory itself ran (its test command) and saw pass.
+ * Such a step has nothing in the patch to point at, so the factory's own run is the evidence. A step with
+ * commands in backticks counts only when each of them is part of the command the factory ran.
+ */
+export function stepRunByFactory(text: string, ran: { command: string | null; ok: boolean } | undefined): boolean {
+  if (!ran?.ok || !ran.command) return false;
+  const cmd = norm(ran.command);
+  const quoted = [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  if (quoted.length) {
+    const parts = quoted.flatMap((q) => q.split(/&&|\|\||;/)).map(norm).filter(Boolean);
+    return parts.length > 0 && parts.every((part) => cmd.includes(part));
+  }
+  return /\b(re-?run|run)\b/i.test(text) && /\b(tests?|test suite|typecheck|type-check|type check)\b/i.test(text);
+}
+
 /** Checks every claim; null when the reviewer gave no usable checklist. */
 export function verifyChecklist(
   steps: string[],
   claims: ChecklistClaim[] | null,
   deviations: Deviation[],
-  ctx: { patch: string; testNameExists: (name: string) => boolean },
+  ctx: { patch: string; testNameExists: (name: string) => boolean; ran?: { command: string | null; ok: boolean } },
 ): ChecklistRow[] | null {
   if (!claims) return null;
   const lines = changedLines(ctx.patch);
@@ -87,6 +105,10 @@ export function verifyChecklist(
     const tests = c.tests.map((name) => ({ name, check: ctx.testNameExists(name) ? OK : ({ ok: false, reason: `test "${name}" not found` } as Check) }));
     // Done is shown as done only on evidence: something checked out and nothing failed.
     const checks = [...where.map((w) => w.check), ...tests.map((t) => t.check)];
+    // A "run the tests" step: the factory's own passing run of that command is the evidence.
+    if (status === 'done' && !checks.length && stepRunByFactory(text, ctx.ran)) {
+      return { step, text, status, reason: `The factory ran \`${ctx.ran!.command}\` and it passed.`, where, tests };
+    }
     if (status === 'done' && !(checks.some((x) => x.ok) && checks.every((x) => x.ok))) status = 'unverified';
     return { step, text, status, ...(status === 'changed' && deviation ? { reason: deviation.reason } : c.note ? { reason: c.note } : {}), where, tests };
   });
