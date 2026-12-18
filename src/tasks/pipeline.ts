@@ -479,7 +479,7 @@ export class Pipeline {
     const hasSteps = extras.planSteps.length > 0 && !tooBig && !ciFailed;
     const checklist = hasSteps
       ? await this.proofStep(p, task, 'checklist', async () =>
-          verifyChecklist(extras.planSteps, review.checklist, extras.deviations, { patch: whole.patch, testNameExists: testNameIndex(repo, isTestFile) }), null)
+          verifyChecklist(extras.planSteps, review.checklist, extras.deviations, { patch: whole.patch, testNameExists: testNameIndex(repo, isTestFile), ran: { command: cmd, ok: tests.ok } }), null)
       : null;
     if (checklist) findings.push(...checklistFindings(checklist));
     const receipt: Receipt | null = testedTree
