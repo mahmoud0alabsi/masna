@@ -4,6 +4,8 @@
 // who approves plans, the global kill switch and its projects.
 
 import Link from 'next/link';
+import { SettingsNav } from '../SettingsNav';
+import { inlineCode } from '../../lib/sectionSpy';
 import { useState } from 'react';
 import type { FactoryView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
@@ -24,11 +26,11 @@ const NAV = [
   { id: 'workers', label: 'Workers' },
   { id: 'credentials', label: 'Credentials' },
   { id: 'projects', label: 'Projects' },
-  { id: 'stop', label: 'Stop everything' },
+  { id: 'stop', label: 'Stop everything', danger: true },
 ];
 const BTN = 'rounded-md border border-line px-3 py-1.5 text-sm hover:bg-raise disabled:opacity-50';
-const PRIMARY = 'rounded-md border border-st-run px-3 py-1.5 text-sm text-st-run hover:bg-st-run/10 disabled:opacity-50';
-const INPUT = 'rounded-md border border-line bg-bg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-st-run/40';
+const PRIMARY = 'rounded-md border border-st-working px-3 py-1.5 text-sm text-st-working hover:bg-st-working/10 disabled:opacity-50';
+const INPUT = 'rounded-md border border-line bg-bg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-st-working/40';
 const short = (m: string) => m.replace(/:\s*\{[\s\S]*$/, '').slice(0, 200);
 
 type Pending = { title: string; body: string; label: string; danger?: boolean; run: () => Promise<void> } | null;
@@ -159,18 +161,8 @@ export function FactorySettings() {
         </p>
       )}
 
-      <div className="grid gap-6 md:grid-cols-[11rem_minmax(0,1fr)]">
-        <nav aria-label="Settings sections" className="hidden md:block">
-          <ul className="sticky top-20 flex flex-col gap-0.5">
-            {NAV.filter((x) => x.id !== 'stop' || data.kill).map((x) => (
-              <li key={x.id}>
-                <a href={`#${x.id}`} className={`block rounded-md px-3 py-1.5 text-sm hover:bg-panel ${x.id === 'stop' ? 'text-st-stuck' : 'text-dim hover:text-ink'}`}>
-                  {x.label}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </nav>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[11rem_minmax(0,1fr)] md:gap-6">
+        <SettingsNav sections={NAV.filter((x) => x.id !== 'stop' || data.kill)} />
         <div className="flex min-w-0 flex-col gap-6">
 
       <SettingsSection id="github" title="GitHub bot">
@@ -302,7 +294,7 @@ export function FactorySettings() {
                 {c.howTo && (
                   <details className="text-xs text-dim" open={!c.set}>
                     <summary className="cursor-pointer">How to make it with only the access the factory needs</summary>
-                    <p className="mt-1">{c.howTo}</p>
+                    <p className="mt-1">{inlineCode(c.howTo).map((p, i) => (p.code ? <code key={i} className="code rounded bg-raise px-1 py-0.5 text-ink">{p.text}</code> : <span key={i}>{p.text}</span>))}</p>
                   </details>
                 )}
               </span>
