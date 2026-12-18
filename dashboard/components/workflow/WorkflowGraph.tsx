@@ -5,7 +5,7 @@
 import '@xyflow/react/dist/style.css';
 import { Handle, MarkerType, Panel, Position, ReactFlow, useReactFlow, useViewport, type Edge, type Node, type NodeProps, type NodeTypes } from '@xyflow/react';
 import { Maximize, ZoomIn, ZoomOut } from 'lucide-react';
-import { useEffect, useMemo, useRef, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, type CSSProperties, type RefObject } from 'react';
 import type { PipelineStageId, PipelineView } from '@api/types.ts';
 import { layoutWorkflow, WF, type StepNode } from '../../lib/workflowGraph';
 import { StepNodeCard } from './StepNodeCard';
@@ -138,8 +138,8 @@ export function WorkflowGraph({ view, selected, onSelect }: { view: PipelineView
     <>
       <div
         ref={box}
-        className="sf-flow hidden w-full overflow-hidden rounded-xl border border-line md:block"
-        style={{ aspectRatio: `${width + 24} / ${height + 72}`, maxWidth: width + 24 }}
+        className="sf-flow hidden w-full max-w-[var(--wf-max)] overflow-hidden rounded-xl border border-line [aspect-ratio:var(--wf-ar)] md:block xl:aspect-auto xl:min-h-96 xl:max-w-none xl:flex-1"
+        style={{ '--wf-ar': `${width + 24} / ${height + 72}`, '--wf-max': `${width + 24}px` } as CSSProperties}
         role="group"
         aria-label="Workflow steps"
       >
