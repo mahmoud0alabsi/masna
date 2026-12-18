@@ -121,12 +121,16 @@ export function Sidebar({
             type="button"
             onClick={onToggle}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            aria-keyshortcuts="["
-            title={`${collapsed ? 'Expand' : 'Collapse'} sidebar (shortcut: [ key)`}
+            title={`${collapsed ? 'Expand' : 'Collapse'} sidebar ( [ )`}
             className={`flex items-center gap-2.5 rounded-md text-sm text-dim hover:bg-raise hover:text-ink focus-visible:outline-2 focus-visible:outline-teal ${collapsed ? 'size-10 justify-center self-center' : 'h-9 px-2.5'}`}
           >
             <Toggle aria-hidden className="size-4" />
-            {!collapsed && <span className="flex-1 text-left">Collapse sidebar</span>}
+            {!collapsed && (
+              <>
+                <span className="flex-1 text-left">Collapse sidebar</span>
+                <kbd aria-hidden className="code grid h-5 min-w-5 place-items-center rounded border border-line bg-raise px-1 text-[11px] leading-none text-dim">[</kbd>
+              </>
+            )}
           </button>
         )}
       </div>

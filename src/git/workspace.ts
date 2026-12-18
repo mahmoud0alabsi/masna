@@ -126,6 +126,19 @@ export class Workspace {
     return sha;
   }
 
+  /**
+   * Checks out a pull request's head (refs/pull/N/head, so PRs from forks work too) in a clone of the
+   * default branch. Gives the head and the commit it branched from, which the review diffs against.
+   */
+  async fetchPr(o: Remote & { dir: string; pr: number; token?: string }): Promise<{ head: string; base: string }> {
+    const main = await this.head(o.dir);
+    await this.git(o.dir, ['fetch', '-q', '--depth', '50', urlOf(o), `+refs/pull/${o.pr}/head:refs/factory/pr`], authEnv(o.token), 300_000);
+    const head = (await this.git(o.dir, ['rev-parse', 'refs/factory/pr'])).trim();
+    const mb = await this.run(o.dir, ['merge-base', main, head]);
+    await this.resetTo(o.dir, head);
+    return { head, base: mb.code === 0 && mb.stdout.trim() ? mb.stdout.trim() : main };
+  }
+
   async isAncestor(dir: string, sha: string): Promise<boolean> {
     const r = await this.run(dir, ['merge-base', '--is-ancestor', sha, 'HEAD']);
     if (r.code === 0) return true;

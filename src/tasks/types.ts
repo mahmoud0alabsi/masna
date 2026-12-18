@@ -19,7 +19,8 @@ export type AgentRole = 'plan' | 'build' | 'review' | 'challenge' | 'fix' | 'tes
 export interface Task {
   id: number;
   project: string;
-  source: 'linear' | 'dashboard';
+  /** pr: a review of a pull request a person wrote (the Review only workflow); nothing is built. */
+  source: 'linear' | 'dashboard' | 'pr';
   linearId: string | null;
   linearKey: string | null;
   linearUrl: string | null;

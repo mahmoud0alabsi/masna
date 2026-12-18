@@ -40,6 +40,7 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
   const prLink = pr ? [{ label: `PR #${pr}`, href: `/p/${encodeURIComponent(task.project)}/prs/${pr}` }] : [];
   switch (e.type) {
     case 'task.created': {
+      if (task.source === 'pr') return step('request', `Your PR #${task.prNumber ?? '?'} came in for review`, { actor: 'GitHub', links: prLink });
       const linear = task.source === 'linear' || pl.source === 'linear';
       const url = safeHttp(task.linearUrl);
       return step('request', `Request received from ${linear && task.linearKey ? task.linearKey : 'the dashboard'}`, {
@@ -69,6 +70,10 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
       const who = Array.isArray(pl.authors) ? (pl.authors as unknown[]).map((a) => `@${String(a)}`).join(', ') : 'a reviewer';
       return step('review', `Working on ${plural(Number(pl.comments ?? 0), 'review comment')} from ${who}`, { kind: 'info', actor: 'GitHub', links: prLink });
     }
+    case 'task.pr_reviewed':
+      return step('review', `Reviewed commit ${String(pl.head ?? '').slice(0, 7)}: ${plural(Number(pl.findings ?? 0), 'finding')}, ${Number(pl.blocking ?? 0)} at the blocking line. Comment updated on the PR.`, {
+        actor: 'Reviewer', links: [...prLink, { label: 'See findings', href: '#findings' }],
+      });
     case 'task.fixed':
       return step('review', `Fix round ${Number(pl.round ?? 0)} done`);
     case 'task.pr_opened':

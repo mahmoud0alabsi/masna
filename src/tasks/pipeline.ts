@@ -13,7 +13,7 @@ import path from 'node:path';
 import type { AgentRunner, ExecResult, SandboxRun } from '../agents/runner.ts';
 import { buildPrompt, challengePrompt, finalCallPrompt, fixPrompt, parseChallenge, parseDeviations, parseFinalCall, parsePlan, parseReview, planPrompt, reviewPrompt, type ChallengeVerdict } from '../agents/prompts.ts';
 import { debateSummary, mergeDebate } from './debate.ts';
-import { agentFor, agentSettings, projectWorkspace, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
+import { agentFor, agentSettings, projectWorkspace, workflowOf, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
 
 const AGENT_NAME: Record<AgentKind, string> = { 'claude-code': 'Claude Code', codex: 'Codex' };
 import { blobUrl, proofImageUrl, type GitHubWriter } from '../hosts/github.ts';
@@ -29,12 +29,27 @@ import type { Policy } from '../policy.ts';
 import { approveTask, cancelTask, reviseTask, type ApprovalResult } from './actions.ts';
 import { planIsLowRisk, requiredApprovers, type Actor } from './approvals.ts';
 import { hashText, type TaskStore } from './store.ts';
-import { AGENT_CONFIG_PATHS, classifyFindings } from '../workflow/workflow.ts';
+import { AGENT_CONFIG_PATHS, classifyFindings, PRESET_INFO } from '../workflow/workflow.ts';
 import { AUTOMATIC_STATES, BUILD_SLOT_STATES, type AgentRole, type Deviation, type Finding, type PrComment, type Task, type TaskState } from './types.ts';
 
 export const RETRY_DELAY_MS = 60_000;
 /** Review comments are picked up once the newest one is this old, so a person can finish writing. */
 export const FEEDBACK_QUIET_MS = 2 * 60_000;
+
+/** The comment a Review only review keeps on the PR is found again by this. */
+export const OWN_REVIEW_MARKER = '<!-- software-factory:own-pr-review -->';
+
+/** Findings as a Markdown table, most severe first. */
+export function findingsTable(findings: Finding[]): string[] {
+  if (!findings.length) return [];
+  const lines = ['| Severity | Where | Finding |', '|---|---|---|'];
+  for (const f of [...findings].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0))) {
+    const sev = [f.priority ? `P${f.priority}${f.severity === 'blocking' ? ' (blocks)' : ''}` : f.severity, f.debate && f.debate !== 'agreed' ? f.debate : ''].filter(Boolean).join(', ');
+    const where = f.file ? `${f.file}${f.lines ? `:${f.lines[0]}-${f.lines[1]}` : ''}` : '';
+    lines.push(`| ${sev} | ${where} | ${f.message.split('\n')[0].replaceAll('|', '\\|')} |`);
+  }
+  return lines;
+}
 
 /** A person's review comment, as a finding the fix agent works on. */
 export function commentFinding(c: PrComment): Finding {
@@ -52,8 +67,8 @@ export interface PipelineDeps {
   /** `kind` picks the agent for the challenger; other roles use the project's settings. */
   runnerFor: (p: ProjectConfig, role: AgentRole, kind?: AgentKind) => AgentRunner;
   sandbox: { available(): Promise<boolean>; run(o: SandboxRun): Promise<ExecResult> };
-  workspace: Pick<Workspace, 'clone' | 'reset' | 'diff' | 'commitAll' | 'push' | 'fetchBranch' | 'isAncestor' | 'resetTo' | 'head' | 'treeHash' | 'treeOf' | 'changedSince' | 'publish'>;
-  writerFor: (p: ProjectConfig, token: string) => Pick<GitHubWriter, 'createPullRequest' | 'updatePullRequest' | 'setDraft' | 'branchProtected'>;
+  workspace: Pick<Workspace, 'fetchPr' | 'clone' | 'reset' | 'diff' | 'commitAll' | 'push' | 'fetchBranch' | 'isAncestor' | 'resetTo' | 'head' | 'treeHash' | 'treeOf' | 'changedSince' | 'publish'>;
+  writerFor: (p: ProjectConfig, token: string) => Pick<GitHubWriter, 'createPullRequest' | 'updatePullRequest' | 'setDraft' | 'branchProtected' | 'upsertComment'>;
   /** People's review comments on a PR, from people who can write to the repository (fix_pr_comments). */
   prFeedback?: (p: ProjectConfig, pr: number, token: string) => Promise<PrComment[]>;
   /** Current state of a PR on GitHub, for tasks whose outcome the gate has not recorded. */
@@ -190,6 +205,10 @@ export class Pipeline {
     const s = this.d.store;
     switch (task.state) {
       case 'new': {
+        if (task.source === 'pr') {
+          await this.moved(p, await s.transition(task.id, ['new'], 'reviewing', { attempts: 0 }, { type: 'task.reviewing', payload: { pr: task.prNumber } }));
+          return;
+        }
         let t = task;
         if (t.source === 'dashboard' && !t.linearId) {
           try {
@@ -317,6 +336,7 @@ export class Pipeline {
   }
 
   private async review(p: ProjectConfig, task: Task): Promise<void> {
+    if (task.source === 'pr') return this.reviewPr(p, task);
     await this.requireDocker();
     const { policy } = await this.d.loadPolicy(p);
     const { repo } = this.dirs(p, task);
@@ -657,15 +677,7 @@ ${debateSummary(name, r.counts, note)}` };
       '',
       summary || '(no summary)',
     ];
-    if (findings.length) {
-      lines.push('', '| Severity | Where | Finding |', '|---|---|---|');
-      const sorted = [...findings].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
-      for (const f of sorted) {
-        const sev = [f.priority ? `P${f.priority}${f.severity === 'blocking' ? ' (blocks)' : ''}` : f.severity, f.debate && f.debate !== 'agreed' ? f.debate : ''].filter(Boolean).join(', ');
-        const where = f.file ? `${f.file}${f.lines ? `:${f.lines[0]}-${f.lines[1]}` : ''}` : '';
-        lines.push(`| ${sev} | ${where} | ${f.message.split('\n')[0].replaceAll('|', '\\|')} |`);
-      }
-    }
+    if (findings.length) lines.push('', ...findingsTable(findings));
     if (addressed.length) {
       lines.push('', '## Review comments the factory worked on', '');
       for (const c of addressed) {
@@ -816,12 +828,94 @@ ${debateSummary(name, r.counts, note)}` };
   }
 
   /**
+   * Review only: a PR a person wrote gets the agent review (tests, reviewer, challenger under debate)
+   * as one comment on the PR, kept up to date as new commits come in. Nothing is pushed. Called when
+   * the gate judges a PR; does nothing for the factory's own PRs or a head already reviewed.
+   */
+  async reviewOwnPr(p: ProjectConfig, pr: { number: number; headSha: string; title: string; url?: string; isDraft?: boolean }): Promise<Task | null> {
+    const wf = workflowOf(p);
+    if (!p.pipeline || !wf.settings.reviewOwnPrs || wf.settings.review === 'off' || pr.isDraft) return null;
+    const tasks = (await this.d.store.list(p.id)).filter((t) => t.prNumber === pr.number);
+    if (tasks.some((t) => t.source !== 'pr')) return null; // the factory's own PR is reviewed in its task
+    if ((await this.d.store.getCursor(`own_review_head:${p.id}#${pr.number}`)) === pr.headSha) return null;
+    const open = tasks.find((t) => !['done', 'cancelled'].includes(t.state));
+    if (open) {
+      // A review running now looks at the head again when it ends; a finished one starts over.
+      if (open.state !== 'pr_open' && open.state !== 'stuck') return null;
+      const t = await this.d.store.transition(open.id, ['pr_open', 'stuck'], 'reviewing', { attempts: 0, stuckReason: null, resumeState: null }, {
+        type: 'task.reviewing', payload: { pr: pr.number, head: pr.headSha },
+      });
+      return this.moved(p, t);
+    }
+    const created = await this.d.store.create({ project: p.id, source: 'pr', title: `Review PR #${pr.number}: ${pr.title}`.slice(0, 200), body: '', workflow: wf });
+    const t = await this.d.store.update(created.id, { prNumber: pr.number, prUrl: pr.url ?? null }, { type: 'task.pr_review_requested', payload: { pr: pr.number, head: pr.headSha } });
+    return this.moved(p, t);
+  }
+
+  /** The review step of a Review only task: check out the PR, run the tests and the reviewers, comment. */
+  private async reviewPr(p: ProjectConfig, task: Task): Promise<void> {
+    await this.requireDocker();
+    const { policy, defaultBranch } = await this.d.loadPolicy(p);
+    const { repo } = this.dirs(p, task);
+    const read = (await this.tokenOrNull(p, 'read')) ?? undefined;
+    fs.mkdirSync(path.dirname(repo), { recursive: true });
+    await this.d.workspace.clone({ apiUrl: p.apiUrl, repo: p.repo, branch: defaultBranch, token: read, dir: repo });
+    const { head, base } = await this.d.workspace.fetchPr({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, pr: task.prNumber!, token: read });
+    const whole = await this.d.workspace.diff(repo, base);
+    const wf = await this.d.store.workflow(task.id);
+    const size = changedLines(whole.patch);
+    const tooBig = wf.settings.maxReviewLines !== null && size > wf.settings.maxReviewLines;
+    if (policy.pipeline.installCommand && !tooBig) {
+      const r = await this.command(p, task, 'install', policy.pipeline.installCommand);
+      if (!r.ok) throw new StepError(`install command failed: ${r.output.slice(-300)}`);
+    }
+    const cmd = policy.pipeline.testCommand ?? null;
+    const tests = cmd && !tooBig ? await this.command(p, task, 'test', cmd) : { ok: true, output: cmd ? 'Not run: the PR is over the line limit.' : 'No test_command in the policy.', code: 0 };
+    let review: ReturnType<typeof parseReview>;
+    if (tooBig) {
+      review = { summary: `Not reviewed: ${size} changed lines is over this workflow's limit of ${wf.settings.maxReviewLines}.`, findings: [], checklist: null };
+    } else {
+      await this.d.workspace.reset(repo);
+      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', reviewPrompt(task, whole.patch, tests, [], []), true));
+      await this.d.workspace.reset(repo);
+      try {
+        review = parseReview(output);
+      } catch (e) {
+        throw new StepError(`the review agent's answer had ${(e as Error).message}`);
+      }
+      if (wf.settings.review === 'debate') review = await this.challenge(p, task, wf.settings.challenger, review, whole.patch, tests);
+    }
+    const findings = [...review.findings];
+    if (!tests.ok) findings.unshift({ severity: 'blocking', priority: 5, message: `Tests failed:\n${tests.output.slice(-1500)}` });
+    const classified = classifyFindings(findings, wf.settings.blockAt);
+    const blocking = classified.filter((f) => f.severity === 'blocking').length;
+    if ((await this.d.store.get(task.id))?.state !== 'reviewing') return;
+    const token = await this.tokenOrStuck(p, 'push');
+    const body = [
+      '## Software factory review',
+      '',
+      `Commit \`${head.slice(0, 7)}\`, ${PRESET_INFO[wf.preset].name} workflow. ${blocking ? `**${blocking} finding${blocking === 1 ? '' : 's'} at P${wf.settings.blockAt} or above.**` : 'Nothing at or above the blocking line.'}`,
+      '',
+      review.summary || '(no summary)',
+      ...(classified.length ? ['', ...findingsTable(classified)] : []),
+      '',
+      `<sub>Updated on each new commit. Tests: ${cmd ? (tests.ok ? 'passed' : 'failed') : 'no test command'}.</sub>`,
+    ].join('\n');
+    await this.d.writerFor(p, token).upsertComment(task.prNumber!, OWN_REVIEW_MARKER, body);
+    await this.d.store.setCursor(`own_review_head:${p.id}#${task.prNumber}`, head);
+    const t = await this.d.store.transition(task.id, ['reviewing'], 'pr_open', { findings: classified, attempts: 0 }, {
+      type: 'task.pr_reviewed', payload: { pr: task.prNumber, head, blocking, findings: classified.length, too_big: tooBig ? size : undefined },
+    });
+    await this.moved(p, t);
+  }
+
+  /**
    * Under a workflow with fix_pr_comments, new review comments on the factory's open PR from people
    * who can write to the repository send the task back to fixing; the fix then goes through review and
    * the PR is updated. Comments are taken once the newest is FEEDBACK_QUIET_MS old.
    */
   async pickUpFeedback(p: ProjectConfig, task: Task, now = Date.now()): Promise<Task | null> {
-    if (!this.d.prFeedback || task.state !== 'pr_open' || !task.prNumber) return null;
+    if (!this.d.prFeedback || task.state !== 'pr_open' || !task.prNumber || task.source === 'pr') return null;
     const wf = await this.d.store.workflow(task.id);
     if (!wf.settings.fixPrComments || !wf.settings.buildTasks || wf.settings.review === 'off') return null;
     const token = await this.tokenOrNull(p, 'read');

@@ -116,7 +116,8 @@ export class TaskStore {
 
   /** Tasks of a project that are still on their way to a PR: they hold the project's workflow in place. */
   async inFlight(project: string): Promise<Task[]> {
-    return (await this.list(project)).filter((t) => IN_FLIGHT_STATES.includes(t.state));
+    // Reviews of your own PRs build nothing and keep their own workflow: they do not hold a change back.
+    return (await this.list(project)).filter((t) => IN_FLIGHT_STATES.includes(t.state) && t.source !== 'pr');
   }
 
   async get(id: number): Promise<Task | null> {

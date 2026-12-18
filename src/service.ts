@@ -197,6 +197,16 @@ export class FactoryService {
     }
     if (this.enforce && (project.mode === 'enforce' || project.enforce || this.enforceEverywhere)) await this.enforceDecision(project, host, loaded.policy, d);
     if (d.verdict === 'pending') await this.ledger.enqueue(project.id, pr, 'gate', 'recheck: CI pending', PENDING_RECHECK_MS);
+    // Review only: your own PR also gets the agent review, as a comment. Trouble here never stops the gate.
+    if (this.tasks) {
+      try {
+        const f = d.facts;
+        const t = await this.tasks.pipeline.reviewOwnPr(project, { number: pr, headSha: d.headSha, title: f.title, url: f.url, isDraft: f.isDraft });
+        if (t) this.note(project.id, pr, `agent review queued (task ${t.id})`);
+      } catch (e) {
+        this.note(project.id, pr, `agent review not queued: ${(e as Error).message}`);
+      }
+    }
     return d;
   }
 
