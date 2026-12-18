@@ -346,9 +346,9 @@ export async function enforceViewOf(service: FactoryService, p: ProjectConfig): 
   return view;
 }
 
-const PR_FILTERS: PrFilter[] = ['needs_you', 'auto_merging', 'ci_failing', 'merged_7d', 'all'];
+const PR_FILTERS: PrFilter[] = ['open', 'needs_you', 'auto_merging', 'ci_failing', 'merged_7d', 'all'];
 /** Filter names from before the redesign, so old links still open the matching view. */
-const OLD_FILTERS: Record<string, PrFilter> = { needs_human: 'needs_you', would_auto_merge: 'auto_merging', blocked: 'ci_failing', pending: 'all', open: 'all' };
+const OLD_FILTERS: Record<string, PrFilter> = { needs_human: 'needs_you', would_auto_merge: 'auto_merging', blocked: 'ci_failing', pending: 'open' };
 const LIVE_CI_ROWS = 30;
 const WEEK_MS = 7 * 24 * 3600_000;
 
@@ -399,7 +399,7 @@ function ciFrom(runs: { state: string }[] | null, verdict: string): { ci: CiStat
 export async function prList(d: ApiDeps, project: string, filter: string, actor: string | null = null): Promise<PrListView | null> {
   const p = d.service.project(project);
   if (!p) return null;
-  const f: PrFilter = (PR_FILTERS as string[]).includes(filter) ? (filter as PrFilter) : (OLD_FILTERS[filter] ?? 'needs_you');
+  const f: PrFilter = (PR_FILTERS as string[]).includes(filter) ? (filter as PrFilter) : (OLD_FILTERS[filter] ?? 'open');
   const decisions = await d.service.ledger.latestDecisions(p.id);
   const outcomes = await d.service.ledger.outcomes(p.id);
   const outcomeOf = (dec: StoredDecision): Outcome | null => outcomes.get(`${p.id}#${dec.prNumber}`) ?? null;
@@ -409,7 +409,7 @@ export async function prList(d: ApiDeps, project: string, filter: string, actor:
     if (key === 'all') return true;
     if (key === 'merged_7d') return o?.state === 'merged' && Boolean(o.mergedAt) && now - Date.parse(o.mergedAt!) <= WEEK_MS;
     if (!isOpen(o)) return false;
-    return prBucket(dec, ctx) === key;
+    return key === 'open' || prBucket(dec, ctx) === key;
   };
   const counts = Object.fromEntries(PR_FILTERS.map((k) => [k, decisions.filter((dec) => matches(dec, outcomeOf(dec), k)).length])) as Record<PrFilter, number>;
   const policy = await reasonsOf(d, p.id);
