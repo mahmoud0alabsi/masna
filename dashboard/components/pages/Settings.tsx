@@ -8,6 +8,7 @@ import { ago } from '../../lib/format';
 import { BROKE_STATUSES, enforceEventText, plural, WATCH_WORDS } from '../../lib/words';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { Graduation } from '../Graduation';
+import { SettingsNav } from '../SettingsNav';
 import { ProjectConfig, Row, SETTINGS_SECTIONS, SettingsSection } from '../ProjectConfig';
 import { useSession } from '../LiveProvider';
 import { State } from '../State';
@@ -109,7 +110,7 @@ export function Settings() {
             {can?.config ? (
               <div className="flex flex-wrap items-center gap-3">
                 <p className="flex-1 text-xs text-dim">Give the factory its own bot on GitHub, once, for every project.</p>
-                <Link href="/settings#github" className="rounded-md border border-st-run px-3 py-1.5 text-sm text-st-run hover:bg-st-run/10">
+                <Link href="/settings#github" className="rounded-md border border-st-working px-3 py-1.5 text-sm text-st-working hover:bg-st-working/10">
                   Connect GitHub
                 </Link>
               </div>
@@ -317,7 +318,7 @@ export function Settings() {
   );
   const sections = [
     ...SETTINGS_SECTIONS.filter((x) => can?.config || x.id === 'gate' || x.id === 'github'),
-    { id: 'danger', label: 'Danger zone' },
+    { id: 'danger', label: 'Danger zone', danger: true },
   ];
 
   return (
@@ -364,18 +365,8 @@ export function Settings() {
         </p>
       )}
 
-      <div className="grid gap-6 md:grid-cols-[11rem_minmax(0,1fr)]">
-        <nav aria-label="Settings sections" className="hidden md:block">
-          <ul className="sticky top-20 flex flex-col gap-0.5">
-            {sections.map((x) => (
-              <li key={x.id}>
-                <a href={`#${x.id}`} className={`block rounded-md px-3 py-1.5 text-sm hover:bg-panel ${x.id === 'danger' ? 'text-st-stuck' : 'text-dim hover:text-ink'}`}>
-                  {x.label}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </nav>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[11rem_minmax(0,1fr)] md:gap-6">
+        <SettingsNav sections={sections} />
 
         <div className="flex min-w-0 flex-col gap-6">
           {can?.config && session ? (

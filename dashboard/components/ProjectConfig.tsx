@@ -22,9 +22,9 @@ export type SectionId = (typeof SETTINGS_SECTIONS)[number]['id'];
 
 export function SettingsSection({ id, title, children, aside, danger }: { id: string; title: string; children: ReactNode; aside?: ReactNode; danger?: boolean }) {
   return (
-    <section id={id} aria-labelledby={`${id}-h`} className={`scroll-mt-20 overflow-hidden rounded-xl border bg-panel ${danger ? 'border-st-stuck/40' : 'border-line'}`}>
-      <div className={`flex flex-wrap items-baseline justify-between gap-3 border-b px-6 py-3 ${danger ? 'border-st-stuck/30' : 'border-line'}`}>
-        <h2 id={`${id}-h`} className={`text-sm font-semibold ${danger ? 'text-st-stuck' : 'text-dim'}`}>
+    <section id={id} aria-labelledby={`${id}-h`} className={`scroll-mt-20 max-md:scroll-mt-28 overflow-hidden rounded-xl border bg-panel ${danger ? 'border-st-stuck/40' : 'border-line'}`}>
+      <div className={`flex flex-wrap items-baseline justify-between gap-3 border-b px-6 py-3.5 ${danger ? 'border-st-stuck/30 bg-st-stuck/5' : 'border-line bg-raise/40'}`}>
+        <h2 id={`${id}-h`} tabIndex={-1} className={`text-base font-semibold outline-none ${danger ? 'text-st-stuck' : 'text-ink'}`}>
           {title}
         </h2>
         {aside && <span className="text-sm text-dim">{aside}</span>}
