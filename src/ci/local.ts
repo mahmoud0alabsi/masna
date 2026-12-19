@@ -26,9 +26,9 @@ const ACT_SHA256: Record<string, string> = {
   arm64: 'e7544abd0d74a06fd63a158a45c0f935c54a3f8759bf4c615034b1eb66d3a950',
   x86_64: '244abf6b011257ae959be907d618a8243863991020190c9107e151b545e32cdd',
 };
-export const ACT_IMAGE = `software-factory/act:${ACT_VERSION}`;
+export const ACT_IMAGE = `masna/act:${ACT_VERSION}`;
 /** A named volume for act's cache of downloaded actions, so actions/checkout is not fetched every run. */
-const ACT_CACHE_VOLUME = 'software-factory-act-cache';
+const ACT_CACHE_VOLUME = 'masna-act-cache';
 
 /** The Dockerfile of the act image: Alpine, CA certificates, and act's release binary after its checksum matches. */
 export function actDockerfile(): string {

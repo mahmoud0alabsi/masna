@@ -58,14 +58,14 @@ describe('masna enforce: switching tiers', () => {
 describe('masna doctor: enforce', () => {
   const rules: BranchRules = { requiredChecks: [{ context: 'masna/gate', appId: 42 }, { context: 'test', appId: null }], requiredReviews: 0, strict: true, mergeQueue: false, allowAutoMerge: false, readable: { classic: true } };
   const env = { MASNA_APP_ID: '42', MASNA_APP_PRIVATE_KEY: 'k' };
-  const probe = (o: Partial<EnforceProbe> = {}): EnforceProbe => ({ rules, login: 'software-factory[bot]', appId: 42, seenChecks: ['test'], groupChecks: null, ...o });
+  const probe = (o: Partial<EnforceProbe> = {}): EnforceProbe => ({ rules, login: 'masna[bot]', appId: 42, seenChecks: ['test'], groupChecks: null, ...o });
   const p = project('web', { mode: 'enforce', enforce: { ciChecks: ['test'] } });
 
   it('all good has no fix lines', () => {
     const r = enforceDoctor(p, env, probe());
     assert.deepEqual(r.fix, []);
     assert.deepEqual(r.warn, []);
-    assert.ok(r.ok.some((l) => /signed in as software-factory\[bot\]/.test(l)));
+    assert.ok(r.ok.some((l) => /signed in as masna\[bot\]/.test(l)));
   });
   it('a missing actions: write permission is a warning: failures are then confirmed by the next commit', () => {
     assert.match(enforceDoctor(p, env, probe({ actionsWrite: false })).warn.join(), /actions: write/);

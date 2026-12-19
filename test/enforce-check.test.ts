@@ -36,10 +36,10 @@ describe('ciState', () => {
 
 describe('approvalState', () => {
   const r = (user: string, state: string, commitId = 'head', submittedAt = '2026-12-10T00:00:00Z'): ReviewInfo => ({ user, state, commitId, submittedAt });
-  const base: ApprovalInput = { reviews: [], headSha: 'head', author: 'dev', factoryLogin: 'software-factory[bot]', writers: new Set(['ann', 'bob', 'sara', 'dev', 'software-factory[bot]', 'renovate[bot]']), required: [] };
+  const base: ApprovalInput = { reviews: [], headSha: 'head', author: 'dev', factoryLogin: 'masna[bot]', writers: new Set(['ann', 'bob', 'sara', 'dev', 'masna[bot]', 'renovate[bot]']), required: [] };
 
   it('the author, bots and the factory never count', () => {
-    const s = approvalState({ ...base, reviews: [r('dev', 'APPROVED'), r('renovate[bot]', 'APPROVED'), r('software-factory[bot]', 'APPROVED'), { ...r('ci', 'APPROVED'), isBot: true }] });
+    const s = approvalState({ ...base, reviews: [r('dev', 'APPROVED'), r('renovate[bot]', 'APPROVED'), r('masna[bot]', 'APPROVED'), { ...r('ci', 'APPROVED'), isBot: true }] });
     assert.equal(s.approved, false);
     assert.deepEqual(s.approvers, []);
   });

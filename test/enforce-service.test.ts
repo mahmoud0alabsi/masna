@@ -273,7 +273,7 @@ describe('webhook: enforce events', () => {
 });
 
 describe('service: post-merge watch', () => {
-  const FACTORY = 'software-factory[bot]';
+  const FACTORY = 'masna[bot]';
   /** PR 7 merged as m7 (on b7); `test` passed on b7 and failed on m7 in GitHub Actions run 77. */
   const breakMain = (s: Awaited<ReturnType<typeof setup>>, mergedBy = FACTORY) => {
     s.host.prs.get(7)!.state = 'merged';

@@ -39,8 +39,8 @@ describe('agent stacks', () => {
   });
 
   it('tags images by stack and content, so a changed Dockerfile is a new image', () => {
-    assert.match(agentImageTag({ stack: 'python' }), /^software-factory-agent:python-[a-f0-9]{12}$/);
-    assert.match(agentImageTag({ baseImage: 'ubuntu:24.04' }), /^software-factory-agent:custom-[a-f0-9]{12}$/);
+    assert.match(agentImageTag({ stack: 'python' }), /^masna-agent:python-[a-f0-9]{12}$/);
+    assert.match(agentImageTag({ baseImage: 'ubuntu:24.04' }), /^masna-agent:custom-[a-f0-9]{12}$/);
     assert.notEqual(agentImageTag({ baseImage: 'ubuntu:24.04' }), agentImageTag({ baseImage: 'ubuntu:22.04' }));
     assert.equal(agentImageTag({}), agentImageTag({ stack: 'node' }));
     assert.match(describeSource({ stack: 'go' }), /go stack \(Go/);

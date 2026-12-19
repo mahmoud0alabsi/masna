@@ -44,7 +44,7 @@ export const DEFAULT_STACK: StackName = 'node';
 /** Where the agent CLIs come from. Node is copied into /opt/sf so any base can run them. */
 const TOOLS_IMAGE = 'node:24-bookworm-slim';
 const BASE_APT = ['git', 'ca-certificates', 'make', 'g++', 'python3'];
-const IMAGE_REPO = 'software-factory-agent';
+const IMAGE_REPO = 'masna-agent';
 
 export function isStack(s: unknown): s is StackName {
   return typeof s === 'string' && (STACK_NAMES as readonly string[]).includes(s);
@@ -81,7 +81,7 @@ export function agentDockerfile(src: ImageSource): string {
   }
   const apt = [...BASE_APT, ...(def?.apt ?? [])].join(' ');
   return [
-    '# Written by the software factory: change agent.stack or agent.base_image in masna.yml, not this file.',
+    '# Written by Masna: change agent.stack or agent.base_image in masna.yml, not this file.',
     `FROM ${TOOLS_IMAGE} AS factory-tools`,
     'RUN mkdir -p /opt/sf/bin /opt/sf/lib/node_modules \\',
     ' && cp /usr/local/bin/node /opt/sf/bin/node \\',
@@ -93,7 +93,7 @@ export function agentDockerfile(src: ImageSource): string {
     '',
     `FROM ${base}`,
     'USER root',
-    'RUN if ! command -v apt-get >/dev/null 2>&1; then echo "software factory: the base image must be Debian or Ubuntu based (apt-get not found)" >&2; exit 1; fi \\',
+    'RUN if ! command -v apt-get >/dev/null 2>&1; then echo "masna: the base image must be Debian or Ubuntu based (apt-get not found)" >&2; exit 1; fi \\',
     ` && apt-get update && apt-get install -y --no-install-recommends ${apt} \\`,
     ' && rm -rf /var/lib/apt/lists/*',
     'COPY --from=factory-tools /opt/sf /opt/sf',

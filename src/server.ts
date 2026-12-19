@@ -56,7 +56,7 @@ export function createServer(opts: ServerOptions): http.Server {
   // Session/CSRF key: derived from the password so every replica of a team deployment agrees;
   // random per process when there is no password (single local instance).
   const key = opts.dashboardPassword
-    ? crypto.createHash('sha256').update(`software-factory-session:${opts.dashboardPassword}`).digest()
+    ? crypto.createHash('sha256').update(`masna-session:${opts.dashboardPassword}`).digest()
     : crypto.randomBytes(32);
   const sign = (s: string) => crypto.createHmac('sha256', key).update(s).digest('base64url');
 

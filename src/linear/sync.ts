@@ -14,7 +14,7 @@ import { hashText, type TaskStore } from '../tasks/store.ts';
 import type { Task, TaskState } from '../tasks/types.ts';
 import type { LinearApi, LinearIssue } from './client.ts';
 
-export const TASK_MARKER = '<!-- software-factory:task -->';
+export const TASK_MARKER = '<!-- masna:task -->';
 
 /** Where the last failure to create a dashboard task's Linear issue is kept, for the task page. */
 export const linkErrorKey = (taskId: number) => `linear:link_error:${taskId}`;

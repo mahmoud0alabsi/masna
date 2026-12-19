@@ -9,7 +9,7 @@ import type { AdvisoryChannel, ProjectConfig } from './config.ts';
 import type { GateDecision } from './gate.ts';
 import type { Ledger } from './ledger.ts';
 
-export const COMMENT_MARKER = '<!-- software-factory:gate -->';
+export const COMMENT_MARKER = '<!-- masna:gate -->';
 const CHECK_NAME = 'masna/advisory';
 
 const LABEL: Record<string, string> = {

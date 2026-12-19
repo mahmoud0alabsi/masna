@@ -44,10 +44,10 @@ export const RETRY_DELAY_MS = 60_000;
 export const FEEDBACK_QUIET_MS = 2 * 60_000;
 
 /** The comment a Review only review keeps on the PR is found again by this. */
-export const OWN_REVIEW_MARKER = '<!-- software-factory:own-pr-review -->';
+export const OWN_REVIEW_MARKER = '<!-- masna:own-pr-review -->';
 
 /** The comment the CI fix loop keeps on the factory's PR is found again by this. */
-export const CI_FIX_MARKER = '<!-- software-factory:ci-fix -->';
+export const CI_FIX_MARKER = '<!-- masna:ci-fix -->';
 /** Lines from the end of each failed CI step's log that the CI fix agent reads. */
 export const CI_LOG_LINES = 150;
 
@@ -74,7 +74,7 @@ const isCiFix = (t: Pick<Task, 'findings'>): boolean => t.findings.length > 0 &&
 const isConflictFix = (t: Pick<Task, 'findings'>): boolean => t.findings.length > 0 && t.findings.every((f) => f.conflict);
 
 /** The comment the conflict loop keeps on the factory's PR is found again by this. */
-export const CONFLICT_MARKER = '<!-- software-factory:conflict -->';
+export const CONFLICT_MARKER = '<!-- masna:conflict -->';
 
 /** Where conflict resolution stands for one task: merges of the default branch pushed, and whether it handed the PR over. */
 interface ConflictState {

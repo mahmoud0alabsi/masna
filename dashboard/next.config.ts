@@ -7,7 +7,7 @@ const config: NextConfig = {
   trailingSlash: false,
   images: { unoptimized: true },
   ...(process.env.NODE_ENV === 'development'
-    ? { rewrites: async () => [{ source: '/api/:path*', destination: `${process.env.FACTORY_URL ?? 'http://localhost:4600'}/api/:path*` }] }
+    ? { rewrites: async () => [{ source: '/api/:path*', destination: `${process.env.MASNA_URL ?? 'http://localhost:4600'}/api/:path*` }] }
     : {}),
 };
 

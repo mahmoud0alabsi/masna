@@ -29,7 +29,7 @@ function fakeFetch(routes: Record<string, [number, unknown] | ((body: any) => [n
 const appRoutes = {
   'GET /repos/acme/web/installation': [200, { id: 55 }] as [number, unknown],
   'POST /app/installations/55/access_tokens': [201, { token: 'inst-1', expires_at: new Date(Date.now() + 3600_000).toISOString() }] as [number, unknown],
-  'GET /app': [200, { slug: 'software-factory', id: 42 }] as [number, unknown],
+  'GET /app': [200, { slug: 'masna', id: 42 }] as [number, unknown],
 };
 const appEnv = { MASNA_APP_ID: '42', MASNA_APP_PRIVATE_KEY: PEM };
 
@@ -78,7 +78,7 @@ describe('enforce client', () => {
     assert.equal(posts[1].body.status, 'completed');
     assert.equal(posts[1].body.conclusion, 'success');
     assert.equal(posts[1].auth, 'Bearer inst-1');
-    assert.equal(await c.login(), 'software-factory[bot]');
+    assert.equal(await c.login(), 'masna[bot]');
     assert.equal(await c.appId(), 42);
   });
 

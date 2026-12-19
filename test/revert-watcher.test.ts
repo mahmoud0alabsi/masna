@@ -11,7 +11,7 @@ import { project } from './helpers.ts';
 
 const HOUR = 3600_000;
 const MERGED_AT = Date.parse('2026-12-11T10:00:00Z');
-const FACTORY = 'software-factory[bot]';
+const FACTORY = 'masna[bot]';
 const ACTIONS = 'https://github.com/acme/web/actions/runs/77/job/1';
 
 interface Opts {

@@ -127,7 +127,7 @@ export class FakeEnforceClient implements EnforceClient {
     this.runs.set(head, [{ name: 'test', status: 'completed', conclusion: 'success', id: 1 }]);
   }
 
-  async login() { return 'software-factory[bot]'; }
+  async login() { return 'masna[bot]'; }
   async appId() { return 42; }
   actions: boolean | null = true;
   async actionsWrite() { return this.actions; }
@@ -212,7 +212,7 @@ export class FakeEnforceClient implements EnforceClient {
   async openPullRequest(o: { head: string; base: string; title: string; body: string }) {
     const number = this.nextPr++;
     this.opened.push({ number, ...o });
-    this.pulls.set(number, { title: o.title, author: 'software-factory[bot]', authorIsBot: true, mergedBy: null, mergeSha: null, mergedAt: null, commits: 1, state: 'open', headSha: '' });
+    this.pulls.set(number, { title: o.title, author: 'masna[bot]', authorIsBot: true, mergedBy: null, mergeSha: null, mergedAt: null, commits: 1, state: 'open', headSha: '' });
     return { number, url: `https://github.com/acme/web/pull/${number}` };
   }
   failReviewsOnce = false;

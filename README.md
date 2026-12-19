@@ -577,6 +577,12 @@ ideas and pull requests are welcome.
 Describe what changed and why, how you tested it, and include before and after screenshots for any
 dashboard change.
 
+**License of your contribution**
+
+Your contribution is licensed under the AGPL v3, like the rest of Masna. By opening a pull request, you
+also allow the project's owner, Mahmoud Alabsi, to release your contribution under other licenses later,
+such as MIT.
+
 ## License
 
 Copyright (C) 2026 Mahmoud Alabsi
