@@ -15,6 +15,7 @@ import {
   projectWorkspace,
   saveConfig,
   validateProject,
+  yourLogin,
   type AdvisoryChannel,
   type Deployment,
   type GateMode,
@@ -44,7 +45,7 @@ import { ACT_IMAGE, LocalCi } from './ci/local.ts';
 import { TaskStore } from './tasks/store.ts';
 import { workflowLockReason } from './workflow/workflow.ts';
 import { appConfigured, appTokens, factoryAppEnv, githubAccess } from './hosts/identity.ts';
-import { defaultAppName, runSetupFlow } from './hosts/app-setup.ts';
+import { runSetupFlow, suggestAppName } from './hosts/app-setup.ts';
 import { loadEnvFile } from './env-file.ts';
 import { createTaskSystem } from './tasks/wiring.ts';
 
@@ -600,7 +601,7 @@ async function main(): Promise<void> {
         if (appConfigured() && cfg.githubApp === undefined) die('FACTORY_APP_ID and FACTORY_APP_PRIVATE_KEY are already set in this shell: unset them first, or keep using that App.');
         if (cfg.githubApp) console.log(`note: this replaces the App ${cfg.githubApp.slug ?? cfg.githubApp.appId} in factory.yml (its key file stays where it is).`);
         const apiUrl = values['api-url'] ?? 'https://api.github.com';
-        const name = values['app-name'] ?? defaultAppName();
+        const name = values['app-name'] ?? (await suggestAppName({ apiUrl, owner: values.org ?? yourLogin(cfg) }));
         const flow = await runSetupFlow({ apiUrl, home: cfg.home, name, org: values.org, publicUrl: process.env.FACTORY_PUBLIC_URL });
         console.log(`Opening ${flow.url} in your browser. If nothing opens, open it yourself.`);
         console.log(`GitHub will ask you to confirm the App ${name}${values.org ? ` for ${values.org}` : ''}, then send you back here.`);
