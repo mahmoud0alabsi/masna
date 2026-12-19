@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { appManifest, convertCode, newAppUrl, runSetupFlow, saveApp } from '../src/hosts/app-setup.ts';
+import { appManifest, convertCode, newAppUrl, runSetupFlow, saveApp, suggestAppName } from '../src/hosts/app-setup.ts';
 import { factoryAppEnv, githubAccess } from '../src/hosts/identity.ts';
 import { GitHubHost } from '../src/hosts/github.ts';
 import { pipelineDoctor } from '../src/cli-tasks.ts';
@@ -123,5 +123,23 @@ describe('creating the App', () => {
     assert.equal(app.appId, 56);
     assert.equal(installUrl, 'https://github.com/apps/my-factory/installations/new');
     assert.ok(fs.existsSync(path.join(home, app.keyFile!)));
+  });
+});
+
+describe('suggestAppName', () => {
+  const answer = (status: number, seen: string[] = []) => (async (url: string | URL | Request) => { seen.push(String(url)); return new Response('{}', { status }); }) as typeof fetch;
+  it('offers masna-<login> when GitHub has no App by that name', async () => {
+    const seen: string[] = [];
+    assert.equal(await suggestAppName({ apiUrl: 'https://api.github.com/', owner: 'sam', fetchFn: answer(404, seen) }), 'masna-sam');
+    assert.deepEqual(seen, ['https://api.github.com/apps/masna-sam']);
+  });
+  it('falls back to a random masna-xxxxxx when the name is taken, the check fails, or there is no owner', async () => {
+    assert.match(await suggestAppName({ apiUrl: 'https://api.github.com', owner: 'ann', fetchFn: answer(200) }), /^masna-[0-9a-f]{6}$/);
+    assert.match(await suggestAppName({ apiUrl: 'https://api.github.com', owner: 'ann', fetchFn: (async () => { throw new Error('offline'); }) as typeof fetch }), /^masna-[0-9a-f]{6}$/);
+    assert.match(await suggestAppName({ apiUrl: 'https://api.github.com', owner: null, fetchFn: answer(404) }), /^masna-[0-9a-f]{6}$/);
+  });
+  it('keeps within GitHub’s 34-character limit', async () => {
+    const n = await suggestAppName({ apiUrl: 'https://api.github.com', owner: 'a-very-long-organisation-name-here-x', fetchFn: answer(404) });
+    assert.ok(n.length <= 34 && n.startsWith('masna-') && !n.endsWith('-'), n);
   });
 });

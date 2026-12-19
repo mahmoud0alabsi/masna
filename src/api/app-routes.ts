@@ -9,7 +9,8 @@
 
 import crypto from 'node:crypto';
 import type http from 'node:http';
-import { appSettingsUrl, defaultAppName, donePage, ManifestFlow, StateError, webUrl } from '../hosts/app-setup.ts';
+import { appSettingsUrl, donePage, ManifestFlow, StateError, webUrl } from '../hosts/app-setup.ts';
+import { yourLogin } from '../config.ts';
 import { appConfigured } from '../hosts/identity.ts';
 import { FactorySettings } from './factory-settings.ts';
 import type { FactoryService } from '../service.ts';
@@ -47,7 +48,7 @@ export function appRoutes(o: { service: FactoryService; flow?: ManifestFlow; sec
       }
       const org = url.searchParams.get('org')?.trim() || undefined;
       if (org && !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(org)) return send(400, page('Bad organisation', '<p>That is not a GitHub organisation name.</p>')), true;
-      const name = url.searchParams.get('name')?.trim() || defaultAppName();
+      const name = url.searchParams.get('name')?.trim() || (await flow.suggestName(org ?? yourLogin(service.cfg)));
       if (!APP_NAME_RE.test(name)) return send(400, page('Bad name', '<p>A bot name is 2 to 34 letters, digits, spaces, dots, dashes or underscores.</p>')), true;
       const proto = o.secure ? 'https' : 'http';
       const html = flow.start({ name, org, redirectUrl: `${proto}://${req.headers.host}/github-app/callback` });

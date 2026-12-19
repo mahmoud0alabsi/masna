@@ -145,6 +145,11 @@ export class ManifestFlow {
     return this.o.now ? this.o.now() : Date.now();
   }
 
+  /** The name to offer for a new App on this GitHub (see suggestAppName). */
+  suggestName(owner?: string | null): Promise<string> {
+    return suggestAppName({ apiUrl: this.o.apiUrl, owner, fetchFn: this.o.fetchFn });
+  }
+
   /** The page that sends the manifest to GitHub. `redirectUrl` is where GitHub sends the person back. */
   start(o: { name: string; redirectUrl: string; org?: string }): string {
     for (const [k, v] of this.pending) if (v.until < this.now()) this.pending.delete(k);
@@ -168,6 +173,24 @@ export class StateError extends Error {}
 
 /** A name GitHub will accept and that is unlikely to be taken. */
 export const defaultAppName = () => `masna-${crypto.randomBytes(3).toString('hex')}`;
+
+/**
+ * The name to offer for a new App: masna-<owner>, where the owner is the organisation it is for or your
+ * GitHub login, so the bot reads as yours. App names are unique across GitHub, so when that one is taken
+ * (or the check cannot be made) it falls back to a random masna-xxxxxx.
+ */
+export async function suggestAppName(o: { apiUrl: string; owner?: string | null; fetchFn?: FetchFn }): Promise<string> {
+  const owner = o.owner?.toLowerCase().replace(/[^a-z0-9-]/g, '');
+  if (!owner) return defaultAppName();
+  const name = `masna-${owner}`.slice(0, 34).replace(/-+$/, '');
+  try {
+    const r = await (o.fetchFn ?? fetch)(`${o.apiUrl.replace(/\/+$/, '')}/apps/${name}`, { headers: { Accept: 'application/vnd.github+json' } });
+    if (r.status === 404) return name;
+  } catch {
+    // offline or blocked: a random name never clashes
+  }
+  return defaultAppName();
+}
 
 export interface SetupFlow {
   /** The local address to open in a browser. */

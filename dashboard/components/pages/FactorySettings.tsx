@@ -60,7 +60,7 @@ export function ConnectGitHub({ csrf, onDone }: { csrf: string; onDone: () => vo
           Bot name
         </label>
         <div className="flex flex-col gap-1">
-          <input id="bot-name" className={INPUT} value={name} onChange={(e) => setName(e.target.value)} placeholder="software-factory (a free name is picked if empty)" maxLength={34} />
+          <input id="bot-name" className={INPUT} value={name} onChange={(e) => setName(e.target.value)} placeholder="masna-yourname (picked for you if empty)" maxLength={34} />
           <span className={`text-xs ${badName ? 'text-st-stuck' : 'text-dim'}`}>
             {badName ? '2 to 34 letters, digits, spaces, dots, dashes or underscores.' : 'Shown on GitHub as <name>[bot]. Must be unused on GitHub; you can rename it later.'}
           </span>
