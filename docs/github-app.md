@@ -40,9 +40,9 @@ App's settings page on GitHub (**Rename the bot or change its picture** on the f
 links there). The factory picks the new name up by itself, and commits from then on carry it.
 
 **The bot's logo.** GitHub only lets an App's owner set its picture, on the App's settings page, so
-the factory suggests one instead: [`dashboard/public/brand/bot-logo.png`](../dashboard/public/brand/bot-logo.png)
-(also **Download the bot's logo** on the Settings page). Upload it under **Display information** and
-set the badge background to `#0f1a1f`, so every developer's factory bot looks the same.
+Masna suggests one instead: [`dashboard/public/brand/bot-logo.png`](../dashboard/public/brand/bot-logo.png)
+(also **Download the bot's picture** on the Settings page). Upload it under **Display information** and
+set the badge background to `#14171c`, so every developer's Masna bot looks the same.
 
 **Disconnecting.** **Disconnect** on the same page makes the factory use each project's tokens again.
 The App and its key file stay, so you can connect it again.

@@ -1,527 +1,548 @@
-# Software Factory: merge gate, decision ledger, service and dashboard
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/banner-dark.png">
+  <img src="docs/brand/banner-light.png" alt="Masna (مصنع): the factory for your code. Queue a task, review the result.">
+</picture>
 
-A team tool for safely removing the human-review bottleneck on AI (and human) pull requests.
-Phase 0 runs in **observe mode**: it judges every PR against a written policy and records what it
-*would* do, while people keep merging as usual. When the record proves a tier is safe, the team
-decides to enforce it.
+<p align="center">
+  <a href="#quick-start"><b>Quick start</b></a> ·
+  <a href="#how-a-task-runs"><b>How a task runs</b></a> ·
+  <a href="#workflows"><b>Workflows</b></a> ·
+  <a href="#command-reference"><b>Commands</b></a> ·
+  <a href="#contributing"><b>Contributing</b></a>
+</p>
 
-> Agents propose, deterministic code decides. The policy lives in each repo, is read from the
-> default branch only, and can only be loosened by a human-reviewed change.
+**Masna** (مصنع, Arabic for "factory") is a software factory that runs on your own machine. It turns a
+written request into a reviewed pull request. It plans the change, waits for you to
+approve the plan, builds it with Claude Code or Codex in a Docker sandbox, runs your tests and your
+CI, has agents review the result, fixes what they find, and opens a PR. After that it keeps going:
+it fixes failing CI, answers review comments, resolves merge conflicts, and, once the record shows a
+risk tier is safe, merges low-risk work on its own and watches main after every merge.
+
+It is built for **one developer first**. It runs on your laptop, keeps its database in a single
+file, serves its dashboard on `localhost`, and acts on GitHub as its own bot, never as you.
+
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/showcase-dark.png">
+  <img src="docs/screenshots/showcase-light.png" alt="Masna's dashboard: the Workflow graph in front, with a task page and the Pull requests page behind it">
+</picture>
+
+<p align="center"><sub><b>Workflow</b> every step and who acts &nbsp;·&nbsp; <b>Tasks</b> each run, its time and cost &nbsp;·&nbsp; <b>Pull requests</b> risk and where each one stands</sub></p>
+
+> **Agents propose, deterministic code decides.** The merge rules live in your repo, are read from
+> the default branch only, and can only be loosened by a reviewed change. An AI can raise a PR's risk,
+> never lower it.
+
+> The product, the dashboard and the GitHub bot are named Masna. The command, the package and the
+> names it writes to GitHub (`factory`, `software-factory/gate`, `factory/*` branches) keep their
+> original names, so existing setups and branch rules keep working.
+
+## Contents
+
+- [What it does](#what-it-does)
+- [How a task runs](#how-a-task-runs)
+- [Quick start](#quick-start)
+- [Setup in detail](#setup-in-detail)
+- [Using it](#using-it)
+- [Workflows](#workflows)
+- [The merge gate and the policy file](#the-merge-gate-and-the-policy-file)
+- [Enforce: letting it merge](#enforce-letting-it-merge)
+- [The dashboard](#the-dashboard)
+- [Command reference](#command-reference)
+- [Safety properties](#safety-properties)
+- [Running it for a team](#running-it-for-a-team)
+- [Development](#development)
+- [Contributing](#contributing)
 
 ## What it does
 
-```
-PR ──► facts (GitHub API, no LLM) ──► policy from default branch ──► rules + size limits + tripwires
-                                                                             │
-                              optional LLM classifier (can only RAISE risk) ◄┘
-                                                                             │
-                     verdict, bound to head SHA + policy hash ──► ledger (hash-chained events)
-                                                                             │
-                     sync: what humans actually did (merged? changes requested? reverted?)
-                                                                             │
-                     report: per-tier calibration + graduation check (≥30 settled, 0 reverts, ≤1.5% objections)
-```
-
-Verdicts: `would_auto_merge` · `needs_human` · `blocked` (CI failing) · `pending` (CI running) · `not_ready` (draft/closed).
-
-## Its own GitHub identity
-
-Press **Connect GitHub** on the factory's **Settings** page (or run `factory github-app create`) once: the factory creates its own GitHub App in your browser, keeps
-the key on your machine, and from then on reads, comments, pushes, opens PRs and merges as that App's
-bot for every project, on your personal account and on any organisation you install it on.
-Details: [docs/github-app.md](docs/github-app.md).
-
-## Multiple projects, isolated
-
-One factory serves many repos. Each project has its own repo, token, policy, mode, ledger rows and
-workspace folder (`workspaces/<id>/`). Projects never share state.
-
-```bash
-factory project add web --repo acme/web --token-env WEB_GITHUB_TOKEN
-factory project add api --repo acme/api --token-env API_GITHUB_TOKEN
-factory project list
-```
-
-`factory.yml` is plain YAML with no secrets or machine paths in it — commit it to a team "factory" repo.
-
-## Setup for a team
-
-1. **Install** (Node ≥ 24; runs TypeScript directly, no build step):
-   ```bash
-   npm install && npm link        # provides the `factory` command
-   ```
-   `npm install` also builds the dashboard (a Next.js app in `dashboard/`, exported to static files
-   that the engine serves). If you install with `--ignore-scripts`, or change the dashboard's source,
-   run `npm run dashboard:build`; `factory doctor` warns when the build is missing or stale.
-2. **Credentials — never personal logins.**
-   - GitHub: create a team **GitHub App** (or fine-grained token owned by a service account) with
-     **read-only** permissions: Contents, Pull requests, Checks, Commit statuses, Metadata. Put its
-     token in the env var named by each project's `token_env` (CI secret, vault, etc.).
-     GitHub Enterprise Server: `--api-url https://ghe.example.com/api/v3`.
-   - LLM classifier (optional): a team/service key in `FACTORY_ANTHROPIC_API_KEY`
-     (or `ANTHROPIC_API_KEY`; `ANTHROPIC_BASE_URL` for a gateway).
-3. **Policy per repo:** copy [`examples/policy.yml`](examples/policy.yml) to `.factory/policy.yml` in each repo,
-   adapt paths to that codebase, and merge it via normal review. Validate with
-   `factory policy check .factory/policy.yml`. To try a policy before committing it, register the
-   project with `--local-policy ./draft-policy.yml`.
-4. **Run it** on a schedule (cron, CI job, or a small shared server):
-   ```bash
-   factory scan web --state open        # judge open PRs (re-judges only new SHAs / policy versions)
-   factory sync web                     # record outcomes for judged PRs
-   factory report                       # calibration across all projects
-   factory ledger verify                # tamper check
-   ```
-   Check local branches before opening a PR (developers and agents):
-   `factory check ../my-repo feature/x --base main` — uses the base branch's policy, assumes CI green, records nothing.
-
-   Backtest a policy on history first: `factory scan web --state merged --limit 200 && factory sync web && factory report web`.
-
-`FACTORY_HOME` (default `./.factory`) holds `factory.yml`, `ledger.db` and `workspaces/`, and on your
-own machine a private `.env` with the keys the factory needs (`CLAUDE_CODE_OAUTH_TOKEN=…`,
-`LINEAR_API_KEY=…`, one per line). The factory reads it at start; variables exported in the shell win.
-`FACTORY_DB` can point the ledger elsewhere. All commands accept `--json`.
-
-## Two ways to run it: individual and team
-
-The same code runs both ways. Pick one per factory home with `factory init --deployment individual|team`
-(or `FACTORY_DEPLOYMENT`).
-
-| | Individual (each developer's machine) | Team (one shared service) |
-|---|---|---|
-| Database | SQLite file in `$FACTORY_HOME` (zero setup) | Postgres via `FACTORY_DATABASE_URL` (required) |
-| Triggers | Polling (default every 60s); webhooks optional | GitHub webhooks + polling fallback (default 300s) |
-| Dashboard | `http://127.0.0.1:4600`, no login, localhost only | Login with `FACTORY_DASHBOARD_PASSWORD` (required) |
-| Webhook secret | optional | `FACTORY_WEBHOOK_SECRET` (required) |
-| Typical mode | `observe` (private; nothing posted) | `advisory` (verdict posted on PRs for everyone) |
-| Replicas | one | several can share the database: the job queue and hash chain use Postgres advisory locks |
-
-`factory serve` refuses to start a team deployment that is missing any requirement, and refuses an
-individual one that listens beyond localhost without a password.
-
-```bash
-# Individual
-factory init --deployment individual
-factory project add web --repo acme/web --token-env WEB_GITHUB_TOKEN
-WEB_GITHUB_TOKEN=... factory serve            # http://127.0.0.1:4600
-
-# Team (e.g. a small VM or container behind HTTPS)
-factory init --deployment team
-factory project add web --repo acme/web --token-env WEB_GITHUB_TOKEN \
-  --mode advisory --write-token-env WEB_FACTORY_WRITE_TOKEN --advisory-channel comment
-FACTORY_DATABASE_URL=postgres://... FACTORY_DASHBOARD_PASSWORD=... FACTORY_WEBHOOK_SECRET=... \
-FACTORY_PUBLIC_URL=https://factory.acme.dev WEB_GITHUB_TOKEN=... WEB_FACTORY_WRITE_TOKEN=... factory serve
-```
-
-GitHub webhook (repo or org settings, or your GitHub App): payload URL `https://<host>/webhook/github`,
-content type `application/json`, the same secret, events: *Pull requests, Pull request reviews,
-Check suites, Statuses, Pushes*.
-
-### Modes per project
-
-- `observe`: judge and record only. Writes nothing to GitHub.
-- `advisory`: also posts the verdict on the PR, either as one comment edited in place
-  (`comment`) or as a **neutral** check run (`check_run`, needs a GitHub App token). It never blocks
-  or merges. It uses a **separate** write token (`write_token_env`) so reads and writes stay apart.
-  It posts only when the commit or the verdict changes.
-- `enforce`: posts a required check, `software-factory/gate`, and merges what passes it, for the
-  risk tiers a person has switched on after they graduate. See [Phase 3](#phase-3-enforce).
-
-### How the service works
-
-```
-GitHub webhook ─┐                        ┌─> gate (rules → content tripwires → optional AI) ─> ledger
-poller ─────────┼─> durable job queue ───┤
-dashboard ──────┘   (dedup, retry with   └─> outcome sync (merged / reviews / reverts) ─────> ledger
-"Re-check"           backoff, survives                         │
-                     restarts)                                  └─> advisory comment / check run
-```
-
-- **The webhook only queues.** It never runs the gate inline, so slow GitHub or AI calls can't time out deliveries.
-- **The poller is cheap.** It queues a PR only when it is new, has a new commit, the policy changed, or CI was pending.
-- **CI pending is rechecked.** When CI is pending the PR is rechecked after 2 minutes, though a check-suite webhook usually arrives first.
-- **A policy change re-judges.** A push that changes the policy file on the default branch re-judges every open PR.
-- **Two kinds of worker slot.** Quick jobs (judge, merge, outcome checks, Linear sync) and agent jobs
-  (a task's build or review container) run in separate slots, so a long build never holds up a merge.
-  Defaults: 4 jobs and 1 agent at once, each agent container with 2 CPUs and 4 GB. Change them on the
-  factory Settings page (it suggests counts for your machine and Docker's limits) or in `factory.yml`:
-  `workers: { jobs: 4, agents: 1, container_cpus: 2, container_memory_gb: 4 }`.
-- **One job per PR or task at a time.** A job waits while another job for the same PR or task runs.
-- **Whose PRs.** An individual factory works only on your pull requests and its own: PRs opened by
-  you (`github_login` in `factory.yml`, or the owner of the GitHub App you connected), by the
-  factory's bot, or by a factory task. Anyone else's (collaborators, Dependabot) is left to people:
-  nothing is judged, posted or merged, and in enforce mode its required check says a person decides.
-  Set a project's `prs: all` (or Settings, "Pull requests") to work on every PR; a team factory does.
-- **The Pipeline tab** of each project draws its pipeline as a map: the task path (request, plan,
-  approve, build, review, pull request) and the path every PR takes (gate, merge, watch after merge).
-  Each stage shows who acts (you, an agent, or the factory), the project's settings for it with an
-  Edit link to the field (or a note that it lives in `.factory/policy.yml`), what sits there now
-  (stuck tasks where they will resume), and the last 30 days: how many, success rate, typical time,
-  cost. Stages a project does not use show as off, with why.
-- **The Queue page** (`/queue`) shows each slot, the agents running, what waits and why, what gave up
-  (grouped by cause, with Retry), and the last 24 hours. The header shows running and waiting counts.
-
-### Dashboard
-
-`factory serve` serves the dashboard at `/`. It lives in `dashboard/` (Next.js, exported to static files): `npm install` builds the dashboard; rebuild by hand with `npm run dashboard:build`, or work on it live with `npm run dashboard:dev` (port 4610, proxying `/api` to the engine at `FACTORY_URL`, default `http://localhost:4600`). It reads the JSON API (`/api/session`, `/api/projects/<id>/orchestration`, …) and gets live updates from `/api/events` (Server-Sent Events, including changes made from the CLI or other replicas).
-
-- **Home:** every project as a card: what broke main, what needs a person, what is running, and which tiers auto-merge.
-- **Orchestration (per project):** a live canvas from task to plan, build, review, PR, gate and after-merge watch. Each card says its state in words as well as colour: teal is running, amber needs a person, coral broke or failed, green is done. Click a card for its details in a side rail; the stage list replaces the canvas on a phone.
-- **Pull requests, Tasks, Settings, Spend (per project):** the PR table and verdict pages, the task board with each task's plan, proof and agent runs, the enforcement settings with the tier switches and kill switch, and the month's model spend.
-- **Ledger:** whether the hash chain is intact, every event, the job queue and its errors.
-- **⌘K (Ctrl+K on Windows and Linux):** jump to any page, PR or task, or act: check now, re-check a PR, retry or cancel a task, the kill switch, a tier switch, the theme. Risky commands ask first, and the palette only offers what your session may do.
-- **Themes:** Dark, Light or System, from the header or ⌘K, remembered per browser.
-- **Sign-in:** with `FACTORY_DASHBOARD_PASSWORD` set, `/login` asks for it and **Sign out** sits in the header.
-- **Old links redirect.** Links the factory posted before (in PR comments and check runs: `/projects/<id>/prs/<n>`), old bookmarks (`/projects/<id>`, `/tasks/<n>`, `/activity`) and `/app/…` move permanently (301) to the matching new page, after sign-in when a password is set.
-- **JSON API:** `/api/projects`, `/api/projects/<id>/decisions`, `/api/projects/<id>/report`, `/healthz`.
-
-### Settings from the dashboard
-
-On an individual factory, a project's **Settings** page edits its `factory.yml` entry: the mode, the
-task pipeline, the agents' toolchain (stack or your own base image), the builder and reviewer, the
-time limit, enforcement (style, merge method, required CI, what happens when main breaks) and Linear.
-Each section saves on its own, takes effect without a restart where it can, and says when one is
-needed (turning the pipeline or enforce mode on for the first time) or when to rebuild the agent
-image. Every change is checked like `factory project set` and recorded in the ledger. Token fields
-take env var names only. The repo policy is not here: it changes through a reviewed PR to
-`.factory/policy.yml`. A team factory keeps settings in `factory.yml` and the CLI.
-
-The factory's own **Settings** page (in the header) shows who the factory is on GitHub, with
-**Connect GitHub**, the bot's rename link, where the App is installed and **Disconnect**; the
-credentials it reads, by name only, with whether each is set and still needed; who plans are
-approved as; the kill switch for every project; and its projects, with **Add project** (observe mode).
-
-A project's Settings page also shows the project's **GitHub identity**: the factory's App and whether it is installed
-on the repo, or the tokens in use. See [docs/github-app.md](docs/github-app.md).
-
-### Dashboard security
-
-- **No password means localhost only.** Without a password the dashboard answers only to localhost Host headers, which blocks DNS rebinding.
-- **Sessions are signed cookies** (HttpOnly, SameSite=Strict, and Secure behind https `FACTORY_PUBLIC_URL`).
-- **Every action is a JSON POST to `/api`** with the session's CSRF token in an `X-CSRF-Token` header, a same-origin request and a JSON body (128 KB max). Any other method outside `/api` and the webhook is refused (405), so a form in a stale tab changes nothing.
-- **Pages are locked down.** The app's pages get a CSP that allows only the hashes of their own inline scripts, and React escapes every value it renders.
-- **PR comments are sanitized.** Comment text has HTML stripped and @mentions defused, so PR content can't ping people or inject markup.
-
-## Policy in one screen
-
-```yaml
-version: 1
-default_tier: high                 # uncovered files are strict
-rules:                             # strictest wins per file and per PR
-  - { name: docs,  paths: ["docs/**", "**/*.md"], tier: low }
-  - { name: app,   paths: ["src/**"], exclude: ["**/*.test.*"], tier: medium }
-tripwires:                         # any hit → needs a human
-  - { name: database, paths: ["**/migrations/**"], reason: schema changes }
-size_limits:                       # only escalate
-  low: { max_lines: 200, max_files: 10 }
-auto_merge: { low: auto, medium: human }   # high is always human
-require_checks: true
-always_human_authors: []
-llm: { enabled: false }
-```
-
-Content tripwires read the diff's added lines (custom ones via `content_tripwires: [{ name, added: '<regex>', paths }]`).
-Built-in content tripwires always apply: **test-weakening** (`it.skip`, `.only`, `xit`, `@ts-ignore`,
-`eslint-disable`, or removing more assertions than you add in test files) and **prompt-injection**
-(text addressed to AI reviewers, "ignore previous instructions", …).
-
-Built-in path tripwires always apply: `.factory/**`, `CODEOWNERS`, `.github/workflows/**`,
-`.github/actions/**`, `AGENTS.md`, `CLAUDE.md`, `.claude/**`, `.cursor/**`, `.codex/**`.
-Renamed files are checked against both old and new paths.
-
-## Phase 2: the factory pipeline
-
-A task is a written request the factory carries to an open pull request. A person approves a plan
-before any code is written; the existing gate then judges the PR like any other.
-
-```
-new → planning → plan_review ⇢ a person approves → building → reviewing ⇄ fixing (≤ 2 rounds) → pr_open → done
-```
-
-- **Where tasks come from:** the dashboard (Tasks → New task), the CLI (`factory task new`), or a
-  Linear issue with the `factory` label. Both sides stay in sync: a dashboard task gets a Linear issue,
-  the plan is posted as a comment, and the issue's status follows the task.
-- **Who approves:** the policy file names people and the paths they guard. No matching rule means
-  anyone may approve. Approve on the dashboard, with `factory task approve <id>`, or in Linear (move
-  the issue to Approved, or comment `/approve`; `/revise <notes>` asks for a new plan). A move to
-  Approved counts only when Linear says who made it; some workspaces do not, and then the factory
-  moves the issue back and asks for `/approve`, which always carries its author.
-- **Agents:** Claude Code (default) or Codex, each run in its own Docker container that sees only that
-  task's working copy and the one credential the project names. The GitHub and Linear tokens never
-  enter a container. The factory runs the repo's `install_command` and `test_command` itself, in the
-  same container; failing tests count as a blocking finding.
-- **Stacks:** the container carries the repo's language toolchain. Pick one per project with
-  `--stack` (`node` by default), or name your own base image with `--base-image`. See
-  [Stacks](#stacks-the-toolchain-agents-and-tests-run-with).
-- **Limits:** one task building per project, a 20-minute timeout per run, two tries per step, two fix
-  rounds. After that the task opens a draft PR and stops as **Stuck**; Retry grants two more rounds.
-- **Branches:** the factory only pushes `factory/*` branches and never merges. `factory doctor`
-  refuses to call a project ready until its default branch is protected.
-- **Testing on a repo that cannot be protected** (a private repo on a free GitHub plan):
-  `factory project set <id> --allow-unprotected-branch on` lets the pipeline push anyway. Doctor
-  shows a warning while it is on, and every such push is recorded on the ledger
-  (`task.unprotected_push`). Switch it back with `--allow-unprotected-branch off`.
-- **Individual deployments only for now.** A team deployment refuses `pipeline: on` until the team
-  dashboard can tell who is signed in.
-
-### Turn it on for a project
-
-```bash
-factory project set web --pipeline on --push-token-env WEB_PUSH_TOKEN \
-  --stack python \
-  --linear-team ENG --linear-key-env LINEAR_API_KEY      # Linear is optional
-factory agent build-image                                # one image per stack in use
-factory doctor                                           # says exactly what is missing
-```
-
-Environment (names only in `factory.yml`, values in your shell or secret store):
-
-| Variable | What it is |
+| | |
 |---|---|
-| push token (`--push-token-env`) | Fine-grained token for that repo: Contents write + Pull requests write |
-| `CLAUDE_CODE_OAUTH_TOKEN` | From `claude setup-token` (subscription), or set `--agent-credential-env ANTHROPIC_API_KEY` |
-| `OPENAI_API_KEY` | Only when a project uses `--agent codex` or `--reviewer codex` |
-| Linear key (`--linear-key-env`) | Linear → Settings → Security & access → Personal API keys. Give it **Read** and **Write** only (no Admin; Write already covers creating issues and comments) and team access to the project's team only. |
-| `FACTORY_USER` | Your email, for approvals from the dashboard and CLI (default: `git config user.email`) |
+| **Tasks to PRs** | Write a task on the dashboard, the CLI or in Linear. Masna plans it, you approve the plan, agents build, test and review it, and it opens a PR with a proof of work. |
+| **Merge gate** | Every PR (yours and its own) is judged against a policy in your repo: risk tier per path, size limits, tripwires, CI. The verdict is recorded in a tamper-evident ledger. |
+| **Keeps PRs moving** | Failing CI gets fix rounds, review comments on its PRs get fixed, and merge conflicts with main get resolved, each with a cap before it hands the PR back to you. |
+| **Earned auto-merge** | Starts in observe mode. When a tier has enough clean history, you switch it on and Masna merges that tier itself. High risk always needs you. |
+| **Watches main** | After a merge it watches CI on the default branch and opens (or merges) a revert if the merge broke it. |
+| **Shows its work** | A live dashboard of every task, step, agent run, PR, verdict and dollar spent. |
 
-`--linear-project NAME` (optional) limits the factory to one Linear project in that team: it reads
-labelled issues only from that project and files dashboard tasks into it. The team needs the statuses
-Todo, Plan review, Approved, In Progress, In Review, Done and Canceled; `factory doctor` names any
-that are missing.
+## How a task runs
 
-In the repo's policy file:
+```
+request ─► plan ─► your approval ─► build ─► local CI ─► review ─► (challenge) ─► fix ⟲ ─► PR
+                                                                                        │
+         merge ◄── gate ◄── CI fix ⟲ · PR comment fixes ⟲ · conflict resolution ⟲ ◄─────┘
+           │
+           └─► watch main after the merge ─► revert if it broke
+```
+
+Each step, in order:
+
+1. **Request.** A task comes from the dashboard (Tasks, New task), `factory task new`, or a Linear
+   issue with the `factory` label. Dashboard tasks get a Linear issue too, and the issue's status
+   follows the task.
+2. **Plan.** An agent reads the repository and writes a plan with numbered steps and the files it will
+   touch. Nothing is written yet.
+3. **Approval.** You approve the plan on the dashboard, with `factory task approve <id>`, or in Linear
+   (move the issue to Approved or comment `/approve`; `/revise <notes>` asks for a new plan). The
+   Fast workflow lets plans that touch only low-risk files start on their own. Paths your policy
+   gives approvers always wait for them.
+4. **Build.** The builder agent (Claude Code by default, or Codex) makes the change in its own Docker
+   container, which sees only that task's working copy and the one credential it needs. GitHub and
+   Linear tokens never enter a container. Masna then runs your `install_command` and `test_command`
+   itself; failing tests are a blocking finding.
+5. **Local CI** (Careful). Your repository's own GitHub Actions jobs run on your machine with
+   [act](https://github.com/nektos/act) before any agent reviews the change. A failing job goes
+   straight back to be fixed. Workflow files come from the commit the task started from, so a change
+   cannot make its own CI easier. Jobs that need secrets or macOS/Windows runners are left to GitHub.
+6. **Review.** A reviewer agent grades each finding from P1 (nitpick) to P5 (critical) and points at
+   the lines and evidence. Findings at or above the workflow's `block_at` send the change back.
+   Before the reviewer runs, the change's own agent config (`.claude`, `.codex`, `.cursor`,
+   `.mcp.json`, ...) is moved aside, so a change cannot set its reviewer's instructions.
+7. **Challenge** (Careful, Review only). A second reviewer, from the other vendor by default,
+   confirms, refutes (quoting the code) or downgrades each finding, and may add P4/P5 findings it can
+   prove. The reviewer makes the final call; the PR shows each finding as agreed, downgraded,
+   contested or added.
+8. **Fix.** A fix agent works through the blocking findings, then the change is tested and reviewed
+   again, up to the workflow's fix rounds. After that the task opens a draft PR and stops as
+   **Stuck**; Retry grants as many rounds again.
+9. **Pull request.** Masna pushes a `factory/*` branch and opens a PR as its bot, ending with a
+   **Proof of work**: the test receipt, the plan's steps checked one by one against the diff, and
+   optional before/after screenshots.
+10. **CI fix.** If CI fails on its PR, Masna reads the failed step's log and a fix agent makes the
+    smallest change that makes CI pass, pushed to the same branch. A fix that changes nothing, blames
+    something outside the code (a flaky runner, a missing secret) or touches `.github/` or the policy
+    file is not pushed. You can turn this on for PRs you open yourself too (`fix_own_pr_ci`).
+11. **PR comment fixes** (Careful). Review comments people leave on Masna's PR send the task back to
+    work once the newest comment is two minutes old. The fix is reviewed as usual, and the PR lists
+    the comments it addressed.
+12. **Conflict resolution.** When Masna's PR conflicts with the default branch, it merges main into
+    the PR branch, a fix agent resolves the conflicted files keeping both sides' intent, and the
+    result goes through tests, review and local CI again before it is pushed. It never pushes
+    conflict markers, or a resolution that touches `.github/` or the policy file.
+13. **Gate and merge.** The PR is judged like any other (see [the merge gate](#the-merge-gate-and-the-policy-file)).
+    In enforce mode, a PR in a tier you switched on merges without you.
+14. **Watch after merge.** Masna watches your CI on the merge commit (24 hours by default) and reverts
+    a merge that broke main.
+
+Every agent step can run on its own model: see [Models per step](#models-per-step).
+
+## Quick start
+
+You need **Node 24 or newer**, **Docker** (for the agents' sandboxes), **git**, and a Claude
+subscription or API key.
+
+```bash
+git clone <this repo> masna && cd masna
+npm install                     # also builds the dashboard
+npm link                        # optional: puts the `factory` command on your PATH
+
+claude setup-token              # prints a long-lived token for your Claude subscription
+mkdir -p .factory
+echo 'CLAUDE_CODE_OAUTH_TOKEN=<the token>' >> .factory/.env
+
+npm run factory -- init --deployment individual
+npm run factory -- serve        # dashboard at http://127.0.0.1:4600
+```
+
+Then in the dashboard:
+
+1. Open **Settings** (the factory's own settings, in the header) and press **Connect GitHub**. Masna
+   creates its own GitHub App in your browser; install it on the repos it should work on.
+2. **Add project** with the repo's `owner/name`. New projects start in observe mode.
+3. On the project's **Settings** page, turn the task pipeline on and pick a stack (Node, Python, ...).
+4. Run `npm run factory -- agent build-image` once to build the agents' image, and
+   `npm run factory -- doctor` to see anything still missing.
+5. Go to **Tasks, New task**, describe the change, and approve the plan when it is ready.
+
+## Setup in detail
+
+### The factory home and secrets
+
+Everything Masna keeps lives in the **factory home**, `./.factory` by default (`FACTORY_HOME` moves
+it). It is git-ignored.
+
+| File | What it holds |
+|---|---|
+| `factory.yml` | Projects, workflows and settings. Plain YAML with **names** of env vars, never secrets. |
+| `.env` | Your secrets, one `NAME=value` per line. Read at start; variables already exported in your shell win. Masna makes it private to you (`chmod 600`) if it is not. |
+| `ledger.db` | The SQLite database: decisions, tasks, agent runs, spend and the hash-chained event log. |
+| `github-app/` | The GitHub App's private key, readable only by you. |
+| `workspaces/<project>/` | Each project's working copies. Projects never share state. |
+
+The secrets a solo setup uses in `.factory/.env`:
+
+| Variable | Needed for | Where to get it |
+|---|---|---|
+| `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code agents | `claude setup-token` (uses your subscription). Or point a project at an API key with `--agent-credential-env ANTHROPIC_API_KEY`. |
+| `OPENAI_API_KEY` | Only if a project uses Codex as builder, reviewer or challenger | OpenAI dashboard |
+| `LINEAR_API_KEY` | Only if you use Linear | Linear, Settings, Security & access, Personal API keys. Give it Read and Write (no Admin), for the project's team only. |
+| `FACTORY_USER` | Optional: who you approve plans as | Defaults to `git config user.email` |
+
+The factory's own Settings page lists every credential it reads, by name only, with whether each is
+set and still needed. Restart `factory serve` after editing `.env`.
+
+### GitHub: Masna's own bot
+
+Masna works on GitHub as **its own GitHub App**, so every comment, push, PR and merge shows as
+`<app-name>[bot]`, never as you, and no personal token is needed. A new App is named
+`masna-<your login>` (or `masna-<org>`) when that name is free on GitHub, and a random
+`masna-xxxxxx` otherwise; `--app-name` or the name field on the Settings page picks your own.
+
+- **Dashboard:** Settings, choose the bot's name, **Connect GitHub**, confirm on GitHub, then install
+  the App on your account (and any organisation), choosing the repos.
+- **Terminal:** `factory github-app create` (or `--org <org>`), then open the install link it prints.
+- `factory github-app status` lists each project's repo and whether the App is installed there.
+
+The App's key is saved under `.factory/github-app/`; only its id and the key's path go in
+`factory.yml`. Commits are authored by the App's bot (Masna is the fallback author name). To give the
+bot Masna's picture, download it from the Settings page and upload it under Display information on
+the App's settings page on GitHub, with the badge background `#14171c`. Full details, permissions and the manual setup:
+[docs/github-app.md](docs/github-app.md).
+
+**Whose PRs.** A solo factory works only on your PRs and its own: PRs opened by you (`github_login` in
+`factory.yml`, or the owner of the App you connected), by its bot, or by one of its tasks.
+Collaborators' and bots' PRs (Dependabot, etc.) are left alone. Set a project's `prs: all` to change
+that.
+
+### Projects
+
+Add a project from the dashboard (Settings, Add project) or the CLI:
+
+```bash
+factory project add web --repo you/web
+factory project set web --pipeline on --stack node
+factory agent build-image        # one image per stack in use
+factory doctor                   # names exactly what is missing
+```
+
+A project's **Settings** page edits the same `factory.yml` entry: mode, pipeline, toolchain, builder
+and reviewer agents, time limit, enforcement and Linear. Each section saves on its own and says when
+a restart or an image rebuild is needed. Every change is recorded in the ledger.
+
+In the repo itself, add `.factory/policy.yml` (start from [examples/policy.yml](examples/policy.yml))
+with at least:
 
 ```yaml
-people:
-  sara: { linear: sara@example.com }
-approvals:
-  - paths: ["src/billing/**"]
-    approvers: [sara]
 pipeline:
   install_command: npm ci
   test_command: npm test
 ```
 
-Set both. Every task starts from a fresh checkout, so without `install_command` tests that need
-dependencies fail with "not found"; without `test_command` the factory runs no tests and the reviewer
-has nothing to go on. `factory doctor` flags either one missing.
+Every task starts from a fresh checkout, so without `install_command` tests fail with "not found", and
+without `test_command` the reviewer has nothing to go on. `factory doctor` flags either one missing.
 
-### Workflows: how much each project's work goes through
+**Branch protection.** Masna only pushes `factory/*` branches, and `factory doctor` wants the default
+branch protected. On a private repo on GitHub's free plan, which cannot be protected,
+`factory project set <id> --allow-unprotected-branch on` lets it work anyway; doctor warns and every
+such push is recorded.
 
-Each project runs a workflow: a preset plus the settings you change on top of it. Pick it on the
-Workflow page or with `factory project set <id> --workflow careful --fix-rounds 4`.
+### Stacks: the toolchain agents and tests run in
 
-| Preset | Plan approval | Review | Fix rounds | Screenshots | Local CI | Fix PR comments | CI fix rounds |
-|---|---|---|---|---|---|---|---|
-| Standard (default) | always | one reviewer | 2 | yes | no | no | 2 |
-| Careful | always | reviewer and challenger | 3 | yes | yes | yes | 3 |
-| Fast | low-risk plans start on their own | one reviewer | 1 | no | no | no | 1 |
-| Review only | no tasks are built: the factory reviews the PRs you open | | | | |
-
-Some things no workflow changes: every PR goes through the gate, only what passes merges, paths
-the policy marks high risk or gives approvers still need a person, and merges are watched. A plan
-starts without approval only when every file it names is low risk in the policy and no approver
-rule covers it.
-
-Each task keeps the workflow it started with. While any task is still on its way to a PR, the
-workflow cannot change: let those tasks reach a PR, or cancel them, first. The reviewer grades each finding from P1 (a nitpick) to P5 (critical) and points at the lines and
-evidence; the workflow's `block_at` (P5, P4 or P3) decides which ones send the change back to be
-fixed. Failing tests are always P5. Before the reviewer runs, the change's agent config
-(`.claude`, `.codex`, `.cursor`, `.mcp.json`, ...) is moved out of its working copy, so a change
-cannot set its own reviewer's hooks or instructions. With `max_review_lines` set, a bigger change
-skips the agent review and opens as a draft PR for a person. With review set to `debate` (Careful),
-a challenger, the other vendor by default, confirms, refutes (quoting the code) or downgrades each
-finding and may add only P4 or P5 ones it can prove; the reviewer makes the final call on what was
-refuted, and the PR shows each finding as agreed, downgraded, contested or added. If the other
-vendor's credential is not set, a second session of the reviewer's agent challenges instead. With
-`fix_pr_comments` on (Careful), review comments people leave on the factory's open PR send the task
-back to work: inline comments and the text of submitted reviews count, from people who can write to
-the repository (bots and conversation comments do not). The factory waits until the newest comment is
-two minutes old, fixes, reviews the fix as usual, updates the PR and lists the comments it worked on.
-A stuck task's draft PR is not picked up; press Retry.
-
-With `ci_fix_rounds` above 0, failing CI on the factory's open PR sends the task back to work. When
-the gate sees a check fail on the PR's head, the factory reads why (the failed step and its log,
-which needs the `actions:read` permission), and a fix agent makes the smallest change that makes CI
-pass, nothing else. The fix is pushed to the PR's own `factory/*` branch without another review
-round, since CI running again is the check, and one comment on the PR says what was done. A fix that
-changes nothing, says the failure is not in the code (a flaky runner, a missing secret), or touches
-`.github/` or the policy file is not pushed. After the workflow's rounds, or such a fix, the task
-stops as Stuck and the PR is yours: fix it by hand (green CI opens the task again), or press Retry
-for as many rounds again. Green CI starts the count over.
-
-With `fix_own_pr_ci` on (off in every preset), pull requests you open yourself get the same CI fixes,
-and the fix is pushed onto your branch. Only yours (`github_login`, or the owner of a person-owned
-App), only on a branch of the repository (never a fork), never the default branch, and only if the
-branch is still at the commit CI failed on. Anyone else's PR is never pushed to, even with `prs: all`.
-
-With `local_ci` on (Careful), the repository's own GitHub Actions jobs run on this machine with
-[act](https://github.com/nektos/act) before the PR opens: the jobs in the project's `ci_checks`, or
-every `pull_request` job when none are listed. A failing job is a P5 finding, with its log, and goes
-through the fix rounds like failing tests; the PR says which jobs passed locally. The workflow files
-come from the commit the task started from, so a change cannot make its own CI easier. No secrets
-or GitHub token are passed, and jobs that need secrets or run on macOS or Windows are skipped and
-left to GitHub. Nothing is installed on this machine: act runs in a container the factory builds on
-first use (`software-factory/act:0.2.99`, from act's official release, checked against its published
-checksum). That container gets the Docker socket so it can start the job containers; the job
-containers, where the repository's code runs, never do. Without Docker the PR still opens and says
-local CI did not run. The runner image is `catthehacker/ubuntu:act-latest` (about 2.3 GB, pulled
-once); `FACTORY_LOCAL_CI_IMAGE` picks another.
-
-With `review_own_prs` on (Review only), pull requests you write get the same agent review: when the
-gate judges a new head, the factory checks the PR out in the sandbox, runs the install and test
-commands, the reviewer (and the challenger under `debate`), and keeps one comment on the PR with the
-summary and findings, updated on each new commit. It never pushes to your branch, and comments on
-these PRs are not sent to a fix agent. Drafts are skipped. Posting the comment needs the push
-credential. The review shows on the Tasks page as "Review PR #N".
-
-### Stacks: the toolchain agents and tests run with
-
-Each project's agents, install command and test command run in one image, and the factory builds that
-image itself. A base image supplies the language toolchain; the factory always adds the same layer on
-top: git, build tools, the Claude Code and Codex CLIs (with their own Node, in `/opt/sf`, so any base can
-run them), and a writable `HOME`. Nobody hands the factory a finished image, so it knows what runs.
+Masna builds each project's agent image itself: a base image with the language toolchain, plus its own
+layer (git, build tools, the Claude Code and Codex CLIs, a writable `HOME`).
 
 | `--stack` | Toolchain | Base image |
 |---|---|---|
 | `node` (default) | Node.js 24 LTS, npm, corepack (pnpm, yarn) | `node:24-bookworm-slim` |
 | `python` | Python 3.13, pip, uv, poetry | `python:3.13-slim-bookworm` |
 | `go` | Go 1.25 | `golang:1.25-bookworm` |
-| `java` | JDK 21 (Temurin), Maven 3.9; Gradle through `./gradlew` | `maven:3.9-eclipse-temurin-21` |
+| `java` | JDK 21 (Temurin), Maven 3.9; Gradle via `./gradlew` | `maven:3.9-eclipse-temurin-21` |
 | `rust` | Rust stable, cargo | `rust:1-slim-bookworm` |
 | `dotnet` | .NET 10 SDK | `mcr.microsoft.com/dotnet/sdk:10.0` |
 | `ruby` | Ruby 3.4, Bundler | `ruby:3.4-slim-bookworm` |
 | `php` | PHP 8.4, Composer 2 | `php:8.4-cli-bookworm` |
 
-Every stack also has Node and npm, so a Python or Go repo with a JavaScript front end still installs.
+Every stack also has Node and npm. For anything else, `--base-image <image>:<tag>` uses your own
+pinned, Debian or Ubuntu based image (for example your CI's) with Masna's layer on top.
+`factory agent stacks` lists stacks and which projects use them.
 
-**Your own toolchain:** `factory project set api --base-image ghcr.io/acme/ci-base:3.2`. The factory
-writes the Dockerfile with your image on the `FROM` line and its own layer after it. The base must be
-pinned (a version tag or `@sha256:` digest, never `:latest` or no tag) and Debian or Ubuntu based; the
-build stops with a clear message if `apt-get` is missing. Use this for a language or version the list
-lacks, or for your CI's base image so tasks build exactly as CI does.
+### Linear (optional)
 
-- `factory agent stacks` lists the stacks and which project uses each.
-- `factory agent build-image` builds one image per stack or base in use, tagged
-  `software-factory-agent:<stack>-<hash>`. The hash covers the whole Dockerfile, so a new base or a
-  factory upgrade gives a new tag, and `factory doctor` says to build it.
-- The container runs as your user with `HOME=/tmp/home`. Package caches live there (Maven, Cargo,
-  npm, Composer), and the Python and Ruby stacks let that user install packages.
-- Configs from before stacks that set `agent.image` by hand still run, but doctor flags them: the
-  factory cannot build or vouch for that image. `--stack` or `--base-image` replaces it.
+```bash
+factory project set web --linear-team ENG --linear-key-env LINEAR_API_KEY [--linear-project NAME]
+```
 
-## Phase 3: enforce
+Issues labelled `factory` become tasks, dashboard tasks become issues, the plan is posted as a
+comment, and the issue's status follows the task. The team needs the statuses Todo, Plan review,
+Approved, In Progress, In Review, Done and Canceled; `factory doctor` names any that are missing.
 
-Enforce mode lets the factory merge low-risk work without a person, one tier at a time, once the
-evidence says it is safe.
+## Using it
 
-- **The check:** on every PR the factory posts `software-factory/gate`. It fails when CI fails, waits
-  while CI runs, and passes when either the tier is switched on and the verdict is "would auto-merge",
-  or the right people approved (the policy's `approvals` rules, `CODEOWNERS`, else anyone with write
-  access). Approvals from the author, bots, or on an older commit do not count. Paths with owners
-  (policy `approvals` rules or `CODEOWNERS`) always need those owners, even in an auto tier. A project
-  must list the CI that must pass (`--ci-check`); a listed check that has not reported yet is pending.
-- **Two styles per project:** `gate` (default: branch rules require the check, and the factory merges,
-  through the merge queue when there is one) or `reviews` (GitHub's required reviews stay, and the
-  factory turns on GitHub auto-merge for PRs that pass without a person).
-- **Tiers switch on one at a time** after they graduate: `factory enforce web --auto low`, or the
-  dashboard. High risk always needs a person. `--force` switches on early and is recorded.
-- **Drop-back:** the first revert of a PR the factory merged alone, or a change request after it,
-  sends that tier back to needing a person, comments on the PR, and restarts its graduation count.
-- **Stop:** `factory kill on [project]`, the dashboard button, or `FACTORY_KILL_SWITCH=1`. Queued
-  auto-merges are taken back.
-- **Identity:** a GitHub App (recommended; the check is pinned to it) or a token. Setup:
-  [docs/github-app.md](docs/github-app.md). `factory doctor` checks the identity, branch rules and CI.
-- **Never merges a commit it did not judge:** every merge names the head SHA that was checked.
-- **Testing on a repo that cannot be protected:** with `--allow-unprotected-branch on`, gate style
-  runs without branch rules. The factory still judges, posts its check and merges only what passes,
-  but nothing stops a person merging around it; doctor warns while it is on. Reviews style always
-  needs real branch rules.
+- **Start it:** `npm run factory -- serve` (or `factory serve`). The dashboard is at
+  http://127.0.0.1:4600. Without webhooks it polls GitHub every 60 seconds (`--poll` changes it).
+- **New task:** Tasks, New task on the dashboard, or `factory task new web "Add a dark mode toggle" --body "..."`.
+- **Approve or revise a plan:** the task's page, `factory task approve <id>`, or
+  `factory task revise <id> "use the existing theme hook"`.
+- **Follow it:** the task's page shows its graph (the steps its workflow runs), every agent run with
+  its cost and time, findings, and the proof of work. The Queue page shows what is running and waiting.
+- **When it is Stuck:** fix it yourself on the PR (green CI reopens the task) or press **Retry** for
+  as many rounds again. `factory task cancel <id>` stops it.
+- **Your own PRs:** with `review_own_prs` (the Review only workflow) Masna reviews the PRs you open and
+  keeps one comment with its findings, without pushing to your branch. With `fix_own_pr_ci` it fixes
+  failing CI on them.
+- **Check a branch before you open a PR:** `factory check ../my-repo feature/x --base main` (nothing is recorded).
+- **Stop everything:** the kill switch on the dashboard, `factory kill on`, or `FACTORY_KILL_SWITCH=1`.
 
-## Spend
+Limits that keep it in check: one task building per project at a time, a 20-minute timeout per agent
+run (`--agent-timeout`), two tries per step, and the fix-round caps of the workflow. Worker slots
+default to 4 quick jobs and 1 agent at once, each agent container with 2 CPUs and 4 GB; change them on
+the factory's Settings page or in `factory.yml` (`workers: { jobs, agents, container_cpus, container_memory_gb }`).
 
-The factory records every model call it pays for: each agent run in the pipeline (failed runs too) and
-each AI risk check the gate makes, including a re-check of a PR it has already judged. It only shows
-spend; nothing is ever limited or skipped because of cost.
+## Workflows
 
-- **Dashboard:** each project's Spend page: the month's total, by kind, by task, and the last 6
-  months.
-- **CLI:** `factory cost [<project>] [--month YYYY-MM]`.
-- **Dollars:** Claude Code reports its own cost. The risk check is priced from a table of Anthropic list
-  prices that ships with the factory; add or override models under `prices:` in `factory.yml` (USD per
-  million tokens). A call with no known price (for example Codex, which does not say which model it
-  used) shows its tokens and "price unknown", never a made-up figure.
-- Agent runs from before cost tracking are counted from the cost they already saved.
+Each project runs a **workflow**: a preset plus any settings you change on top. Pick it on the
+project's Workflow page or with `factory project set <id> --workflow careful --fix-rounds 4`.
 
-## Proof of work
+| Preset | Plan approval | Review | Fix rounds | Blocks at | Screenshots | Local CI | Fix PR comments | CI fix rounds |
+|---|---|---|---|---|---|---|---|---|
+| **Standard** (default) | always | one reviewer | 2 | P4 | yes | no | no | 2 |
+| **Careful** | always | reviewer + challenger | 3 | P4 | yes | yes | yes | 3 |
+| **Fast** | low-risk plans start on their own | one reviewer | 1 | P5 | no | no | no | 1 |
+| **Review only** | no tasks are built: Masna reviews the PRs you open (reviewer + challenger) | | | | | | | |
 
-Every PR the factory opens ends with a **Proof of work** section, so the approver can decide without
-reading all the code. The same section shows on the task's dashboard page.
+The settings, as written in `factory.yml` under a project's `workflow:`:
 
-- **Test receipt:** the test command, pass and fail counts, how long it took, the new or changed tests,
-  and the last 40 lines of output. It says which commit it is for, and only when that commit holds
-  exactly the files the tests ran on; otherwise it says "The tests did not run on this commit". Files
-  the test run itself changed (snapshots, for example) are listed.
-- **Plan checklist:** the plan's numbered `## Steps`, each marked ✅ done, ⚠️ changed on purpose (with
-  the builder's reason), 🟡 partly done or ❌ not done, with links to the changed lines and the tests that
-  show it. The factory checks every claim against the diff and the repository; anything it cannot
-  confirm says "not verified". A step not done blocks the PR like any blocking finding; partly done is
-  a minor finding. Tasks planned before this feature show "This task's plan has no step list".
-- **Screenshots (optional):** for changes to the UI, before and after shots at phone (390px) and
-  desktop (1280px) width, taken in a Playwright container. Turn them on with a `proof.screenshots`
-  block in the policy (a commented-out example is in [examples/policy.yml](examples/policy.yml); the
-  before side starts from a fresh clone, so set `pipeline.install_command` for apps with dependencies): `ui_paths`, `start_command`,
-  `port`, and optionally `ready_path`, `image`, `timeout_seconds` (300 by default, for both sides).
-  The images are pushed to a `factory/proof` branch in the same repo (never merged), at most 12 per PR,
-  removed when the task's PR is merged or closed; the branch is squashed weekly so old images leave
-  its history. A screenshot failure is reported in the PR and never holds the task up.
+| Setting | Values | What it does |
+|---|---|---|
+| `build_tasks` | on/off | Run the task path at all (off in Review only). |
+| `plan_approval` | `always`, `skip-low-risk` | Whether low-risk plans wait for you. |
+| `review` | `off`, `single`, `debate` | One reviewer, or a reviewer and a challenger. |
+| `challenger` | `claude-code`, `codex`, empty | Empty means the other vendor from the reviewer. |
+| `fix_rounds` | 0 to 5 | Fix rounds after a blocking review. |
+| `block_at` | P3, P4, P5 | The lowest severity that blocks. Failing tests are always P5. |
+| `screenshots` | on/off | Before/after screenshots in the proof (also needs `proof.screenshots` in the policy). |
+| `local_ci` | on/off | Run the repo's GitHub Actions locally with act before review. |
+| `fix_pr_comments` | on/off | Fix review comments people leave on Masna's PRs. |
+| `ci_fix_rounds` | 0 to 5 | Rounds of fixing failing CI (and conflicts) on Masna's PRs. |
+| `fix_own_pr_ci` | on/off | Also fix failing CI on PRs you open, pushing to your branch. |
+| `review_own_prs` | on/off | Review the PRs you open, too. |
+| `max_review_lines` | number or none | Bigger changes skip agent review and open as a draft for you. |
 
-Proof never changes the gate's verdict.
+Each task keeps the workflow it started with, and a project's workflow cannot change while any task is
+still on its way to a PR. Some things no workflow changes: every PR goes through the gate, only what
+passes merges, high-risk paths and paths with approvers need a person, and merges are watched.
 
-## Post-merge watch
+### Models per step
 
-A PR can pass every check and still break the default branch: two PRs that each pass alone, a flaky
-test, or CI that only runs after the merge. For every PR the factory judged, in a project whose enforce
-identity is set up, it watches the CI you listed (`ci_checks`) on the merge commit for
-`revert_watch_hours` (24 by default).
+Every agent step can run on its own model. Unset steps use the agent's own default. Set them on the
+Workflow page (Edit workflow, Models), in `factory.yml`, or with
+`factory project set <id> --model plan=claude-opus-5-5 --model ci_fix=preset`:
 
-- **Blame.** A check counts against the PR only if it passed just before the merge and fails on the
-  merge commit. If there was no result before the merge, the factory says so and does not act.
-- **Confirm.** It re-runs the failed GitHub Actions job once (the App needs `actions: write`; `factory
-  doctor` warns when it lacks it). A pass on the re-run is logged as flaky. For other CI, the next
-  commit on the default branch confirms or clears it.
-- **Fixed forward.** Before acting, it checks the default branch again; if the check passes there now,
-  it does nothing.
-- **Act.** The tier that merged the PR goes back to needing a person. The factory opens a revert PR,
-  asks the PR's author and merger to review it, and comments on the original PR (and its Linear issue).
-  If the factory merged the PR on its own (`revert: auto`), it also merges the revert on its own once
-  the revert's CI passes; otherwise, or if that CI has not passed within 2 hours, a person merges it.
-  A merge-queue group of several PRs, or a revert that conflicts with later changes, is only reported.
+```yaml
+workflow:
+  preset: careful
+  models:
+    default: claude-sonnet-5-5   # every Claude Code step left unset
+    plan: claude-opus-5-5
+    review: claude-opus-5-5
+    ci_fix: claude-haiku-5-5
+    challenge: gpt-5-codex       # the challenger runs on Codex here
+```
 
-`revert: ask` always hands the revert to people; `revert: off` turns the watch off. In `observe` mode the
-factory only records what it would have done. `factory reverts [<project>]` lists recent watches, and the
-dashboard shows them on each PR page ("After the merge") and on the project's Settings page ("Recent reverts").
+The steps are `plan`, `build`, `review`, `challenge`, `fix`, `pr_comments`, `ci_fix` and `conflict`.
+Names starting with `claude-` and Claude Code's aliases (`opus`, `sonnet`, `haiku`) go to Claude Code;
+anything else goes to Codex. A model the step's agent cannot run is refused. Each run records the
+model it used, and Spend shows cost by step and by model.
 
-## Safety properties (tested)
+## The merge gate and the policy file
 
-- `observe` writes nothing to GitHub; `advisory` only comments or posts a neutral check; only
-  `enforce` merges, and only with its own identity and matching branch rules.
-- Policy is read from the default branch, never the PR head.
-- LLM output can raise the tier, never lower it; API failure fails closed to `high`.
-  The diff is passed as clearly-marked untrusted data, and the model has no tools.
-- Each decision is keyed by (project, PR, head SHA, policy hash); a new push or policy re-judges.
-- Event log is SHA-256 hash-chained; `factory ledger verify` detects edits.
+Every PR Masna works on is judged without an LLM first: facts from the GitHub API, the policy from the
+**default branch** (never the PR), rules, size limits and tripwires. An optional AI classifier can
+then only **raise** the risk. The verdict (`would_auto_merge`, `needs_human`, `blocked`, `pending`,
+`not_ready`) is bound to the head SHA and the policy's hash and written to a hash-chained ledger.
 
-`npm test` runs 618 tests (plus a Docker test that runs when Docker is up); `npm run typecheck` type-checks.
+```yaml
+# .factory/policy.yml
+version: 1
+default_tier: high                 # files no rule covers are strict
+rules:                             # strictest wins, per file and per PR
+  - { name: docs, paths: ["docs/**", "**/*.md"], tier: low }
+  - { name: app,  paths: ["src/**"], exclude: ["**/*.test.*"], tier: medium }
+tripwires:                         # any hit means a person decides
+  - { name: database, paths: ["**/migrations/**"], reason: schema changes }
+size_limits:                       # can only escalate
+  low: { max_lines: 200, max_files: 10 }
+auto_merge: { low: auto, medium: human }   # high is always human
+require_checks: true
+llm: { enabled: false }
+pipeline:
+  install_command: npm ci
+  test_command: npm test
+```
 
-## Roadmap
+Built-in tripwires always apply: changes to `.factory/**`, `CODEOWNERS`, `.github/workflows/**`,
+`.github/actions/**`, `AGENTS.md`, `CLAUDE.md`, `.claude/**`, `.cursor/**`, `.codex/**`;
+**test-weakening** (`it.skip`, `.only`, `@ts-ignore`, `eslint-disable`, removing more assertions than
+you add); and **prompt injection** (text addressed to AI reviewers). Custom content tripwires match
+added lines: `content_tripwires: [{ name, added: '<regex>', paths }]`. The policy can also name
+approvers for paths (`people:` and `approvals:`) and set up screenshots (`proof.screenshots`). See
+[examples/policy.yml](examples/policy.yml), and check a file with `factory policy check <file>`.
 
-| Phase | Adds |
+### Modes per project
+
+- **`observe`** (the default): judge and record only. Nothing is written to GitHub by the gate.
+- **`advisory`**: also posts the verdict on the PR, as one comment or a neutral check run. Never blocks.
+- **`enforce`**: posts a required check, `software-factory/gate`, and merges what passes it.
+
+The mode only governs what the gate does. The task pipeline (pushing branches, opening PRs) is
+switched on separately with `--pipeline on`.
+
+## Enforce: letting it merge
+
+`factory report` shows each tier's record. A tier **graduates** after at least 30 settled PRs with no
+reverts and at most 1.5% objections. Then:
+
+```bash
+factory project set web --mode enforce --ci-check test --ci-check lint
+factory enforce web                # each tier: graduated?, auto or person
+factory enforce web --auto low     # let the low tier merge on its own (--force before it graduates; recorded)
+```
+
+- The `software-factory/gate` check fails when CI fails, waits while it runs, and passes when the tier
+  is on and the verdict is "would auto-merge", or when the right people approved.
+- **Two styles:** `gate` (branch rules require the check and Masna merges) or `reviews` (GitHub's
+  required reviews stay and Masna turns on auto-merge).
+- **Drop-back:** the first revert of a PR Masna merged alone, or a change request after it, sends that
+  tier back to needing a person and restarts its count.
+- **Post-merge watch:** a check that passed before the merge and fails on the merge commit is re-run
+  once to rule out flakiness; if it still fails and main has not been fixed, the tier drops back and
+  Masna opens a revert PR (and merges it itself under `revert: auto` once its CI passes).
+- It never merges a commit it did not judge: every merge names the head SHA that was checked.
+
+## The dashboard
+
+`factory serve` serves the dashboard at `/` (a Next.js app in `dashboard/`, exported to static files).
+The sidebar carries the Masna logo with the project switcher below it.
+
+- **Home:** every project as a card: what broke main, what needs you, what is running.
+- **Workflow:** the project's steps as a live graph, the preset and its settings, with an editor.
+- **Tasks:** the board, and each task's graph, plan, agent runs, findings and proof of work.
+- **Pull requests:** every open PR, its verdict, why CI failed, and a merge box that says who acts.
+- **Pipeline, Queue, Spend, Ledger:** the stages with 30-day stats, the worker slots, the month's model
+  spend by task, kind, step and model, and the hash-chained event log.
+- **Settings:** the project's settings, and the factory's own (GitHub identity, credentials, workers,
+  kill switch, projects).
+- **⌘K** (Ctrl+K): jump to any page, PR or task, or run an action. Dark, Light or System theme.
+
+Without a password the dashboard answers only on localhost. Actions are CSRF-protected JSON POSTs, and
+pages run under a strict CSP.
+
+## Command reference
+
+Run with `factory <command>` after `npm link`, or `npm run factory -- <command>`. Every command takes
+`--json`. `factory --help` prints the full list.
+
+| Command | What it does |
 |---|---|
-| 0 ✅ | Gate + ledger in observe mode, multi-project, backtesting, graduation report, local `check`, content tripwires |
-| 1 ✅ | Individual + team deployments; SQLite or shared Postgres; webhook + poller + durable job queue; `advisory` mode (PR comment or neutral check run); dashboard |
-| 2 ✅ (live-tested) | Factory pipeline: tasks from the dashboard or Linear → approved plan → Claude Code / Codex in Docker → review → capped fix loop → PR |
-| 3 ✅ (live-tested) | `enforce` for graduated tiers: required check, gate or reviews style, GitHub App or token, merge-queue group checks, kill switch, drop-back |
-| 4 ✅ | Cost tracking, proof of work, post-merge watch + auto-revert. GitHub is the only git host for now (more hosts are not planned) |
+| `init [--deployment individual\|team]` | Set up the factory home |
+| `serve [--port 4600] [--host 127.0.0.1] [--poll 60]` | Dashboard, job worker, poller and webhook endpoint |
+| `doctor` | Check Docker, credentials, Linear, identity, branch rules and CI |
+| `project add\|set\|list` | Manage projects, their pipeline, workflow and enforcement |
+| `github-app create\|status` | Create Masna's GitHub App, or show where it is installed |
+| `agent stacks` / `agent build-image` | List stacks / build the agent images |
+| `task new\|list\|show\|approve\|revise\|retry\|cancel` | Work with tasks |
+| `gate <project> <pr>...` / `scan` / `sync` | Judge PRs now / in bulk / record what happened to them |
+| `check <repo-dir> <branch> [--base main]` | Judge a local branch before opening a PR |
+| `report [<project>]` | Calibration and graduation per tier |
+| `enforce <project> [--auto\|--human low\|medium]` | Switch tiers to auto-merge or back |
+| `kill on\|off [<project>]` | Stop or resume all auto-merging |
+| `cost [<project>] [--month YYYY-MM]` | Model spend |
+| `reverts [<project>]` | Merges watched after landing |
+| `ledger verify` | Check the event log's hash chain |
+| `policy check <file>` | Validate a policy file |
 
-Phases 2 and 3 were tried live on a demo app: three tasks from the dashboard and from Linear ran from
-plan to PR, two low-risk PRs merged with no person, and the kill switch held a third until it was lifted.
+Other environment variables: `FACTORY_HOME`, `FACTORY_DB` (SQLite path), `FACTORY_KILL_SWITCH`,
+`FACTORY_DASHBOARD_PASSWORD`, `FACTORY_WEBHOOK_SECRET`, `FACTORY_PUBLIC_URL`, `FACTORY_APP_ID` and
+`FACTORY_APP_PRIVATE_KEY` (override the App in `factory.yml`), `FACTORY_ANTHROPIC_API_KEY` (the
+optional AI classifier), `FACTORY_LOCAL_CI_IMAGE` (the act runner image).
+
+## Safety properties
+
+These are covered by the test suite:
+
+- `observe` writes nothing to GitHub from the gate; `advisory` only comments or posts a neutral check;
+  only `enforce` merges, with its own identity and matching branch rules.
+- The policy is read from the default branch, never from the PR being judged.
+- LLM output can raise a tier, never lower it; if the API fails, the PR is treated as high risk. The
+  diff is passed as marked untrusted data, and the model has no tools.
+- Agents run in Docker with only their task's working copy and one credential. GitHub and Linear
+  tokens stay outside the containers.
+- A change cannot edit its own reviewer's config, its own CI, or the policy and get it pushed by a fix.
+- Each decision is keyed by project, PR, head SHA and policy hash; a new push or policy re-judges.
+- The event log is SHA-256 hash-chained; `factory ledger verify` detects edits.
+
+## Running it for a team
+
+Masna is built for one developer first. The same code can also run as one shared service:
+`factory init --deployment team` switches to Postgres (`FACTORY_DATABASE_URL`), requires a dashboard
+password and a webhook secret, and works on every PR, not only yours. The task pipeline is not yet
+available in a team deployment. See `factory --help` and [docs/github-app.md](docs/github-app.md) for
+webhooks and branch rules.
+
+## Development
+
+```bash
+npm install                 # engine + dashboard (npm workspaces)
+npm test                    # engine tests (node --test, TypeScript run directly)
+npm run typecheck
+npm run dashboard:dev       # dashboard on :4610, proxying /api to the engine on :4600
+npm run dashboard:build     # rebuild the static dashboard that `serve` uses
+npm run dashboard:test
+```
+
+Layout: `src/` the engine (CLI, gate, ledger, task pipeline, agents, GitHub and Linear clients, API),
+`dashboard/` the Next.js dashboard (its icons and the bot's picture are in `dashboard/public/brand/`),
+`test/` the engine's tests, `examples/` sample `factory.yml`, `policy.yml` and App manifest, `docs/`
+longer guides, `docs/brand/` the Masna logo and README banner, and `docs/screenshots/` the screenshots.
+
+The engine runs TypeScript directly on Node 24 (type stripping), so there is no build step. GitHub is
+the only git host supported.
+
+## Contributing
+
+Masna is a solo-developer tool first, and changes should keep that experience simple. Bug reports,
+ideas and pull requests are welcome.
+
+**Before you start**
+
+- For anything bigger than a small fix, open an issue first and describe the problem and the change
+  you have in mind, so we can agree on the approach before you write code.
+- Keep each PR to one change. A feature, its tests and its README update belong together; an
+  unrelated refactor does not.
+
+**Making the change**
+
+1. Branch from `main` with a short prefix: `feat/…`, `fix/…`, `docs/…` or `chore/…`.
+2. Add or update tests with the change: engine tests in `test/`, dashboard tests in `dashboard/test/`.
+   Tests run TypeScript directly with `node --test`.
+3. Before you push, run:
+   ```bash
+   npm test
+   npm run typecheck
+   npm run dashboard:test
+   npm run dashboard:build      # if you touched the dashboard
+   ```
+4. Update this README when behaviour, a command, a flag or a setting changes. The README is the
+   user guide, so it should always match `main`.
+5. Write commit messages as `type: what changed`, for example
+   `feat: resolve merge conflicts on the factory's own PRs` or `fix(linear): ...`.
+
+**Conventions**
+
+- **Safety first.** Changes must keep the [safety properties](#safety-properties): the policy is read
+  from the default branch, an AI can only raise risk, agents never see GitHub or Linear tokens, and
+  nothing merges without a judged head SHA. A change that weakens one needs a test that shows why it
+  is still safe.
+- **No secrets, ever.** `factory.yml` holds names of env vars only; values live in `.factory/.env`,
+  which is git-ignored. Never commit `.factory/`, keys, tokens or logs.
+- **Plain words in the UI.** Dashboard text, CLI output and PR comments say what happened and what to
+  do next in short, plain sentences, without internal jargon.
+- **Solo developer first.** New features should work on one machine with SQLite and no extra
+  services. Team-only behaviour must not make the solo setup harder.
+- **Dependencies.** Add a new dependency only when it clearly earns its place, and say why in the PR.
+
+**Pull requests**
+
+Describe what changed and why, how you tested it, and include before and after screenshots for any
+dashboard change.
