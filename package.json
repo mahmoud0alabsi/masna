@@ -1,8 +1,9 @@
 {
-  "name": "software-factory",
+  "name": "masna",
   "version": "0.1.0",
   "private": true,
-  "description": "Software factory: merge gate and decision ledger, running in observe mode first",
+  "description": "Masna: a software factory that turns a written request into a reviewed pull request, on your own machine",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "bin": {
     "factory": "./bin/factory"

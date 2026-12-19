@@ -130,8 +130,8 @@ describe('suggestAppName', () => {
   const answer = (status: number, seen: string[] = []) => (async (url: string | URL | Request) => { seen.push(String(url)); return new Response('{}', { status }); }) as typeof fetch;
   it('offers masna-<login> when GitHub has no App by that name', async () => {
     const seen: string[] = [];
-    assert.equal(await suggestAppName({ apiUrl: 'https://api.github.com/', owner: 'sam', fetchFn: answer(404, seen) }), 'masna-sam');
-    assert.deepEqual(seen, ['https://api.github.com/apps/masna-sam']);
+    assert.equal(await suggestAppName({ apiUrl: 'https://api.github.com/', owner: 'AnnSmith', fetchFn: answer(404, seen) }), 'masna-annsmith');
+    assert.deepEqual(seen, ['https://api.github.com/apps/masna-annsmith']);
   });
   it('falls back to a random masna-xxxxxx when the name is taken, the check fails, or there is no owner', async () => {
     assert.match(await suggestAppName({ apiUrl: 'https://api.github.com', owner: 'ann', fetchFn: answer(200) }), /^masna-[0-9a-f]{6}$/);

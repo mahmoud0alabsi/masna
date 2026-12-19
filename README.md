@@ -133,7 +133,7 @@ You need **Node 24 or newer**, **Docker** (for the agents' sandboxes), **git**, 
 subscription or API key.
 
 ```bash
-git clone <this repo> masna && cd masna
+git clone https://github.com/mahmoud0alabsi/masna.git && cd masna
 npm install                     # also builds the dashboard
 npm link                        # optional: puts the `factory` command on your PATH
 
@@ -546,3 +546,11 @@ ideas and pull requests are welcome.
 
 Describe what changed and why, how you tested it, and include before and after screenshots for any
 dashboard change.
+
+## License
+
+Copyright (C) 2026 Mahmoud Alabsi
+
+Masna is licensed under the [GNU Affero General Public License v3.0](LICENSE). You can use, change and
+share it for free. If you distribute a changed version, or let others use one over a network, you must
+offer them its source code under the same license.
