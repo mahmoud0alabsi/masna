@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import { DEFAULT_LINEAR_STATES, type FactoryConfig } from '../src/config.ts';
 import { parsePolicy } from '../src/policy.ts';
 import { forgetSetup, setupView } from '../src/api/setup.ts';
-import { agentCredentials, commentedOut, formatChecks, machineChecks, report, setupChecks, type MachineProbe, type SetupReport } from '../src/setup/checks.ts';
+import { agentCredentials, challengerCredentials, commentedOut, formatChecks, machineChecks, report, setupChecks, type MachineProbe, type SetupReport } from '../src/setup/checks.ts';
 import { quoteValue, setEnvVar, setInText, unsetInText, envNames } from '../src/setup/env-file-edit.ts';
 import { guessRepo, suggestPolicy } from '../src/setup/repo-detect.ts';
 import { projectId, runWizard, type WizardDeps, type WizardIO } from '../src/setup/wizard.ts';
@@ -69,6 +69,19 @@ describe('setup checks from zero', () => {
     const cfg: FactoryConfig = { ...empty, projects: [project('web', { pipeline: true, agent: { runner: 'codex' } })] };
     assert.deepEqual(agentCredentials(cfg), ['OPENAI_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN']);
     assert.deepEqual(agentCredentials(empty), ['CLAUDE_CODE_OAUTH_TOKEN']);
+  });
+
+  it('does not ask for the challenger\'s key: a second reviewer session steps in without it', async () => {
+    const careful = (challenger?: 'codex'): FactoryConfig => ({ ...empty, projects: [project('web', { pipeline: true, workflow: { preset: 'careful', overrides: challenger ? { challenger } : {} } })] });
+    const env = { CLAUDE_CODE_OAUTH_TOKEN: 'z' };
+    assert.deepEqual(agentCredentials(careful()), ['CLAUDE_CODE_OAUTH_TOKEN']);
+    assert.deepEqual(challengerCredentials(careful()), [{ name: 'OPENAI_API_KEY', chosen: false }]);
+    const line = async (cfg: FactoryConfig, e: Record<string, string>) => (await machineChecks(cfg, e, machine())).find((c) => c.line.startsWith('OPENAI_API_KEY'))!;
+    const unset = await line(careful(), env);
+    assert.equal(unset.status, 'ok');
+    assert.match(unset.line, /second session/);
+    assert.equal((await line(careful('codex'), env)).status, 'warn');
+    assert.match((await line(careful('codex'), { ...env, OPENAI_API_KEY: 'k' })).line, /is set/);
   });
 
   it('warns, not fails, when projects exist but none has the pipeline on', async () => {

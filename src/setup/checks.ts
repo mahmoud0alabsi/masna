@@ -57,10 +57,25 @@ export function agentCredentials(cfg: FactoryConfig): string[] {
     const a = agentSettings(p);
     names.add(a.credentialEnv);
     names.add(a.reviewerCredentialEnv);
-    if (p.pipeline && workflowOf(p).settings.review === 'debate') names.add(agentFor(p, 'challenge', workflowOf(p).settings.challenger ?? null).credentialEnv);
   }
   if (!names.size) names.add('CLAUDE_CODE_OAUTH_TOKEN');
   return [...names];
+}
+
+/**
+ * The env vars only a challenger signs in with. They are optional: without one, a second session of
+ * the reviewer's agent challenges instead. `chosen`: a project names that challenger in its workflow.
+ */
+export function challengerCredentials(cfg: FactoryConfig): { name: string; chosen: boolean }[] {
+  const required = new Set(agentCredentials(cfg));
+  const out = new Map<string, boolean>();
+  for (const p of cfg.projects) {
+    const { review, challenger } = workflowOf(p).settings;
+    if (!p.pipeline || review !== 'debate') continue;
+    const name = agentFor(p, 'challenge', challenger ?? null).credentialEnv;
+    if (!required.has(name)) out.set(name, (out.get(name) ?? false) || Boolean(challenger));
+  }
+  return [...out].map(([name, chosen]) => ({ name, chosen }));
 }
 
 /** True when .env has the name only on a commented-out line, like "# NAME=...". */
@@ -100,6 +115,10 @@ export async function machineChecks(cfg: FactoryConfig, env: Record<string, stri
       : `Store it with ${CLI} env set ${name}.`;
     const why = commentedOut(m.envFileText, name) ? `${name} is commented out in .masna/.env, so the agents cannot sign in.` : `${name} is not set: the agents cannot sign in.`;
     add('agent-credential', 'fix', `${why} ${how}`, { who: 'you', command: `${CLI} env set ${name}` });
+  }
+  for (const { name, chosen } of challengerCredentials(cfg)) {
+    if (env[name]) add('agent-credential', 'ok', `${name} is set (the challenger signs in with it).`);
+    else add('agent-credential', chosen ? 'warn' : 'ok', `${name} is not set, which is fine: a second session of the reviewer's agent challenges reviews instead.`, { who: 'you', command: `${CLI} env set ${name}` });
   }
 
   add('github-app', m.appConfigured ? 'ok' : 'fix', m.appConfigured

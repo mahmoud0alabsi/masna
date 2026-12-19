@@ -3,7 +3,7 @@
   "description": "Install, set up, run and repair Masna, the local software factory, with your coding agent.",
   "version": "0.1.0",
   "homepage": "https://github.com/mahmoud0alabsi/masna",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "author": {
     "name": "Masna"
   }

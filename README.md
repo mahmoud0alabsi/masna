@@ -275,7 +275,7 @@ pinned, Debian or Ubuntu based image (for example your CI's) with Masna's layer 
 masna project set web --linear-team ENG --linear-key-env LINEAR_API_KEY [--linear-project NAME]
 ```
 
-Issues labelled `factory` become tasks, dashboard tasks become issues, the plan is posted as a
+Issues labelled `masna` (`--linear-label` changes it) become tasks, dashboard tasks become issues, the plan is posted as a
 comment, and the issue's status follows the task. The team needs the statuses Todo, Plan review,
 Approved, In Progress, In Review, Done and Canceled; `masna doctor` names any that are missing.
 

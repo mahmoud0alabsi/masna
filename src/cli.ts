@@ -59,7 +59,7 @@ Setup:
   masna setup [--yes] [--repo owner/name] [--stack STACK] [--skip-github]
         Walks you from a fresh clone to a running factory, asking only what it needs. Safe to run
         again. --yes (or no terminal) asks nothing and prints what is left to do.
-  masna env set <NAME>                Store a secret in $FACTORY_HOME/.env: typed with echo off, or piped in
+  masna env set <NAME>                Store a secret in $MASNA_HOME/.env: typed with echo off, or piped in
   masna env unset <NAME> | env list   Remove one / list the names set there (never the values)
   masna init [--deployment individual|team]
         individual: one person's machine. SQLite in $MASNA_HOME, dashboard on localhost, polling.
@@ -72,7 +72,7 @@ Setup:
   masna project list
   Pipeline flags for project set (phase 2):
         --pipeline on|off --push-token-env VAR
-        [--linear-team KEY --linear-key-env VAR [--linear-label factory]]
+        [--linear-team KEY --linear-key-env VAR [--linear-label masna]]
         [--agent claude-code|codex] [--reviewer claude-code|codex]
         [--agent-credential-env VAR] [--reviewer-credential-env VAR] [--agent-timeout MIN]
         [--stack node|python|go|java|rust|dotnet|ruby|php]   toolchain the agents and tests run with (default node)
@@ -102,7 +102,7 @@ Setup:
   masna enforce <project> --human low|medium            Send a tier back to needing a person
   masna kill on|off [<project>]       Stop (or resume) all auto-merging; no project = every project
   masna policy check <file>            Validate a policy file
-  masna policy suggest <project>       Print a starter .factory/policy.yml, with install and test commands guessed from the repo
+  masna policy suggest <project>       Print a starter .masna/policy.yml, with install and test commands guessed from the repo
 
 Run:
   masna serve [--port 4600] [--host 127.0.0.1] [--poll 60]
