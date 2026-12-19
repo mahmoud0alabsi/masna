@@ -1,0 +1,126 @@
+# Setting up Masna
+
+[Back to the README](../README.md)
+
+`masna setup` does most of this for you (see the [quick start](../README.md#quick-start)). This page
+explains each part, and how to change it later.
+
+## The Masna home and secrets
+
+Everything Masna keeps lives in the **Masna home**, `./.masna` by default (`MASNA_HOME` moves
+it). It is git-ignored.
+
+| File | What it holds |
+|---|---|
+| `masna.yml` | Projects, workflows and settings. Plain YAML with **names** of env vars, never secrets. |
+| `.env` | Your secrets, one `NAME=value` per line. Read at start; variables already exported in your shell win. Masna makes it private to you (`chmod 600`) if it is not. Write it with `masna env set NAME` (typed with echo off, never shown), list names with `masna env list`. |
+| `ledger.db` | The SQLite database: decisions, tasks, agent runs, spend and the hash-chained event log. |
+| `github-app/` | The GitHub App's private key, readable only by you. |
+| `workspaces/<project>/` | Each project's working copies. Projects never share state. |
+
+The secrets a solo setup uses in `.masna/.env`:
+
+| Variable | Needed for | Where to get it |
+|---|---|---|
+| `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code agents | `claude setup-token` (uses your subscription). Or point a project at an API key with `--agent-credential-env ANTHROPIC_API_KEY`. |
+| `OPENAI_API_KEY` | Only if a project uses Codex as builder, reviewer or challenger | OpenAI dashboard |
+| `LINEAR_API_KEY` | Only if you use Linear | Linear, Settings, Security & access, Personal API keys. Give it Read and Write (no Admin), for the project's team only. |
+| `MASNA_USER` | Optional: who you approve plans as | Defaults to `git config user.email` |
+
+The factory's own Settings page lists every credential it reads, by name only, with whether each is
+set and still needed. Restart `masna serve` after editing `.env`.
+
+## GitHub: Masna's own bot
+
+Masna works on GitHub as **its own GitHub App**, so every comment, push, PR and merge shows as
+`<app-name>[bot]`, never as you, and no personal token is needed. A new App is named
+`masna-<your login>` (or `masna-<org>`) when that name is free on GitHub, and a random
+`masna-xxxxxx` otherwise; `--app-name` or the name field on the Settings page picks your own.
+
+- **Dashboard:** Settings, choose the bot's name, **Connect GitHub**, confirm on GitHub, then install
+  the App on your account (and any organisation), choosing the repos.
+- **Terminal:** `masna github-app create` (or `--org <org>`), then open the install link it prints.
+- `masna github-app status` lists each project's repo and whether the App is installed there.
+
+The App's key is saved under `.masna/github-app/`; only its id and the key's path go in
+`masna.yml`. Commits are authored by the App's bot (Masna is the fallback author name). To give the
+bot Masna's picture, download it from the Settings page and upload it under Display information on
+the App's settings page on GitHub, with the badge background `#14171c`. Full details, permissions and the manual setup:
+[github-app.md](github-app.md).
+
+**Whose PRs.** A solo factory works only on your PRs and its own: PRs opened by you (`github_login` in
+`masna.yml`, or the owner of the App you connected), by its bot, or by one of its tasks.
+Collaborators' and bots' PRs (Dependabot, etc.) are left alone. Set a project's `prs: all` to change
+that.
+
+## Projects
+
+Add a project from the dashboard (Settings, Add project) or the CLI:
+
+```bash
+masna project add web --repo you/web
+masna project set web --pipeline on --stack node
+masna agent build-image        # one image per stack in use
+masna doctor                   # names exactly what is missing
+```
+
+A project's **Settings** page edits the same `masna.yml` entry: mode, pipeline, toolchain, builder
+and reviewer agents, time limit, enforcement and Linear. Each section saves on its own and says when
+a restart or an image rebuild is needed. Every change is recorded in the ledger.
+
+In the repo itself, add `.masna/policy.yml`. `masna policy suggest <project>` prints a starter: the
+[example policy](../examples/policy.yml) with install and test commands guessed from the repo's root
+files (lockfile, `package.json` scripts, `pyproject.toml`, `go.mod`, ...). Check them against your CI
+before you commit it. It needs at least:
+
+```yaml
+pipeline:
+  install_command: npm ci
+  test_command: npm test
+```
+
+Every task starts from a fresh checkout, so without `install_command` tests fail with "not found", and
+without `test_command` the reviewer has nothing to go on. `masna doctor` flags either one missing.
+
+**Branch protection.** Masna only pushes `masna/*` branches, and `masna doctor` wants the default
+branch protected. On a private repo on GitHub's free plan, which cannot be protected,
+`masna project set <id> --allow-unprotected-branch on` lets it work anyway; doctor warns and every
+such push is recorded.
+
+## Stacks: the toolchain agents and tests run in
+
+Masna builds each project's agent image itself: a base image with the language toolchain, plus its own
+layer (git, build tools, the Claude Code and Codex CLIs, a writable `HOME`).
+
+| `--stack` | Toolchain | Base image |
+|---|---|---|
+| `node` (default) | Node.js 24 LTS, npm, corepack (pnpm, yarn) | `node:24-bookworm-slim` |
+| `python` | Python 3.13, pip, uv, poetry | `python:3.13-slim-bookworm` |
+| `go` | Go 1.25 | `golang:1.25-bookworm` |
+| `java` | JDK 21 (Temurin), Maven 3.9; Gradle via `./gradlew` | `maven:3.9-eclipse-temurin-21` |
+| `rust` | Rust stable, cargo | `rust:1-slim-bookworm` |
+| `dotnet` | .NET 10 SDK | `mcr.microsoft.com/dotnet/sdk:10.0` |
+| `ruby` | Ruby 3.4, Bundler | `ruby:3.4-slim-bookworm` |
+| `php` | PHP 8.4, Composer 2 | `php:8.4-cli-bookworm` |
+
+Every stack also has Node and npm. For anything else, `--base-image <image>:<tag>` uses your own
+pinned, Debian or Ubuntu based image (for example your CI's) with Masna's layer on top.
+`masna agent stacks` lists stacks and which projects use them.
+
+## Linear (optional)
+
+```bash
+masna project set web --linear-team ENG --linear-key-env LINEAR_API_KEY [--linear-project NAME]
+```
+
+Issues labelled `masna` (`--linear-label` changes it) become tasks, dashboard tasks become issues, the plan is posted as a
+comment, and the issue's status follows the task. The team needs the statuses Todo, Plan review,
+Approved, In Progress, In Review, Done and Canceled; `masna doctor` names any that are missing.
+
+## Running it for a team
+
+Masna is built for one developer first. The same code can also run as one shared service:
+`masna init --deployment team` switches to Postgres (`MASNA_DATABASE_URL`), requires a dashboard
+password and a webhook secret, and works on every PR, not only yours. The task pipeline is not yet
+available in a team deployment. See `masna --help` and [github-app.md](github-app.md) for
+webhooks and branch rules.

@@ -5,6 +5,30 @@ import { parse } from 'yaml';
 
 const read = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
+const PAGES = ['README.md', 'CONTRIBUTING.md', ...fs.readdirSync(new URL('../docs/', import.meta.url)).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`)];
+
+/** The anchor GitHub gives a heading. */
+const slug = (h: string) => h.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ /g, '-');
+const anchors = (text: string) => new Set([...text.replace(/```[\s\S]*?```/g, '').matchAll(/^#+ (.+)$/gm)].map((m) => slug(m[1]!)));
+
+describe('docs links', () => {
+  it('every relative link in the README and docs points to a real file and heading', () => {
+    const broken: string[] = [];
+    for (const page of PAGES) {
+      const text = read(page);
+      const links = [...text.matchAll(/\]\(([^)\s]+)\)|(?:href|src|srcset)="([^"]+)"/g)].map((m) => (m[1] ?? m[2])!);
+      for (const link of links) {
+        if (/^[a-z]+:/i.test(link)) continue;
+        const [file, anchor] = link.split('#') as [string, string | undefined];
+        const url = file ? new URL(file, new URL(`../${page}`, import.meta.url)) : new URL(`../${page}`, import.meta.url);
+        if (!fs.existsSync(url)) broken.push(`${page}: ${link}`);
+        else if (anchor && !anchors(fs.readFileSync(url, 'utf8')).has(anchor)) broken.push(`${page}: ${link}`);
+      }
+    }
+    assert.deepEqual(broken, []);
+  });
+});
+
 describe('setup docs', () => {
   it('the App manifest asks for exactly the permissions and events doctor checks', () => {
     const m = JSON.parse(read('examples/github-app-manifest.json'));
@@ -37,16 +61,16 @@ describe('setup docs', () => {
     assert.doesNotMatch(text, /gh[ps]_[A-Za-z0-9]{20,}|-----BEGIN/);
   });
 
-  it('the README explains the post-merge watch and its settings', () => {
-    const readme = read('README.md');
-    assert.match(readme, /## Post-merge watch/);
-    assert.match(readme, /revert_watch_hours/);
-    assert.match(readme, /masna reverts/);
-    assert.doesNotMatch(readme, /next: proof of work/i);
+  it('the merge gate page explains the post-merge watch and its settings', () => {
+    const doc = read('docs/merge-gate.md');
+    assert.match(doc, /## Post-merge watch/);
+    assert.match(doc, /revert_watch_hours/);
+    assert.match(doc, /masna reverts/);
+    assert.doesNotMatch(doc, /next: proof of work/i);
   });
 
-  it('the README no longer says enforce is unavailable', () => {
-    assert.doesNotMatch(read('README.md'), /enforce`: Phase 3, not available/);
+  it('no page says enforce is unavailable', () => {
+    for (const page of PAGES) assert.doesNotMatch(read(page), /enforce`: Phase 3, not available/, page);
   });
 
   it('the example policy has a valid proof.screenshots block', async () => {
@@ -56,23 +80,24 @@ describe('setup docs', () => {
     const on = text.replace(/^# (proof:|  )/gm, '$1');
     const shots = parsePolicy(on).proof.screenshots;
     assert.ok(shots && shots.uiPaths.length && shots.port > 0);
-    assert.match(read('README.md'), /## Proof of work/);
+    assert.match(read('docs/how-it-works.md'), /## Proof of work/);
   });
 });
 
 describe('dashboard docs and boundaries', () => {
-  it('README says npm install builds the dashboard and names dashboard:build', () => {
-    const readme = read('README.md');
-    assert.match(readme, /npm install[^\n]*builds the dashboard|builds the dashboard[^\n]*npm install/i);
-    assert.match(readme, /npm run dashboard:build/);
+  it('README says npm install builds the dashboard and CONTRIBUTING names dashboard:build', () => {
+    assert.match(read('README.md'), /npm install[^\n]*builds the dashboard|builds the dashboard[^\n]*npm install/i);
+    assert.match(read('CONTRIBUTING.md'), /npm run dashboard:build/);
   });
 
-  it('README describes the dashboard at the root, with no old pages', () => {
-    const readme = read('README.md');
-    assert.match(readme, /`\/login`/);
-    assert.doesNotMatch(readme, /\/app\/login|served at `\/app`|being built|replaces the pages below|The current pages/);
-    assert.match(readme, /old[^\n]*links?[^\n]*redirect/i);
-    assert.doesNotMatch(readme, /a strict CSP allows no scripts/);
+  it('the docs describe the dashboard at the root, with no old pages', () => {
+    const usage = read('docs/usage.md');
+    assert.match(usage, /`\/login`/);
+    assert.match(usage, /old[^\n]*links?[^\n]*redirect/i);
+    for (const page of PAGES) {
+      assert.doesNotMatch(read(page), /\/app\/login|served at `\/app`|being built|replaces the pages below|The current pages/, page);
+      assert.doesNotMatch(read(page), /a strict CSP allows no scripts/, page);
+    }
   });
 
   it('a failed dashboard build does not fail npm install', () => {
@@ -107,8 +132,8 @@ describe('dashboard docs and boundaries', () => {
     assert.deepEqual(offenders, []);
   });
 
-  it('README describes the new dashboard pages and the palette', () => {
-    const r = read('README.md');
+  it('the usage page describes the new dashboard pages and the palette', () => {
+    const r = read('docs/usage.md');
     assert.match(r, /⌘K|Ctrl\+K/);
     assert.match(r, /Dark, Light or System/i);
   });

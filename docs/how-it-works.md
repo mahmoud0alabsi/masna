@@ -1,0 +1,93 @@
+# How Masna works
+
+[Back to the README](../README.md)
+
+## How a task runs
+
+```
+request ─► plan ─► your approval ─► build ─► local CI ─► review ─► (challenge) ─► fix ⟲ ─► PR
+                                                                                        │
+         merge ◄── gate ◄── CI fix ⟲ · PR comment fixes ⟲ · conflict resolution ⟲ ◄─────┘
+           │
+           └─► watch main after the merge ─► revert if it broke
+```
+
+Each step, in order:
+
+1. **Request.** A task comes from the dashboard (Tasks, New task), `masna task new`, or a Linear
+   issue with the `masna` label. Dashboard tasks get a Linear issue too, and the issue's status
+   follows the task.
+2. **Plan.** An agent reads the repository and writes a plan with numbered steps and the files it will
+   touch. Nothing is written yet.
+3. **Approval.** You approve the plan on the dashboard, with `masna task approve <id>`, or in Linear
+   (move the issue to Approved or comment `/approve`; `/revise <notes>` asks for a new plan). The
+   Fast workflow lets plans that touch only low-risk files start on their own. Paths your policy
+   gives approvers always wait for them.
+4. **Build.** The builder agent (Claude Code by default, or Codex) makes the change in its own Docker
+   container, which sees only that task's working copy and the one credential it needs. GitHub and
+   Linear tokens never enter a container. Masna then runs your `install_command` and `test_command`
+   itself; failing tests are a blocking finding.
+5. **Local CI** (Careful). Your repository's own GitHub Actions jobs run on your machine with
+   [act](https://github.com/nektos/act) before any agent reviews the change. A failing job goes
+   straight back to be fixed. Workflow files come from the commit the task started from, so a change
+   cannot make its own CI easier. Jobs that need secrets or macOS/Windows runners are left to GitHub.
+6. **Review.** A reviewer agent grades each finding from P1 (nitpick) to P5 (critical) and points at
+   the lines and evidence. Findings at or above the workflow's `block_at` send the change back.
+   Before the reviewer runs, the change's own agent config (`.claude`, `.codex`, `.cursor`,
+   `.mcp.json`, ...) is moved aside, so a change cannot set its reviewer's instructions.
+7. **Challenge** (Careful, Review only). A second reviewer, from the other vendor by default,
+   confirms, refutes (quoting the code) or downgrades each finding, and may add P4/P5 findings it can
+   prove. The reviewer makes the final call; the PR shows each finding as agreed, downgraded,
+   contested or added.
+8. **Fix.** A fix agent works through the blocking findings, then the change is tested and reviewed
+   again, up to the workflow's fix rounds. After that the task opens a draft PR and stops as
+   **Stuck**; Retry grants as many rounds again.
+9. **Pull request.** Masna pushes a `masna/*` branch and opens a PR as its bot, ending with a
+   **Proof of work**: the test receipt, the plan's steps checked one by one against the diff, and
+   optional before/after screenshots.
+10. **CI fix.** If CI fails on its PR, Masna reads the failed step's log and a fix agent makes the
+    smallest change that makes CI pass, pushed to the same branch. A fix that changes nothing, blames
+    something outside the code (a flaky runner, a missing secret) or touches `.github/` or the policy
+    file is not pushed. You can turn this on for PRs you open yourself too (`fix_own_pr_ci`).
+11. **PR comment fixes** (Careful). Review comments people leave on Masna's PR send the task back to
+    work once the newest comment is two minutes old. The fix is reviewed as usual, and the PR lists
+    the comments it addressed.
+12. **Conflict resolution.** When Masna's PR conflicts with the default branch, it merges main into
+    the PR branch, a fix agent resolves the conflicted files keeping both sides' intent, and the
+    result goes through tests, review and local CI again before it is pushed. It never pushes
+    conflict markers, or a resolution that touches `.github/` or the policy file.
+13. **Gate and merge.** The PR is judged like any other (see [the merge gate](merge-gate.md)).
+    In enforce mode, a PR in a tier you switched on merges without you.
+14. **Watch after merge.** Masna watches your CI on the merge commit (24 hours by default) and reverts
+    a merge that broke main.
+
+Every agent step can run on its own model: see [Models per step](workflows.md#models-per-step).
+
+## Proof of work
+
+Every PR Masna opens ends with a **Proof of work** section, so you can decide without reading all the
+code. The task's dashboard page shows the same section. Proof never changes the gate's verdict.
+
+- **Test receipt:** the test command, pass and fail counts, how long it took, the new or changed tests
+  and the end of the output, for the exact commit the tests ran on.
+- **Plan checklist:** each of the plan's steps marked done, changed on purpose, partly done or not
+  done, with links to the changed lines and tests. Masna checks every claim against the diff; a step
+  not done blocks the PR like a blocking finding.
+- **Screenshots (optional):** before and after shots of UI changes at phone and desktop width. Turn
+  them on with a `proof.screenshots` block in the policy (see [examples/policy.yml](../examples/policy.yml)).
+  The images go to a `masna/proof` branch in the same repo that is never merged.
+
+## Safety properties
+
+These are covered by the test suite:
+
+- `observe` writes nothing to GitHub from the gate; `advisory` only comments or posts a neutral check;
+  only `enforce` merges, with its own identity and matching branch rules.
+- The policy is read from the default branch, never from the PR being judged.
+- LLM output can raise a tier, never lower it; if the API fails, the PR is treated as high risk. The
+  diff is passed as marked untrusted data, and the model has no tools.
+- Agents run in Docker with only their task's working copy and one credential. GitHub and Linear
+  tokens stay outside the containers.
+- A change cannot edit its own reviewer's config, its own CI, or the policy and get it pushed by a fix.
+- Each decision is keyed by project, PR, head SHA and policy hash; a new push or policy re-judges.
+- The event log is SHA-256 hash-chained; `masna ledger verify` detects edits.

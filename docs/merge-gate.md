@@ -1,0 +1,81 @@
+# The merge gate
+
+[Back to the README](../README.md)
+
+## The gate and the policy file
+
+Every PR Masna works on is judged without an LLM first: facts from the GitHub API, the policy from the
+**default branch** (never the PR), rules, size limits and tripwires. An optional AI classifier can
+then only **raise** the risk. The verdict (`would_auto_merge`, `needs_human`, `blocked`, `pending`,
+`not_ready`) is bound to the head SHA and the policy's hash and written to a hash-chained ledger.
+
+```yaml
+# .masna/policy.yml
+version: 1
+default_tier: high                 # files no rule covers are strict
+rules:                             # strictest wins, per file and per PR
+  - { name: docs, paths: ["docs/**", "**/*.md"], tier: low }
+  - { name: app,  paths: ["src/**"], exclude: ["**/*.test.*"], tier: medium }
+tripwires:                         # any hit means a person decides
+  - { name: database, paths: ["**/migrations/**"], reason: schema changes }
+size_limits:                       # can only escalate
+  low: { max_lines: 200, max_files: 10 }
+auto_merge: { low: auto, medium: human }   # high is always human
+require_checks: true
+llm: { enabled: false }
+pipeline:
+  install_command: npm ci
+  test_command: npm test
+```
+
+Built-in tripwires always apply: changes to `.masna/**`, `CODEOWNERS`, `.github/workflows/**`,
+`.github/actions/**`, `AGENTS.md`, `CLAUDE.md`, `.claude/**`, `.cursor/**`, `.codex/**`;
+**test-weakening** (`it.skip`, `.only`, `@ts-ignore`, `eslint-disable`, removing more assertions than
+you add); and **prompt injection** (text addressed to AI reviewers). Custom content tripwires match
+added lines: `content_tripwires: [{ name, added: '<regex>', paths }]`. The policy can also name
+approvers for paths (`people:` and `approvals:`) and set up screenshots (`proof.screenshots`). See
+[examples/policy.yml](../examples/policy.yml), and check a file with `masna policy check <file>`.
+
+### Modes per project
+
+- **`observe`** (the default): judge and record only. Nothing is written to GitHub by the gate.
+- **`advisory`**: also posts the verdict on the PR, as one comment or a neutral check run. Never blocks.
+- **`enforce`**: posts a required check, `masna/gate`, and merges what passes it.
+
+The mode only governs what the gate does. The task pipeline (pushing branches, opening PRs) is
+switched on separately with `--pipeline on`.
+
+## Enforce: letting it merge
+
+`masna report` shows each tier's record. A tier **graduates** after at least 30 settled PRs with no
+reverts and at most 1.5% objections. Then:
+
+```bash
+masna project set web --mode enforce --ci-check test --ci-check lint
+masna enforce web                # each tier: graduated?, auto or person
+masna enforce web --auto low     # let the low tier merge on its own (--force before it graduates; recorded)
+```
+
+- The `masna/gate` check fails when CI fails, waits while it runs, and passes when the tier
+  is on and the verdict is "would auto-merge", or when the right people approved.
+- **Two styles:** `gate` (branch rules require the check and Masna merges) or `reviews` (GitHub's
+  required reviews stay and Masna turns on auto-merge).
+- **Drop-back:** the first revert of a PR Masna merged alone, or a change request after it, sends that
+  tier back to needing a person and restarts its count.
+- **Post-merge watch:** a merge that breaks main is reverted; see [below](#post-merge-watch).
+- It never merges a commit it did not judge: every merge names the head SHA that was checked.
+
+## Post-merge watch
+
+A PR can pass every check and still break the default branch. For every PR Masna judged in a project
+that enforces, it watches the CI you listed (`ci_checks`) on the merge commit for `revert_watch_hours`
+(24 by default).
+
+- A check counts against the PR only if it passed just before the merge and fails on the merge commit.
+- A failed GitHub Actions job is re-run once; a pass on the re-run is logged as flaky.
+- If the default branch has been fixed since, Masna does nothing.
+- Otherwise the tier that merged the PR goes back to needing a person, and Masna opens a revert PR.
+  Under `revert: auto` it merges the revert itself once its CI passes; `revert: ask` leaves it to you,
+  and `revert: off` turns the watch off.
+
+`masna reverts [<project>]` lists recent watches; the dashboard shows them on each PR page.

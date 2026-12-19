@@ -1,0 +1,57 @@
+# Workflows
+
+[Back to the README](../README.md)
+
+Each project runs a **workflow**: a preset plus any settings you change on top. Pick it on the
+project's Workflow page or with `masna project set <id> --workflow careful --fix-rounds 4`.
+
+| Preset | Plan approval | Review | Fix rounds | Blocks at | Screenshots | Local CI | Fix PR comments | CI fix rounds |
+|---|---|---|---|---|---|---|---|---|
+| **Standard** (default) | always | one reviewer | 2 | P4 | yes | no | no | 2 |
+| **Careful** | always | reviewer + challenger | 3 | P4 | yes | yes | yes | 3 |
+| **Fast** | low-risk plans start on their own | one reviewer | 1 | P5 | no | no | no | 1 |
+| **Review only** | no tasks are built: Masna reviews the PRs you open (reviewer + challenger) | | | | | | | |
+
+The settings, as written in `masna.yml` under a project's `workflow:`:
+
+| Setting | Values | What it does |
+|---|---|---|
+| `build_tasks` | on/off | Run the task path at all (off in Review only). |
+| `plan_approval` | `always`, `skip-low-risk` | Whether low-risk plans wait for you. |
+| `review` | `off`, `single`, `debate` | One reviewer, or a reviewer and a challenger. |
+| `challenger` | `claude-code`, `codex`, empty | Empty means the other vendor from the reviewer. |
+| `fix_rounds` | 0 to 5 | Fix rounds after a blocking review. |
+| `block_at` | P3, P4, P5 | The lowest severity that blocks. Failing tests are always P5. |
+| `screenshots` | on/off | Before/after screenshots in the proof (also needs `proof.screenshots` in the policy). |
+| `local_ci` | on/off | Run the repo's GitHub Actions locally with act before review. |
+| `fix_pr_comments` | on/off | Fix review comments people leave on Masna's PRs. |
+| `ci_fix_rounds` | 0 to 5 | Rounds of fixing failing CI (and conflicts) on Masna's PRs. |
+| `fix_own_pr_ci` | on/off | Also fix failing CI on PRs you open, pushing to your branch. |
+| `review_own_prs` | on/off | Review the PRs you open, too. |
+| `max_review_lines` | number or none | Bigger changes skip agent review and open as a draft for you. |
+
+Each task keeps the workflow it started with, and a project's workflow cannot change while any task is
+still on its way to a PR. Some things no workflow changes: every PR goes through the gate, only what
+passes merges, high-risk paths and paths with approvers need a person, and merges are watched.
+
+## Models per step
+
+Every agent step can run on its own model. Unset steps use the agent's own default. Set them on the
+Workflow page (Edit workflow, Models), in `masna.yml`, or with
+`masna project set <id> --model plan=claude-opus-5-5 --model ci_fix=preset`:
+
+```yaml
+workflow:
+  preset: careful
+  models:
+    default: claude-sonnet-5-5   # every Claude Code step left unset
+    plan: claude-opus-5-5
+    review: claude-opus-5-5
+    ci_fix: claude-haiku-5-5
+    challenge: gpt-5-codex       # the challenger runs on Codex here
+```
+
+The steps are `plan`, `build`, `review`, `challenge`, `fix`, `pr_comments`, `ci_fix` and `conflict`.
+Names starting with `claude-` and Claude Code's aliases (`opus`, `sonnet`, `haiku`) go to Claude Code;
+anything else goes to Codex. A model the step's agent cannot run is refused. Each run records the
+model it used, and Spend shows cost by step and by model.
