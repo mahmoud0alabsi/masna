@@ -91,7 +91,7 @@ export function donePage(o: { slug: string; installUrl: string; back?: string; s
 <h1 style="font-size:24px">${esc(o.slug)} is ready</h1>
 <p>Last step: install it on your account and on each organisation whose repos the factory works on. Pick only the repos you want.</p>
 <p><a href="${esc(o.installUrl)}" style="font-size:18px">Install ${esc(o.slug)} →</a></p>
-${o.settingsUrl ? `<p>Optional: give the bot the factory's logo${o.logoUrl ? ` (<a href="${esc(o.logoUrl)}" download="software-factory-bot.png">download it</a>)` : ''}. Upload it under <em>Display information</em> on <a href="${esc(o.settingsUrl)}">the App's settings page</a>, with the badge background #0f1a1f.</p>` : ''}
+${o.settingsUrl ? `<p>Optional: give the bot Masna's picture${o.logoUrl ? ` (<a href="${esc(o.logoUrl)}" download="masna-bot.png">download it</a>)` : ''}. Upload it under <em>Display information</em> on <a href="${esc(o.settingsUrl)}">the App's settings page</a>, with the badge background #14171c.</p>` : ''}
 <p style="color:#666">${o.back ? `Then go <a href="${esc(o.back)}">back to the dashboard</a>. ` : 'You can close this tab when you\'re done. '}The factory uses the App from now on.</p>`;
 }
 

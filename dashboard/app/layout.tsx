@@ -6,8 +6,14 @@ import { themeBootstrap } from '../lib/theme';
 import './globals.css';
 
 export const metadata = {
-  title: 'Software Factory',
-  icons: { icon: [{ url: '/brand/icon.svg', type: 'image/svg+xml' }], apple: '/brand/apple-icon.png' },
+  title: 'Masna',
+  icons: {
+    icon: [
+      { url: '/brand/icon.svg', type: 'image/svg+xml' },
+      { url: '/brand/icon-32.png', type: 'image/png', sizes: '32x32' },
+    ],
+    apple: '/brand/apple-icon.png',
+  },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
