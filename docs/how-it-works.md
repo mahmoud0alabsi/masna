@@ -65,6 +65,13 @@ Every agent step can run on its own model: see [Models per step](workflows.md#mo
 Every PR Masna opens ends with a **Proof of work** section, so you can decide without reading all the
 code. The task's dashboard page shows the same section. Proof never changes the gate's verdict.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/pr-proof-dark.png">
+  <img src="screenshots/pr-proof-light.png" alt="Example of the proof of work in a pull request Masna opened: the test result, then the plan's three steps with links to the code and the tests that show them">
+</picture>
+
+<sub>Example with made-up data. The plan and the review come before this section in the PR.</sub>
+
 - **Test receipt:** the test command, pass and fail counts, how long it took, the new or changed tests
   and the end of the output, for the exact commit the tests ran on.
 - **Plan checklist:** each of the plan's steps marked done, changed on purpose, partly done or not

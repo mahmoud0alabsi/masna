@@ -103,6 +103,19 @@ working in this repository read [AGENTS.md](AGENTS.md).
 
 Every step in detail: [docs/how-it-works.md](docs/how-it-works.md).
 
+### On your pull requests
+
+Masna comments as its own bot. On a PR you open, it can post a review with each finding's severity, and
+the gate's verdict with the reasons for it:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/pr-comments-dark.png">
+  <img src="docs/screenshots/pr-comments-light.png" alt="Example pull request with two comments from Masna's bot: a review with a table of two findings, and the gate's verdict, Needs human review, with its reasons">
+</picture>
+
+<sub>Example with made-up data. The review needs the Review only workflow or `review_own_prs`; the gate's
+comment needs `advisory` [mode](docs/merge-gate.md#modes-per-project).</sub>
+
 ## Main components
 
 <picture>
