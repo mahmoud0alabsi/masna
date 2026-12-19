@@ -10,6 +10,7 @@ import { factoryLive, sortProjects } from '../../lib/projects';
 import { readView, VIEW_KEY } from '../../lib/viewPref';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { useLive, useSession } from '../LiveProvider';
+import { GetStarted } from '../home/GetStarted';
 import { ProjectCards } from '../home/ProjectCards';
 import { ProjectList } from '../home/ProjectList';
 import { pHref } from '../home/shared';
@@ -86,6 +87,7 @@ export function Home() {
 
   return (
     <div className="flex flex-col gap-6">
+      <GetStarted />
       <section aria-labelledby="projects-h" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <div className="flex min-w-0 flex-1 basis-80 flex-col gap-1">

@@ -14,6 +14,7 @@ import type { AgentRole, AgentRun, Task, TaskState } from '../tasks/types.ts';
 import type { ActivityEntry, ChangedFile, ChecksState, PollStatus } from '../types.ts';
 import type { FailingCheck } from '../hosts/host.ts';
 export type { FailingCheck };
+export type { SetupCheck, SetupReport } from '../setup/checks.ts';
 
 export type { AgentRole, AutoTier, MergeWatch, Task, TaskState };
 

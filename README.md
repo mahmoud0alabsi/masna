@@ -133,25 +133,37 @@ subscription or API key.
 ```bash
 git clone https://github.com/mahmoud0alabsi/masna.git && cd masna
 npm install                     # also builds the dashboard
-npm link                        # optional: puts the `factory` command on your PATH
+npm link                        # puts the `masna` command on your PATH
 
-claude setup-token              # prints a long-lived token for your Claude subscription
-mkdir -p .masna
-echo 'CLAUDE_CODE_OAUTH_TOKEN=<the token>' >> .masna/.env
-
-npm run masna -- init --deployment individual
-npm run masna -- serve        # dashboard at http://127.0.0.1:4600
+masna setup                     # walks you through the rest, asking only what it needs
+masna serve                     # dashboard at http://127.0.0.1:4600
 ```
 
-Then in the dashboard:
+`masna setup` checks your machine, creates the factory home, takes your Claude token with
+`claude setup-token` (typed with echo off, kept in `.masna/.env`), creates Masna's GitHub App in
+your browser, adds your repo with the task pipeline on and builds the agents' image. It is safe to
+run again: it skips what is done. Without `npm link`, use `npm run masna -- setup`.
 
-1. Open **Settings** (the factory's own settings, in the header) and press **Connect GitHub**. Masna
-   creates its own GitHub App in your browser; install it on the repos it should work on.
-2. **Add project** with the repo's `owner/name`. New projects start in observe mode.
-3. On the project's **Settings** page, turn the task pipeline on and pick a stack (Node, Python, ...).
-4. Run `npm run masna -- agent build-image` once to build the agents' image, and
-   `npm run masna -- doctor` to see anything still missing.
-5. Go to **Tasks, New task**, describe the change, and approve the plan when it is ready.
+Then:
+
+1. Add a `.masna/policy.yml` to your repo, so tasks know how to install and test it:
+   `masna policy suggest <project>` prints a starter guessed from the repo (see [Projects](#projects)).
+2. Run `masna doctor` until it says **Ready**. The dashboard's Home page shows the same list under
+   **Get started**, with the command for each step.
+3. Go to **Tasks, New task**, describe the change, and approve the plan when it is ready.
+
+**With a coding agent.** Masna ships a setup skill for Claude Code, Codex, Cursor and other agents
+that read [Agent Skills](https://agentskills.io). It drives `masna setup` and `masna doctor --json`,
+reads your repo to write its policy file, and hands you only the steps that need you (a sign-in, a
+browser); it never sees your tokens. In Claude Code:
+
+```bash
+/plugin marketplace add mahmoud0alabsi/masna
+/plugin install masna@masna
+```
+
+Other agents: `npx skills add mahmoud0alabsi/masna`. Then ask the agent to "set up Masna". Agents
+working in this repository read [AGENTS.md](AGENTS.md).
 
 ## Setup in detail
 
@@ -163,7 +175,7 @@ it). It is git-ignored.
 | File | What it holds |
 |---|---|
 | `masna.yml` | Projects, workflows and settings. Plain YAML with **names** of env vars, never secrets. |
-| `.env` | Your secrets, one `NAME=value` per line. Read at start; variables already exported in your shell win. Masna makes it private to you (`chmod 600`) if it is not. |
+| `.env` | Your secrets, one `NAME=value` per line. Read at start; variables already exported in your shell win. Masna makes it private to you (`chmod 600`) if it is not. Write it with `masna env set NAME` (typed with echo off, never shown), list names with `masna env list`. |
 | `ledger.db` | The SQLite database: decisions, tasks, agent runs, spend and the hash-chained event log. |
 | `github-app/` | The GitHub App's private key, readable only by you. |
 | `workspaces/<project>/` | Each project's working copies. Projects never share state. |
@@ -218,8 +230,10 @@ A project's **Settings** page edits the same `masna.yml` entry: mode, pipeline, 
 and reviewer agents, time limit, enforcement and Linear. Each section saves on its own and says when
 a restart or an image rebuild is needed. Every change is recorded in the ledger.
 
-In the repo itself, add `.masna/policy.yml` (start from [examples/policy.yml](examples/policy.yml))
-with at least:
+In the repo itself, add `.masna/policy.yml`. `masna policy suggest <project>` prints a starter: the
+[example policy](examples/policy.yml) with install and test commands guessed from the repo's root
+files (lockfile, `package.json` scripts, `pyproject.toml`, `go.mod`, ...). Check them against your CI
+before you commit it. It needs at least:
 
 ```yaml
 pipeline:
@@ -467,7 +481,9 @@ Run with `masna <command>` after `npm link`, or `npm run masna -- <command>`. Ev
 |---|---|
 | `init [--deployment individual\|team]` | Set up the Masna home |
 | `serve [--port 4600] [--host 127.0.0.1] [--poll 60]` | Dashboard, job worker, poller and webhook endpoint |
-| `doctor` | Check Docker, credentials, Linear, identity, branch rules and CI |
+| `setup [--yes] [--repo owner/name] [--stack S]` | Walk through setup; `--yes` asks nothing and prints what is left |
+| `doctor` | Check everything from scratch: Node, Docker, credentials, the GitHub App, projects, the pipeline and enforce. `--json` gives each check an `id`, a `status` and its `fix` (who does it, and the command) |
+| `env set\|unset\|list` | Edit `.masna/.env` without showing values |
 | `project add\|set\|list` | Manage projects, their pipeline, workflow and enforcement |
 | `github-app create\|status` | Create Masna's GitHub App, or show where it is installed |
 | `agent stacks` / `agent build-image` | List stacks / build the agent images |
@@ -480,7 +496,7 @@ Run with `masna <command>` after `npm link`, or `npm run masna -- <command>`. Ev
 | `cost [<project>] [--month YYYY-MM]` | Model spend |
 | `reverts [<project>]` | Merges watched after landing |
 | `ledger verify` | Check the event log's hash chain |
-| `policy check <file>` | Validate a policy file |
+| `policy check <file>` / `policy suggest <project>` | Validate a policy file / print a starter for a project's repo |
 
 Other environment variables: `MASNA_HOME`, `MASNA_DB` (SQLite path), `MASNA_KILL_SWITCH`,
 `MASNA_DASHBOARD_PASSWORD`, `MASNA_WEBHOOK_SECRET`, `MASNA_PUBLIC_URL`, `MASNA_APP_ID` and

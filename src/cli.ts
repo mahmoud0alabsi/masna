@@ -1,7 +1,13 @@
 #!/usr/bin/env node
 // masna: command-line entry point for Masna, the software factory.
 
-import { appOutDir, appSrcDir, dashboardBundleCheck } from './api/static.ts';
+import { formatChecks } from './setup/checks.ts';
+import { CLI } from './setup/cli-name.ts';
+import { runSetupChecks } from './setup/probe.ts';
+import { envNames, readSecret, setEnvVar, unsetEnvVar, validName } from './setup/env-file-edit.ts';
+import { guessRepo, suggestPolicy } from './setup/repo-detect.ts';
+import { terminalIO, rootReader } from './setup/terminal.ts';
+import { runWizard } from './setup/wizard.ts';
 import { formatReverts } from './revert/render.ts';
 import { RevertStore } from './revert/store.ts';
 import fs from 'node:fs';
@@ -32,27 +38,29 @@ import { buildReport, syncOutcomes } from './outcomes.ts';
 import { parsePolicy } from './policy.ts';
 import { createServer } from './server.ts';
 import { FactoryService } from './service.ts';
-import { realExec, Sandbox } from './agents/runner.ts';
+import { realExec } from './agents/runner.ts';
 import { agentDockerfile, agentImageTag, describeSource, DEFAULT_STACK, STACK_NAMES, STACKS, type ImageSource } from './agents/stacks.ts';
 import { applyEnforceFlags, enforceDoctor, enforceSummary, parseEnforceCommand, parseKillCommand, runEnforce, type EnforceProbe } from './cli-enforce.ts';
 import { EnforceState, graduationReport } from './enforce/state.ts';
 import { enforceClientFor } from './hosts/github-enforce.ts';
-import { applyPipelineFlags, applyWorkflowFlags, localActor, parseTaskCommand, pipelineDoctor, stateLabel } from './cli-tasks.ts';
-import { GitHubWriter } from './hosts/github.ts';
-import { LinearClient } from './linear/client.ts';
+import { applyPipelineFlags, applyWorkflowFlags, localActor, parseTaskCommand, stateLabel } from './cli-tasks.ts';
 import { agentSettings, pricesOf, workflowOf } from './config.ts';
-import { ACT_IMAGE, LocalCi } from './ci/local.ts';
 import { TaskStore } from './tasks/store.ts';
 import { workflowLockReason } from './workflow/workflow.ts';
 import { appConfigured, appTokens, factoryAppEnv, githubAccess } from './hosts/identity.ts';
 import { runSetupFlow, suggestAppName } from './hosts/app-setup.ts';
-import { loadEnvFile } from './env-file.ts';
+import { envFilePath, loadEnvFile } from './env-file.ts';
 import { configFile, POLICY_PATH } from './names.ts';
 import { createTaskSystem } from './tasks/wiring.ts';
 
 const HELP = `masna — Masna (مصنع), the software factory on your own machine
 
 Setup:
+  masna setup [--yes] [--repo owner/name] [--stack STACK] [--skip-github]
+        Walks you from a fresh clone to a running factory, asking only what it needs. Safe to run
+        again. --yes (or no terminal) asks nothing and prints what is left to do.
+  masna env set <NAME>                Store a secret in $FACTORY_HOME/.env: typed with echo off, or piped in
+  masna env unset <NAME> | env list   Remove one / list the names set there (never the values)
   masna init [--deployment individual|team]
         individual: one person's machine. SQLite in $MASNA_HOME, dashboard on localhost, polling.
         team:       shared service. Needs MASNA_DATABASE_URL (Postgres), a dashboard password
@@ -85,12 +93,14 @@ Setup:
   masna github-app status             Which App the factory uses, and whether it is installed on each project's repo
   masna agent stacks                  List the predefined stacks and which projects use each
   masna agent build-image             Build the images the coding agents run in, one per stack in use
-  masna doctor                        Check the pipeline (Docker, tokens, Linear) and enforce (identity, branch rules, CI)
+  masna doctor                        Check everything from scratch: Node, Docker, credentials, the GitHub App,
+                                        projects, the pipeline and enforce. --json gives each check an id and its fix
   masna enforce <project>             Show each tier: graduated?, auto or person, drop-backs, kill switch
   masna enforce <project> --auto low|medium [--force]   Let a graduated tier auto-merge (--force: before graduating; recorded)
   masna enforce <project> --human low|medium            Send a tier back to needing a person
   masna kill on|off [<project>]       Stop (or resume) all auto-merging; no project = every project
   masna policy check <file>            Validate a policy file
+  masna policy suggest <project>       Print a starter .factory/policy.yml, with install and test commands guessed from the repo
 
 Run:
   masna serve [--port 4600] [--host 127.0.0.1] [--poll 60]
@@ -212,6 +222,8 @@ async function main(): Promise<void> {
       month: { type: 'string' },
       org: { type: 'string' },
       'app-name': { type: 'string' },
+      yes: { type: 'boolean', short: 'y', default: false },
+      'skip-github': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
@@ -303,9 +315,64 @@ async function main(): Promise<void> {
     }
 
     case 'policy': {
-      if (sub !== 'check' || !rest[0]) die('usage: masna policy check <file>');
+      if (sub === 'suggest') {
+        const p = getProject(cfg, rest[0] ?? die('usage: masna policy suggest <project>'));
+        const guess = await guessRepo(rootReader(p.repo, p.apiUrl)).catch((e: Error) => {
+          console.error(`note: could not read ${p.repo} (${e.message.split('\n')[0].slice(0, 160)}), so the commands are left for you to fill in.`);
+          return null;
+        });
+        process.stdout.write(suggestPolicy(guess));
+        return;
+      }
+      if (sub !== 'check' || !rest[0]) die('usage: masna policy check <file> | masna policy suggest <project>');
       const pol = parsePolicy(fs.readFileSync(rest[0], 'utf8'));
       console.log(`ok: ${pol.rules.length} rules, ${pol.tripwires.length} tripwires (+ built-ins), default tier ${pol.defaultTier}, auto_merge low=${pol.autoMerge.low} medium=${pol.autoMerge.medium}, llm ${pol.llm.enabled ? 'on' : 'off'}`);
+      return;
+    }
+
+    case 'setup': {
+      const interactive = Boolean(process.stdin.isTTY) && !values.yes;
+      const fresh = () => {
+        const c = loadConfig();
+        Object.assign(process.env, factoryAppEnv(c, process.env));
+        return c;
+      };
+      const r = await runWizard(terminalIO(interactive), {
+        config: fresh,
+        initHome: () => {
+          const c = fresh();
+          c.deployment = 'individual';
+          saveConfig(c);
+        },
+        checks: async (full) => runSetupChecks(fresh(), { full }),
+        setSecret: (name, value) => {
+          setEnvVar(cfg.home, name, value);
+          process.env[name] = value;
+        },
+        guess: (repo) => guessRepo(rootReader(repo, 'https://api.github.com')),
+      }, { repo: values.repo, stack: values.stack, skipGithub: values['skip-github'] });
+      if (!r.ok) process.exitCode = 1;
+      return;
+    }
+
+    case 'env': {
+      if (sub === 'list') {
+        const names = envNames(cfg.home);
+        if (values.json) return console.log(JSON.stringify(names));
+        console.log(names.length ? names.join('\n') : `nothing in ${envFilePath(cfg.home)} yet`);
+        return;
+      }
+      const name = rest[0];
+      if ((sub !== 'set' && sub !== 'unset') || !name) die('usage: masna env set <NAME> | masna env unset <NAME> | masna env list');
+      if (!validName(name)) die(`"${name}" is not a valid variable name`);
+      if (sub === 'unset') {
+        console.log(unsetEnvVar(cfg.home, name) ? `removed ${name} from ${envFilePath(cfg.home)}` : `${name} was not in ${envFilePath(cfg.home)}`);
+        return;
+      }
+      const value = await readSecret(`${name} (hidden): `);
+      if (!value) die('nothing typed: .env is unchanged');
+      const file = setEnvVar(cfg.home, name, value);
+      console.log(`saved ${name} in ${file} (only you can read it). Restart masna serve if it is running.`);
       return;
     }
 
@@ -560,40 +627,21 @@ async function main(): Promise<void> {
     }
 
     case 'doctor': {
-      const sb = new Sandbox(realExec, 'unused');
-      const checks = await pipelineDoctor(
-        cfg,
-        process.env,
-        {
-          dockerUp: () => sb.available(),
-          imagePresent: (image) => new Sandbox(realExec, image).imagePresent(),
-          branchProtected: async (p, token) => {
-            const branch = await hostFor(p).getDefaultBranch();
-            return new GitHubWriter({ apiUrl: p.apiUrl, repo: p.repo, token }).branchProtected(branch);
-          },
-          testCommand: async (p) => (await loadPolicy(p, hostFor(p))).policy.pipeline.testCommand ?? null,
-          installCommand: async (p) => (await loadPolicy(p, hostFor(p))).policy.pipeline.installCommand ?? null,
-          linearStates: async (p, key) => (await new LinearClient({ apiKey: key }).teamStates(p.linear!.team)).map((s) => s.name),
-        },
-        localActor(),
-      );
-      const localCiProjects = cfg.projects.filter((p) => p.pipeline && workflowOf(p).settings.localCi);
-      if (localCiProjects.length) {
-        const ok = await new LocalCi(realExec).available();
-        for (const p of localCiProjects) checks.push({ project: p.id, ok, line: ok ? `local CI: act runs in a container (built on first use: ${ACT_IMAGE})` : 'local CI is on but Docker is not running: start Docker (act runs in a container)' });
+      const rep = await runSetupChecks(cfg, { checkServe: true });
+      for (const p of cfg.projects.filter((x) => x.mode === 'enforce' || x.enforce)) {
+        const e = enforceDoctor(p, process.env, await probeEnforce(p));
+        for (const l of e.ok) rep.checks.push({ id: 'enforce', project: p.id, status: 'ok', line: `enforce: ${l}` });
+        for (const l of e.warn) rep.checks.push({ id: 'enforce', project: p.id, status: 'warn', line: `enforce: ${l}` });
+        for (const l of e.fix) rep.checks.push({ id: 'enforce', project: p.id, status: 'fix', line: `enforce: ${l}`, fix: { who: 'you' } });
       }
-      const enforced = [];
-      for (const p of cfg.projects.filter((x) => x.mode === 'enforce' || x.enforce)) enforced.push({ project: p.id, ...enforceDoctor(p, process.env, await probeEnforce(p)) });
-      const bundle = dashboardBundleCheck(appOutDir(), appSrcDir());
-      if (values.json) return console.log(JSON.stringify({ pipeline: checks, enforce: enforced, dashboard: bundle }, null, 2));
-      console.log(`${bundle.ok ? 'ok  ' : 'WARN'} ${bundle.message}`);
-      for (const c of checks) console.log(`${c.ok ? 'ok ' : 'FIX'}  ${c.project === '-' ? '' : `[${c.project}] `}${c.line}`);
-      for (const e of enforced) {
-        for (const l of e.ok) console.log(`ok   [${e.project}] enforce: ${l}`);
-        for (const l of e.warn) console.log(`WARN [${e.project}] enforce: ${l}`);
-        for (const l of e.fix) console.log(`FIX  [${e.project}] enforce: ${l}`);
+      rep.ok = !rep.checks.some((c) => c.status === 'fix');
+      rep.ready &&= rep.ok;
+      if (values.json) console.log(JSON.stringify(rep, null, 2));
+      else {
+        console.log(formatChecks(rep.checks));
+        console.log(rep.ready ? '\nReady: open the dashboard and start a task.' : rep.ok ? '\nNothing is broken; finish the warnings above to start tasks.' : `\n${rep.checks.filter((c) => c.status === 'fix').length} to fix. ${CLI} setup walks you through them.`);
       }
-      if (checks.some((c) => !c.ok) || enforced.some((e) => e.fix.length)) process.exitCode = 1;
+      if (!rep.ok) process.exitCode = 1;
       return;
     }
 

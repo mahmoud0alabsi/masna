@@ -3,6 +3,7 @@
 // project has everything it needs. Secrets are reported by env var name only.
 
 import { LINEAR_LABEL } from './names.ts';
+import { CLI } from './setup/cli-name.ts';
 import { execFileSync } from 'node:child_process';
 import { agentSettings, DEFAULT_LINEAR_STATES, type AgentKind, type FactoryConfig, type ProjectConfig } from './config.ts';
 import type { TaskState } from './tasks/types.ts';
@@ -156,10 +157,22 @@ export interface DoctorProbe {
   access?(p: ProjectConfig): GitHubAccess;
 }
 
+/** Who can fix a failing check: you (a browser, a sign-in or a secret), a command, or a change to the project's repo. */
+export type FixWho = 'you' | 'cli' | 'repo';
+
+export interface DoctorFix {
+  who: FixWho;
+  /** A command that fixes it, when there is one. */
+  command?: string;
+}
+
 export interface DoctorCheck {
   project: string;
   ok: boolean;
   line: string;
+  /** Stable name of the check, for --json readers (the setup wizard, the dashboard, agents). */
+  id?: string;
+  fix?: DoctorFix;
 }
 
 /** Everything a pipeline project needs, one line each. Env values are never printed. */
@@ -171,8 +184,9 @@ export async function pipelineDoctor(
 ): Promise<DoctorCheck[]> {
   const out: DoctorCheck[] = [];
   const piped = cfg.projects.filter((p) => p.pipeline);
-  if (!piped.length) return [{ project: '-', ok: true, line: 'No project has the pipeline on (masna project set <id> --pipeline on --push-token-env NAME).' }];
-  const add = (project: string, ok: boolean, line: string) => out.push({ project, ok, line });
+  if (!piped.length) return [{ project: '-', ok: true, id: 'pipeline', line: 'No project has the pipeline on (masna project set <id> --pipeline on --push-token-env NAME).' }];
+  const add = (project: string, ok: boolean, line: string, id: string, fix?: DoctorFix) => out.push({ project, ok, line, id, ...(ok || !fix ? {} : { fix }) });
+  const you = (command?: string): DoctorFix => ({ who: 'you', ...(command ? { command } : {}) });
   const safe = async <T>(f: () => Promise<T>): Promise<T | Error> => {
     try {
       return await f();
@@ -180,60 +194,60 @@ export async function pipelineDoctor(
       return e as Error;
     }
   };
-  if (cfg.deployment === 'team') add('-', false, 'The task pipeline runs in individual deployments only for now.');
+  if (cfg.deployment === 'team') add('-', false, 'The task pipeline runs in individual deployments only for now.', 'deployment', you());
   const docker = await probe.dockerUp();
-  add('-', docker, docker ? 'Docker is running.' : 'Docker is not running. Start Docker Desktop (or the docker daemon); agents only ever run in containers.');
-  add('-', Boolean(actor), actor ? `Dashboard and CLI approve as ${actor}.` : 'Set MASNA_USER to your email (or git user.email) so you can approve plans from the dashboard.');
+  add('-', docker, docker ? 'Docker is running.' : 'Docker is not running. Start Docker Desktop (or the docker daemon); agents only ever run in containers.', 'docker', you());
+  add('-', Boolean(actor), actor ? `Dashboard and CLI approve as ${actor}.` : 'Set MASNA_USER to your email (or git user.email) so you can approve plans from the dashboard.', 'approver', you(`git config --global user.email you@example.com`));
 
   for (const p of piped) {
     const a = agentSettings(p);
     if (docker) {
       const img = await probe.imagePresent(a.image);
       const what = p.agent?.image ? 'set by hand' : describeSource(a);
-      add(p.id, img, img ? `Agent image ${a.image} (${what}) is built.` : `Agent image ${a.image} (${what}) is missing: run masna agent build-image.`);
+      add(p.id, img, img ? `Agent image ${a.image} (${what}) is built.` : `Agent image ${a.image} (${what}) is missing: run masna agent build-image.`, 'agent-image', { who: 'cli', command: `${CLI} agent build-image` });
     }
     if (p.agent?.image) {
-      add(p.id, false, `agent.image is set by hand, so the factory cannot build or vouch for it: pick one with --stack ${STACK_NAMES.join('|')}, or --base-image <pinned image>.`);
+      add(p.id, false, `agent.image is set by hand, so the factory cannot build or vouch for it: pick one with --stack ${STACK_NAMES.join('|')}, or --base-image <pinned image>.`, 'agent-image', you(`${CLI} project set ${p.id} --stack node`));
     }
     for (const name of new Set([a.credentialEnv, a.reviewerCredentialEnv])) {
-      add(p.id, Boolean(env[name]), env[name] ? `${name} is set (agent credential).` : `${name} is not set: the agents cannot sign in.`);
+      add(p.id, Boolean(env[name]), env[name] ? `${name} is set (agent credential).` : `${name} is not set: the agents cannot sign in.`, 'agent-credential', you(`${CLI} env set ${name}`));
     }
     const access = probe.access ? probe.access(p) : githubAccess(p, env);
     const pushed = await safe(() => access.token('push'));
     const push = pushed instanceof Error ? undefined : pushed;
-    if (pushed instanceof Error) add(p.id, false, `The factory's GitHub App cannot reach ${p.repo}: ${pushed.message.slice(0, 200)}`);
-    else if (access.via === 'app') add(p.id, true, `GitHub: everything for ${p.repo} goes through the factory's GitHub App (shows as the bot, not you).`);
-    else if (push) add(p.id, true, `${p.pushTokenEnv} is set (push token). Tip: masna github-app create makes the factory act as its own bot instead.`);
-    else add(p.id, false, p.pushTokenEnv ? `${p.pushTokenEnv} is not set: the factory cannot push branches or open PRs.` : `No way to push branches or open PRs: run masna github-app create (recommended), or set --push-token-env.`);
+    if (pushed instanceof Error) add(p.id, false, `The factory's GitHub App cannot reach ${p.repo}: ${pushed.message.slice(0, 200)}`, 'github-access', you(`${CLI} github-app status`));
+    else if (access.via === 'app') add(p.id, true, `GitHub: everything for ${p.repo} goes through the factory's GitHub App (shows as the bot, not you).`, 'github-access');
+    else if (push) add(p.id, true, `${p.pushTokenEnv} is set (push token). Tip: masna github-app create makes the factory act as its own bot instead.`, 'github-access');
+    else add(p.id, false, p.pushTokenEnv ? `${p.pushTokenEnv} is not set: the factory cannot push branches or open PRs.` : `No way to push branches or open PRs: run masna github-app create (recommended), or set --push-token-env.`, 'github-access', you(`${CLI} github-app create`));
     if (push) {
       const prot = await safe(() => probe.branchProtected(p, push));
-      if (prot instanceof Error) add(p.id, false, `Could not check branch protection on ${p.repo}: ${prot.message.slice(0, 160)}`);
-      else if (prot) add(p.id, true, `The default branch of ${p.repo} is protected.`);
+      if (prot instanceof Error) add(p.id, false, `Could not check branch protection on ${p.repo}: ${prot.message.slice(0, 160)}`, 'branch-protection', you());
+      else if (prot) add(p.id, true, `The default branch of ${p.repo} is protected.`, 'branch-protection');
       else if (p.allowUnprotectedBranch) {
-        add(p.id, true, `WARNING: the default branch of ${p.repo} is not protected, allowed for testing only. The factory could push there. Protect it, then run masna project set ${p.id} --allow-unprotected-branch off.`);
-      } else add(p.id, false, `The default branch of ${p.repo} is not protected. Protect it (require a PR) before turning the pipeline on: the factory could otherwise push there. For a test repo that cannot be protected: masna project set ${p.id} --allow-unprotected-branch on.`);
+        add(p.id, true, `WARNING: the default branch of ${p.repo} is not protected, allowed for testing only. The factory could push there. Protect it, then run masna project set ${p.id} --allow-unprotected-branch off.`, 'branch-protection');
+      } else add(p.id, false, `The default branch of ${p.repo} is not protected. Protect it (require a PR) before turning the pipeline on: the factory could otherwise push there. For a test repo that cannot be protected: masna project set ${p.id} --allow-unprotected-branch on.`, 'branch-protection', you());
     }
     const tc = await safe(() => probe.testCommand(p));
-    if (tc instanceof Error) add(p.id, false, `Could not read the policy of ${p.repo}: ${tc.message.slice(0, 160)}`);
+    if (tc instanceof Error) add(p.id, false, `Could not read the policy of ${p.repo}: ${tc.message.slice(0, 160)}`, 'policy', { who: 'repo' });
     else if (tc) {
-      add(p.id, true, `Tests run with: ${tc}`);
+      add(p.id, true, `Tests run with: ${tc}`, 'policy-test-command');
       const ic = await safe(() => probe.installCommand(p));
       if (!(ic instanceof Error) && !ic) {
-        add(p.id, true, `WARNING: the policy of ${p.repo} has no pipeline.install_command. Each task starts from a fresh checkout, so tests that need dependencies (npm, pip, bundler) fail with "not found". Add one, e.g. install_command: "npm ci".`);
+        add(p.id, true, `WARNING: the policy of ${p.repo} has no pipeline.install_command. Each task starts from a fresh checkout, so tests that need dependencies (npm, pip, bundler) fail with "not found". Add one, e.g. install_command: "npm ci".`, 'policy-install-command');
       }
     }
-    else add(p.id, false, `The policy of ${p.repo} has no pipeline.test_command, so the factory runs no tests and the reviewer cannot see results. Add one, e.g. pipeline: { test_command: "npm test" }.`);
+    else add(p.id, false, `The policy of ${p.repo} has no pipeline.test_command, so the factory runs no tests and the reviewer cannot see results. Add one, e.g. pipeline: { test_command: "npm test" }.`, 'policy-test-command', { who: 'repo' });
     if (p.linear) {
       const key = env[p.linear.apiKeyEnv];
-      add(p.id, Boolean(key), key ? `${p.linear.apiKeyEnv} is set (Linear).` : `${p.linear.apiKeyEnv} is not set: Linear sync is off for ${p.id}.`);
+      add(p.id, Boolean(key), key ? `${p.linear.apiKeyEnv} is set (Linear).` : `${p.linear.apiKeyEnv} is not set: Linear sync is off for ${p.id}.`, 'linear-key', you(`${CLI} env set ${p.linear.apiKeyEnv}`));
       if (key) {
         const states = await safe(() => probe.linearStates(p, key));
-        if (states instanceof Error) add(p.id, false, `Could not read Linear team ${p.linear.team}: ${states.message.slice(0, 160)}`);
+        if (states instanceof Error) add(p.id, false, `Could not read Linear team ${p.linear.team}: ${states.message.slice(0, 160)}`, 'linear-states', you());
         else {
           const missing = [...new Set(Object.values(p.linear.states))].filter((s) => !states.includes(s));
           add(p.id, !missing.length, missing.length
             ? `Linear team ${p.linear.team} has no status named ${missing.join(', ')}. Add them in Linear (Settings → Teams → Workflow), or the factory comments instead of moving the issue.`
-            : `Linear team ${p.linear.team} has every status the factory uses.`);
+            : `Linear team ${p.linear.team} has every status the factory uses.`, 'linear-states', you());
         }
       }
     }

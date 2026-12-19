@@ -1,0 +1,14 @@
+{
+  "name": "masna",
+  "owner": {
+    "name": "Masna"
+  },
+  "description": "Masna's plugin for coding agents: set up, run and repair Masna on your machine.",
+  "plugins": [
+    {
+      "name": "masna",
+      "source": "./plugins/masna",
+      "description": "The masna-setup skill: installs, sets up, runs and repairs Masna for one developer."
+    }
+  ]
+}

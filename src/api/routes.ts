@@ -2,6 +2,7 @@
 // session's CSRF token in X-CSRF-Token and come from the same origin. Sign-in is checked by
 // the server before this runs.
 
+import { setupView } from './setup.ts';
 import type http from 'node:http';
 import type { Actions } from './actions.ts';
 import { header, readBody, sameOrigin } from './http.ts';
@@ -102,6 +103,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     return true;
   }
   if (path === '/api/tasks') return send(await taskRows(deps)), true;
+  if (path === '/api/setup') return send(await setupView(deps.service.cfg, { refresh: url.searchParams.get('refresh') === '1' })), true;
   if (path === '/api/factory') {
     return send(await factoryView(deps.service, { actor: c.session.actor, pollSeconds: deps.service.pollSeconds, webhooks: Boolean(deps.serve?.webhooks), password: Boolean(deps.serve?.password) })), true;
   }
