@@ -47,7 +47,7 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #e9ecf0;
+  --bg: #f2f4f3;
   --panel: #ffffff;
   --line: #d3d8df;
   --ink: #14171c;
@@ -56,7 +56,7 @@
   --amber: #b25c00;
   --coral: #d93a40;
   --green: #12a26b;
-  --raise: #f4f6f8;
+  --raise: #e8ebea;
   --violet: #6a48f0;
   --grid: #cfd5dc;
   --st-done: #0d8a59;
