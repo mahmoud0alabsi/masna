@@ -117,7 +117,7 @@ export function Settings() {
             ) : (
               <>
                 <p className="text-xs text-dim">To give it its own bot identity for every project, run this once and install the App it creates:</p>
-                <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 code text-xs">factory github-app create</pre>
+                <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 code text-xs">masna github-app create</pre>
               </>
             )}
           </>
@@ -134,7 +134,7 @@ export function Settings() {
           {!can?.config && (
             <>
               <p className="text-xs text-dim">To let graduated tiers merge on their own:</p>
-              <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 code text-xs">factory project set {data.project} --mode enforce</pre>
+              <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 code text-xs">masna project set {data.project} --mode enforce</pre>
             </>
           )}
         </div>
@@ -158,7 +158,7 @@ export function Settings() {
             <div className="flex flex-wrap items-center gap-3 rounded-md border border-st-stuck/40 bg-st-stuck/10 p-3 text-sm">
               <p className="flex-1">
                 {k.scope === 'env'
-                  ? 'Auto-merging is stopped by FACTORY_KILL_SWITCH on the server. Every PR needs a person until it is unset.'
+                  ? 'Auto-merging is stopped by MASNA_KILL_SWITCH on the server. Every PR needs a person until it is unset.'
                   : `Auto-merging is stopped for ${k.scope === 'global' ? 'every project' : data.project}${k.by ? ` by ${k.by}` : ''}${k.at ? ` ${ago(k.at, now)}` : ''}. Every PR needs a person.`}
               </p>
               {k.scope !== 'env' &&
@@ -167,7 +167,7 @@ export function Settings() {
                     Resume auto-merging
                   </button>
                 ) : (
-                  <span className="text-xs text-dim">Set FACTORY_DASHBOARD_PASSWORD to resume from the team dashboard, or run factory kill off.</span>
+                  <span className="text-xs text-dim">Set MASNA_DASHBOARD_PASSWORD to resume from the team dashboard, or run masna kill off.</span>
                 ))}
             </div>
           ) : (
@@ -326,7 +326,7 @@ export function Settings() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
         <p className="mt-1 text-dim">
-          Saved to <code className="code text-sm">factory.yml</code> for {data.repo}. {MODE_TEXT[data.mode] ?? data.mode}
+          Saved to <code className="code text-sm">masna.yml</code> for {data.repo}. {MODE_TEXT[data.mode] ?? data.mode}
         </p>
       </div>
 

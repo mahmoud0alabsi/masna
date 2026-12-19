@@ -34,10 +34,6 @@ file, serves its dashboard on `localhost`, and acts on GitHub as its own bot, ne
 > the default branch only, and can only be loosened by a reviewed change. An AI can raise a PR's risk,
 > never lower it.
 
-> The product, the dashboard and the GitHub bot are named Masna. The command, the package and the
-> names it writes to GitHub (`factory`, `software-factory/gate`, `factory/*` branches) keep their
-> original names, so existing setups and branch rules keep working.
-
 ## Contents
 
 - [What it does](#what-it-does)
@@ -48,6 +44,8 @@ file, serves its dashboard on `localhost`, and acts on GitHub as its own bot, ne
 - [Workflows](#workflows)
 - [The merge gate and the policy file](#the-merge-gate-and-the-policy-file)
 - [Enforce: letting it merge](#enforce-letting-it-merge)
+- [Proof of work](#proof-of-work)
+- [Post-merge watch](#post-merge-watch)
 - [The dashboard](#the-dashboard)
 - [Command reference](#command-reference)
 - [Safety properties](#safety-properties)
@@ -78,12 +76,12 @@ request ─► plan ─► your approval ─► build ─► local CI ─► rev
 
 Each step, in order:
 
-1. **Request.** A task comes from the dashboard (Tasks, New task), `factory task new`, or a Linear
-   issue with the `factory` label. Dashboard tasks get a Linear issue too, and the issue's status
+1. **Request.** A task comes from the dashboard (Tasks, New task), `masna task new`, or a Linear
+   issue with the `masna` label. Dashboard tasks get a Linear issue too, and the issue's status
    follows the task.
 2. **Plan.** An agent reads the repository and writes a plan with numbered steps and the files it will
    touch. Nothing is written yet.
-3. **Approval.** You approve the plan on the dashboard, with `factory task approve <id>`, or in Linear
+3. **Approval.** You approve the plan on the dashboard, with `masna task approve <id>`, or in Linear
    (move the issue to Approved or comment `/approve`; `/revise <notes>` asks for a new plan). The
    Fast workflow lets plans that touch only low-risk files start on their own. Paths your policy
    gives approvers always wait for them.
@@ -106,7 +104,7 @@ Each step, in order:
 8. **Fix.** A fix agent works through the blocking findings, then the change is tested and reviewed
    again, up to the workflow's fix rounds. After that the task opens a draft PR and stops as
    **Stuck**; Retry grants as many rounds again.
-9. **Pull request.** Masna pushes a `factory/*` branch and opens a PR as its bot, ending with a
+9. **Pull request.** Masna pushes a `masna/*` branch and opens a PR as its bot, ending with a
    **Proof of work**: the test receipt, the plan's steps checked one by one against the diff, and
    optional before/after screenshots.
 10. **CI fix.** If CI fails on its PR, Masna reads the failed step's log and a fix agent makes the
@@ -138,11 +136,11 @@ npm install                     # also builds the dashboard
 npm link                        # optional: puts the `factory` command on your PATH
 
 claude setup-token              # prints a long-lived token for your Claude subscription
-mkdir -p .factory
-echo 'CLAUDE_CODE_OAUTH_TOKEN=<the token>' >> .factory/.env
+mkdir -p .masna
+echo 'CLAUDE_CODE_OAUTH_TOKEN=<the token>' >> .masna/.env
 
-npm run factory -- init --deployment individual
-npm run factory -- serve        # dashboard at http://127.0.0.1:4600
+npm run masna -- init --deployment individual
+npm run masna -- serve        # dashboard at http://127.0.0.1:4600
 ```
 
 Then in the dashboard:
@@ -151,36 +149,36 @@ Then in the dashboard:
    creates its own GitHub App in your browser; install it on the repos it should work on.
 2. **Add project** with the repo's `owner/name`. New projects start in observe mode.
 3. On the project's **Settings** page, turn the task pipeline on and pick a stack (Node, Python, ...).
-4. Run `npm run factory -- agent build-image` once to build the agents' image, and
-   `npm run factory -- doctor` to see anything still missing.
+4. Run `npm run masna -- agent build-image` once to build the agents' image, and
+   `npm run masna -- doctor` to see anything still missing.
 5. Go to **Tasks, New task**, describe the change, and approve the plan when it is ready.
 
 ## Setup in detail
 
-### The factory home and secrets
+### The Masna home and secrets
 
-Everything Masna keeps lives in the **factory home**, `./.factory` by default (`FACTORY_HOME` moves
+Everything Masna keeps lives in the **Masna home**, `./.masna` by default (`MASNA_HOME` moves
 it). It is git-ignored.
 
 | File | What it holds |
 |---|---|
-| `factory.yml` | Projects, workflows and settings. Plain YAML with **names** of env vars, never secrets. |
+| `masna.yml` | Projects, workflows and settings. Plain YAML with **names** of env vars, never secrets. |
 | `.env` | Your secrets, one `NAME=value` per line. Read at start; variables already exported in your shell win. Masna makes it private to you (`chmod 600`) if it is not. |
 | `ledger.db` | The SQLite database: decisions, tasks, agent runs, spend and the hash-chained event log. |
 | `github-app/` | The GitHub App's private key, readable only by you. |
 | `workspaces/<project>/` | Each project's working copies. Projects never share state. |
 
-The secrets a solo setup uses in `.factory/.env`:
+The secrets a solo setup uses in `.masna/.env`:
 
 | Variable | Needed for | Where to get it |
 |---|---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code agents | `claude setup-token` (uses your subscription). Or point a project at an API key with `--agent-credential-env ANTHROPIC_API_KEY`. |
 | `OPENAI_API_KEY` | Only if a project uses Codex as builder, reviewer or challenger | OpenAI dashboard |
 | `LINEAR_API_KEY` | Only if you use Linear | Linear, Settings, Security & access, Personal API keys. Give it Read and Write (no Admin), for the project's team only. |
-| `FACTORY_USER` | Optional: who you approve plans as | Defaults to `git config user.email` |
+| `MASNA_USER` | Optional: who you approve plans as | Defaults to `git config user.email` |
 
 The factory's own Settings page lists every credential it reads, by name only, with whether each is
-set and still needed. Restart `factory serve` after editing `.env`.
+set and still needed. Restart `masna serve` after editing `.env`.
 
 ### GitHub: Masna's own bot
 
@@ -191,17 +189,17 @@ Masna works on GitHub as **its own GitHub App**, so every comment, push, PR and 
 
 - **Dashboard:** Settings, choose the bot's name, **Connect GitHub**, confirm on GitHub, then install
   the App on your account (and any organisation), choosing the repos.
-- **Terminal:** `factory github-app create` (or `--org <org>`), then open the install link it prints.
-- `factory github-app status` lists each project's repo and whether the App is installed there.
+- **Terminal:** `masna github-app create` (or `--org <org>`), then open the install link it prints.
+- `masna github-app status` lists each project's repo and whether the App is installed there.
 
-The App's key is saved under `.factory/github-app/`; only its id and the key's path go in
-`factory.yml`. Commits are authored by the App's bot (Masna is the fallback author name). To give the
+The App's key is saved under `.masna/github-app/`; only its id and the key's path go in
+`masna.yml`. Commits are authored by the App's bot (Masna is the fallback author name). To give the
 bot Masna's picture, download it from the Settings page and upload it under Display information on
 the App's settings page on GitHub, with the badge background `#14171c`. Full details, permissions and the manual setup:
 [docs/github-app.md](docs/github-app.md).
 
 **Whose PRs.** A solo factory works only on your PRs and its own: PRs opened by you (`github_login` in
-`factory.yml`, or the owner of the App you connected), by its bot, or by one of its tasks.
+`masna.yml`, or the owner of the App you connected), by its bot, or by one of its tasks.
 Collaborators' and bots' PRs (Dependabot, etc.) are left alone. Set a project's `prs: all` to change
 that.
 
@@ -210,17 +208,17 @@ that.
 Add a project from the dashboard (Settings, Add project) or the CLI:
 
 ```bash
-factory project add web --repo you/web
-factory project set web --pipeline on --stack node
-factory agent build-image        # one image per stack in use
-factory doctor                   # names exactly what is missing
+masna project add web --repo you/web
+masna project set web --pipeline on --stack node
+masna agent build-image        # one image per stack in use
+masna doctor                   # names exactly what is missing
 ```
 
-A project's **Settings** page edits the same `factory.yml` entry: mode, pipeline, toolchain, builder
+A project's **Settings** page edits the same `masna.yml` entry: mode, pipeline, toolchain, builder
 and reviewer agents, time limit, enforcement and Linear. Each section saves on its own and says when
 a restart or an image rebuild is needed. Every change is recorded in the ledger.
 
-In the repo itself, add `.factory/policy.yml` (start from [examples/policy.yml](examples/policy.yml))
+In the repo itself, add `.masna/policy.yml` (start from [examples/policy.yml](examples/policy.yml))
 with at least:
 
 ```yaml
@@ -230,11 +228,11 @@ pipeline:
 ```
 
 Every task starts from a fresh checkout, so without `install_command` tests fail with "not found", and
-without `test_command` the reviewer has nothing to go on. `factory doctor` flags either one missing.
+without `test_command` the reviewer has nothing to go on. `masna doctor` flags either one missing.
 
-**Branch protection.** Masna only pushes `factory/*` branches, and `factory doctor` wants the default
+**Branch protection.** Masna only pushes `masna/*` branches, and `masna doctor` wants the default
 branch protected. On a private repo on GitHub's free plan, which cannot be protected,
-`factory project set <id> --allow-unprotected-branch on` lets it work anyway; doctor warns and every
+`masna project set <id> --allow-unprotected-branch on` lets it work anyway; doctor warns and every
 such push is recorded.
 
 ### Stacks: the toolchain agents and tests run in
@@ -255,44 +253,44 @@ layer (git, build tools, the Claude Code and Codex CLIs, a writable `HOME`).
 
 Every stack also has Node and npm. For anything else, `--base-image <image>:<tag>` uses your own
 pinned, Debian or Ubuntu based image (for example your CI's) with Masna's layer on top.
-`factory agent stacks` lists stacks and which projects use them.
+`masna agent stacks` lists stacks and which projects use them.
 
 ### Linear (optional)
 
 ```bash
-factory project set web --linear-team ENG --linear-key-env LINEAR_API_KEY [--linear-project NAME]
+masna project set web --linear-team ENG --linear-key-env LINEAR_API_KEY [--linear-project NAME]
 ```
 
 Issues labelled `factory` become tasks, dashboard tasks become issues, the plan is posted as a
 comment, and the issue's status follows the task. The team needs the statuses Todo, Plan review,
-Approved, In Progress, In Review, Done and Canceled; `factory doctor` names any that are missing.
+Approved, In Progress, In Review, Done and Canceled; `masna doctor` names any that are missing.
 
 ## Using it
 
-- **Start it:** `npm run factory -- serve` (or `factory serve`). The dashboard is at
+- **Start it:** `npm run masna -- serve` (or `masna serve`). The dashboard is at
   http://127.0.0.1:4600. Without webhooks it polls GitHub every 60 seconds (`--poll` changes it).
-- **New task:** Tasks, New task on the dashboard, or `factory task new web "Add a dark mode toggle" --body "..."`.
-- **Approve or revise a plan:** the task's page, `factory task approve <id>`, or
-  `factory task revise <id> "use the existing theme hook"`.
+- **New task:** Tasks, New task on the dashboard, or `masna task new web "Add a dark mode toggle" --body "..."`.
+- **Approve or revise a plan:** the task's page, `masna task approve <id>`, or
+  `masna task revise <id> "use the existing theme hook"`.
 - **Follow it:** the task's page shows its graph (the steps its workflow runs), every agent run with
   its cost and time, findings, and the proof of work. The Queue page shows what is running and waiting.
 - **When it is Stuck:** fix it yourself on the PR (green CI reopens the task) or press **Retry** for
-  as many rounds again. `factory task cancel <id>` stops it.
+  as many rounds again. `masna task cancel <id>` stops it.
 - **Your own PRs:** with `review_own_prs` (the Review only workflow) Masna reviews the PRs you open and
   keeps one comment with its findings, without pushing to your branch. With `fix_own_pr_ci` it fixes
   failing CI on them.
-- **Check a branch before you open a PR:** `factory check ../my-repo feature/x --base main` (nothing is recorded).
-- **Stop everything:** the kill switch on the dashboard, `factory kill on`, or `FACTORY_KILL_SWITCH=1`.
+- **Check a branch before you open a PR:** `masna check ../my-repo feature/x --base main` (nothing is recorded).
+- **Stop everything:** the kill switch on the dashboard, `masna kill on`, or `MASNA_KILL_SWITCH=1`.
 
 Limits that keep it in check: one task building per project at a time, a 20-minute timeout per agent
 run (`--agent-timeout`), two tries per step, and the fix-round caps of the workflow. Worker slots
 default to 4 quick jobs and 1 agent at once, each agent container with 2 CPUs and 4 GB; change them on
-the factory's Settings page or in `factory.yml` (`workers: { jobs, agents, container_cpus, container_memory_gb }`).
+the factory's Settings page or in `masna.yml` (`workers: { jobs, agents, container_cpus, container_memory_gb }`).
 
 ## Workflows
 
 Each project runs a **workflow**: a preset plus any settings you change on top. Pick it on the
-project's Workflow page or with `factory project set <id> --workflow careful --fix-rounds 4`.
+project's Workflow page or with `masna project set <id> --workflow careful --fix-rounds 4`.
 
 | Preset | Plan approval | Review | Fix rounds | Blocks at | Screenshots | Local CI | Fix PR comments | CI fix rounds |
 |---|---|---|---|---|---|---|---|---|
@@ -301,7 +299,7 @@ project's Workflow page or with `factory project set <id> --workflow careful --f
 | **Fast** | low-risk plans start on their own | one reviewer | 1 | P5 | no | no | no | 1 |
 | **Review only** | no tasks are built: Masna reviews the PRs you open (reviewer + challenger) | | | | | | | |
 
-The settings, as written in `factory.yml` under a project's `workflow:`:
+The settings, as written in `masna.yml` under a project's `workflow:`:
 
 | Setting | Values | What it does |
 |---|---|---|
@@ -326,8 +324,8 @@ passes merges, high-risk paths and paths with approvers need a person, and merge
 ### Models per step
 
 Every agent step can run on its own model. Unset steps use the agent's own default. Set them on the
-Workflow page (Edit workflow, Models), in `factory.yml`, or with
-`factory project set <id> --model plan=claude-opus-5-5 --model ci_fix=preset`:
+Workflow page (Edit workflow, Models), in `masna.yml`, or with
+`masna project set <id> --model plan=claude-opus-5-5 --model ci_fix=preset`:
 
 ```yaml
 workflow:
@@ -353,7 +351,7 @@ then only **raise** the risk. The verdict (`would_auto_merge`, `needs_human`, `b
 `not_ready`) is bound to the head SHA and the policy's hash and written to a hash-chained ledger.
 
 ```yaml
-# .factory/policy.yml
+# .masna/policy.yml
 version: 1
 default_tier: high                 # files no rule covers are strict
 rules:                             # strictest wins, per file and per PR
@@ -371,35 +369,35 @@ pipeline:
   test_command: npm test
 ```
 
-Built-in tripwires always apply: changes to `.factory/**`, `CODEOWNERS`, `.github/workflows/**`,
+Built-in tripwires always apply: changes to `.masna/**`, `CODEOWNERS`, `.github/workflows/**`,
 `.github/actions/**`, `AGENTS.md`, `CLAUDE.md`, `.claude/**`, `.cursor/**`, `.codex/**`;
 **test-weakening** (`it.skip`, `.only`, `@ts-ignore`, `eslint-disable`, removing more assertions than
 you add); and **prompt injection** (text addressed to AI reviewers). Custom content tripwires match
 added lines: `content_tripwires: [{ name, added: '<regex>', paths }]`. The policy can also name
 approvers for paths (`people:` and `approvals:`) and set up screenshots (`proof.screenshots`). See
-[examples/policy.yml](examples/policy.yml), and check a file with `factory policy check <file>`.
+[examples/policy.yml](examples/policy.yml), and check a file with `masna policy check <file>`.
 
 ### Modes per project
 
 - **`observe`** (the default): judge and record only. Nothing is written to GitHub by the gate.
 - **`advisory`**: also posts the verdict on the PR, as one comment or a neutral check run. Never blocks.
-- **`enforce`**: posts a required check, `software-factory/gate`, and merges what passes it.
+- **`enforce`**: posts a required check, `masna/gate`, and merges what passes it.
 
 The mode only governs what the gate does. The task pipeline (pushing branches, opening PRs) is
 switched on separately with `--pipeline on`.
 
 ## Enforce: letting it merge
 
-`factory report` shows each tier's record. A tier **graduates** after at least 30 settled PRs with no
+`masna report` shows each tier's record. A tier **graduates** after at least 30 settled PRs with no
 reverts and at most 1.5% objections. Then:
 
 ```bash
-factory project set web --mode enforce --ci-check test --ci-check lint
-factory enforce web                # each tier: graduated?, auto or person
-factory enforce web --auto low     # let the low tier merge on its own (--force before it graduates; recorded)
+masna project set web --mode enforce --ci-check test --ci-check lint
+masna enforce web                # each tier: graduated?, auto or person
+masna enforce web --auto low     # let the low tier merge on its own (--force before it graduates; recorded)
 ```
 
-- The `software-factory/gate` check fails when CI fails, waits while it runs, and passes when the tier
+- The `masna/gate` check fails when CI fails, waits while it runs, and passes when the tier
   is on and the verdict is "would auto-merge", or when the right people approved.
 - **Two styles:** `gate` (branch rules require the check and Masna merges) or `reviews` (GitHub's
   required reviews stay and Masna turns on auto-merge).
@@ -410,9 +408,38 @@ factory enforce web --auto low     # let the low tier merge on its own (--force 
   Masna opens a revert PR (and merges it itself under `revert: auto` once its CI passes).
 - It never merges a commit it did not judge: every merge names the head SHA that was checked.
 
+## Proof of work
+
+Every PR Masna opens ends with a **Proof of work** section, so you can decide without reading all the
+code. The task's dashboard page shows the same section. Proof never changes the gate's verdict.
+
+- **Test receipt:** the test command, pass and fail counts, how long it took, the new or changed tests
+  and the end of the output, for the exact commit the tests ran on.
+- **Plan checklist:** each of the plan's steps marked done, changed on purpose, partly done or not
+  done, with links to the changed lines and tests. Masna checks every claim against the diff; a step
+  not done blocks the PR like a blocking finding.
+- **Screenshots (optional):** before and after shots of UI changes at phone and desktop width. Turn
+  them on with a `proof.screenshots` block in the policy (see [examples/policy.yml](examples/policy.yml)).
+  The images go to a `masna/proof` branch in the same repo that is never merged.
+
+## Post-merge watch
+
+A PR can pass every check and still break the default branch. For every PR Masna judged in a project
+that enforces, it watches the CI you listed (`ci_checks`) on the merge commit for `revert_watch_hours`
+(24 by default).
+
+- A check counts against the PR only if it passed just before the merge and fails on the merge commit.
+- A failed GitHub Actions job is re-run once; a pass on the re-run is logged as flaky.
+- If the default branch has been fixed since, Masna does nothing.
+- Otherwise the tier that merged the PR goes back to needing a person, and Masna opens a revert PR.
+  Under `revert: auto` it merges the revert itself once its CI passes; `revert: ask` leaves it to you,
+  and `revert: off` turns the watch off.
+
+`masna reverts [<project>]` lists recent watches; the dashboard shows them on each PR page.
+
 ## The dashboard
 
-`factory serve` serves the dashboard at `/` (a Next.js app in `dashboard/`, exported to static files).
+`masna serve` serves the dashboard at `/` (a Next.js app in `dashboard/`, exported to static files).
 The sidebar carries the Masna logo with the project switcher below it.
 
 - **Home:** every project as a card: what broke main, what needs you, what is running.
@@ -425,17 +452,20 @@ The sidebar carries the Masna logo with the project switcher below it.
   kill switch, projects).
 - **⌘K** (Ctrl+K): jump to any page, PR or task, or run an action. Dark, Light or System theme.
 
+With `MASNA_DASHBOARD_PASSWORD` set, `/login` asks for it and **Sign out** sits in the header.
+Old links from earlier PR comments and bookmarks redirect to the matching page.
+
 Without a password the dashboard answers only on localhost. Actions are CSRF-protected JSON POSTs, and
 pages run under a strict CSP.
 
 ## Command reference
 
-Run with `factory <command>` after `npm link`, or `npm run factory -- <command>`. Every command takes
-`--json`. `factory --help` prints the full list.
+Run with `masna <command>` after `npm link`, or `npm run masna -- <command>`. Every command takes
+`--json`. `masna --help` prints the full list.
 
 | Command | What it does |
 |---|---|
-| `init [--deployment individual\|team]` | Set up the factory home |
+| `init [--deployment individual\|team]` | Set up the Masna home |
 | `serve [--port 4600] [--host 127.0.0.1] [--poll 60]` | Dashboard, job worker, poller and webhook endpoint |
 | `doctor` | Check Docker, credentials, Linear, identity, branch rules and CI |
 | `project add\|set\|list` | Manage projects, their pipeline, workflow and enforcement |
@@ -452,10 +482,10 @@ Run with `factory <command>` after `npm link`, or `npm run factory -- <command>`
 | `ledger verify` | Check the event log's hash chain |
 | `policy check <file>` | Validate a policy file |
 
-Other environment variables: `FACTORY_HOME`, `FACTORY_DB` (SQLite path), `FACTORY_KILL_SWITCH`,
-`FACTORY_DASHBOARD_PASSWORD`, `FACTORY_WEBHOOK_SECRET`, `FACTORY_PUBLIC_URL`, `FACTORY_APP_ID` and
-`FACTORY_APP_PRIVATE_KEY` (override the App in `factory.yml`), `FACTORY_ANTHROPIC_API_KEY` (the
-optional AI classifier), `FACTORY_LOCAL_CI_IMAGE` (the act runner image).
+Other environment variables: `MASNA_HOME`, `MASNA_DB` (SQLite path), `MASNA_KILL_SWITCH`,
+`MASNA_DASHBOARD_PASSWORD`, `MASNA_WEBHOOK_SECRET`, `MASNA_PUBLIC_URL`, `MASNA_APP_ID` and
+`MASNA_APP_PRIVATE_KEY` (override the App in `masna.yml`), `MASNA_ANTHROPIC_API_KEY` (the
+optional AI classifier), `MASNA_LOCAL_CI_IMAGE` (the act runner image).
 
 ## Safety properties
 
@@ -470,14 +500,14 @@ These are covered by the test suite:
   tokens stay outside the containers.
 - A change cannot edit its own reviewer's config, its own CI, or the policy and get it pushed by a fix.
 - Each decision is keyed by project, PR, head SHA and policy hash; a new push or policy re-judges.
-- The event log is SHA-256 hash-chained; `factory ledger verify` detects edits.
+- The event log is SHA-256 hash-chained; `masna ledger verify` detects edits.
 
 ## Running it for a team
 
 Masna is built for one developer first. The same code can also run as one shared service:
-`factory init --deployment team` switches to Postgres (`FACTORY_DATABASE_URL`), requires a dashboard
+`masna init --deployment team` switches to Postgres (`MASNA_DATABASE_URL`), requires a dashboard
 password and a webhook secret, and works on every PR, not only yours. The task pipeline is not yet
-available in a team deployment. See `factory --help` and [docs/github-app.md](docs/github-app.md) for
+available in a team deployment. See `masna --help` and [docs/github-app.md](docs/github-app.md) for
 webhooks and branch rules.
 
 ## Development
@@ -493,7 +523,7 @@ npm run dashboard:test
 
 Layout: `src/` the engine (CLI, gate, ledger, task pipeline, agents, GitHub and Linear clients, API),
 `dashboard/` the Next.js dashboard (its icons and the bot's picture are in `dashboard/public/brand/`),
-`test/` the engine's tests, `examples/` sample `factory.yml`, `policy.yml` and App manifest, `docs/`
+`test/` the engine's tests, `examples/` sample `masna.yml`, `policy.yml` and App manifest, `docs/`
 longer guides, `docs/brand/` the Masna logo and README banner, and `docs/screenshots/` the screenshots.
 
 The engine runs TypeScript directly on Node 24 (type stripping), so there is no build step. GitHub is
@@ -534,8 +564,8 @@ ideas and pull requests are welcome.
   from the default branch, an AI can only raise risk, agents never see GitHub or Linear tokens, and
   nothing merges without a judged head SHA. A change that weakens one needs a test that shows why it
   is still safe.
-- **No secrets, ever.** `factory.yml` holds names of env vars only; values live in `.factory/.env`,
-  which is git-ignored. Never commit `.factory/`, keys, tokens or logs.
+- **No secrets, ever.** `masna.yml` holds names of env vars only; values live in `.masna/.env`,
+  which is git-ignored. Never commit `.masna/`, keys, tokens or logs.
 - **Plain words in the UI.** Dashboard text, CLI output and PR comments say what happened and what to
   do next in short, plain sentences, without internal jargon.
 - **Solo developer first.** New features should work on one machine with SQLite and no extra

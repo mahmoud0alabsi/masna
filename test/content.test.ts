@@ -74,7 +74,7 @@ describe('content tripwires', () => {
 });
 
 describe('local git check', () => {
-  const project: ProjectConfig = { id: 'local', host: 'github', repo: 'local/x', apiUrl: 'https://x', tokenEnv: 'T', policyPath: '.factory/policy.yml', advisoryChannel: 'comment', mode: 'observe' };
+  const project: ProjectConfig = { id: 'local', host: 'github', repo: 'local/x', apiUrl: 'https://x', tokenEnv: 'T', policyPath: '.masna/policy.yml', advisoryChannel: 'comment', mode: 'observe' };
 
   function repo(): string {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-local-'));
@@ -82,8 +82,8 @@ describe('local git check', () => {
     git('init', '-q', '-b', 'main');
     git('config', 'user.email', 't@example.invalid');
     git('config', 'user.name', 't');
-    fs.mkdirSync(path.join(dir, '.factory'));
-    fs.writeFileSync(path.join(dir, '.factory/policy.yml'), examplePolicyText);
+    fs.mkdirSync(path.join(dir, '.masna'));
+    fs.writeFileSync(path.join(dir, '.masna/policy.yml'), examplePolicyText);
     fs.mkdirSync(path.join(dir, 'src'));
     fs.writeFileSync(path.join(dir, 'src/a.test.ts'), "it('a', () => {\n  expect(1).toBe(1);\n});\n");
     git('add', '-A');
@@ -95,7 +95,7 @@ describe('local git check', () => {
     git('checkout', '-q', '-b', 'weaken', 'main');
     fs.writeFileSync(path.join(dir, 'src/a.test.ts'), "it.skip('a', () => {\n  expect(1).toBe(1);\n});\n");
     // The branch also tries to loosen its own policy; the gate must read main's.
-    fs.writeFileSync(path.join(dir, '.factory/policy.yml'), 'version: 1\ndefault_tier: low\nauto_merge: { low: auto, medium: auto }\n');
+    fs.writeFileSync(path.join(dir, '.masna/policy.yml'), 'version: 1\ndefault_tier: low\nauto_merge: { low: auto, medium: auto }\n');
     git('add', '-A');
     git('commit', '-q', '-m', 'tidy');
     return dir;

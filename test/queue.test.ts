@@ -93,9 +93,9 @@ describe('workers and the Queue page', () => {
     containerLimits.memoryGb = 4;
   });
 
-  it('refuses a factory.yml with workers out of range', () => {
+  it('refuses a masna.yml with workers out of range', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-'));
-    fs.writeFileSync(path.join(home, 'factory.yml'), 'workers:\n  jobs: 0\n');
+    fs.writeFileSync(path.join(home, 'masna.yml'), 'workers:\n  jobs: 0\n');
     assert.throws(() => loadConfig(home), /workers.jobs must be a whole number from 1 to 32/);
   });
 });

@@ -1,4 +1,4 @@
-// `factory cost [project] [--month YYYY-MM]`: model spend per project and month. Show only.
+// `masna cost [project] [--month YYYY-MM]`: model spend per project and month. Show only.
 import { currentMonth, SOURCE_LABEL, spendText, type SpendSummary, type SpendTotal } from './cost/spend.ts';
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;

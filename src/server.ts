@@ -1,6 +1,6 @@
 // HTTP front door: GitHub webhook intake, the dashboard, and a small JSON API.
 // Security model:
-//  - Webhooks are accepted only with a valid HMAC signature (FACTORY_WEBHOOK_SECRET).
+//  - Webhooks are accepted only with a valid HMAC signature (MASNA_WEBHOOK_SECRET).
 //  - Dashboard: no password is allowed only on loopback (individual mode); the
 //    Host header is then pinned to localhost to stop DNS-rebinding. With a
 //    password, sessions are signed cookies (HttpOnly, SameSite=Strict).
@@ -36,9 +36,9 @@ export interface ServerOptions extends ServeSettings {
   service: FactoryService;
   dbKind: 'sqlite' | 'postgres';
   secureCookies?: boolean;
-  /** Individual mode: the email the dashboard approves plans as (FACTORY_USER, else git user.email). */
+  /** Individual mode: the email the dashboard approves plans as (MASNA_USER, else git user.email). */
   actor?: string;
-  /** Where the built dashboard app lives (default dashboard/out, or FACTORY_DASHBOARD_OUT). */
+  /** Where the built dashboard app lives (default dashboard/out, or MASNA_DASHBOARD_OUT). */
   dashboardOut?: string;
   /** Tests: the GitHub App manifest flow (default: one on the projects' GitHub). */
   appFlow?: ManifestFlow;
@@ -108,7 +108,7 @@ export function createServer(opts: ServerOptions): http.Server {
 
       if (path === '/webhook/github') {
         if (method !== 'POST') return send(405, 'POST only', 'text/plain');
-        if (!opts.webhookSecret) return json(503, { error: 'webhooks disabled: set FACTORY_WEBHOOK_SECRET' });
+        if (!opts.webhookSecret) return json(503, { error: 'webhooks disabled: set MASNA_WEBHOOK_SECRET' });
         const body = await readBody(req);
         if (!verifySignature(opts.webhookSecret, body, header(req, 'x-hub-signature-256'))) return json(401, { error: 'bad signature' });
         let payload: unknown;
@@ -124,7 +124,7 @@ export function createServer(opts: ServerOptions): http.Server {
 
       // --- Dashboard access control -----------------------------------------------------
       if (!opts.dashboardPassword && !LOOPBACK_HOSTS.test(req.headers.host ?? '')) {
-        return send(403, 'Dashboard without a password only answers on localhost. Set FACTORY_DASHBOARD_PASSWORD.', 'text/plain');
+        return send(403, 'Dashboard without a password only answers on localhost. Set MASNA_DASHBOARD_PASSWORD.', 'text/plain');
       }
       const session = sessionOf(req);
       const getOrHead = method === 'GET' || method === 'HEAD';

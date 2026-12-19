@@ -29,9 +29,9 @@ async function serve(deployment: 'individual' | 'team') {
 
 describe('creating the GitHub App from the dashboard', () => {
   it('hands GitHub the manifest, then saves the App GitHub sends back, once', async () => {
-    const saved = { id: process.env.FACTORY_APP_ID, key: process.env.FACTORY_APP_PRIVATE_KEY };
-    delete process.env.FACTORY_APP_ID;
-    delete process.env.FACTORY_APP_PRIVATE_KEY;
+    const saved = { id: process.env.MASNA_APP_ID, key: process.env.MASNA_APP_PRIVATE_KEY };
+    delete process.env.MASNA_APP_ID;
+    delete process.env.MASNA_APP_PRIVATE_KEY;
     const s = await serve('individual');
     try {
       const start = await fetch(`${s.base}/github-app/new?org=acme`);
@@ -48,13 +48,13 @@ describe('creating the GitHub App from the dashboard', () => {
       assert.equal(done.status, 200);
       assert.match(await done.text(), /apps\/my-factory\/installations\/new/);
       assert.equal(loadConfig(s.home).githubApp?.appId, 77);
-      assert.equal(process.env.FACTORY_APP_ID, '77', 'the running factory uses the App right away');
+      assert.equal(process.env.MASNA_APP_ID, '77', 'the running factory uses the App right away');
       assert.ok((await s.ledger.events({ project: 'web', limit: 5 })).some((e) => e.type === 'github_app.created'));
       assert.equal((await fetch(`${s.base}/github-app/callback?code=abc&state=${state}`)).status, 400, 'a state works once');
       assert.match(await (await fetch(`${s.base}/github-app/new`)).text(), /already has a GitHub App/);
     } finally {
       s.close();
-      for (const [k, v] of [['FACTORY_APP_ID', saved.id], ['FACTORY_APP_PRIVATE_KEY', saved.key]] as const) {
+      for (const [k, v] of [['MASNA_APP_ID', saved.id], ['MASNA_APP_PRIVATE_KEY', saved.key]] as const) {
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
       }

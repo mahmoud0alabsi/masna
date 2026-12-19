@@ -9,6 +9,7 @@ import type { ActionResult, SessionView } from './types.ts';
 import { applyConfigPatch } from './config-edit.ts';
 import { FactorySettings } from './factory-settings.ts';
 import { saveConfig, workflowOf } from '../config.ts';
+import { envFilePath } from '../env-file.ts';
 import { PRESET_INFO, workflowLockReason } from '../workflow/workflow.ts';
 import { parseWorkerPatch } from './queue.ts';
 import { mergeBlocked } from './merge-here.ts';
@@ -112,7 +113,7 @@ export class Actions {
     const { service } = this.d;
     const st = service.enforce?.state;
     if (!st || (target !== '*' && !service.project(target))) return fail(404, 'Not found', 'No such project, or no project uses enforce mode.');
-    if (!on && this.anonymousTeam) return fail(403, 'Not allowed', 'Set FACTORY_DASHBOARD_PASSWORD to resume auto-merging from the team dashboard, or use: factory kill off');
+    if (!on && this.anonymousTeam) return fail(403, 'Not allowed', 'Set MASNA_DASHBOARD_PASSWORD to resume auto-merging from the team dashboard, or use: masna kill off');
     await st.setKill(target, on, this.d.actor ?? 'dashboard');
     void service.poll(target === '*' ? undefined : [target]).then(() => service.drain());
     return this.done(ok());
@@ -123,7 +124,7 @@ export class Actions {
     const p = service.project(project);
     const st = service.enforce?.state;
     if (!p || !st) return fail(404, 'Not found', 'No such project, or it does not use enforce mode.');
-    if (this.anonymousTeam) return fail(403, 'Not allowed', 'Set FACTORY_DASHBOARD_PASSWORD to switch tiers from the team dashboard, or use: factory enforce');
+    if (this.anonymousTeam) return fail(403, 'Not allowed', 'Set MASNA_DASHBOARD_PASSWORD to switch tiers from the team dashboard, or use: masna enforce');
     if (tier !== 'low' && tier !== 'medium') return fail(400, 'Bad request', 'The tier must be low or medium.');
     try {
       const policy = (await loadPolicy(p, service.hostOf(p))).policy;
@@ -135,10 +136,10 @@ export class Actions {
     return this.done(ok());
   }
 
-  /** Changes a project's settings in factory.yml, live. Restart-only effects are named in the answer. */
+  /** Changes a project's settings in masna.yml, live. Restart-only effects are named in the answer. */
   async editConfig(project: string, patch: unknown): Promise<ActionResult> {
     const { service } = this.d;
-    if (service.cfg.deployment !== 'individual') return fail(403, 'Not allowed', 'A team deployment changes settings in factory.yml or with factory project set.');
+    if (service.cfg.deployment !== 'individual') return fail(403, 'Not allowed', 'A team deployment changes settings in masna.yml or with masna project set.');
     const p = service.project(project);
     if (!p) return fail(404, 'Not found', 'No such project.');
     const r = applyConfigPatch(p, patch);
@@ -165,15 +166,15 @@ export class Actions {
     const notes = [`Saved: ${r.changed.join(', ')}.`];
     if (restart.length) notes.push(`Restart the factory to start ${restart.join(' and ')}.`);
     if (p.linear && r.changed.includes('linear') && service.tasks && !service.tasks.linearFor(p)) {
-      notes.push(`Linear starts once ${p.linear.apiKeyEnv} is set: add it to .factory/.env, no restart needed.`);
+      notes.push(`Linear starts once ${p.linear.apiKeyEnv} is set: add it to ${envFilePath(service.cfg.home)}, no restart needed.`);
     }
-    if (imageBefore !== JSON.stringify([p.agent?.stack, p.agent?.baseImage, p.agent?.image])) notes.push('Build the new agent image with: factory agent build-image');
+    if (imageBefore !== JSON.stringify([p.agent?.stack, p.agent?.baseImage, p.agent?.image])) notes.push('Build the new agent image with: masna agent build-image');
     void service.poll([p.id]).then(() => service.drain());
     return this.done(ok({ note: notes.join(' ') }));
   }
 
   private individualOnly(): (ActionResult & { title: string }) | null {
-    return this.d.service.cfg.deployment === 'individual' ? null : fail(403, 'Not allowed', 'A team factory changes its settings in factory.yml and its environment.');
+    return this.d.service.cfg.deployment === 'individual' ? null : fail(403, 'Not allowed', 'A team factory changes its settings in masna.yml and its environment.');
   }
 
   async useExistingApp(appId: unknown, keyFile: unknown): Promise<ActionResult> {
@@ -245,7 +246,7 @@ export class Actions {
       if (service.cfg.deployment === 'team') {
         return fail(403, 'Approve in Linear', 'The team dashboard cannot tell who you are yet, so plans are approved on the Linear issue (/approve or the Approved status).');
       }
-      if (!actor) return fail(403, 'Who are you?', 'Set FACTORY_USER to your email (or set git user.email) and restart the factory to approve here.');
+      if (!actor) return fail(403, 'Who are you?', 'Set MASNA_USER to your email (or set git user.email) and restart the factory to approve here.');
       // Approving binds to the hash of the plan the person read.
       const r = action === 'approve'
         ? await tasks.pipeline.approve(id, { email: actor }, planHash)

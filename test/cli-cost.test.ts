@@ -20,7 +20,7 @@ function summary(over: Partial<SpendSummary> = {}): SpendSummary {
   };
 }
 
-describe('factory cost', () => {
+describe('masna cost', () => {
   it('parses a project and a month', () => {
     assert.deepEqual(parseCostCommand(['web', '--month', '2026-11']), { project: 'web', month: '2026-11' });
     assert.deepEqual(parseCostCommand([]), { month: currentMonth() });

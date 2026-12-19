@@ -65,26 +65,26 @@ describe('factory settings', () => {
     assert.ok('app' in r, JSON.stringify(r));
     assert.equal(fs.statSync(keyFile).mode & 0o777, 0o600, 'the key is made private');
     assert.deepEqual(loadConfig(home).githubApp, { appId: 55, slug: 'mahmouds-bot', keyFile: 'downloaded.pem', owner: 'acme', orgOwned: true, htmlUrl: 'https://github.com/apps/mahmouds-bot' });
-    assert.equal(env.FACTORY_APP_ID, '55');
+    assert.equal(env.MASNA_APP_ID, '55');
 
     const view = await factoryView(service, { actor: 'me@x', pollSeconds: 60, webhooks: false, password: false, env, fetchFn: github() });
     assert.equal(view.github.app?.slug, 'mahmouds-bot');
     assert.equal(view.github.app?.settingsUrl, 'https://github.com/organizations/acme/settings/apps/mahmouds-bot');
     assert.deepEqual(view.github.projects.map((p) => [p.id, p.installed]), [['web', true], ['api', false]]);
 
-    // Renamed on GitHub: the view picks the new name up and factory.yml follows.
+    // Renamed on GitHub: the view picks the new name up and masna.yml follows.
     const renamed = await factoryView(service, { actor: null, pollSeconds: 0, webhooks: false, password: false, env, fetchFn: github('factory-bot') });
     assert.equal(renamed.github.app?.slug, 'factory-bot');
     assert.equal(loadConfig(home).githubApp?.slug, 'factory-bot');
 
     assert.deepEqual(s.disconnect(), { ok: true });
-    assert.equal(env.FACTORY_APP_ID, undefined);
+    assert.equal(env.MASNA_APP_ID, undefined);
     assert.equal(loadConfig(home).githubApp, undefined);
   });
 
   it('leaves an App from the environment alone', async () => {
     const { service, keyFile } = await setup();
-    const env = { FACTORY_APP_ID: '1', FACTORY_APP_PRIVATE_KEY: keyFile };
+    const env = { MASNA_APP_ID: '1', MASNA_APP_PRIVATE_KEY: keyFile };
     const s = new FactorySettings(service, { env, fetchFn: github() });
     assert.ok('error' in s.disconnect());
     assert.ok('error' in (await s.useExistingApp('55', keyFile)));

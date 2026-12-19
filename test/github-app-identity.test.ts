@@ -31,13 +31,13 @@ function fakeGitHub(calls: string[] = []) {
   }) as typeof fetch;
 }
 
-const appEnv = { FACTORY_APP_ID: '123', FACTORY_APP_PRIVATE_KEY: PEM };
+const appEnv = { MASNA_APP_ID: '123', MASNA_APP_PRIVATE_KEY: PEM };
 
 describe('the factory as its own GitHub identity', () => {
-  it('takes the App from factory.yml as env defaults, and lets exported variables win', () => {
+  it('takes the App from masna.yml as env defaults, and lets exported variables win', () => {
     const cfg = { home: '/h', githubApp: { appId: 9, keyFile: 'github-app/x.pem' } };
-    assert.deepEqual(factoryAppEnv(cfg, {}), { FACTORY_APP_ID: '9', FACTORY_APP_PRIVATE_KEY: path.resolve('/h', 'github-app/x.pem') });
-    assert.deepEqual(factoryAppEnv(cfg, { FACTORY_APP_ID: '1', FACTORY_APP_PRIVATE_KEY: 'k' }), {});
+    assert.deepEqual(factoryAppEnv(cfg, {}), { MASNA_APP_ID: '9', MASNA_APP_PRIVATE_KEY: path.resolve('/h', 'github-app/x.pem') });
+    assert.deepEqual(factoryAppEnv(cfg, { MASNA_APP_ID: '1', MASNA_APP_PRIVATE_KEY: 'k' }), {});
     assert.deepEqual(factoryAppEnv({ home: '/h' }, {}), {});
   });
 
@@ -69,11 +69,11 @@ describe('the factory as its own GitHub identity', () => {
   it('doctor reports the App instead of a push token, and asks for it when neither is there', async () => {
     const probe = { testCommand: async () => 'npm test', installCommand: async () => 'npm ci', dockerUp: async () => true, imagePresent: async () => true, branchProtected: async () => true, linearStates: async () => [] };
     const cfg: FactoryConfig = { home: '/tmp', deployment: 'individual', projects: [project('web', { repo: 'acme/web', pipeline: true })] };
-    const env = { ...appEnv, CLAUDE_CODE_OAUTH_TOKEN: 'z', FACTORY_USER: 'me@x' };
+    const env = { ...appEnv, CLAUDE_CODE_OAUTH_TOKEN: 'z', MASNA_USER: 'me@x' };
     const withApp = await pipelineDoctor(cfg, env, { ...probe, access: (p) => githubAccess(p, env, fakeGitHub()) });
     assert.ok(withApp.some((c) => c.ok && /factory's GitHub App/.test(c.line)), withApp.map((c) => c.line).join('\n'));
-    const none = await pipelineDoctor(cfg, { CLAUDE_CODE_OAUTH_TOKEN: 'z', FACTORY_USER: 'me@x' }, probe);
-    assert.ok(none.some((c) => !c.ok && /factory github-app create/.test(c.line)));
+    const none = await pipelineDoctor(cfg, { CLAUDE_CODE_OAUTH_TOKEN: 'z', MASNA_USER: 'me@x' }, probe);
+    assert.ok(none.some((c) => !c.ok && /masna github-app create/.test(c.line)));
   });
 });
 
@@ -93,18 +93,18 @@ describe('creating the App', () => {
     assert.equal(newAppUrl('https://ghe.acme.dev/api/v3', 's', 'acme'), 'https://ghe.acme.dev/organizations/acme/settings/apps/new?state=s');
   });
 
-  it('trades the code for the key, keeps the key in a private file and only its path in factory.yml', async () => {
+  it('trades the code for the key, keeps the key in a private file and only its path in masna.yml', async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-'));
     const fetchFn = (async () => new Response(JSON.stringify({ id: 55, slug: 'my-factory', pem: PEM, html_url: 'https://github.com/apps/my-factory', owner: { login: 'mahmoud' } }), { status: 201 })) as typeof fetch;
     await assert.rejects(convertCode('https://api.github.com', '../x', fetchFn), /invalid code/);
     const app = saveApp(home, await convertCode('https://api.github.com', 'abc123', fetchFn));
     assert.equal(fs.statSync(path.join(home, app.keyFile!)).mode & 0o777, 0o600);
     saveConfig({ home, deployment: 'individual', projects: [], githubApp: app });
-    const text = fs.readFileSync(path.join(home, 'factory.yml'), 'utf8');
+    const text = fs.readFileSync(path.join(home, 'masna.yml'), 'utf8');
     assert.match(text, /app_id: 55/);
     assert.doesNotMatch(text, /BEGIN/);
     assert.deepEqual(loadConfig(home).githubApp, app);
-    fs.writeFileSync(path.join(home, 'factory.yml'), 'github_app: { app_id: 1, key_file: "-----BEGIN RSA PRIVATE KEY-----" }\n');
+    fs.writeFileSync(path.join(home, 'masna.yml'), 'github_app: { app_id: 1, key_file: "-----BEGIN RSA PRIVATE KEY-----" }\n');
     assert.throws(() => loadConfig(home), /never the key itself/);
   });
 

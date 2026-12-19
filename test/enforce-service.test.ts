@@ -11,7 +11,7 @@ import { examplePolicyText, FakeHost, file, pr, project } from './helpers.ts';
 async function setup(over: Partial<ProjectConfig> = {}) {
   const ledger = await Ledger.open(new SqliteDb(':memory:'));
   const host = new FakeHost();
-  host.files.set('main:.factory/policy.yml', examplePolicyText);
+  host.files.set('main:.masna/policy.yml', examplePolicyText);
   const client = new FakeEnforceClient();
   const p = project('web', { mode: 'enforce', enforce: { ciChecks: ['test'] }, ...over });
   const cfg: FactoryConfig = { home: '/tmp/x', deployment: 'individual', projects: [p] };
@@ -234,12 +234,12 @@ describe('webhook: enforce events', () => {
 
   it("the factory's own check events do not queue a judgement", async () => {
     const ledger = await ledgerP();
-    const own = await handleWebhook({ event: 'check_run', payload: { action: 'completed', repository, check_run: { name: 'software-factory/gate', app: { id: 42 }, pull_requests: [{ number: 7 }] } }, projects: [p], ledger });
+    const own = await handleWebhook({ event: 'check_run', payload: { action: 'completed', repository, check_run: { name: 'masna/gate', app: { id: 42 }, pull_requests: [{ number: 7 }] } }, projects: [p], ledger });
     assert.equal(own.queued, 0);
-    const suite = await handleWebhook({ event: 'check_suite', payload: { action: 'completed', repository, check_suite: { app: { id: 42 }, pull_requests: [{ number: 7 }] } }, projects: [p], ledger, env: { FACTORY_APP_ID: '42' } });
+    const suite = await handleWebhook({ event: 'check_suite', payload: { action: 'completed', repository, check_suite: { app: { id: 42 }, pull_requests: [{ number: 7 }] } }, projects: [p], ledger, env: { MASNA_APP_ID: '42' } });
     assert.equal(suite.queued, 0);
     await ledger.recordDecision({ project: 'web', prNumber: 7, headSha: 'abc', baseSha: 'b', policyHash: 'h', policySource: 's', mode: 'enforce', deterministicTier: 'low', finalTier: 'low', verdict: 'needs_human', reasons: [], tripwires: [], facts: pr([], { number: 7, headSha: 'abc' }) });
-    const status = await handleWebhook({ event: 'status', payload: { state: 'success', sha: 'abc', context: 'software-factory/gate', repository }, projects: [p], ledger });
+    const status = await handleWebhook({ event: 'status', payload: { state: 'success', sha: 'abc', context: 'masna/gate', repository }, projects: [p], ledger });
     assert.equal(status.queued, 0);
     const ci = await handleWebhook({ event: 'check_run', payload: { action: 'completed', repository, check_run: { name: 'test', app: { id: 15368 }, pull_requests: [{ number: 7 }] } }, projects: [p], ledger });
     assert.equal(ci.queued, 1, 'real CI still triggers');
@@ -255,11 +255,11 @@ describe('webhook: enforce events', () => {
     }
   });
 
-  it('with a token identity, a software-factory/gate status from anyone re-judges (the check may be forged)', async () => {
+  it('with a token identity, a masna/gate status from anyone re-judges (the check may be forged)', async () => {
     const ledger = await ledgerP();
     const tp = project('web', { mode: 'enforce', enforce: { identity: 'token', tokenEnv: 'T', ciChecks: ['test'] } });
     await ledger.recordDecision({ project: 'web', prNumber: 7, headSha: 'abc', baseSha: 'b', policyHash: 'h', policySource: 's', mode: 'enforce', deterministicTier: 'low', finalTier: 'low', verdict: 'needs_human', reasons: [], tripwires: [], facts: pr([], { number: 7, headSha: 'abc' }) });
-    const r = await handleWebhook({ event: 'status', payload: { state: 'success', sha: 'abc', context: 'software-factory/gate', repository }, projects: [tp], ledger });
+    const r = await handleWebhook({ event: 'status', payload: { state: 'success', sha: 'abc', context: 'masna/gate', repository }, projects: [tp], ledger });
     assert.equal(r.queued, 1);
   });
 
@@ -301,7 +301,7 @@ describe('service: post-merge watch', () => {
   it('a project without its enforce credentials is not watched', async () => {
     const ledger = await Ledger.open(new SqliteDb(':memory:'));
     const host = new FakeHost();
-    host.files.set('main:.factory/policy.yml', examplePolicyText);
+    host.files.set('main:.masna/policy.yml', examplePolicyText);
     const p = project('web', { mode: 'advisory', enforce: { ciChecks: ['test'] } });
     const svc = new FactoryService({ home: '/tmp/x', deployment: 'individual', projects: [p] }, ledger, { hostFor: () => host, log: () => {}, tasks: null, env: {} });
     host.prs.set(7, pr([file('docs/a.md')], { number: 7, headSha: 'abc', state: 'merged' }));
@@ -356,7 +356,7 @@ describe('service: post-merge watch', () => {
     await s.runNow('revert', 7); // confirmed → revert opened, gate queued
     const w = (await s.svc.reverts!.store.get('web', 7))!;
     assert.equal(w.status, 'revert_open');
-    assert.equal(s.reverted[0].branch, 'factory/revert-7');
+    assert.equal(s.reverted[0].branch, 'masna/revert-7');
     assert.equal((await st.tiersOn('web')).size, 0, 'tier needs a person while main is red');
 
     // The gate judges the revert PR; the enforcer merges it as a verified revert.

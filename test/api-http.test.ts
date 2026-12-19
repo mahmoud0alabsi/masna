@@ -46,7 +46,7 @@ describe('dashboard JSON API', () => {
     const ledger = await Ledger.open(new SqliteDb(':memory:'));
     store = new TaskStore(ledger);
     const host = new FakeHost();
-    host.files.set('main:.factory/policy.yml', examplePolicyText);
+    host.files.set('main:.masna/policy.yml', examplePolicyText);
     home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-home-'));
     const cfg: FactoryConfig = { home, deployment: 'individual', projects: [project('web', { mode: 'enforce', enforce: { ciChecks: ['test'] }, pipeline: true })] };
     const mk = (c: FactoryConfig) => {

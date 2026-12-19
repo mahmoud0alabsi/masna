@@ -22,7 +22,7 @@ export const MAX_DIFF_BYTES = 200_000;
 export interface LoadedPolicy {
   policy: Policy;
   hash: string;
-  source: string; // e.g. "repo:main:.factory/policy.yml@<sha>" or "local:/path"
+  source: string; // e.g. "repo:main:.masna/policy.yml@<sha>" or "local:/path"
 }
 
 export interface GateDecision {

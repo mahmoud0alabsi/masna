@@ -1,6 +1,6 @@
 // Minimal async SQL layer with two backends:
 //  - SQLite (built into Node): zero-setup default for one machine / trials.
-//  - Postgres: shared team deployment (FACTORY_DATABASE_URL), via `pg`.
+//  - Postgres: shared team deployment (MASNA_DATABASE_URL), via `pg`.
 // SQL is written once with $1, $2 placeholders and portable syntax
 // (ON CONFLICT, RETURNING). Only the schema DDL differs per backend.
 
@@ -142,9 +142,9 @@ export class PostgresDb implements Db {
   }
 }
 
-/** FACTORY_DATABASE_URL=postgres://… for a shared team database; otherwise a local SQLite file. */
+/** MASNA_DATABASE_URL=postgres://… for a shared team database; otherwise a local SQLite file. */
 export async function openDb(home: string): Promise<Db> {
-  const url = process.env.FACTORY_DATABASE_URL;
+  const url = process.env.MASNA_DATABASE_URL;
   if (url) return PostgresDb.connect(url);
-  return new SqliteDb(process.env.FACTORY_DB ?? path.join(home, 'ledger.db'));
+  return new SqliteDb(process.env.MASNA_DB ?? path.join(home, 'ledger.db'));
 }

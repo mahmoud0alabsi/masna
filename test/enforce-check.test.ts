@@ -22,8 +22,8 @@ describe('ciState', () => {
     assert.equal(ciState(['test'], [ok, { name: 'flaky', status: 'completed', conclusion: 'failure' }], []).state, 'success');
   });
   it("the factory's own check never counts as CI", () => {
-    assert.equal(ciState(['software-factory/gate'], [{ name: 'software-factory/gate', status: 'completed', conclusion: 'success' }], []).state, 'pending');
-    assert.equal(ciState(['test'], [{ name: 'test', status: 'completed', conclusion: 'success' }, { name: 'software-factory/gate', status: 'in_progress' }], []).state, 'success');
+    assert.equal(ciState(['masna/gate'], [{ name: 'masna/gate', status: 'completed', conclusion: 'success' }], []).state, 'pending');
+    assert.equal(ciState(['test'], [{ name: 'test', status: 'completed', conclusion: 'success' }, { name: 'masna/gate', status: 'in_progress' }], []).state, 'success');
   });
   it('neutral and skipped pass; a running check is pending', () => {
     assert.equal(ciState(['a', 'b'], [{ name: 'a', status: 'completed', conclusion: 'neutral' }, { name: 'b', status: 'completed', conclusion: 'skipped' }], []).state, 'success');

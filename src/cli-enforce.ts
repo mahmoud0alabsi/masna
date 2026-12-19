@@ -1,4 +1,4 @@
-// CLI helpers for phase 3 (enforce): project flags, `factory enforce`, `factory kill`, doctor checks.
+// CLI helpers for phase 3 (enforce): project flags, `masna enforce`, `masna kill`, doctor checks.
 
 import { enforceEnvMissing, enforceSettings, GATE_CHECK, type EnforceSettings, type GateMode, type ProjectConfig } from './config.ts';
 import { protectionProblems, type BranchRules } from './enforce/protection.ts';
@@ -40,10 +40,10 @@ export function applyEnforceFlags(p: ProjectConfig, f: EnforceFlags, env: Record
 }
 
 // ---------------------------------------------------------------------------
-// factory enforce <project> [--auto TIER | --human TIER] [--force]
+// masna enforce <project> [--auto TIER | --human TIER] [--force]
 
-export const ENFORCE_USAGE = 'usage: factory enforce <project> [--auto low|medium | --human low|medium] [--force]';
-export const KILL_USAGE = 'usage: factory kill on|off [<project>]   (no project = every project)';
+export const ENFORCE_USAGE = 'usage: masna enforce <project> [--auto low|medium | --human low|medium] [--force]';
+export const KILL_USAGE = 'usage: masna kill on|off [<project>]   (no project = every project)';
 
 export type EnforceCommand = { show: string } | { project: string; tier: AutoTier; on: boolean; force: boolean };
 
@@ -75,7 +75,7 @@ export async function runEnforce(
     : `the ${cmd.tier} tier of ${cmd.project} needs a person again.`;
 }
 
-/** Text for `factory enforce <project>`. */
+/** Text for `masna enforce <project>`. */
 export function enforceSummary(p: ProjectConfig, report: ProjectReport, on: Set<string>, kill: KillState, drops: DropBack[]): string[] {
   const s = enforceSettings(p);
   const lines = [`${p.id}: mode ${p.mode}, style ${s.style}, identity ${s.identity}, CI ${s.ciChecks.join(', ') || '(none listed)'}`];
@@ -89,7 +89,7 @@ export function enforceSummary(p: ProjectConfig, report: ProjectReport, on: Set<
 }
 
 // ---------------------------------------------------------------------------
-// factory doctor, for projects that enforce (or did)
+// masna doctor, for projects that enforce (or did)
 
 export interface EnforceProbe {
   rules: BranchRules | Error;
@@ -115,7 +115,7 @@ export function enforceDoctor(p: ProjectConfig, env: Record<string, string | und
   }
   if (probe.login instanceof Error) fix.push(`cannot sign in to GitHub: ${probe.login.message}`);
   else ok.push(`signed in as ${probe.login}`);
-  if (s.identity === 'token') warn.push('with a token, the required check cannot be pinned to the factory: anyone with write access could post a passing software-factory/gate. A GitHub App is safer.');
+  if (s.identity === 'token') warn.push('with a token, the required check cannot be pinned to the factory: anyone with write access could post a passing ${GATE_CHECK}. A GitHub App is safer.');
   if (probe.rules instanceof Error) {
     fix.push(`cannot read the branch rules: ${probe.rules.message}`);
     return { ok, fix, warn };
@@ -128,13 +128,13 @@ export function enforceDoctor(p: ProjectConfig, env: Record<string, string | und
   const allowed = Boolean(p.allowUnprotectedBranch) && s.style === 'gate';
   const problems = protectionProblems(s.style, s.identity, probe.appId, rules, { allowUnprotected: allowed });
   if (allowed && protectionProblems(s.style, s.identity, probe.appId, rules).length) {
-    warn.push(`WARNING: no branch rules require ${GATE_CHECK}, allowed for testing only. The factory merges what passes, but nothing stops a person merging around it. Add the rules, then run factory project set ${p.id} --allow-unprotected-branch off.`);
+    warn.push(`WARNING: no branch rules require ${GATE_CHECK}, allowed for testing only. The factory merges what passes, but nothing stops a person merging around it. Add the rules, then run masna project set ${p.id} --allow-unprotected-branch off.`);
   } else if (problems.length) fix.push(...problems);
   else ok.push(`branch rules match the ${s.style} style${rules.mergeQueue ? ' (merge queue on)' : ''}`);
   if (!rules.readable.classic) warn.push('cannot read classic branch protection: grant the App "Administration: read", or the factory may miss rules set there');
   if (!s.ciChecks.length) {
     const today = rules.requiredChecks.map((c) => c.context).filter((c) => c !== GATE_CHECK);
-    fix.push(`list the CI that must pass: factory project set ${p.id} ${today.length ? today.map((c) => `--ci-check ${c}`).join(' ') : '--ci-check NAME'}`);
+    fix.push(`list the CI that must pass: masna project set ${p.id} ${today.length ? today.map((c) => `--ci-check ${c}`).join(' ') : '--ci-check NAME'}`);
   }
   if (s.revert !== 'off' && probe.actionsWrite === false) {
     warn.push('the GitHub App lacks "actions: write": after a merge breaks CI, the factory cannot re-run the failed job to rule out a flaky test and waits for the next commit instead. Grant it in the App settings.');

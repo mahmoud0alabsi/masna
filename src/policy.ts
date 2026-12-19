@@ -84,7 +84,7 @@ export const SCREENSHOT_IMAGE = 'mcr.microsoft.com/playwright:v1.55.0-noble';
 export const BUILTIN_TRIPWIRES: Tripwire[] = [
   {
     name: 'review-controls',
-    paths: ['.factory/**', '**/CODEOWNERS', '.github/workflows/**', '.github/actions/**'],
+    paths: ['.masna/**', '**/CODEOWNERS', '.github/workflows/**', '.github/actions/**'],
     reason: 'changes to review/CI controls always need a human',
   },
   {

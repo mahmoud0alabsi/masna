@@ -10,6 +10,7 @@
 // Agents only ever run inside the sandbox; git and GitHub writes happen here,
 // on the host, with tokens the agents never see.
 
+import { BRANCH_PREFIX, PROOF_BRANCH } from '../names.ts';
 import { githubAccess, type GitHubAccess, type TokenKind } from '../hosts/identity.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -183,7 +184,7 @@ export const retryRounds = (fixRounds: number): number => Math.max(1, fixRounds)
 
 export function branchName(t: Task): string {
   const slug = t.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'task';
-  return `factory/${(t.linearKey ?? String(t.id)).replace(/[^A-Za-z0-9-]/g, '')}-${slug}`;
+  return `${BRANCH_PREFIX}${(t.linearKey ?? String(t.id)).replace(/[^A-Za-z0-9-]/g, '')}-${slug}`;
 }
 
 export class Pipeline {
@@ -348,7 +349,7 @@ export class Pipeline {
       else if (!base) result = { jobs: [], note: 'the commit the task started from is not known' };
       else {
         const env = this.d.env ?? process.env;
-        const image = env.FACTORY_LOCAL_CI_IMAGE || DEFAULT_LOCAL_CI_IMAGE;
+        const image = env.MASNA_LOCAL_CI_IMAGE || DEFAULT_LOCAL_CI_IMAGE;
         await lc.ensureImage(image, this.timeoutMs(p));
         result = await lc.run({ repo, base, workdir: path.join(this.dirs(p, task).base, 'local-ci'), checks: enforceSettings(p).ciChecks, image, timeoutMs: this.timeoutMs(p) });
       }
@@ -663,7 +664,7 @@ ${debateSummary(name, r.counts, note)}` };
     return path.join(projectWorkspace(this.d.cfg, p.id), 'proof-branch', tag);
   }
 
-  /** factory/proof is shared by every task of a project: a push that loses the lease is tried again on the new tip. */
+  /** masna/proof is shared by every task of a project: a push that loses the lease is tried again on the new tip. */
   private async publish(o: Parameters<PipelineDeps['workspace']['publish']>[0]): Promise<void> {
     for (let attempt = 1; ; attempt++) {
       try {
@@ -674,7 +675,7 @@ ${debateSummary(name, r.counts, note)}` };
     }
   }
 
-  /** Puts the shots on factory/proof and beside the factory for the dashboard; gives what the PR shows. */
+  /** Puts the shots on masna/proof and beside the factory for the dashboard; gives what the PR shows. */
   private async publishShots(p: ProjectConfig, task: Task, token: string, commit: string | null, s: ProofParts['shots']): Promise<Proof['screenshots']> {
     if (!s || 'error' in s) return s;
     const folder = `${task.id}/${commit ? commit.slice(0, 7) : 'untested'}`;
@@ -689,12 +690,12 @@ ${debateSummary(name, r.counts, note)}` };
         add: Object.fromEntries(s.shots.map((x, i) => [shots[i].path, x.file])), remove: [`${task.id}/`], squash: false, message: `Proof for task ${task.id}`,
       });
     } catch (e) {
-      return { error: `could not publish them to factory/proof: ${(e as Error).message.slice(0, 200)}` };
+      return { error: `could not publish them to ${PROOF_BRANCH}: ${(e as Error).message.slice(0, 200)}` };
     }
     return { shots };
   }
 
-  /** Removes a finished task's images from factory/proof. */
+  /** Removes a finished task's images from masna/proof. */
   private async dropShots(p: ProjectConfig, taskId: number): Promise<void> {
     const token = await this.tokenOrNull(p, 'push');
     if (!token) return;
@@ -706,7 +707,7 @@ ${debateSummary(name, r.counts, note)}` };
     fs.rmSync(path.join(this.d.cfg.home, 'proof', String(taskId)), { recursive: true, force: true });
   }
 
-  /** Once a week, rewrites factory/proof as one commit so removed images leave its history. */
+  /** Once a week, rewrites masna/proof as one commit so removed images leave its history. */
   async compactProof(now = Date.now()): Promise<void> {
     const last = Date.parse((await this.d.store.getCursor('proof_compacted_at')) ?? '');
     if (Number.isFinite(last) && now - last < PROOF_COMPACT_MS) return;
@@ -717,7 +718,7 @@ ${debateSummary(name, r.counts, note)}` };
       try {
         await this.publish({ apiUrl: p.apiUrl, repo: p.repo, dir: this.proofDir(p, 'compact'), token, add: {}, remove: [], squash: true, message: 'Proof images (compacted)' });
       } catch (e) {
-        this.d.log(`[${p.id}] could not compact factory/proof: ${(e as Error).message}`);
+        this.d.log(`[${p.id}] could not compact ${PROOF_BRANCH}: ${(e as Error).message}`);
       }
     }
   }

@@ -88,7 +88,7 @@ export function StepPanel({ s, project, repo, days, now, mine }: { s: PipelineSt
                 <dt className="flex items-baseline justify-between gap-2 text-xs text-dim">
                   {c.label}
                   {c.edit === 'policy' ? (
-                    <span title="Lives in .factory/policy.yml in the repository; change it with a reviewed PR.">in policy.yml</span>
+                    <span title="Lives in .masna/policy.yml in the repository; change it with a reviewed PR.">in policy.yml</span>
                   ) : c.edit ? (
                     <Link href={c.edit} className={LINK}>
                       Change

@@ -10,7 +10,7 @@ import { project } from './helpers.ts';
 describe('enforce settings', () => {
   it('fills enforce defaults', () => {
     assert.deepEqual(enforceSettings({}), {
-      style: 'gate', identity: 'app', appIdEnv: 'FACTORY_APP_ID', appKeyEnv: 'FACTORY_APP_PRIVATE_KEY', mergeMethod: 'squash', ciChecks: [],
+      style: 'gate', identity: 'app', appIdEnv: 'MASNA_APP_ID', appKeyEnv: 'MASNA_APP_PRIVATE_KEY', mergeMethod: 'squash', ciChecks: [],
       revert: 'auto', revertWatchHours: 24,
     });
   });
@@ -33,7 +33,7 @@ describe('enforce settings', () => {
     const back = loadConfig(home).projects[0];
     assert.equal(back.mode, 'enforce');
     assert.deepEqual(enforceSettings(back), enforce);
-    assert.match(fs.readFileSync(path.join(home, 'factory.yml'), 'utf8'), /ci_checks:\n\s+- test\n\s+- lint/);
+    assert.match(fs.readFileSync(path.join(home, 'masna.yml'), 'utf8'), /ci_checks:\n\s+- test\n\s+- lint/);
   });
 
   it('rejects bad style, identity, merge method and env names', () => {
@@ -52,26 +52,26 @@ describe('enforce settings', () => {
   });
 
   it('enforceEnvMissing lists unset identity vars', () => {
-    assert.deepEqual(enforceEnvMissing(project('web'), {}), ['FACTORY_APP_ID', 'FACTORY_APP_PRIVATE_KEY']);
-    assert.deepEqual(enforceEnvMissing(project('web'), { FACTORY_APP_ID: '1', FACTORY_APP_PRIVATE_KEY: 'k' }), []);
+    assert.deepEqual(enforceEnvMissing(project('web'), {}), ['MASNA_APP_ID', 'MASNA_APP_PRIVATE_KEY']);
+    assert.deepEqual(enforceEnvMissing(project('web'), { MASNA_APP_ID: '1', MASNA_APP_PRIVATE_KEY: 'k' }), []);
     assert.deepEqual(enforceEnvMissing(project('web', { enforce: { identity: 'token', tokenEnv: 'T' } }), {}), ['T']);
   });
 });
 
-describe('factory project set: enforce flags', () => {
+describe('masna project set: enforce flags', () => {
   it('refuses mode enforce while the identity env vars are unset', () => {
-    assert.throws(() => applyEnforceFlags(project('web'), { mode: 'enforce' }, {}), /FACTORY_APP_ID, FACTORY_APP_PRIVATE_KEY/);
-    const p = applyEnforceFlags(project('web'), { mode: 'enforce', 'ci-check': ['test'] }, { FACTORY_APP_ID: '1', FACTORY_APP_PRIVATE_KEY: 'k' });
+    assert.throws(() => applyEnforceFlags(project('web'), { mode: 'enforce' }, {}), /MASNA_APP_ID, MASNA_APP_PRIVATE_KEY/);
+    const p = applyEnforceFlags(project('web'), { mode: 'enforce', 'ci-check': ['test'] }, { MASNA_APP_ID: '1', MASNA_APP_PRIVATE_KEY: 'k' });
     assert.equal(p.mode, 'enforce');
   });
 
-  it('refuses software-factory/gate as a CI check (it would wait for itself)', () => {
-    assert.throws(() => applyEnforceFlags(project('web'), { 'ci-check': ['test', 'software-factory/gate'] }, {}), /cannot list software-factory\/gate/);
-    assert.throws(() => validateProject(project('web', { enforce: { ciChecks: ['software-factory/gate'] } })), /cannot list software-factory\/gate/);
+  it('refuses masna/gate as a CI check (it would wait for itself)', () => {
+    assert.throws(() => applyEnforceFlags(project('web'), { 'ci-check': ['test', 'masna/gate'] }, {}), /cannot list masna\/gate/);
+    assert.throws(() => validateProject(project('web', { enforce: { ciChecks: ['masna/gate'] } })), /cannot list masna\/gate/);
   });
 
   it('refuses mode enforce with no CI listed, since nothing would wait for CI', () => {
-    const env = { FACTORY_APP_ID: '1', FACTORY_APP_PRIVATE_KEY: 'k' };
+    const env = { MASNA_APP_ID: '1', MASNA_APP_PRIVATE_KEY: 'k' };
     assert.throws(() => applyEnforceFlags(project('web'), { mode: 'enforce' }, env), /--ci-check NAME/);
     assert.doesNotThrow(() => applyEnforceFlags(project('web', { enforce: { ciChecks: ['test'] } }), { mode: 'enforce' }, env));
   });
@@ -80,6 +80,6 @@ describe('factory project set: enforce flags', () => {
     const p = applyEnforceFlags(project('web', { enforce: { ciChecks: ['old'] } }), {
       'enforce-style': 'reviews', identity: 'token', 'enforce-token-env': 'WEB_T', 'merge-method': 'merge', 'ci-check': ['test', 'lint'],
     }, {});
-    assert.deepEqual(enforceSettings(p), { style: 'reviews', identity: 'token', appIdEnv: 'FACTORY_APP_ID', appKeyEnv: 'FACTORY_APP_PRIVATE_KEY', tokenEnv: 'WEB_T', mergeMethod: 'merge', ciChecks: ['test', 'lint'], revert: 'auto', revertWatchHours: 24 });
+    assert.deepEqual(enforceSettings(p), { style: 'reviews', identity: 'token', appIdEnv: 'MASNA_APP_ID', appKeyEnv: 'MASNA_APP_PRIVATE_KEY', tokenEnv: 'WEB_T', mergeMethod: 'merge', ciChecks: ['test', 'lint'], revert: 'auto', revertWatchHours: 24 });
   });
 });

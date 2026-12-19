@@ -1,19 +1,19 @@
-# Example factory.yml. No secrets here: every credential is the NAME of an environment variable.
-# `factory init` and `factory project add/set` write this file for you; this shows every enforce key.
+# Example masna.yml. No secrets here: every credential is the NAME of an environment variable.
+# `masna init` and `masna project add/set` write this file for you; this shows every enforce key.
 deployment: team
 projects:
   - id: web
     host: github
     repo: your-org/web
     token_env: WEB_GITHUB_TOKEN          # read-only token for judging
-    policy_path: .factory/policy.yml
+    policy_path: .masna/policy.yml
     mode: enforce                        # observe | advisory | enforce
     enforce:
       style: gate                        # gate: the factory merges | reviews: GitHub auto-merge does
       identity: app                      # app (recommended; see docs/github-app.md) | token
-      app_id_env: FACTORY_APP_ID
-      app_key_env: FACTORY_APP_PRIVATE_KEY
-      # token_env: FACTORY_ENFORCE_TOKEN # only with identity: token
+      app_id_env: MASNA_APP_ID
+      app_key_env: MASNA_APP_PRIVATE_KEY
+      # token_env: MASNA_ENFORCE_TOKEN # only with identity: token
       merge_method: squash               # squash | merge | rebase
       ci_checks:                         # CI that must pass; a listed check that has not reported yet counts as pending
         - test

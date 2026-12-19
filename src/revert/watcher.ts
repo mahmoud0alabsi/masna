@@ -5,6 +5,7 @@
 // Each call to step() does one small piece of work and says when to look again, so the durable job
 // queue drives it and a restart resumes from the stored status.
 
+import { BRANCH_PREFIX } from '../names.ts';
 import path from 'node:path';
 import { enforceSettings, type FactoryConfig, type ProjectConfig } from '../config.ts';
 import type { EnforceState } from '../enforce/state.ts';
@@ -315,7 +316,7 @@ export class RevertWatcher {
       return null;
     }
 
-    const branch = `factory/revert-${w.pr}`;
+    const branch = `${BRANCH_PREFIX}revert-${w.pr}`;
     // A retry after a failure further down keeps the commit already pushed (and the PR already opened).
     if (!w.revertSha) {
       const made = await this.d.workspace.revert({

@@ -102,7 +102,7 @@ export interface ResolvedWorkflow {
 
 export const SETTING_KEYS = Object.keys(STANDARD) as (keyof WorkflowSettings)[];
 
-/** factory.yml spelling of each setting. */
+/** masna.yml spelling of each setting. */
 export const YAML_KEYS: Record<keyof WorkflowSettings, string> = {
   buildTasks: 'build_tasks',
   planApproval: 'plan_approval',
@@ -205,7 +205,7 @@ export function tidyOverrides(preset: PresetName, overrides: Partial<WorkflowSet
   return out;
 }
 
-/** Reads the `workflow:` entry of a project in factory.yml. Undefined means Standard. */
+/** Reads the `workflow:` entry of a project in masna.yml. Undefined means Standard. */
 export function parseWorkflow(raw: unknown): WorkflowConfig | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (typeof raw === 'string') raw = { preset: raw };
@@ -224,7 +224,7 @@ export function parseWorkflow(raw: unknown): WorkflowConfig | undefined {
   return { preset, overrides: tidyOverrides(preset, overrides) };
 }
 
-/** The `workflow:` entry to write to factory.yml, or undefined for plain Standard. */
+/** The `workflow:` entry to write to masna.yml, or undefined for plain Standard. */
 export function serializeWorkflow(w: WorkflowConfig | undefined): Record<string, unknown> | undefined {
   if (!w) return undefined;
   const overrides = tidyOverrides(w.preset, w.overrides);

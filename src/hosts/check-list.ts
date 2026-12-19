@@ -1,7 +1,7 @@
 // The checks on a commit as the task page lists them: check runs and legacy statuses together, without
 // the factory's own gate check, and only the newest run of each name (re-runs replace older results).
 
-import { GATE_CHECK } from '../config.ts';
+import { GATE_CHECK } from '../names.ts';
 import type { CheckState } from '../api/types.ts';
 
 export interface RunLike {

@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
+import { configFile, defaultHome, GATE_CHECK, LINEAR_LABEL, POLICY_PATH } from './names.ts';
 import { agentImageTag, baseImageProblem, isStack, DEFAULT_STACK, STACK_NAMES, type StackName } from './agents/stacks.ts';
 import { DEFAULT_PRICES, type Price } from './cost/spend.ts';
 import { TASK_STATES, type TaskState } from './tasks/types.ts';
@@ -70,8 +71,8 @@ export const DEFAULT_LINEAR_STATES: Record<TaskState, string> = {
   stuck: 'In Progress',
 };
 
-/** The one check the factory posts in enforce mode. */
-export const GATE_CHECK = 'software-factory/gate';
+/** The one check the factory posts in enforce mode (see names.ts for its old name). */
+export { GATE_CHECK } from './names.ts';
 
 /** gate: the factory's check is the only required check. reviews: GitHub's required reviews stay on. */
 export type EnforceStyle = 'gate' | 'reviews';
@@ -101,8 +102,8 @@ export function enforceSettings(p: Pick<ProjectConfig, 'enforce'>): EnforceSetti
   return {
     style: e.style ?? 'gate',
     identity: e.identity ?? 'app',
-    appIdEnv: e.appIdEnv ?? 'FACTORY_APP_ID',
-    appKeyEnv: e.appKeyEnv ?? 'FACTORY_APP_PRIVATE_KEY',
+    appIdEnv: e.appIdEnv ?? 'MASNA_APP_ID',
+    appKeyEnv: e.appKeyEnv ?? 'MASNA_APP_PRIVATE_KEY',
     ...(e.tokenEnv ? { tokenEnv: e.tokenEnv } : {}),
     mergeMethod: e.mergeMethod ?? 'squash',
     ciChecks: e.ciChecks ?? [],
@@ -178,7 +179,7 @@ export interface ProjectConfig {
    * 'all': every PR on the repository. Default: 'mine' for an individual factory, 'all' for a team.
    */
   prs?: 'mine' | 'all';
-  /** Env var holding a token allowed to push factory/* branches and open PRs. Required with pipeline. */
+  /** Env var holding a token allowed to push masna/* branches and open PRs. Required with pipeline. */
   pushTokenEnv?: string;
   agent?: Partial<AgentSettings>;
   linear?: LinearSettings;
@@ -194,14 +195,14 @@ export function workflowOf(p: Pick<ProjectConfig, 'workflow'>): ResolvedWorkflow
 }
 
 export interface FactoryConfig {
-  home: string; // directory holding factory.yml, ledger.db and workspaces/
+  home: string; // directory holding masna.yml, ledger.db and workspaces/
   deployment: Deployment;
   projects: ProjectConfig[];
   /** Model prices in USD per million tokens, over the shipped defaults (see pricesOf). */
   prices?: Record<string, Price>;
   /**
-   * The factory's own GitHub App, written by `factory github-app create`. The key stays in a file
-   * (keyFile, relative to home); FACTORY_APP_ID and FACTORY_APP_PRIVATE_KEY override both.
+   * The factory's own GitHub App, written by `masna github-app create`. The key stays in a file
+   * (keyFile, relative to home); MASNA_APP_ID and MASNA_APP_PRIVATE_KEY override both.
    */
   githubApp?: GitHubAppConfig;
   /** Your GitHub login (individual factory): whose PRs are "yours". Default: the App's owner, when a person. */
@@ -287,19 +288,18 @@ function parsePrices(raw: any): Record<string, Price> | undefined {
   return out;
 }
 
-const CONFIG_FILE = 'factory.yml';
 const ID_RE = /^[a-z0-9][a-z0-9-_]{0,62}$/;
 const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const ENV_RE = /^[A-Z_][A-Z0-9_]*$/;
 
 export function factoryHome(): string {
-  return path.resolve(process.env.FACTORY_HOME ?? '.factory');
+  return defaultHome();
 }
 
 export function loadConfig(home = factoryHome()): FactoryConfig {
-  const file = path.join(home, CONFIG_FILE);
+  const file = configFile(home);
   const raw = fs.existsSync(file) ? (YAML.parse(fs.readFileSync(file, 'utf8')) ?? {}) : {};
-  const deployment = (process.env.FACTORY_DEPLOYMENT ?? raw.deployment ?? 'individual') as Deployment;
+  const deployment = (process.env.MASNA_DEPLOYMENT ?? raw.deployment ?? 'individual') as Deployment;
   if (deployment !== 'individual' && deployment !== 'team') throw new Error(`deployment must be individual or team, got "${deployment}"`);
   const projects: ProjectConfig[] = (raw.projects ?? []).map((p: any) => normalizeProject(p));
   const prices = parsePrices(raw.prices);
@@ -397,7 +397,7 @@ export function saveConfig(cfg: FactoryConfig): void {
       : {}),
   };
   fs.writeFileSync(
-    path.join(cfg.home, CONFIG_FILE),
+    configFile(cfg.home),
     '# Masna configuration. No secrets here: tokens are referenced by env var name.\n' +
       '# deployment: individual (one machine, SQLite) | team (shared Postgres service)\n' +
       YAML.stringify(body),
@@ -419,7 +419,7 @@ function normalizeProject(p: any): ProjectConfig {
     tokenEnv: p.token_env ?? 'GITHUB_TOKEN',
     writeTokenEnv: p.write_token_env,
     advisoryChannel: p.advisory_channel ?? 'comment',
-    policyPath: p.policy_path ?? '.factory/policy.yml',
+    policyPath: p.policy_path ?? POLICY_PATH,
     localPolicy: p.local_policy,
     mode: p.mode ?? 'observe',
     pipeline: p.pipeline === true || p.pipeline === 'on',
@@ -442,7 +442,7 @@ function normalizeProject(p: any): ProjectConfig {
       ? {
           apiKeyEnv: String(p.linear.api_key_env ?? 'LINEAR_API_KEY'),
           team: String(p.linear.team ?? ''),
-          label: String(p.linear.label ?? 'factory'),
+          label: String(p.linear.label ?? LINEAR_LABEL),
           ...(p.linear.project ? { project: String(p.linear.project) } : {}),
           states: { ...DEFAULT_LINEAR_STATES, ...(p.linear.states ?? {}) },
         }
@@ -550,13 +550,13 @@ export function checkDeployment(cfg: FactoryConfig, s: ServeSettings, dbKind: 's
   const problems: string[] = [];
   const loopback = ['127.0.0.1', 'localhost', '::1'].includes(s.host);
   if (cfg.deployment === 'team') {
-    if (dbKind !== 'postgres') problems.push('team deployment needs a shared Postgres database: set FACTORY_DATABASE_URL');
-    if (!s.dashboardPassword) problems.push('team deployment needs FACTORY_DASHBOARD_PASSWORD (dashboard login)');
-    if (!s.webhookSecret) problems.push('team deployment needs FACTORY_WEBHOOK_SECRET (GitHub webhook signature)');
+    if (dbKind !== 'postgres') problems.push('team deployment needs a shared Postgres database: set MASNA_DATABASE_URL');
+    if (!s.dashboardPassword) problems.push('team deployment needs MASNA_DASHBOARD_PASSWORD (dashboard login)');
+    if (!s.webhookSecret) problems.push('team deployment needs MASNA_WEBHOOK_SECRET (GitHub webhook signature)');
     const piped = cfg.projects.filter((p) => p.pipeline).map((p) => p.id);
     if (piped.length) problems.push(`the task pipeline runs in individual deployments only for now; turn pipeline off for: ${piped.join(', ')}`);
   } else if (!loopback && !s.dashboardPassword) {
-    problems.push(`individual deployment listening on ${s.host} (not loopback) needs FACTORY_DASHBOARD_PASSWORD`);
+    problems.push(`individual deployment listening on ${s.host} (not loopback) needs MASNA_DASHBOARD_PASSWORD`);
   }
   return problems;
 }
@@ -566,7 +566,7 @@ export function prScope(cfg: Pick<FactoryConfig, 'deployment'>, p: Pick<ProjectC
   return p.prs ?? (cfg.deployment === 'individual' ? 'mine' : 'all');
 }
 
-/** Your GitHub login: set in factory.yml, else the owner of a person-owned App. */
+/** Your GitHub login: set in masna.yml, else the owner of a person-owned App. */
 export function yourLogin(cfg: Pick<FactoryConfig, 'githubLogin' | 'githubApp'>): string | null {
   return cfg.githubLogin ?? (cfg.githubApp?.owner && !cfg.githubApp.orgOwned ? cfg.githubApp.owner : null);
 }

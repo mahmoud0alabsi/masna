@@ -94,13 +94,13 @@ describe('revert watcher', () => {
     assert.equal(w.check, 'test');
     assert.equal(s.reverts[0].from, 'b7');
     assert.equal(s.reverts[0].to, 'm7');
-    assert.equal(s.reverts[0].branch, 'factory/revert-7');
+    assert.equal(s.reverts[0].branch, 'masna/revert-7');
     assert.equal(s.reverts[0].base, 'main');
     const opened = s.client.opened[0];
     assert.equal(opened.title, 'Revert "PR 7"');
     assert.match(opened.body, /^This reverts #7\./);
     assert.match(opened.body, /test/);
-    assert.equal(opened.head, 'factory/revert-7');
+    assert.equal(opened.head, 'masna/revert-7');
     assert.equal(w.revertPr, opened.number);
     assert.deepEqual(s.gates, [opened.number], 'the gate judges the revert');
     assert.equal((await s.state.tiersOn('web')).size, 0, 'tier dropped back as soon as blame was established');

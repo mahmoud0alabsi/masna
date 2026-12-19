@@ -8,7 +8,7 @@ import type http from 'node:http';
 import path from 'node:path';
 
 export function appOutDir(): string {
-  return process.env.FACTORY_DASHBOARD_OUT || path.join(import.meta.dirname, '..', '..', 'dashboard', 'out');
+  return process.env.MASNA_DASHBOARD_OUT || path.join(import.meta.dirname, '..', '..', 'dashboard', 'out');
 }
 
 const TYPES: Record<string, string> = {
@@ -142,7 +142,7 @@ function newestMtime(dir: string): number {
   return newest;
 }
 
-/** For `factory doctor`: is the built dashboard there and newer than its source? A warning only. */
+/** For `masna doctor`: is the built dashboard there and newer than its source? A warning only. */
 export function dashboardBundleCheck(outDir: string, srcDir: string): { ok: boolean; message: string } {
   const index = path.join(outDir, 'index.html');
   if (!isFile(index)) return { ok: false, message: 'dashboard not built: run npm run dashboard:build' };

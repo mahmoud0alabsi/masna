@@ -152,7 +152,7 @@ export function FactorySettings() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Factory settings</h1>
         <p className="mt-1 text-dim">
-          Apply to every project on this machine. Saved to <span className="code text-sm break-all">{data.home}/factory.yml</span>.
+          Apply to every project on this machine. Saved to <span className="code text-sm break-all">{data.configFile ?? `${data.home}/masna.yml`}</span>.
         </p>
       </div>
       {note && (
@@ -199,7 +199,7 @@ export function FactorySettings() {
               <a href="/brand/bot-logo.png" download="masna-bot.png" className={BTN}>
                 Download the bot’s picture
               </a>
-              {edit && app.source === 'factory.yml' && (
+              {edit && app.source === 'config' && (
                 <button
                   type="button"
                   disabled={busy}
@@ -225,7 +225,7 @@ export function FactorySettings() {
                 Give the bot Masna’s picture, so its comments and PRs are easy to spot: download it, then on GitHub open <strong>Rename the bot or change its picture</strong>, and under <em>Display information</em> upload it and set the badge background to <span className="mono">#14171c</span>.
               </p>
             </div>
-            {app.source === 'environment' && <p className="text-xs text-dim">Set by FACTORY_APP_ID and FACTORY_APP_PRIVATE_KEY in the factory’s environment, so it is changed there.</p>}
+            {app.source === 'environment' && <p className="text-xs text-dim">Set by MASNA_APP_ID and MASNA_APP_PRIVATE_KEY in the factory’s environment, so it is changed there.</p>}
             <ul className="divide-y divide-line rounded-md border border-line text-sm">
               {data.github.projects.map((p) => (
                 <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
@@ -250,7 +250,7 @@ export function FactorySettings() {
         ) : (
           <>
             <p className="text-sm">The factory uses each project’s token, so what it does shows under that token’s account.</p>
-            <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 code text-xs">factory github-app create</pre>
+            <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 code text-xs">masna github-app create</pre>
           </>
         )}
         </div>
@@ -261,10 +261,10 @@ export function FactorySettings() {
         <p className="text-sm">
           {data.actor ? (
             <>
-              Plans you approve here are signed as <span className="code">{data.actor}</span>. It comes from FACTORY_USER, or your git user.email.
+              Plans you approve here are signed as <span className="code">{data.actor}</span>. It comes from MASNA_USER, or your git user.email.
             </>
           ) : (
-            'The factory does not know who you are, so plans cannot be approved here. Set FACTORY_USER to your email, or set git user.email, and restart the factory.'
+            'The factory does not know who you are, so plans cannot be approved here. Set MASNA_USER to your email, or set git user.email, and restart the factory.'
           )}
         </p>
         <p className="text-xs text-dim">
@@ -368,7 +368,7 @@ export function FactorySettings() {
             <p>
               {data.kill.on
                 ? data.kill.scope === 'env'
-                  ? 'Stopped by FACTORY_KILL_SWITCH. Every PR needs a person until it is unset.'
+                  ? 'Stopped by MASNA_KILL_SWITCH. Every PR needs a person until it is unset.'
                   : `Stopped${data.kill.by ? ` by ${data.kill.by}` : ''}${data.kill.at ? ` ${ago(data.kill.at, now)}` : ''}. Every PR needs a person.`
                 : 'On where a project switched tiers on. Stop it here to send every PR, in every project, to a person.'}
             </p>

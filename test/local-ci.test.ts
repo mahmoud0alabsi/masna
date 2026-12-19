@@ -218,7 +218,7 @@ describe('local CI: running', () => {
   });
 
   // A real run, only where act and Docker are installed (it pulls the image the first time).
-  it('runs a real workflow with act', { skip: !process.env.FACTORY_TEST_ACT ? 'set FACTORY_TEST_ACT=1 with Docker running' : false, timeout: 15 * 60_000 }, async () => {
+  it('runs a real workflow with act', { skip: !process.env.MASNA_TEST_ACT ? 'set MASNA_TEST_ACT=1 with Docker running' : false, timeout: 15 * 60_000 }, async () => {
     const dir = tmp();
     const git = (...a: string[]) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' }).trim();
     git('init', '-q');
@@ -227,7 +227,7 @@ describe('local CI: running', () => {
     git('add', '.');
     git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'base');
     const lc = new LocalCi(realExec);
-    const image = process.env.FACTORY_LOCAL_CI_IMAGE || 'catthehacker/ubuntu:act-latest';
+    const image = process.env.MASNA_LOCAL_CI_IMAGE || 'catthehacker/ubuntu:act-latest';
     await lc.ensureImage(image, 15 * 60_000);
     const r = await lc.run({ repo: dir, base: git('rev-parse', 'HEAD'), workdir: path.join(tmp(), 'w'), checks: [], image, timeoutMs: 10 * 60_000 });
     assert.deepEqual(r.jobs.map((j) => [j.id, j.ok]), [['ok', true], ['bad', false]]);

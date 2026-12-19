@@ -482,7 +482,7 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
     ? 'Approve on the Linear issue: the team dashboard cannot tell who you are yet.'
     : actor
       ? `You are signed in to this factory as ${actor}.`
-      : 'Set FACTORY_USER to your email to approve here.';
+      : 'Set MASNA_USER to your email to approve here.';
   const decision = decisions.find((x) => x.prNumber === task.prNumber) ?? null;
   const linearPending =
     project?.linear && task.source === 'dashboard' && !task.linearId && task.state !== 'done' && task.state !== 'cancelled'

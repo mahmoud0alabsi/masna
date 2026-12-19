@@ -7,6 +7,7 @@
 // helpers and the user's global and system config. Tokens reach git through
 // GIT_CONFIG_* environment variables, never argv and never a file.
 
+import { BRANCH_PREFIX, PROOF_BRANCH } from '../names.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Exec } from '../agents/runner.ts';
@@ -170,13 +171,13 @@ export class Workspace {
   }
 
   /**
-   * Undoes the commits `from..to` on top of `base` and pushes the result to `branch` (a factory/* branch).
+   * Undoes the commits `from..to` on top of `base` and pushes the result to `branch` (a masna/* branch).
    * One commit whose parent is `from` is reverted as one (with -m 1 when it is a merge commit);
    * a longer range (a rebase merge) is reverted commit by commit, newest first. `main` is never pushed.
    */
   async revert(o: Remote & { dir: string; token: string; base: string; from: string; to: string; branch: string }): Promise<{ ok: true; sha: string } | { ok: false; reason: string }> {
-    if (!/^factory\/[A-Za-z0-9._\/-]+$/.test(o.branch) || o.branch.includes('..')) {
-      throw new Error(`refusing to push "${o.branch}": the factory only pushes factory/* branches`);
+    if (!/^masna\/[A-Za-z0-9._\/-]+$/.test(o.branch) || o.branch.includes('..')) {
+      throw new Error(`refusing to push "${o.branch}": Masna only pushes masna/* branches`);
     }
     await this.clone({ ...o, branch: o.base });
     for (const sha of [o.from, o.to]) {
@@ -200,19 +201,19 @@ export class Workspace {
   }
 
   /**
-   * Adds and removes files on the factory/proof branch (an orphan branch that is never merged) and pushes it.
+   * Adds and removes files on the masna/proof branch (an orphan branch that is never merged) and pushes it.
    * `squash` rewrites the branch to one commit of its current files, so old images leave its history.
-   * The push goes through push()'s factory/* guard, with a lease on the branch as it was fetched.
+   * The push goes through push()'s masna/* guard, with a lease on the branch as it was fetched.
    */
   async publish(o: Remote & { dir: string; token: string; add: Record<string, string>; remove: string[]; squash: boolean; message: string }): Promise<void> {
-    const branch = 'factory/proof';
+    const branch = PROOF_BRANCH;
     await this.exec('rm', ['-rf', o.dir, Workspace.gitDir(o.dir)]);
     await this.exec('mkdir', ['-p', o.dir]);
     await this.git(o.dir, ['init', '-q']);
     const ls = await this.git(o.dir, ['ls-remote', urlOf(o), `refs/heads/${branch}`], authEnv(o.token));
     const remote = ls.split(/\s/)[0] || null;
     if (remote) {
-      await this.git(o.dir, ['fetch', '-q', '--depth', '1', urlOf(o), `+refs/heads/${branch}:refs/factory/proof`], authEnv(o.token), 300_000);
+      await this.git(o.dir, ['fetch', '-q', '--depth', '1', urlOf(o), `+refs/heads/${branch}:refs/masna/proof`], authEnv(o.token), 300_000);
       await this.git(o.dir, ['reset', '-q', '--hard', remote]);
     }
     for (const r of o.remove) {
@@ -235,16 +236,16 @@ export class Workspace {
   }
 
   /**
-   * Pushes HEAD to a factory/* branch. Any other branch name is refused.
+   * Pushes HEAD to a masna/* branch. Any other branch name is refused.
    * `expect` is the SHA the branch must still have (null: it must not exist yet), so a person's
    * commits pushed in between are never overwritten.
    */
   /**
    * Pushes a CI fix onto a person's PR branch (workflow fix_own_pr_ci). Never the default branch or a
-   * factory/* branch, never without a lease on the head the fix was made on, and never a force.
+   * masna/* branch, never without a lease on the head the fix was made on, and never a force.
    */
   async pushPrBranch(o: Remote & { dir: string; branch: string; token: string; expect: string; defaultBranch: string }): Promise<void> {
-    if (!/^[A-Za-z0-9._\/-]+$/.test(o.branch) || o.branch.includes('..') || o.branch === o.defaultBranch || o.branch.startsWith('factory/')) {
+    if (!/^[A-Za-z0-9._\/-]+$/.test(o.branch) || o.branch.includes('..') || o.branch === o.defaultBranch || o.branch.startsWith(BRANCH_PREFIX)) {
       throw new Error(`refusing to push "${o.branch}" as a PR branch`);
     }
     if (!/^[0-9a-f]{40}$/.test(o.expect)) throw new Error('refusing to push a PR branch without the head it was made on');
@@ -252,8 +253,8 @@ export class Workspace {
   }
 
   async push(o: Remote & { dir: string; branch: string; token: string; expect?: string | null }): Promise<void> {
-    if (!/^factory\/[A-Za-z0-9._\/-]+$/.test(o.branch) || o.branch.includes('..')) {
-      throw new Error(`refusing to push "${o.branch}": the factory only pushes factory/* branches`);
+    if (!/^masna\/[A-Za-z0-9._\/-]+$/.test(o.branch) || o.branch.includes('..')) {
+      throw new Error(`refusing to push "${o.branch}": Masna only pushes masna/* branches`);
     }
     const lease = o.expect === undefined ? '--force' : `--force-with-lease=refs/heads/${o.branch}:${o.expect ?? ''}`;
     await this.git(o.dir, ['push', '-q', lease, urlOf(o), `HEAD:refs/heads/${o.branch}`], authEnv(o.token), 300_000);

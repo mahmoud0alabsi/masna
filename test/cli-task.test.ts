@@ -4,7 +4,7 @@ import { applyPipelineFlags, localActor, parseTaskCommand, pipelineDoctor } from
 import { DEFAULT_LINEAR_STATES, type FactoryConfig } from '../src/config.ts';
 import { project } from './helpers.ts';
 
-describe('factory task arguments', () => {
+describe('masna task arguments', () => {
   it('parses each subcommand', () => {
     assert.deepEqual(parseTaskCommand('new', ['web', 'Add', 'CSV', 'export'], 'details'), { kind: 'new', project: 'web', title: 'Add CSV export', body: 'details' });
     assert.deepEqual(parseTaskCommand('list', []), { kind: 'list', project: undefined });
@@ -20,16 +20,16 @@ describe('factory task arguments', () => {
     assert.throws(() => parseTaskCommand('new', ['web']), /task new <project> <title>/);
     assert.throws(() => parseTaskCommand('show', ['x']), /task id/);
     assert.throws(() => parseTaskCommand('revise', ['7']), /notes/);
-    assert.throws(() => parseTaskCommand('dance', []), /usage: factory task/);
+    assert.throws(() => parseTaskCommand('dance', []), /usage: masna task/);
   });
 });
 
-describe('factory project set: pipeline flags', () => {
+describe('masna project set: pipeline flags', () => {
   it('turns the pipeline on with a push token and sets up Linear with default statuses', () => {
     const p = applyPipelineFlags(project('web'), { pipeline: 'on', 'push-token-env': 'WEB_PUSH', 'linear-team': 'ENG', 'linear-key-env': 'LINEAR_API_KEY' });
     assert.equal(p.pipeline, true);
     assert.equal(p.pushTokenEnv, 'WEB_PUSH');
-    assert.deepEqual(p.linear, { apiKeyEnv: 'LINEAR_API_KEY', team: 'ENG', label: 'factory', states: DEFAULT_LINEAR_STATES });
+    assert.deepEqual(p.linear, { apiKeyEnv: 'LINEAR_API_KEY', team: 'ENG', label: 'masna', states: DEFAULT_LINEAR_STATES });
   });
 
   it('sets agents and turns the pipeline off', () => {
@@ -61,14 +61,14 @@ describe('factory project set: pipeline flags', () => {
 });
 
 describe('local actor', () => {
-  it('prefers FACTORY_USER, then git user.email', () => {
-    assert.equal(localActor({ FACTORY_USER: 'a@x' }, () => 'b@x\n'), 'a@x');
+  it('prefers MASNA_USER, then git user.email', () => {
+    assert.equal(localActor({ MASNA_USER: 'a@x' }, () => 'b@x\n'), 'a@x');
     assert.equal(localActor({}, () => 'b@x\n'), 'b@x');
     assert.equal(localActor({}, () => { throw new Error('no git'); }), undefined);
   });
 });
 
-describe('factory doctor', () => {
+describe('masna doctor', () => {
   const cfg: FactoryConfig = {
     home: '/tmp',
     deployment: 'individual',
@@ -84,7 +84,7 @@ describe('factory doctor', () => {
   });
 
   it('is clean when everything is in place', async () => {
-    const r = await pipelineDoctor(cfg, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', FACTORY_USER: 'me@x' }, probe());
+    const r = await pipelineDoctor(cfg, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', MASNA_USER: 'me@x' }, probe());
     assert.deepEqual(r.filter((c) => !c.ok), []);
   });
 
@@ -95,36 +95,36 @@ describe('factory doctor', () => {
     assert.match(bad, /CLAUDE_CODE_OAUTH_TOKEN is not set/);
     assert.match(bad, /LIN is not set/);
     assert.match(bad, /not protected/);
-    assert.match(bad, /FACTORY_USER/);
+    assert.match(bad, /MASNA_USER/);
     assert.ok(!r.map((c) => c.line).join('\n').includes('secret-value'));
   });
 
   it('an unprotected branch passes while the testing allowance is on, and says so', async () => {
     const allowed: FactoryConfig = { ...cfg, projects: [{ ...cfg.projects[0], allowUnprotectedBranch: true }] };
-    const r = await pipelineDoctor(allowed, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', FACTORY_USER: 'me@x' }, probe({ protectedBranch: false }));
+    const r = await pipelineDoctor(allowed, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', MASNA_USER: 'me@x' }, probe({ protectedBranch: false }));
     assert.deepEqual(r.filter((c) => !c.ok), []);
     assert.ok(r.some((c) => /not protected/.test(c.line) && /testing/.test(c.line) && /--allow-unprotected-branch off/.test(c.line)));
   });
 
   it('flags a repo policy with no pipeline test command, since the factory then runs no tests', async () => {
-    const r = await pipelineDoctor(cfg, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', FACTORY_USER: 'me@x' }, probe({ testCommand: null }));
+    const r = await pipelineDoctor(cfg, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', MASNA_USER: 'me@x' }, probe({ testCommand: null }));
     const bad = r.filter((c) => !c.ok);
     assert.equal(bad.length, 1);
     assert.match(bad[0].line, /test_command/);
     assert.ok(r.some((c) => c.ok) && !r.some((c) => c.ok && /test_command/.test(c.line)));
-    const good = await pipelineDoctor(cfg, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', FACTORY_USER: 'me@x' }, probe());
+    const good = await pipelineDoctor(cfg, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', MASNA_USER: 'me@x' }, probe());
     assert.ok(good.some((c) => c.ok && /Tests run with: npm test/.test(c.line)));
   });
 
   it('warns when tests run without an install step, since each task starts from a fresh checkout', async () => {
-    const r = await pipelineDoctor(cfg, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', FACTORY_USER: 'me@x' }, probe({ installCommand: null }));
+    const r = await pipelineDoctor(cfg, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', MASNA_USER: 'me@x' }, probe({ installCommand: null }));
     assert.ok(r.some((c) => /WARNING/.test(c.line) && /install_command/.test(c.line)));
-    const good = await pipelineDoctor(cfg, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', FACTORY_USER: 'me@x' }, probe());
+    const good = await pipelineDoctor(cfg, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', MASNA_USER: 'me@x' }, probe());
     assert.ok(!good.some((c) => /install_command/.test(c.line)));
   });
 
   it('lists Linear statuses the team is missing', async () => {
-    const r = await pipelineDoctor(cfg, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', FACTORY_USER: 'me@x' }, probe({ states: ['Todo', 'In Progress', 'In Review', 'Done', 'Canceled'] }));
+    const r = await pipelineDoctor(cfg, { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', MASNA_USER: 'me@x' }, probe({ states: ['Todo', 'In Progress', 'In Review', 'Done', 'Canceled'] }));
     const bad = r.filter((c) => !c.ok);
     assert.equal(bad.length, 1);
     assert.match(bad[0].line, /Plan review, Approved/);

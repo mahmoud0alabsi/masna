@@ -2,7 +2,7 @@
 // the reviews. Pure functions: the enforcer gathers the inputs and posts the result.
 
 import picomatch from 'picomatch';
-import { GATE_CHECK } from '../config.ts';
+import { GATE_CHECK } from '../names.ts';
 import type { GateDecision } from '../gate.ts';
 import type { Policy } from '../policy.ts';
 import { ownersFor, type OwnerRule } from './codeowners.ts';
@@ -166,7 +166,7 @@ export function computeCheck(i: CheckInput): CheckResult {
   });
 
   if (i.ci.state === 'failure') return out('failure', `CI failing: ${i.ci.failed.join(', ')}`, `Failing: ${i.ci.failed.join(', ')}. Listed CI checks must pass before anything merges.`);
-  if (i.ci.unlisted) return out('pending', 'no CI listed: the factory waits until the project lists the CI that must pass', 'Set it with: factory project set <project> --ci-check NAME');
+  if (i.ci.unlisted) return out('pending', 'no CI listed: the factory waits until the project lists the CI that must pass', 'Set it with: masna project set <project> --ci-check NAME');
   if (i.ci.state === 'pending') return out('pending', `waiting for CI${i.ci.missing.length ? `: ${i.ci.missing.join(', ')} not reported yet` : ''}`);
   if (d.verdict === 'not_ready' || d.facts.isDraft) return out('pending', 'draft: not ready');
   if (!i.intoDefault) return out('pending', 'not into the default branch: the factory does not act on it');
@@ -185,7 +185,7 @@ export function computeCheck(i: CheckInput): CheckResult {
     : i.killed
     ? 'The kill switch is on: every PR needs a person.'
     : !i.rulesOk
-      ? 'Branch protection does not match the enforce style: every PR needs a person until it is fixed (see factory doctor).'
+      ? 'Branch protection does not match the enforce style: every PR needs a person until it is fixed (see masna doctor).'
       : d.verdict === 'would_auto_merge' && !i.tierOn
         ? `The ${d.finalTier} tier is not switched on for auto-merge.`
         : d.verdict === 'would_auto_merge' && i.approval.missing.length

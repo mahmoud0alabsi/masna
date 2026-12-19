@@ -90,7 +90,7 @@ export function buildCommands(ctx: { projects: ProjectSummary[]; session: Sessio
     if (!p.killed && can.killOn) {
       out.push({ id: `act:kill:${p.id}`, group: 'Act', label: `Kill switch on: ${p.id}`, keywords: ['stop', 'auto-merge'], post: { path: '/api/kill', body: { project: p.id, on: true } }, confirm: `Stop auto-merging in ${p.id}? Every PR there then needs a person.` });
     }
-    // Only a project's own kill is lifted here; the global one below; FACTORY_KILL_SWITCH only by unsetting it.
+    // Only a project's own kill is lifted here; the global one below; MASNA_KILL_SWITCH only by unsetting it.
     if (p.killed && can.killOff && (p.killScope ?? 'project') === 'project') {
       out.push({
         id: `act:resume:${p.id}`,

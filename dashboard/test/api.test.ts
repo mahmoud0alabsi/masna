@@ -9,14 +9,14 @@ describe('api helpers', () => {
     let seen: RequestInit | undefined;
     const r = await postAction('/api/kill', { project: 'web', on: false }, 'tok', async (_u, init) => {
       seen = init;
-      return reply(403, { ok: false, status: 403, error: 'Set FACTORY_DASHBOARD_PASSWORD to resume' });
+      return reply(403, { ok: false, status: 403, error: 'Set MASNA_DASHBOARD_PASSWORD to resume' });
     });
     const h = new Headers(seen!.headers);
     assert.equal(seen!.method, 'POST');
     assert.equal(h.get('x-csrf-token'), 'tok');
     assert.equal(h.get('content-type'), 'application/json');
     assert.equal(seen!.body, JSON.stringify({ project: 'web', on: false }));
-    assert.deepEqual(r, { ok: false, status: 403, error: 'Set FACTORY_DASHBOARD_PASSWORD to resume' });
+    assert.deepEqual(r, { ok: false, status: 403, error: 'Set MASNA_DASHBOARD_PASSWORD to resume' });
   });
 
   it('postAction turns a network failure into an error result', async () => {

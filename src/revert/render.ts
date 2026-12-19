@@ -1,4 +1,4 @@
-// How a post-merge watch reads in `factory reverts`.
+// How a post-merge watch reads in `masna reverts`.
 
 import type { MergeWatch, WatchStatus } from './store.ts';
 
@@ -14,7 +14,7 @@ const WORDS: Record<WatchStatus, string> = {
   clean: 'clean',
 };
 
-/** One line per watch for `factory reverts`. */
+/** One line per watch for `masna reverts`. */
 export function formatReverts(watches: MergeWatch[]): string {
   if (!watches.length) return 'No merges watched yet.';
   return watches

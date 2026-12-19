@@ -2,6 +2,7 @@
 // it reads (names and whether they are set, never values), who approves plans, the global
 // kill switch, and its projects. Changes here are individual-deployment only.
 
+import { configFile, POLICY_PATH } from '../names.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { projectWorkspace, saveConfig, validateProject, type GitHubAppConfig, type ProjectConfig } from '../config.ts';
@@ -14,11 +15,11 @@ import type { CredentialRow, FactoryView } from './types.ts';
 
 type Env = Record<string, string | undefined>;
 
-/** Where the running App came from: factory.yml (removable here) or the shell. */
-export function appSource(service: FactoryService, env: Env = process.env): 'factory.yml' | 'environment' | null {
+/** Where the running App came from: masna.yml (removable here) or the shell. */
+export function appSource(service: FactoryService, env: Env = process.env): 'config' | 'environment' | null {
   if (!appConfigured(env)) return null;
   const a = service.cfg.githubApp;
-  if (a && env[APP_ID_ENV] === String(a.appId) && a.keyFile && env[APP_KEY_ENV] === path.resolve(service.cfg.home, a.keyFile)) return 'factory.yml';
+  if (a && env[APP_ID_ENV] === String(a.appId) && a.keyFile && env[APP_KEY_ENV] === path.resolve(service.cfg.home, a.keyFile)) return 'config';
   return 'environment';
 }
 
@@ -33,9 +34,9 @@ export async function factoryView(service: FactoryService, o: { actor: string | 
     try {
       const info = await tokens.info();
       Object.assign(app, { slug: info.slug, name: info.name, owner: info.owner, settingsUrl: tokens.settingsUrl(info), installUrl: await tokens.installUrl() });
-      // A rename on GitHub changes the slug: keep factory.yml in step so its links stay right.
+      // A rename on GitHub changes the slug: keep masna.yml in step so its links stay right.
       const a = cfg.githubApp;
-      if (source === 'factory.yml' && a && (a.slug !== info.slug || a.owner !== info.owner || Boolean(a.orgOwned) !== info.orgOwned)) {
+      if (source === 'config' && a && (a.slug !== info.slug || a.owner !== info.owner || Boolean(a.orgOwned) !== info.orgOwned)) {
         cfg.githubApp = { ...a, slug: info.slug, owner: info.owner, ...(info.orgOwned ? { orgOwned: true } : { orgOwned: undefined }), htmlUrl: info.htmlUrl || a.htmlUrl };
         if (!cfg.githubApp.orgOwned) delete cfg.githubApp.orgOwned;
         saveConfig(cfg);
@@ -68,6 +69,7 @@ export async function factoryView(service: FactoryService, o: { actor: string | 
   return {
     deployment: cfg.deployment,
     home: cfg.home,
+    configFile: configFile(cfg.home),
     actor: o.actor,
     github: { app, projects },
     credentials: credentialRows(cfg.projects, Boolean(source), env),
@@ -115,7 +117,7 @@ export function credentialRows(projects: ProjectConfig[], app: boolean, env: Env
         `In Linear open Settings → Security & access → Personal API keys → New key. Permissions: Read and Write only (leave Admin, Create issues and Create comments off; Write already covers creating). Team access: only ${teams.join(', ')}. The factory reads issues, comments and their history, files tasks, moves issues between states, edits its own comments, adds the label it uses if missing, and links PRs.`,
       );
   }
-  add('FACTORY_ANTHROPIC_API_KEY', 'the optional LLM risk classifier (or ANTHROPIC_API_KEY)', null, false);
+  add('MASNA_ANTHROPIC_API_KEY', 'the optional LLM risk classifier (or ANTHROPIC_API_KEY)', null, false);
   // A name used for several things says only what it is still needed for.
   return [...rows.values()].map(({ parts, ...r }) => ({
     ...r,
@@ -141,11 +143,11 @@ export class FactorySettings {
    * path of its key file on this machine. The key is checked against the App before anything is saved.
    */
   async useExistingApp(appIdRaw: unknown, keyFileRaw: unknown): Promise<{ error: string } | { app: GitHubAppConfig }> {
-    if (appSource(this.service, this.env) === 'environment') return { error: 'FACTORY_APP_ID and FACTORY_APP_PRIVATE_KEY are set in the environment the factory started with. Change them there.' };
+    if (appSource(this.service, this.env) === 'environment') return { error: 'MASNA_APP_ID and MASNA_APP_PRIVATE_KEY are set in the environment the factory started with. Change them there.' };
     const appId = Number(typeof appIdRaw === 'string' ? appIdRaw.trim() : appIdRaw);
     if (!Number.isInteger(appId) || appId <= 0) return { error: 'The App ID is the number on the App’s settings page on GitHub.' };
     if (typeof keyFileRaw !== 'string' || !keyFileRaw.trim()) return { error: 'Give the path of the App’s private key file (.pem) on this machine.' };
-    if (keyFileRaw.includes('-----BEGIN')) return { error: 'Give the path of the key file, not the key itself: the key never goes into a web form or factory.yml.' };
+    if (keyFileRaw.includes('-----BEGIN')) return { error: 'Give the path of the key file, not the key itself: the key never goes into a web form or masna.yml.' };
     const home = this.service.cfg.home;
     const given = keyFileRaw.trim().replace(/^~(?=\/)/, process.env.HOME ?? '~');
     const abs = path.resolve(home, given);
@@ -176,7 +178,7 @@ export class FactorySettings {
     return { app };
   }
 
-  /** Makes the running factory, and factory.yml, use this App. */
+  /** Makes the running factory, and its config file, use this App. */
   connect(app: GitHubAppConfig): void {
     const cfg = this.service.cfg;
     cfg.githubApp = app;
@@ -189,7 +191,7 @@ export class FactorySettings {
   /** Stops using the App (the factory goes back to each project's tokens). The App and its key file stay. */
   disconnect(): { error: string } | { ok: true } {
     const src = appSource(this.service, this.env);
-    if (src === 'environment') return { error: 'The App comes from FACTORY_APP_ID and FACTORY_APP_PRIVATE_KEY in the factory’s environment. Unset them there and restart.' };
+    if (src === 'environment') return { error: 'The App comes from MASNA_APP_ID and MASNA_APP_PRIVATE_KEY in the factory’s environment. Unset them there and restart.' };
     if (!this.service.cfg.githubApp) return { error: 'The factory has no GitHub App.' };
     delete this.service.cfg.githubApp;
     saveConfig(this.service.cfg);
@@ -204,7 +206,7 @@ export class FactorySettings {
     const repo = typeof repoRaw === 'string' ? repoRaw.trim().replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '') : '';
     const cfg = this.service.cfg;
     if (cfg.projects.some((p) => p.id === id)) return { error: `There is already a project called ${id}.` };
-    const p: ProjectConfig = { id, host: 'github', repo, apiUrl: 'https://api.github.com', tokenEnv: 'GITHUB_TOKEN', advisoryChannel: 'comment', policyPath: '.factory/policy.yml', mode: 'observe' };
+    const p: ProjectConfig = { id, host: 'github', repo, apiUrl: 'https://api.github.com', tokenEnv: 'GITHUB_TOKEN', advisoryChannel: 'comment', policyPath: POLICY_PATH, mode: 'observe' };
     try {
       validateProject(p);
     } catch (e) {

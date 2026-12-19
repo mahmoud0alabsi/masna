@@ -109,7 +109,7 @@ export class AnthropicClassifier implements Classifier {
 
 /** Builds the classifier from env (a team/service API key, never a personal login). */
 export function classifierFromEnv(model?: string): Classifier | null {
-  const apiKey = process.env.FACTORY_ANTHROPIC_API_KEY ?? process.env.ANTHROPIC_API_KEY;
+  const apiKey = process.env.MASNA_ANTHROPIC_API_KEY ?? process.env.ANTHROPIC_API_KEY;
   if (!apiKey) return null;
-  return new AnthropicClassifier({ apiKey, model: model ?? process.env.FACTORY_LLM_MODEL, baseUrl: process.env.ANTHROPIC_BASE_URL });
+  return new AnthropicClassifier({ apiKey, model: model ?? process.env.MASNA_LLM_MODEL, baseUrl: process.env.ANTHROPIC_BASE_URL });
 }

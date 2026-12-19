@@ -1,10 +1,11 @@
-// Editing a project's factory.yml entry from the dashboard (individual deployments).
+// Editing a project's masna.yml entry from the dashboard (individual deployments).
 //
 // Only the fields listed here can change, each checked on its own and then the whole
-// project through validateProject, the same check `factory project set` and loading
-// factory.yml use. Token fields are env var names, never values. The repo policy is
-// not here: it changes through a reviewed PR to .factory/policy.yml.
+// project through validateProject, the same check `masna project set` and loading
+// masna.yml use. Token fields are env var names, never values. The repo policy is
+// not here: it changes through a reviewed PR to the policy file (.masna/policy.yml).
 
+import { LINEAR_LABEL } from '../names.ts';
 import { isStack, STACK_NAMES } from '../agents/stacks.ts';
 import { DEFAULT_LINEAR_STATES, validateProject, workflowOf, type AgentKind, type ProjectConfig } from '../config.ts';
 import { checkSetting, PRESETS, SETTING_KEYS, tidyOverrides, WorkflowError, type PresetName, type WorkflowSettings } from '../workflow/workflow.ts';
@@ -155,7 +156,7 @@ export function applyConfigPatch(p: ProjectConfig, patch: unknown): { next: Proj
       const enforce = { ...(next.enforce ?? {}) };
       for (const k of Object.keys(e)) if (!['identity', 'tokenEnv', 'style', 'mergeMethod', 'ciChecks', 'revert', 'revertWatchHours'].includes(k)) throw new Refused(`enforce.${k} cannot be changed from the dashboard`);
       if ('identity' in e) {
-        // 'app' is the default: the factory's bot (FACTORY_APP_ID). A token needs its env var name.
+        // 'app' is the default: the factory's bot (MASNA_APP_ID). A token needs its env var name.
         if (oneOf(e.identity, ['app', 'token'] as const, 'merges as') === 'app') {
           delete enforce.identity;
           delete enforce.tokenEnv;
@@ -190,7 +191,7 @@ export function applyConfigPatch(p: ProjectConfig, patch: unknown): { next: Proj
         next.linear = {
           apiKeyEnv: 'apiKeyEnv' in l ? envName(l.apiKeyEnv, 'Linear key') : (prev?.apiKeyEnv ?? 'LINEAR_API_KEY'),
           team: 'team' in l ? text(l.team, 'Linear team', 20) : (prev?.team ?? ''),
-          label: 'label' in l ? text(l.label, 'Linear label', 50) : (prev?.label ?? 'factory'),
+          label: 'label' in l ? text(l.label, 'Linear label', 50) : (prev?.label ?? LINEAR_LABEL),
           states: prev?.states ?? { ...DEFAULT_LINEAR_STATES },
           ...(project ? { project } : {}),
         };

@@ -79,7 +79,7 @@ export const project = (id: string, over: Partial<ProjectConfig> = {}): ProjectC
   apiUrl: 'https://api.github.com',
   tokenEnv: 'GITHUB_TOKEN',
   advisoryChannel: 'comment',
-  policyPath: '.factory/policy.yml',
+  policyPath: '.masna/policy.yml',
   mode: 'observe',
   ...over,
 });

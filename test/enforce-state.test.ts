@@ -51,7 +51,7 @@ for (const [name, open] of BACKENDS) {
       await st.setKill('web', false, 'me');
       await st.setKill('*', true, 'ops');
       assert.equal((await st.killed('api')).scope, 'global');
-      const env = await setup({ FACTORY_KILL_SWITCH: '1' });
+      const env = await setup({ MASNA_KILL_SWITCH: '1' });
       assert.deepEqual(await env.st.killed('web'), { on: true, scope: 'env' });
     });
 

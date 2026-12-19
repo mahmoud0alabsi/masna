@@ -54,10 +54,10 @@ describe('stack settings', () => {
     assert.equal(a.image, agentImageTag({ stack: 'node' }));
   });
 
-  it('round-trips a stack and a base image through factory.yml', () => {
+  it('round-trips a stack and a base image through masna.yml', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-'));
     saveConfig({ home, deployment: 'individual', projects: [project('api', { agent: { stack: 'python' } }), project('svc', { agent: { baseImage: 'ghcr.io/acme/base:1.0' } })] });
-    const text = fs.readFileSync(path.join(home, 'factory.yml'), 'utf8');
+    const text = fs.readFileSync(path.join(home, 'masna.yml'), 'utf8');
     assert.match(text, /stack: python/);
     assert.match(text, /base_image: ghcr.io\/acme\/base:1.0/);
     const [api, svc] = loadConfig(home).projects;
@@ -83,11 +83,11 @@ describe('stack settings', () => {
   });
 
   it('doctor names the stack, and flags an image set by hand', async () => {
-    const env = { WEB_PUSH: 'x', CLAUDE_CODE_OAUTH_TOKEN: 'z', FACTORY_USER: 'me@x' };
+    const env = { WEB_PUSH: 'x', CLAUDE_CODE_OAUTH_TOKEN: 'z', MASNA_USER: 'me@x' };
     const probe = { testCommand: async () => 'pytest', installCommand: async () => 'pip install -r requirements.txt', dockerUp: async () => true, imagePresent: async () => false, branchProtected: async () => true, linearStates: async () => [] };
     const cfg = (agent: object): FactoryConfig => ({ home: '/tmp', deployment: 'individual', projects: [project('web', { pipeline: true, pushTokenEnv: 'WEB_PUSH', agent })] });
     const r = await pipelineDoctor(cfg({ stack: 'python' }), env, probe);
-    assert.ok(r.some((c) => !c.ok && /python stack \(Python 3\.13/.test(c.line) && /factory agent build-image/.test(c.line)));
+    assert.ok(r.some((c) => !c.ok && /python stack \(Python 3\.13/.test(c.line) && /masna agent build-image/.test(c.line)));
     const legacy = await pipelineDoctor(cfg({ image: 'my-old-image:1' }), env, { ...probe, imagePresent: async () => true });
     assert.ok(legacy.some((c) => !c.ok && /set by hand/.test(c.line) && /--stack/.test(c.line)));
   });

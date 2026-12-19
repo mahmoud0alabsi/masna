@@ -56,7 +56,7 @@ describe('workflows', () => {
     assert.match(a, /^[0-9a-f]{12}$/);
   });
 
-  it('reads factory.yml spelling, drops overrides equal to the preset, and writes it back the same', () => {
+  it('reads masna.yml spelling, drops overrides equal to the preset, and writes it back the same', () => {
     const w = parseWorkflow({ preset: 'fast', fix_rounds: 3, screenshots: 'on', block_at: 'P5', plan_approval: 'skip-low-risk' });
     assert.deepEqual(w, { preset: 'fast', overrides: { fixRounds: 3, screenshots: true } }, 'block_at P5 and skip-low-risk are already Fast');
     assert.deepEqual(serializeWorkflow(w), { preset: 'fast', fix_rounds: 3, screenshots: 'on' });
@@ -98,10 +98,10 @@ describe('workflows', () => {
     assert.match(stagesOf(PRESET_SETTINGS.fast).find((s) => s.id === 'approve')!.note!, /Low-risk/);
   });
 
-  it('stores the workflow in factory.yml and loads it back; projects without one stay Standard', () => {
+  it('stores the workflow in masna.yml and loads it back; projects without one stay Standard', () => {
     const h = home();
     saveConfig({ home: h, deployment: 'individual', projects: [project('web', { workflow: { preset: 'careful', overrides: { fixRounds: 4 } } }), project('api')] });
-    const text = fs.readFileSync(path.join(h, 'factory.yml'), 'utf8');
+    const text = fs.readFileSync(path.join(h, 'masna.yml'), 'utf8');
     assert.match(text, /workflow:\n\s+preset: careful\n\s+fix_rounds: 4/);
     const cfg = loadConfig(h);
     assert.deepEqual(cfg.projects[0].workflow, { preset: 'careful', overrides: { fixRounds: 4 } });
@@ -109,9 +109,9 @@ describe('workflows', () => {
     assert.equal(workflowOf(cfg.projects[1]).preset, 'standard');
   });
 
-  it('names the project when factory.yml has a bad workflow', () => {
+  it('names the project when masna.yml has a bad workflow', () => {
     const h = home();
-    fs.writeFileSync(path.join(h, 'factory.yml'), 'projects:\n  - id: web\n    repo: acme/web\n    workflow: { preset: careful, fix_rounds: 12 }\n');
+    fs.writeFileSync(path.join(h, 'masna.yml'), 'projects:\n  - id: web\n    repo: acme/web\n    workflow: { preset: careful, fix_rounds: 12 }\n');
     assert.throws(() => loadConfig(h), /project web: workflow fix_rounds must be a whole number from 0 to 5/);
   });
 

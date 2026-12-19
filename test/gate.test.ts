@@ -14,7 +14,7 @@ const project: ProjectConfig = {
   apiUrl: 'https://api.github.com',
   tokenEnv: 'GITHUB_TOKEN',
   advisoryChannel: 'comment',
-  policyPath: '.factory/policy.yml',
+  policyPath: '.masna/policy.yml',
   mode: 'observe',
 };
 
@@ -153,14 +153,14 @@ describe('policy loading', () => {
   it('reads the policy from the default branch, not the PR', async () => {
     const host = new FakeHost();
     host.defaultBranch = 'main';
-    host.files.set('main:.factory/policy.yml', examplePolicyText);
-    host.files.set('feature:.factory/policy.yml', 'version: 1\ndefault_tier: low\nauto_merge: { low: auto, medium: auto }');
+    host.files.set('main:.masna/policy.yml', examplePolicyText);
+    host.files.set('feature:.masna/policy.yml', 'version: 1\ndefault_tier: low\nauto_merge: { low: auto, medium: auto }');
     const l = await loadPolicy(project, host);
     assert.equal(l.policy.defaultTier, 'high');
     assert.match(l.source, /^repo:main:/);
   });
 
   it('errors clearly when the repo has no policy', async () => {
-    await assert.rejects(loadPolicy(project, new FakeHost()), /no policy at \.factory\/policy\.yml on main/);
+    await assert.rejects(loadPolicy(project, new FakeHost()), /no policy at \.masna\/policy\.yml on main/);
   });
 });

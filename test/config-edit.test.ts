@@ -70,7 +70,7 @@ describe('editing project settings from the dashboard', () => {
     assert.equal(editableOf(off.next).linear, null);
   });
 
-  it('saves to factory.yml and changes the running project, on an individual factory only', async () => {
+  it('saves to masna.yml and changes the running project, on an individual factory only', async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-'));
     const ledger = await Ledger.open(new SqliteDb(':memory:'));
     const cfg: FactoryConfig = { home, deployment: 'individual', projects: [project('web', { mode: 'observe' })] };

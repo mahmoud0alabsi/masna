@@ -30,14 +30,14 @@ export function appApiUrl(service: FactoryService): string {
 
 export function appRoutes(o: { service: FactoryService; flow?: ManifestFlow; secure?: boolean; onChange?: () => void }) {
   const { service } = o;
-  const flow = o.flow ?? new ManifestFlow({ apiUrl: appApiUrl(service), home: service.cfg.home, publicUrl: process.env.FACTORY_PUBLIC_URL });
+  const flow = o.flow ?? new ManifestFlow({ apiUrl: appApiUrl(service), home: service.cfg.home, publicUrl: process.env.MASNA_PUBLIC_URL });
 
   /** Answers the request when it is one of these routes; false otherwise. */
   return async function handle(req: http.IncomingMessage, path: string, url: URL, send: (status: number, body: string, type?: string, extra?: Record<string, string>) => void): Promise<boolean> {
     if (path !== '/github-app/new' && path !== '/github-app/callback') return false;
     if (req.method !== 'GET') return send(405, 'GET only', 'text/plain'), true;
     if (service.cfg.deployment !== 'individual') {
-      send(403, page('Not here', '<p>A team factory sets its GitHub App up with <code>factory github-app create</code> or its environment.</p>'));
+      send(403, page('Not here', '<p>A team factory sets its GitHub App up with <code>masna github-app create</code> or its environment.</p>'));
       return true;
     }
 

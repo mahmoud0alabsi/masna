@@ -116,10 +116,11 @@ describe('git workspace', () => {
     assert.ok(clone.args.includes('https://github.com/acme/web.git'));
   });
 
-  it('only ever pushes factory/* branches', async () => {
+  it('only ever pushes masna/* branches', async () => {
     const ws = new Workspace(fakeExec([]));
-    await assert.rejects(ws.push({ apiUrl: 'https://api.github.com', repo: 'acme/web', dir: '/w', branch: 'main', token: 't' }), /factory\//);
-    await assert.doesNotReject(ws.push({ apiUrl: 'https://api.github.com', repo: 'acme/web', dir: '/w', branch: 'factory/ENG-1-x', token: 't' }));
+    await assert.rejects(ws.push({ apiUrl: 'https://api.github.com', repo: 'acme/web', dir: '/w', branch: 'main', token: 't' }), /masna\//);
+    await assert.rejects(ws.push({ apiUrl: 'https://api.github.com', repo: 'acme/web', dir: '/w', branch: 'factory/ENG-1-x', token: 't' }), /masna\//);
+    await assert.doesNotReject(ws.push({ apiUrl: 'https://api.github.com', repo: 'acme/web', dir: '/w', branch: 'masna/ENG-1-x', token: 't' }));
   });
 
   it('maps GitHub Enterprise API URLs to git URLs', () => {

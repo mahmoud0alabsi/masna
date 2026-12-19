@@ -127,10 +127,10 @@ export function Home() {
                     Resume auto-merging
                   </button>
                 ) : (
-                  <span className="max-w-xs text-right text-xs text-dim">All auto-merging is stopped. Resume with factory kill off, or set FACTORY_DASHBOARD_PASSWORD to resume from here.</span>
+                  <span className="max-w-xs text-right text-xs text-dim">All auto-merging is stopped. Resume with masna kill off, or set MASNA_DASHBOARD_PASSWORD to resume from here.</span>
                 )
               ) : envOn ? (
-                <span className="max-w-xs text-right text-xs text-dim">Stopped by the FACTORY_KILL_SWITCH env var.</span>
+                <span className="max-w-xs text-right text-xs text-dim">Stopped by the MASNA_KILL_SWITCH env var.</span>
               ) : (
                 can?.killOn && (
                   <button type="button" disabled={busy} onClick={() => setConfirm(true)} className="h-9 rounded-lg border border-st-stuck/50 bg-panel px-3.5 text-sm font-medium text-st-stuck hover:bg-st-stuck/10 disabled:opacity-50">
@@ -148,7 +148,7 @@ export function Home() {
           <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed border-line bg-panel px-5 py-8">
             <h2 className="text-base font-semibold">Add your first project</h2>
             <p className="text-sm text-dim">Point the factory at a GitHub repository, then reload this page.</p>
-            <code className="code rounded-md border border-line bg-bg px-3 py-2 text-sm text-ink">factory project add &lt;id&gt; --repo owner/name</code>
+            <code className="code rounded-md border border-line bg-bg px-3 py-2 text-sm text-ink">masna project add &lt;id&gt; --repo owner/name</code>
           </div>
         ) : view === 'cards' ? (
           <ProjectCards projects={sorted} nowMs={nowMs} />

@@ -23,7 +23,7 @@ describe('pipeline config', () => {
     assert.equal(prScope({ deployment: 'team' }, back.projects[1]), 'all');
     assert.equal(yourLogin({ githubApp: { appId: 1, slug: 's', owner: 'me' } as any }), 'me');
     assert.equal(yourLogin({ githubApp: { appId: 1, slug: 's', owner: 'acme', orgOwned: true } as any }), null);
-    fs.writeFileSync(path.join(home, 'factory.yml'), 'github_login: "not a login!"\n');
+    fs.writeFileSync(path.join(home, 'masna.yml'), 'github_login: "not a login!"\n');
     assert.throws(() => loadConfig(home), /github_login/);
   });
 
@@ -56,7 +56,7 @@ describe('pipeline config', () => {
   it('round-trips the unprotected-branch allowance, and leaves it out when off', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-'));
     saveConfig({ home, deployment: 'individual', projects: [project('web', { pipeline: true, pushTokenEnv: 'P', allowUnprotectedBranch: true }), project('api')] });
-    assert.match(fs.readFileSync(path.join(home, 'factory.yml'), 'utf8'), /allow_unprotected_branch: on/);
+    assert.match(fs.readFileSync(path.join(home, 'masna.yml'), 'utf8'), /allow_unprotected_branch: on/);
     const [web, api] = loadConfig(home).projects;
     assert.equal(web.allowUnprotectedBranch, true);
     assert.equal(api.allowUnprotectedBranch, undefined);
@@ -115,7 +115,7 @@ describe('policy: people, approvals, pipeline commands', () => {
     assert.deepEqual(all['my-model'], { input: 1, output: 2 });
     assert.deepEqual(all['claude-sonnet-5-5'], { input: 9, output: 9 });
     assert.ok(all['claude-opus-5-5'], 'defaults stay');
-    fs.writeFileSync(path.join(home, 'factory.yml'), 'prices:\n  m:\n    input: -1\n    output: 2\n');
+    fs.writeFileSync(path.join(home, 'masna.yml'), 'prices:\n  m:\n    input: -1\n    output: 2\n');
     assert.throws(() => loadConfig(home), /prices\.m/);
   });
 });

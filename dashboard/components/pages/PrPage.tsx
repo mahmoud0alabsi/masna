@@ -183,7 +183,7 @@ export function PrPage() {
                 <span>{posted}</span>
                 {mode === 'enforce' && open && d.verdict === 'needs_human' && !data.approvedBy && (
                   <span className="mt-1 text-ink">
-                    On GitHub the <code className="code">software-factory/gate</code> check spins until you approve here. It is waiting for you, not stuck.
+                    On GitHub the <code className="code">masna/gate</code> check spins until you approve here. It is waiting for you, not stuck.
                   </span>
                 )}
               </>

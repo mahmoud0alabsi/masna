@@ -10,7 +10,7 @@ const watch = (o: Partial<MergeWatch> = {}): MergeWatch => ({
 });
 
 describe('revert: how a watch reads', () => {
-  it('factory reverts prints one line per watch', () => {
+  it('masna reverts prints one line per watch', () => {
     const out = formatReverts([watch(), watch({ pr: 8, status: 'skipped', check: null, revertPr: null, reason: 'fixed forward: test passes on main again' })]);
     assert.match(out, /^web #7\s+revert open\s+test → #12/m);
     assert.match(out, /^web #8\s+skipped\s+\(fixed forward: test passes on main again\)/m);

@@ -10,7 +10,7 @@ import type { GateDecision } from './gate.ts';
 import type { Ledger } from './ledger.ts';
 
 export const COMMENT_MARKER = '<!-- software-factory:gate -->';
-const CHECK_NAME = 'factory/gate';
+const CHECK_NAME = 'masna/advisory';
 
 const LABEL: Record<string, string> = {
   would_auto_merge: '✅ Would auto-merge',

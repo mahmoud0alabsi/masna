@@ -29,7 +29,7 @@ describe('project status', () => {
     const stopped = mk({ killed: true, killScope: 'project', killedAt: '2026-12-13T09:04:00Z', signals: sig({ needsYou: 2 }) });
     assert.deepEqual(projectStatus(stopped), { tone: 'stuck', label: 'Stopped, kill switch on since 09:04', rank: 3 });
     assert.equal(projectStatus(mk({ killed: true, killScope: 'global' })).label, 'Stopped for all projects');
-    assert.equal(projectStatus(mk({ killed: true, killScope: 'env' })).label, 'Stopped by FACTORY_KILL_SWITCH');
+    assert.equal(projectStatus(mk({ killed: true, killScope: 'env' })).label, 'Stopped by MASNA_KILL_SWITCH');
     assert.equal(projectStatus(mk({ killed: true, killScope: 'project' })).label, 'Stopped, kill switch on');
   });
   it('only an enforce project is stopped by the kill switch; advisory and observe keep judging', () => {

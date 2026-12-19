@@ -327,10 +327,10 @@ describe('enforcer: review follow-ups', () => {
     s.client.pr(7, 'abc');
     await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
     assert.equal(s.client.posted.length, 1);
-    s.client.stats.set('abc', [{ context: 'software-factory/gate', state: 'pending' }]);
+    s.client.stats.set('abc', [{ context: 'masna/gate', state: 'pending' }]);
     await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
     assert.equal(s.client.posted.length, 1, 'ours is still there: nothing to do');
-    s.client.stats.set('abc', [{ context: 'software-factory/gate', state: 'success' }, { context: 'software-factory/gate', state: 'pending' }]);
+    s.client.stats.set('abc', [{ context: 'masna/gate', state: 'success' }, { context: 'masna/gate', state: 'pending' }]);
     await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
     assert.equal(s.client.posted.length, 2, 'a forged success is replaced');
   });

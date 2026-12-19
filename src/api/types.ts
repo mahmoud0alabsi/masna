@@ -84,7 +84,7 @@ export interface ProjectSummary {
   pipeline: boolean;
   tiersOn: AutoTier[];
   killed: boolean;
-  /** Why it is stopped: this project, all projects, or the FACTORY_KILL_SWITCH env var. */
+  /** Why it is stopped: this project, all projects, or the MASNA_KILL_SWITCH env var. */
   killScope?: 'project' | 'global' | 'env';
   signals: { running: number; needsYou: number; brokeMain: number };
   /** Active tasks, most urgent first. */
@@ -345,6 +345,8 @@ export interface CredentialRow {
 export interface FactoryView {
   deployment: 'individual' | 'team';
   home: string;
+  /** The config file's path. */
+  configFile?: string;
   /** Who plans are approved as from this dashboard. */
   actor: string | null;
   github: {
@@ -356,8 +358,8 @@ export interface FactoryView {
       /** Where the App is renamed (its bot name) or its picture changed. */
       settingsUrl: string | null;
       installUrl: string | null;
-      /** factory.yml, or the FACTORY_APP_* variables in the environment the factory started with. */
-      source: 'factory.yml' | 'environment';
+      /** masna.yml, or the MASNA_APP_* variables in the environment the factory started with. */
+      source: 'config' | 'environment';
       error: string | null;
     };
     projects: { id: string; repo: string; installed: boolean | null; error: string | null }[];
@@ -389,7 +391,7 @@ export interface WorkerSettingsView {
 
 export interface QueueView {
   settings: WorkerSettingsView;
-  /** True when the settings are the defaults (nothing in factory.yml). */
+  /** True when the settings are the defaults (nothing in masna.yml). */
   defaults: boolean;
   machine: { cpus: number; memoryGb: number; docker: { cpus: number; memoryGb: number } | null };
   suggested: { jobs: number; agents: number };
@@ -427,7 +429,7 @@ export interface PipelineStage {
   off: string | null;
   /** The step's job in a few words, for the graph; the dashboard fills it from the workflow it shows. */
   short?: string;
-  /** This project's settings for the stage. edit: a dashboard link, 'policy' (.factory/policy.yml, by PR), or null. */
+  /** This project's settings for the stage. edit: a dashboard link, 'policy' (.masna/policy.yml, by PR), or null. */
   config: { label: string; value: string; edit: string | null }[];
   now: PipelineItem[];
   /** The last `days`: how many went through, how many succeeded, typical time, cost. */
@@ -463,6 +465,6 @@ export interface WorkflowView {
   /** Tasks still on their way to a PR: while there are any, the workflow cannot change. */
   lockedBy: { id: number; title: string; state: string }[];
   lockReason: string | null;
-  /** False on a team deployment, which changes settings in factory.yml. */
+  /** False on a team deployment, which changes settings in masna.yml. */
   editable: boolean;
 }

@@ -36,7 +36,7 @@ describe('revert: blame rules', () => {
   });
 
   it('watched checks: the listed CI, else everything but the factory\'s own check', () => {
-    const runs = [run('software-factory/gate', 'success'), run('test', 'success')];
+    const runs = [run('masna/gate', 'success'), run('test', 'success')];
     assert.deepEqual(watchedNames(['lint'], runs, []), ['lint']);
     assert.deepEqual(watchedNames([], runs, [{ context: 'ci/legacy', state: 'success' }]), ['test', 'ci/legacy']);
   });

@@ -4,9 +4,9 @@ import type { PrComment } from '../tasks/types.ts';
 // e.g. an installation token for a team GitHub App or a CI secret.
 // Needs read-only permissions: contents, pull_requests, checks, statuses, metadata.
 
+import { GATE_CHECK, PROOF_BRANCH } from '../names.ts';
 import { checkList } from './check-list.ts';
 import { firstError, logTail } from './ci-error.ts';
-import { GATE_CHECK } from '../config.ts';
 import type { ChecksState, PullRequestFacts, Review } from '../types.ts';
 import type { FailingCheck, GitHost, PullRequestSummary } from './host.ts';
 
@@ -363,7 +363,7 @@ export function blobUrl(apiUrl: string, repo: string, ref: string, path: string,
   return `${webBase(apiUrl)}/${repo}/blob/${ref}/${path.split('/').map(encodeURIComponent).join('/')}${anchor}`;
 }
 
-/** An image on the factory/proof branch, as GitHub shows it to anyone who can see the repo. */
+/** An image on the masna/proof branch, as GitHub shows it to anyone who can see the repo. */
 export function proofImageUrl(apiUrl: string, repo: string, path: string): string {
-  return `${blobUrl(apiUrl, repo, 'factory/proof', path)}?raw=true`;
+  return `${blobUrl(apiUrl, repo, PROOF_BRANCH, path)}?raw=true`;
 }

@@ -17,7 +17,7 @@ const memLedger = () => Ledger.open(new SqliteDb(':memory:'));
 
 function hostWithPolicy(): FakeHost {
   const host = new FakeHost();
-  host.files.set('main:.factory/policy.yml', examplePolicyText);
+  host.files.set('main:.masna/policy.yml', examplePolicyText);
   return host;
 }
 
@@ -105,8 +105,8 @@ describe('webhook intake', () => {
       commits: [{ added: [], modified: files, removed: [] }],
     });
     assert.equal((await handleWebhook({ event: 'push', payload: push(['README.md']), projects: [project('web')], ledger })).queued, 0);
-    assert.equal((await handleWebhook({ event: 'push', payload: push(['.factory/policy.yml'], 'refs/heads/feature'), projects: [project('web')], ledger })).queued, 0);
-    assert.equal((await handleWebhook({ event: 'push', payload: push(['.factory/policy.yml']), projects: [project('web')], ledger })).queued, 1);
+    assert.equal((await handleWebhook({ event: 'push', payload: push(['.masna/policy.yml'], 'refs/heads/feature'), projects: [project('web')], ledger })).queued, 0);
+    assert.equal((await handleWebhook({ event: 'push', payload: push(['.masna/policy.yml']), projects: [project('web')], ledger })).queued, 1);
   });
 });
 
@@ -164,7 +164,7 @@ describe('factory service: spend', () => {
   it('the risk check is recorded every time it runs, even when the same head is judged again', async () => {
     const ledger = await memLedger();
     const host = new FakeHost();
-    host.files.set('main:.factory/policy.yml', examplePolicyText.replace('enabled: false', 'enabled: true'));
+    host.files.set('main:.masna/policy.yml', examplePolicyText.replace('enabled: false', 'enabled: true'));
     host.prs.set(7, pr([file('docs/a.md')], { number: 7 }));
     const classifier = { classify: async () => ({ tier: 'low' as const, summary: '', concerns: [], model: 'claude-sonnet-5-5', inputTokens: 1_000_000, outputTokens: 100_000 }) };
     const p = project('web');
@@ -182,7 +182,7 @@ describe('factory service: spend failures', () => {
   it('a spend write that fails never stops the decision', async () => {
     const ledger = await memLedger();
     const host = new FakeHost();
-    host.files.set('main:.factory/policy.yml', examplePolicyText.replace('enabled: false', 'enabled: true'));
+    host.files.set('main:.masna/policy.yml', examplePolicyText.replace('enabled: false', 'enabled: true'));
     host.prs.set(7, pr([file('docs/a.md')], { number: 7 }));
     const classifier = { classify: async () => ({ tier: 'low' as const, summary: '', concerns: [], model: 'claude-sonnet-5-5', inputTokens: 10, outputTokens: 1 }) };
     const p = project('web');

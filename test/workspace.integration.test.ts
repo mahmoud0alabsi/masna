@@ -53,10 +53,10 @@ describe('git workspace (real git)', () => {
   it('merges main into a task branch: clean, or with the conflicting files listed, committed as a merge', async () => {
     const { bare, tmp } = origin();
     const seed = path.join(tmp, 'seed');
-    git(seed, 'checkout', '-q', '-b', 'factory/x');
+    git(seed, 'checkout', '-q', '-b', 'masna/x');
     fs.writeFileSync(path.join(seed, 'a.txt'), 'mine\n');
     git(seed, 'commit', '-q', '-am', 'task');
-    git(seed, 'push', '-q', bare, 'factory/x');
+    git(seed, 'push', '-q', bare, 'masna/x');
     git(seed, 'checkout', '-q', 'main');
     fs.writeFileSync(path.join(seed, 'a.txt'), 'theirs\n');
     fs.writeFileSync(path.join(seed, 'b.txt'), 'new on main\n');
@@ -68,7 +68,7 @@ describe('git workspace (real git)', () => {
     const dir = path.join(tmp, 'repo');
     const ws = new Workspace(realExec);
     await ws.clone({ ...base, url: bare, branch: 'main', dir });
-    const remote = (await ws.fetchBranch({ ...base, url: bare, dir, branch: 'factory/x' }))!;
+    const remote = (await ws.fetchBranch({ ...base, url: bare, dir, branch: 'masna/x' }))!;
     await ws.resetTo(dir, remote);
     const m = await ws.mergeDefault({ ...base, url: bare, dir, branch: 'main' });
     assert.equal(m.base, mainSha);
@@ -86,22 +86,22 @@ describe('git workspace (real git)', () => {
     assert.deepEqual(again, { base: mainSha, conflicts: [], upToDate: true });
   });
 
-  it('publishes proof images to factory/proof: orphan first, then on top, squashed on request', async () => {
+  it('publishes proof images to masna/proof: orphan first, then on top, squashed on request', async () => {
     const { bare, tmp } = origin();
     const ws = new Workspace(realExec);
     const img = path.join(tmp, 'a.png');
     fs.writeFileSync(img, 'png');
     const dir = path.join(tmp, 'proof');
     await ws.publish({ ...base, url: bare, dir, token: 't', add: { '7/abc/home-390-after.png': img }, remove: [], squash: false, message: 'proof 7' });
-    assert.equal(git(bare, 'cat-file', '-p', 'factory/proof:7/abc/home-390-after.png'), 'png');
-    assert.equal(git(bare, 'rev-list', '--count', 'factory/proof'), '1');
-    assert.throws(() => git(bare, 'merge-base', 'main', 'factory/proof'), 'orphan: no shared history with main');
+    assert.equal(git(bare, 'cat-file', '-p', 'masna/proof:7/abc/home-390-after.png'), 'png');
+    assert.equal(git(bare, 'rev-list', '--count', 'masna/proof'), '1');
+    assert.throws(() => git(bare, 'merge-base', 'main', 'masna/proof'), 'orphan: no shared history with main');
     await ws.publish({ ...base, url: bare, dir, token: 't', add: { '8/def/home-390-after.png': img }, remove: ['7/'], squash: false, message: 'proof 8' });
-    assert.equal(git(bare, 'rev-list', '--count', 'factory/proof'), '2');
-    assert.equal(git(bare, 'ls-tree', '-r', '--name-only', 'factory/proof'), '8/def/home-390-after.png');
+    assert.equal(git(bare, 'rev-list', '--count', 'masna/proof'), '2');
+    assert.equal(git(bare, 'ls-tree', '-r', '--name-only', 'masna/proof'), '8/def/home-390-after.png');
     await ws.publish({ ...base, url: bare, dir, token: 't', add: {}, remove: [], squash: true, message: 'compact' });
-    assert.equal(git(bare, 'rev-list', '--count', 'factory/proof'), '1');
-    assert.equal(git(bare, 'ls-tree', '-r', '--name-only', 'factory/proof'), '8/def/home-390-after.png');
+    assert.equal(git(bare, 'rev-list', '--count', 'masna/proof'), '1');
+    assert.equal(git(bare, 'ls-tree', '-r', '--name-only', 'masna/proof'), '8/def/home-390-after.png');
   });
 
   it('clones again into the same task folder when a plan is redone', async () => {
@@ -131,11 +131,11 @@ describe('git workspace (real git)', () => {
     const d = await ws.diff(dir);
     assert.deepEqual(d.files, ['a.txt']);
     await ws.commitAll(dir, 'change');
-    await ws.push({ ...base, url: bare, dir, branch: 'factory/1-change', token: 'tok' });
+    await ws.push({ ...base, url: bare, dir, branch: 'masna/1-change', token: 'tok' });
 
     const planted = fs.readdirSync(tmp).filter((f) => f.startsWith('PWNED'));
     assert.deepEqual(planted, [], `host git ran planted code: ${planted.join(', ')}`);
-    assert.match(git(bare, 'log', '--oneline', 'factory/1-change'), /change/);
+    assert.match(git(bare, 'log', '--oneline', 'masna/1-change'), /change/);
   });
 
   it('adopts commits a person pushed to the factory branch instead of overwriting them', async () => {
@@ -146,20 +146,20 @@ describe('git workspace (real git)', () => {
     fs.writeFileSync(path.join(dir, 'a.txt'), 'factory\n');
     await ws.commitAll(dir, 'factory work');
     const pushed = await ws.head(dir);
-    await ws.push({ ...base, url: bare, dir, branch: 'factory/2-x', token: 't', expect: null });
+    await ws.push({ ...base, url: bare, dir, branch: 'masna/2-x', token: 't', expect: null });
 
     // A person fixes the draft PR by hand.
     const human = path.join(tmp, 'human');
-    git(tmp, 'clone', '-q', '-b', 'factory/2-x', bare, human);
+    git(tmp, 'clone', '-q', '-b', 'masna/2-x', bare, human);
     fs.writeFileSync(path.join(human, 'a.txt'), 'human fix\n');
     git(human, 'commit', '-q', '-am', 'human fix');
-    git(human, 'push', '-q', 'origin', 'factory/2-x');
+    git(human, 'push', '-q', 'origin', 'masna/2-x');
 
-    const remote = await ws.fetchBranch({ ...base, url: bare, dir, branch: 'factory/2-x', token: 't' });
+    const remote = await ws.fetchBranch({ ...base, url: bare, dir, branch: 'masna/2-x', token: 't' });
     assert.ok(remote && remote !== pushed);
     assert.equal(await ws.isAncestor(dir, remote!), false);
     // A force push based on stale knowledge is refused by the lease.
-    await assert.rejects(ws.push({ ...base, url: bare, dir, branch: 'factory/2-x', token: 't', expect: 'f'.repeat(40) }));
+    await assert.rejects(ws.push({ ...base, url: bare, dir, branch: 'masna/2-x', token: 't', expect: 'f'.repeat(40) }));
     await ws.resetTo(dir, remote!);
     assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'human fix\n');
     assert.equal(await ws.isAncestor(dir, remote!), true);
@@ -184,14 +184,14 @@ describe('git workspace (real git)', () => {
       return { bare, tmp, seed, before, merge };
     }
 
-    it('reverts a merge commit onto the default branch and pushes factory/revert-N', async () => {
+    it('reverts a merge commit onto the default branch and pushes masna/revert-N', async () => {
       const m = merged();
       const ws = new Workspace(realExec);
-      const r = await ws.revert({ ...base, url: m.bare, dir: path.join(m.tmp, 'rev'), token: 't', base: 'main', from: m.before, to: m.merge, branch: 'factory/revert-7' });
+      const r = await ws.revert({ ...base, url: m.bare, dir: path.join(m.tmp, 'rev'), token: 't', base: 'main', from: m.before, to: m.merge, branch: 'masna/revert-7' });
       assert.equal(r.ok, true);
       if (!r.ok) return;
-      assert.equal(git(m.bare, 'rev-parse', 'factory/revert-7'), r.sha);
-      assert.equal(git(m.bare, 'rev-parse', 'factory/revert-7^{tree}'), git(m.bare, 'rev-parse', `${m.before}^{tree}`), 'the tree is back to before the merge');
+      assert.equal(git(m.bare, 'rev-parse', 'masna/revert-7'), r.sha);
+      assert.equal(git(m.bare, 'rev-parse', 'masna/revert-7^{tree}'), git(m.bare, 'rev-parse', `${m.before}^{tree}`), 'the tree is back to before the merge');
       assert.equal(git(m.bare, 'rev-parse', 'main'), m.merge, 'main itself is untouched');
     });
 
@@ -208,9 +208,9 @@ describe('git workspace (real git)', () => {
       const to = git(seed, 'rev-parse', 'HEAD');
       const bare = path.join(tmp, 'origin3.git');
       git(tmp, 'clone', '-q', '--bare', seed, bare);
-      const r = await new Workspace(realExec).revert({ ...base, url: bare, dir: path.join(tmp, 'rev'), token: 't', base: 'main', from: before, to, branch: 'factory/revert-8' });
+      const r = await new Workspace(realExec).revert({ ...base, url: bare, dir: path.join(tmp, 'rev'), token: 't', base: 'main', from: before, to, branch: 'masna/revert-8' });
       assert.equal(r.ok, true);
-      assert.equal(git(bare, 'rev-parse', 'factory/revert-8^{tree}'), git(bare, 'rev-parse', `${before}^{tree}`));
+      assert.equal(git(bare, 'rev-parse', 'masna/revert-8^{tree}'), git(bare, 'rev-parse', `${before}^{tree}`));
     });
 
     it('a revert that conflicts with a later change returns the reason and pushes nothing', async () => {
@@ -221,16 +221,16 @@ describe('git workspace (real git)', () => {
       fs.writeFileSync(path.join(m.seed, 'a.txt'), 'rewritten\n');
       git(m.seed, 'commit', '-q', '-am', 'rewrite');
       git(m.seed, 'push', '-q', 'o2', 'main');
-      const r = await new Workspace(realExec).revert({ ...base, url: m.bare, dir: path.join(m.tmp, 'rev'), token: 't', base: 'main', from: m.before, to: m.merge, branch: 'factory/revert-7' });
+      const r = await new Workspace(realExec).revert({ ...base, url: m.bare, dir: path.join(m.tmp, 'rev'), token: 't', base: 'main', from: m.before, to: m.merge, branch: 'masna/revert-7' });
       assert.deepEqual(r, { ok: false, reason: 'the revert conflicts with later changes' });
-      assert.throws(() => git(m.bare, 'rev-parse', '--verify', '-q', 'factory/revert-7'));
+      assert.throws(() => git(m.bare, 'rev-parse', '--verify', '-q', 'masna/revert-7'));
     });
 
-    it('refuses a revert branch outside factory/', async () => {
+    it('refuses a revert branch outside masna/', async () => {
       const m = merged();
       await assert.rejects(
         new Workspace(realExec).revert({ ...base, url: m.bare, dir: path.join(m.tmp, 'rev'), token: 't', base: 'main', from: m.before, to: m.merge, branch: 'main' }),
-        /only pushes factory/,
+        /only pushes masna/,
       );
       assert.equal(git(m.bare, 'rev-parse', 'main'), m.merge);
     });
@@ -253,7 +253,7 @@ describe('git workspace (real git)', () => {
     fs.writeFileSync(path.join(dir, 'lock.txt'), 'fixed\n');
     await ws.commitAll(dir, 'Fix CI');
     const o = { ...base, url: bare, dir, token: 't', defaultBranch: 'main' };
-    for (const branch of ['main', 'factory/x', 'a..b']) await assert.rejects(ws.pushPrBranch({ ...o, branch, expect: head }), /refusing to push/);
+    for (const branch of ['main', 'masna/x', 'a..b']) await assert.rejects(ws.pushPrBranch({ ...o, branch, expect: head }), /refusing to push/);
     await assert.rejects(ws.pushPrBranch({ ...o, branch: 'feat/dates', expect: 'abc' }), /without the head/);
     // The person pushed again meanwhile: the lease refuses, and their commit stays.
     fs.writeFileSync(path.join(work, 'g.txt'), 'more\n');

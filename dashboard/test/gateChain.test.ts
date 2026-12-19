@@ -10,15 +10,15 @@ function detail(d: Partial<D>, over: Partial<PrDetail> = {}): PrDetail {
     deterministicTier: 'low', llmTier: null, finalTier: 'low', verdict: 'would_auto_merge', reasons: [], tripwires: [], llm: null,
     createdAt: '2026-12-13T00:00:00Z', title: 't', url: '', author: 'me', ...d,
   } as D;
-  return { project: 'w', repo: 'o/w', history: [dec], reasons: [], taskId: null, files: [{ path: '.factory/policy.yml', status: 'modified', additions: 1, deletions: 1 }], outcome: null, report: null, inFlight: false, watch: null, ci: null, ciLive: false, mergeBlocked: null, approvedBy: null, failing: null, ...over };
+  return { project: 'w', repo: 'o/w', history: [dec], reasons: [], taskId: null, files: [{ path: '.masna/policy.yml', status: 'modified', additions: 1, deletions: 1 }], outcome: null, report: null, inFlight: false, watch: null, ci: null, ciLive: false, mergeBlocked: null, approvedBy: null, failing: null, ...over };
 }
 
 describe('gateChain', () => {
   it('a tripwire: changed files, the tripwire that fired, the AI skipped, the verdict waiting for you', () => {
-    const c = gateChain(detail({ tripwires: ['review-controls:.factory/policy.yml'], deterministicTier: 'high', finalTier: 'high', verdict: 'needs_human' }, { reasons: [{ id: 'review-controls', detail: '.factory/policy.yml' }] }));
+    const c = gateChain(detail({ tripwires: ['review-controls:.masna/policy.yml'], deterministicTier: 'high', finalTier: 'high', verdict: 'needs_human' }, { reasons: [{ id: 'review-controls', detail: '.masna/policy.yml' }] }));
     assert.deepEqual(c.map((s) => s.kind), ['changed', 'rules', 'ai', 'verdict']);
-    assert.deepEqual([c[0].title, c[0].sub], ['1 file, +1 −1', '.factory/policy.yml']);
-    assert.deepEqual([c[1].label, c[1].title, c[1].sub, c[1].tone], ['Tripwire', 'Changes review or CI settings', '.factory/policy.yml', 'stuck']);
+    assert.deepEqual([c[0].title, c[0].sub], ['1 file, +1 −1', '.masna/policy.yml']);
+    assert.deepEqual([c[1].label, c[1].title, c[1].sub, c[1].tone], ['Tripwire', 'Changes review or CI settings', '.masna/policy.yml', 'stuck']);
     assert.deepEqual([c[2].title, c[2].tone], ['Skipped', 'off']);
     assert.deepEqual([c[3].title, c[3].sub, c[3].tone], ['Needs you', 'high risk', 'needs']);
     assert.deepEqual(c.map((s) => Boolean(s.decided)), [false, true, false, false]);

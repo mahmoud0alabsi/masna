@@ -25,13 +25,13 @@ describe('setup docs', () => {
   it('the setup doc covers the emergency bypass and never shows a key', () => {
     const doc = read('docs/github-app.md');
     assert.match(doc, /bypass/i);
-    assert.match(doc, /FACTORY_APP_PRIVATE_KEY/);
-    assert.match(doc, /factory kill on/);
+    assert.match(doc, /MASNA_APP_PRIVATE_KEY/);
+    assert.match(doc, /masna kill on/);
     assert.doesNotMatch(doc, /-----BEGIN/);
   });
 
-  it('the example factory.yml enforce block is valid and holds no secrets', () => {
-    const text = read('examples/factory.yml');
+  it('the example masna.yml enforce block is valid and holds no secrets', () => {
+    const text = read('examples/masna.yml');
     const enforce = parse(text).projects[0].enforce;
     assert.deepEqual(Object.keys(enforce).sort(), ['app_id_env', 'app_key_env', 'ci_checks', 'identity', 'merge_method', 'style']);
     assert.doesNotMatch(text, /gh[ps]_[A-Za-z0-9]{20,}|-----BEGIN/);
@@ -41,7 +41,7 @@ describe('setup docs', () => {
     const readme = read('README.md');
     assert.match(readme, /## Post-merge watch/);
     assert.match(readme, /revert_watch_hours/);
-    assert.match(readme, /factory reverts/);
+    assert.match(readme, /masna reverts/);
     assert.doesNotMatch(readme, /next: proof of work/i);
   });
 

@@ -12,7 +12,7 @@ export function projectStatus(p: ProjectSummary, time: (iso: string) => string =
   if (p.killed && p.mode === 'enforce') {
     const label =
       p.killScope === 'global' ? 'Stopped for all projects'
-      : p.killScope === 'env' ? 'Stopped by FACTORY_KILL_SWITCH'
+      : p.killScope === 'env' ? 'Stopped by MASNA_KILL_SWITCH'
       : p.killedAt ? `Stopped, kill switch on since ${time(p.killedAt)}`
       : 'Stopped, kill switch on';
     return { tone: 'stuck', label, rank: 3 };

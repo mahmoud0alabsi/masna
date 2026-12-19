@@ -170,7 +170,7 @@ export function Spend() {
         </>
       )}
 
-      <p className="text-xs text-dim">Dollars come from the agent runner or the price table in factory.yml. Calls with no known price show their tokens instead.</p>
+      <p className="text-xs text-dim">Dollars come from the agent runner or the price table in masna.yml. Calls with no known price show their tokens instead.</p>
     </div>
   );
 }

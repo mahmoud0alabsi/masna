@@ -6,13 +6,13 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "bin": {
-    "factory": "./bin/factory"
+    "masna": "./bin/masna"
   },
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "factory": "node src/cli.ts",
+    "masna": "node src/cli.ts",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "dashboard:dev": "npm run dev -w dashboard",

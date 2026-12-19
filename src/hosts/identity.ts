@@ -1,9 +1,9 @@
 // Who the factory is on GitHub.
 //
-// With the factory's GitHub App set up (FACTORY_APP_ID and FACTORY_APP_PRIVATE_KEY,
-// or the github_app block that `factory github-app create` writes to factory.yml),
+// With the factory's GitHub App set up (MASNA_APP_ID and MASNA_APP_PRIVATE_KEY,
+// or the github_app block that `masna github-app create` writes to masna.yml),
 // every GitHub call for every project goes through the App's installation on that
-// repo: reading PRs, posting comments and checks, pushing factory/* branches,
+// repo: reading PRs, posting comments and checks, pushing masna/* branches,
 // opening PRs and merging. Everything then shows up as <app>[bot], never as you.
 // Without the App, each project's token env vars are used, as before.
 
@@ -13,12 +13,12 @@ import { AppTokens, readPem } from './github-app.ts';
 import type { FetchFn } from './github.ts';
 import type { FactoryConfig, ProjectConfig } from '../config.ts';
 
-export const APP_ID_ENV = 'FACTORY_APP_ID';
-export const APP_KEY_ENV = 'FACTORY_APP_PRIVATE_KEY';
+export const APP_ID_ENV = 'MASNA_APP_ID';
+export const APP_KEY_ENV = 'MASNA_APP_PRIVATE_KEY';
 
 type Env = Record<string, string | undefined>;
 
-/** The App from factory.yml, as env defaults: an exported variable always wins. */
+/** The App from masna.yml, as env defaults: an exported variable always wins. */
 export function factoryAppEnv(cfg: Pick<FactoryConfig, 'home' | 'githubApp'>, env: Env): Env {
   const a = cfg.githubApp;
   if (!a) return {};

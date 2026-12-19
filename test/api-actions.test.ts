@@ -39,7 +39,7 @@ describe('actions', () => {
     const ledger = await Ledger.open(new SqliteDb(':memory:'));
     store = new TaskStore(ledger);
     const host = new FakeHost();
-    host.files.set('main:.factory/policy.yml', examplePolicyText);
+    host.files.set('main:.masna/policy.yml', examplePolicyText);
     const cfg: FactoryConfig = {
       home: '/tmp', deployment: 'individual',
       projects: [project('web', { mode: 'enforce', enforce: { ciChecks: ['test'] }, pipeline: true }), project('nopipe', { mode: 'enforce', enforce: { ciChecks: ['test'] } })],
@@ -72,13 +72,13 @@ describe('actions', () => {
     assert.deepEqual(a.can(), { killOn: true, killOff: true, tiers: true, approve: false, merge: false, tasks: true, recheck: true, retryJobs: true, config: false });
   });
 
-  it('approve: refused in team mode, refused without FACTORY_USER, binds to the plan hash', async () => {
+  it('approve: refused in team mode, refused without MASNA_USER, binds to the plan hash', async () => {
     const t = await inReview();
     const teamActions = new Actions({ service: team, actor: null, passwordSet: true });
     const noActor = new Actions({ service: individual, actor: null, passwordSet: false });
     const me = new Actions({ service: individual, actor: 'me@example.com', passwordSet: false });
     assert.match((await teamActions.taskAction(t.id, 'approve', t.planHash!, '')).error!, /Linear/);
-    assert.match((await noActor.taskAction(t.id, 'approve', t.planHash!, '')).error!, /FACTORY_USER/);
+    assert.match((await noActor.taskAction(t.id, 'approve', t.planHash!, '')).error!, /MASNA_USER/);
     assert.equal((await me.taskAction(t.id, 'approve', 'stale-hash', '')).status, 403);
     assert.equal((await me.taskAction(t.id, 'approve', t.planHash!, '')).ok, true);
     assert.equal((await store.get(t.id))!.state, 'approved');
@@ -144,7 +144,7 @@ describe('actions: approve and merge', () => {
   async function setup(over: Partial<FactoryConfig> = {}) {
     const ledger = await Ledger.open(new SqliteDb(':memory:'));
     const host = new FakeHost();
-    host.files.set('main:.factory/policy.yml', examplePolicyText);
+    host.files.set('main:.masna/policy.yml', examplePolicyText);
     const client = new FakeEnforceClient();
     const cfg: FactoryConfig = { home: '/tmp', deployment: 'individual', projects: [project('web', { mode: 'enforce', enforce: { ciChecks: ['test'] } })], ...over };
     const service = new FactoryService(cfg, ledger, { hostFor: () => host, enforceClientFor: () => client, log: () => {} } as any);
@@ -180,7 +180,7 @@ describe('actions: approve and merge', () => {
     await s.service.enforce!.state.setKill('web', true, 'me');
     assert.match((await s.me.approveAndMerge('web', 7, head)).error!, /kill switch/);
     await s.service.enforce!.state.setKill('web', false, 'me');
-    assert.match((await new Actions({ service: s.service, actor: null, passwordSet: false }).approveAndMerge('web', 7, head)).error!, /FACTORY_USER/);
+    assert.match((await new Actions({ service: s.service, actor: null, passwordSet: false }).approveAndMerge('web', 7, head)).error!, /MASNA_USER/);
     assert.equal((await s.me.approveAndMerge('web', 99, head)).status, 404);
     assert.equal(await s.service.enforce!.state.approval('web', 7), null);
     const t = await setup({ deployment: 'team' });

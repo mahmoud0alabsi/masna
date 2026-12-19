@@ -8,25 +8,25 @@ import { Ledger } from '../src/ledger.ts';
 import { parsePolicy } from '../src/policy.ts';
 import { project } from './helpers.ts';
 
-describe('factory enforce / kill arguments', () => {
+describe('masna enforce / kill arguments', () => {
   it('parses show, --auto, --human and --force', () => {
     assert.deepEqual(parseEnforceCommand(['web'], {}), { show: 'web' });
     assert.deepEqual(parseEnforceCommand(['web'], { auto: 'low' }), { project: 'web', tier: 'low', on: true, force: false });
     assert.deepEqual(parseEnforceCommand(['web'], { human: 'medium', force: true }), { project: 'web', tier: 'medium', on: false, force: true });
   });
   it('refuses bad input with the usage line', () => {
-    assert.throws(() => parseEnforceCommand([], {}), /usage: factory enforce/);
+    assert.throws(() => parseEnforceCommand([], {}), /usage: masna enforce/);
     assert.throws(() => parseEnforceCommand(['web'], { auto: 'high' }), /low or medium/);
     assert.throws(() => parseEnforceCommand(['web'], { auto: 'low', human: 'low' }), /either --auto or --human/);
   });
   it('kill on|off with and without a project', () => {
     assert.deepEqual(parseKillCommand('on', []), { on: true, project: '*' });
     assert.deepEqual(parseKillCommand('off', ['web']), { on: false, project: 'web' });
-    assert.throws(() => parseKillCommand('maybe', []), /usage: factory kill on\|off/);
+    assert.throws(() => parseKillCommand('maybe', []), /usage: masna kill on\|off/);
   });
 });
 
-describe('factory enforce: switching tiers', () => {
+describe('masna enforce: switching tiers', () => {
   const policy = parsePolicy('version: 1\nauto_merge:\n  low: auto\n  medium: auto\n');
   const setup = async () => {
     const ledger = await Ledger.open(new SqliteDb(':memory:'));
@@ -55,9 +55,9 @@ describe('factory enforce: switching tiers', () => {
   });
 });
 
-describe('factory doctor: enforce', () => {
-  const rules: BranchRules = { requiredChecks: [{ context: 'software-factory/gate', appId: 42 }, { context: 'test', appId: null }], requiredReviews: 0, strict: true, mergeQueue: false, allowAutoMerge: false, readable: { classic: true } };
-  const env = { FACTORY_APP_ID: '42', FACTORY_APP_PRIVATE_KEY: 'k' };
+describe('masna doctor: enforce', () => {
+  const rules: BranchRules = { requiredChecks: [{ context: 'masna/gate', appId: 42 }, { context: 'test', appId: null }], requiredReviews: 0, strict: true, mergeQueue: false, allowAutoMerge: false, readable: { classic: true } };
+  const env = { MASNA_APP_ID: '42', MASNA_APP_PRIVATE_KEY: 'k' };
   const probe = (o: Partial<EnforceProbe> = {}): EnforceProbe => ({ rules, login: 'software-factory[bot]', appId: 42, seenChecks: ['test'], groupChecks: null, ...o });
   const p = project('web', { mode: 'enforce', enforce: { ciChecks: ['test'] } });
 
@@ -82,7 +82,7 @@ describe('factory doctor: enforce', () => {
   });
 
   it('missing env vars are fix lines', () => {
-    assert.match(enforceDoctor(p, {}, probe()).fix.join(), /FACTORY_APP_ID, FACTORY_APP_PRIVATE_KEY/);
+    assert.match(enforceDoctor(p, {}, probe()).fix.join(), /MASNA_APP_ID, MASNA_APP_PRIVATE_KEY/);
   });
   it('branch rules that do not match the style are fix lines', () => {
     assert.match(enforceDoctor(p, env, probe({ rules: { ...rules, requiredReviews: 1 } })).fix.join(), /Turn off required reviews/);
@@ -105,7 +105,7 @@ describe('factory doctor: enforce', () => {
     assert.match(enforceDoctor(p, env, probe({ rules: { ...rules, readable: { classic: false } } })).warn.join(), /Administration: read/);
   });
   it('a project that left enforce is told the requirement can go', () => {
-    assert.match(enforceDoctor(project('web', { enforce: {} }), env, probe()).warn.join(), /still require software-factory\/gate/);
+    assert.match(enforceDoctor(project('web', { enforce: {} }), env, probe()).warn.join(), /still require masna\/gate/);
   });
 });
 

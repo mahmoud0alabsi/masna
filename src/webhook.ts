@@ -3,7 +3,8 @@
 // slow GitHub API or LLM call can't time out the delivery.
 
 import crypto from 'node:crypto';
-import { enforceSettings, GATE_CHECK, type ProjectConfig } from './config.ts';
+import { enforceSettings, type ProjectConfig } from './config.ts';
+import { GATE_CHECK } from './names.ts';
 import type { Ledger } from './ledger.ts';
 import { RevertStore } from './revert/store.ts';
 

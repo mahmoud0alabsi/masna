@@ -29,7 +29,7 @@ export function createTaskSystem(
 ): TaskSystem {
   const store = new TaskStore(ledger);
   // One sync per project, made again when Linear is switched on or off or its key changes,
-  // so settings saved on the dashboard and keys added to .factory/.env work without a restart.
+  // so settings saved on the dashboard and keys added to the home's .env work without a restart.
   const syncs = new Map<string, { sig: string; sync: LinearSync | null }>();
   const policyOf = async (p: ProjectConfig) => {
     const host = opts.hostFor(p);

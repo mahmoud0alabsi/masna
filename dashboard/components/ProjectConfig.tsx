@@ -1,6 +1,6 @@
 'use client';
 
-// The project's factory.yml entry, editable on an individual deployment, in sections that follow
+// The project's masna.yml entry, editable on an individual deployment, in sections that follow
 // the workflow. Edits collect in one form and save together from the bar at the bottom. The engine
 // checks every field again.
 
@@ -131,7 +131,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
             scope === 'mine'
               ? data.prScope.login
                 ? `Only PRs opened by ${data.prScope.login}${data.prScope.bot ? ` or ${data.prScope.bot}` : ''}, and PRs from factory tasks. Anyone else's is left to people.`
-                : 'The factory does not know your GitHub login yet, so it works on every PR. Set github_login in factory.yml, or connect a GitHub App you own.'
+                : 'The factory does not know your GitHub login yet, so it works on every PR. Set github_login in masna.yml, or connect a GitHub App you own.'
               : 'Every PR on the repository, including collaborators’ and bots’ such as Dependabot.'
           }
         >
@@ -205,7 +205,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
             {custom
               ? 'Pinned to a version tag or @sha256 digest, never :latest, and Debian or Ubuntu based.'
               : `${data.stacks.find((s) => s.name === (c.agent.stack ?? 'node'))?.tools ?? ''}.`}{' '}
-            After a toolchain change, run <code className="code">factory agent build-image</code>.
+            After a toolchain change, run <code className="code">masna agent build-image</code>.
           </p>
           {c.agent.handSetImage && <p className="text-xs text-st-needs">This project runs the hand-set image {c.agent.handSetImage}. Saving a toolchain here replaces it with one the factory builds.</p>}
         </Row>
@@ -293,7 +293,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
 
       <SettingsSection id="linear" title="Linear">
         <Row title="Use Linear" hint="Only issues with the label become tasks; others are left alone. Each task’s status follows in Linear, and removing the label stops the task.">
-          <Switch label="Use Linear" on={c.linear !== null} onChange={(v) => setC({ ...c, linear: v ? (base.linear ?? { team: '', label: 'factory', project: null, apiKeyEnv: 'LINEAR_API_KEY' }) : null })} />
+          <Switch label="Use Linear" on={c.linear !== null} onChange={(v) => setC({ ...c, linear: v ? (base.linear ?? { team: '', label: 'masna', project: null, apiKeyEnv: 'LINEAR_API_KEY' }) : null })} />
         </Row>
         {c.linear && (
           <Row title="Where tasks come from" hint="The team key, the label that turns an issue into a task, and optionally one Linear project.">
@@ -319,7 +319,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
         <div role="region" aria-label="Unsaved changes" className="sticky bottom-4 z-20 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-panel px-5 py-3 shadow-lg">
           {busy ? (
             <p className="min-w-0 flex-1 text-sm text-dim" role="status">
-              Saving to factory.yml…
+              Saving to masna.yml…
             </p>
           ) : changes.length === 0 && note?.ok ? (
             <SavedNote text={note.text} className="min-w-0 flex-1" />

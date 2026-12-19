@@ -31,7 +31,7 @@ const appRoutes = {
   'POST /app/installations/55/access_tokens': [201, { token: 'inst-1', expires_at: new Date(Date.now() + 3600_000).toISOString() }] as [number, unknown],
   'GET /app': [200, { slug: 'software-factory', id: 42 }] as [number, unknown],
 };
-const appEnv = { FACTORY_APP_ID: '42', FACTORY_APP_PRIVATE_KEY: PEM };
+const appEnv = { MASNA_APP_ID: '42', MASNA_APP_PRIVATE_KEY: PEM };
 
 describe('GitHub App auth', () => {
   it('appJwt signs RS256 with the right claims', () => {
@@ -73,7 +73,7 @@ describe('enforce client', () => {
     assert.equal(await c.postCheck('abc', pending, 'http://dash'), '9');
     await c.postCheck('abc', success);
     const posts = calls.filter((x) => x.path.endsWith('/check-runs'));
-    assert.deepEqual({ ...posts[0].body, output: undefined }, { name: 'software-factory/gate', head_sha: 'abc', status: 'in_progress', details_url: 'http://dash', output: undefined });
+    assert.deepEqual({ ...posts[0].body, output: undefined }, { name: 'masna/gate', head_sha: 'abc', status: 'in_progress', details_url: 'http://dash', output: undefined });
     assert.equal(posts[0].body.output.title, 'needs approval from sara');
     assert.equal(posts[1].body.status, 'completed');
     assert.equal(posts[1].body.conclusion, 'success');
@@ -86,7 +86,7 @@ describe('enforce client', () => {
     const calls: Call[] = [];
     const c = enforceClientFor(project('web', { enforce: { identity: 'token', tokenEnv: 'T' } }), { T: 'tok' }, fakeFetch({ 'POST /repos/acme/web/statuses/abc': [201, {}], 'GET /user': [200, { login: 'ci-user' }] }, calls));
     await c.postCheck('abc', pending);
-    assert.deepEqual(calls[0].body, { state: 'pending', context: 'software-factory/gate', description: 'needs approval from sara' });
+    assert.deepEqual(calls[0].body, { state: 'pending', context: 'masna/gate', description: 'needs approval from sara' });
     assert.equal(calls[0].auth, 'Bearer tok');
     assert.equal(await c.login(), 'ci-user');
     assert.equal(await c.appId(), null);
@@ -128,7 +128,7 @@ describe('enforce client', () => {
   it('branchRules reads rulesets and survives a 403 on classic protection', async () => {
     const c = enforceClientFor(project('web', { enforce: { identity: 'token', tokenEnv: 'T' } }), { T: 'tok' }, fakeFetch({
       'GET /repos/acme/web/rules/branches/main': [200, [
-        { type: 'required_status_checks', parameters: { strict_required_status_checks_policy: true, required_status_checks: [{ context: 'software-factory/gate', integration_id: 42 }] } },
+        { type: 'required_status_checks', parameters: { strict_required_status_checks_policy: true, required_status_checks: [{ context: 'masna/gate', integration_id: 42 }] } },
         { type: 'pull_request', parameters: { required_approving_review_count: 0 } },
         { type: 'merge_queue', parameters: {} },
       ]],
@@ -136,7 +136,7 @@ describe('enforce client', () => {
       'GET /repos/acme/web': [200, { allow_auto_merge: true }],
     }));
     assert.deepEqual(await c.branchRules('main'), {
-      requiredChecks: [{ context: 'software-factory/gate', appId: 42 }], requiredReviews: 0, strict: true, mergeQueue: true, allowAutoMerge: true, readable: { classic: false },
+      requiredChecks: [{ context: 'masna/gate', appId: 42 }], requiredReviews: 0, strict: true, mergeQueue: true, allowAutoMerge: true, readable: { classic: false },
     });
   });
 
@@ -178,7 +178,7 @@ describe('enforce client', () => {
   });
 
   it('enforceClientFor names the missing env var', () => {
-    assert.throws(() => enforceClientFor(project('web'), {}), /FACTORY_APP_ID is not set/);
+    assert.throws(() => enforceClientFor(project('web'), {}), /MASNA_APP_ID is not set/);
     assert.throws(() => enforceClientFor(project('web', { enforce: { identity: 'token', tokenEnv: 'T' } }), {}), /T is not set/);
   });
 });
@@ -301,8 +301,8 @@ describe('enforce client: post-merge reverts', () => {
       'POST /repos/acme/web/pulls/12/requested_reviewers': [422, { message: 'Reviews may only be requested from collaborators' }],
       'PATCH /repos/acme/web/pulls/12': [200, {}],
     }, calls);
-    assert.deepEqual(await c.openPullRequest({ head: 'factory/revert-7', base: 'main', title: 'Revert "Add x"', body: 'This reverts #7.' }), { number: 12, url: 'https://github.com/acme/web/pull/12' });
-    assert.deepEqual(calls[0].body, { head: 'factory/revert-7', base: 'main', title: 'Revert "Add x"', body: 'This reverts #7.' });
+    assert.deepEqual(await c.openPullRequest({ head: 'masna/revert-7', base: 'main', title: 'Revert "Add x"', body: 'This reverts #7.' }), { number: 12, url: 'https://github.com/acme/web/pull/12' });
+    assert.deepEqual(calls[0].body, { head: 'masna/revert-7', base: 'main', title: 'Revert "Add x"', body: 'This reverts #7.' });
     await c.requestReviewers(12, ['ann', 'renovate[bot]']);
     assert.deepEqual(calls[1].body, { reviewers: ['ann'] });
     await c.requestReviewers(12, ['dependabot[bot]']);

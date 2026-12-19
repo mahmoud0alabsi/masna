@@ -2,7 +2,8 @@
 // then (only in enforce mode, with matching rules and no kill switch) merge, queue,
 // update the branch, or arm GitHub auto-merge. Every action is a ledger event.
 
-import { enforceSettings, GATE_CHECK, type ProjectConfig } from '../config.ts';
+import { enforceSettings, type ProjectConfig } from '../config.ts';
+import { GATE_CHECK } from '../names.ts';
 import type { GateDecision } from '../gate.ts';
 import type { EnforceClient } from '../hosts/github-enforce.ts';
 import type { Ledger } from '../ledger.ts';

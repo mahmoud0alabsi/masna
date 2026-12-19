@@ -130,7 +130,7 @@ async function setup(
       publish: async (o) => {
         if (publishFailures > 0) {
           publishFailures--;
-          throw new Error('stale info: the lease on factory/proof failed');
+          throw new Error('stale info: the lease on masna/proof failed');
         }
         publishes.push({ add: o.add, remove: o.remove, squash: o.squash });
       },
@@ -214,7 +214,7 @@ describe('task pipeline', () => {
     assert.equal(cur!.prNumber, 41);
     assert.deepEqual(s.runner.calls.map((c) => c.role), ['plan', 'build', 'review']);
     assert.ok(s.sandboxCalls.some((c) => c.join(' ').includes('npm ci')));
-    assert.match(s.pushes[0], /^factory\/\d+-add-csv-export$/);
+    assert.match(s.pushes[0], /^masna\/\d+-add-csv-export$/);
     assert.equal(s.prs[0].draft, false);
     assert.match(s.prs[0].body, /Add CSV export/);
     assert.match(s.prs[0].body, /dev@example\.com/);
@@ -543,13 +543,13 @@ describe('task pipeline: proof of work', () => {
     assert.match(s.prs[0].body, /This task's plan has no step list/);
   });
 
-  it('UI changes get before/after screenshots on the factory/proof branch', async () => {
+  it('UI changes get before/after screenshots on the masna/proof branch', async () => {
     const s = await setup({ screenshots: true, diffFiles: ['src/app/history.tsx'] });
     s.runner.scripts.plan = [STEPS_PLAN];
     const id = await toPr(s);
     assert.equal(s.publishes.length, 1);
     assert.deepEqual(Object.keys(s.publishes[0].add).sort(), [`${id}/abc123/history-1280-after.png`, `${id}/abc123/history-1280-before.png`, `${id}/abc123/history-390-after.png`, `${id}/abc123/history-390-before.png`]);
-    assert.match(s.prs[0].body, /blob\/factory\/proof\/\d+\/abc123\/history-390-after\.png\?raw=true/);
+    assert.match(s.prs[0].body, /blob\/masna\/proof\/\d+\/abc123\/history-390-after\.png\?raw=true/);
     assert.ok(fs.existsSync(path.join(s.home, 'proof', String(id), 'history-390-after.png')), 'kept for the dashboard');
   });
 

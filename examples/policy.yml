@@ -1,7 +1,7 @@
 # Masna merge policy — example for a typical web app.
-# Commit this to each project repo at .factory/policy.yml (default branch).
+# Commit this to each project repo at .masna/policy.yml (default branch).
 # The gate always reads it from the default branch, never from the PR,
-# and changes to .factory/** always need a human (built-in tripwire).
+# and changes to .masna/** always need a human (built-in tripwire).
 version: 1
 
 # Files no rule covers get this tier. Keep it strict.
@@ -28,7 +28,7 @@ rules:
     tier: high
 
 # Tripwires: any hit means a human must review, whatever the tier.
-# Built-ins always apply too: .factory/**, CODEOWNERS, .github/workflows/**,
+# Built-ins always apply too: .masna/**, CODEOWNERS, .github/workflows/**,
 # AGENTS.md, CLAUDE.md, .claude/**, .cursor/**, .codex/**.
 tripwires:
   - name: database
@@ -67,7 +67,7 @@ llm:
 
 # Proof of work (factory pipeline only): before/after screenshots when a task changes the UI.
 # Uncomment to turn them on (each UI change then spends up to timeout_seconds in Docker); the test receipt and plan checklist need no setup.
-# Images go on the factory/proof branch of this repo and are removed when the task's PR closes.
+# Images go on the masna/proof branch of this repo and are removed when the task's PR closes.
 # proof:
 #   screenshots:
 #     ui_paths: ["src/app/**", "src/components/**", "app/**", "components/**", "**/*.css"]

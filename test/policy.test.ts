@@ -73,7 +73,7 @@ describe('deterministic evaluation', () => {
   });
 
   it('built-in tripwires protect review controls and agent instructions', () => {
-    for (const p of ['.factory/policy.yml', '.github/workflows/ci.yml', 'CODEOWNERS', 'AGENTS.md', 'packages/x/CLAUDE.md']) {
+    for (const p of ['.masna/policy.yml', '.github/workflows/ci.yml', 'CODEOWNERS', 'AGENTS.md', 'packages/x/CLAUDE.md']) {
       const r = evaluateDeterministic(policy, pr([file(p)]));
       assert.equal(r.tier, 'high', p);
       assert.ok(r.tripwires.length > 0, p);

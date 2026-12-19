@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// factory: command-line entry point for the software factory.
+// masna: command-line entry point for Masna, the software factory.
 
 import { appOutDir, appSrcDir, dashboardBundleCheck } from './api/static.ts';
 import { formatReverts } from './revert/render.ts';
@@ -47,20 +47,21 @@ import { workflowLockReason } from './workflow/workflow.ts';
 import { appConfigured, appTokens, factoryAppEnv, githubAccess } from './hosts/identity.ts';
 import { runSetupFlow, suggestAppName } from './hosts/app-setup.ts';
 import { loadEnvFile } from './env-file.ts';
+import { configFile, POLICY_PATH } from './names.ts';
 import { createTaskSystem } from './tasks/wiring.ts';
 
-const HELP = `factory — software factory merge gate
+const HELP = `masna — Masna (مصنع), the software factory on your own machine
 
 Setup:
-  factory init [--deployment individual|team]
-        individual: one person's machine. SQLite in $FACTORY_HOME, dashboard on localhost, polling.
-        team:       shared service. Needs FACTORY_DATABASE_URL (Postgres), a dashboard password
+  masna init [--deployment individual|team]
+        individual: one person's machine. SQLite in $MASNA_HOME, dashboard on localhost, polling.
+        team:       shared service. Needs MASNA_DATABASE_URL (Postgres), a dashboard password
                     and a webhook secret.
-  factory project add <id> --repo owner/name [--token-env VAR] [--api-url URL]
-                           [--policy-path .factory/policy.yml] [--local-policy FILE]
+  masna project add <id> --repo owner/name [--token-env VAR] [--api-url URL]
+                           [--policy-path .masna/policy.yml] [--local-policy FILE]
                            [--mode observe|advisory|enforce] [--write-token-env VAR] [--advisory-channel comment|check_run]
-  factory project set <id> [same flags as add, except --repo]
-  factory project list
+  masna project set <id> [same flags as add, except --repo]
+  masna project list
   Pipeline flags for project set (phase 2):
         --pipeline on|off --push-token-env VAR
         [--linear-team KEY --linear-key-env VAR [--linear-label factory]]
@@ -77,53 +78,53 @@ Setup:
   Enforce flags for project set (phase 3; needs the identity's env vars set):
         [--enforce-style gate|reviews] [--identity app|token] [--app-id-env VAR --app-key-env VAR]
         [--enforce-token-env VAR] [--merge-method squash|merge|rebase] [--ci-check NAME ...]
-  factory github-app create [--org ORG] [--app-name NAME] [--api-url URL]
+  masna github-app create [--org ORG] [--app-name NAME] [--api-url URL]
                                         Give the factory its own GitHub identity: creates a GitHub App in
-                                        your browser, keeps its key in the factory home. Every read, comment,
+                                        your browser, keeps its key in the Masna home. Every read, comment,
                                         push, PR and merge then shows as the App's bot, for every project.
-  factory github-app status             Which App the factory uses, and whether it is installed on each project's repo
-  factory agent stacks                  List the predefined stacks and which projects use each
-  factory agent build-image             Build the images the coding agents run in, one per stack in use
-  factory doctor                        Check the pipeline (Docker, tokens, Linear) and enforce (identity, branch rules, CI)
-  factory enforce <project>             Show each tier: graduated?, auto or person, drop-backs, kill switch
-  factory enforce <project> --auto low|medium [--force]   Let a graduated tier auto-merge (--force: before graduating; recorded)
-  factory enforce <project> --human low|medium            Send a tier back to needing a person
-  factory kill on|off [<project>]       Stop (or resume) all auto-merging; no project = every project
-  factory policy check <file>            Validate a policy file
+  masna github-app status             Which App the factory uses, and whether it is installed on each project's repo
+  masna agent stacks                  List the predefined stacks and which projects use each
+  masna agent build-image             Build the images the coding agents run in, one per stack in use
+  masna doctor                        Check the pipeline (Docker, tokens, Linear) and enforce (identity, branch rules, CI)
+  masna enforce <project>             Show each tier: graduated?, auto or person, drop-backs, kill switch
+  masna enforce <project> --auto low|medium [--force]   Let a graduated tier auto-merge (--force: before graduating; recorded)
+  masna enforce <project> --human low|medium            Send a tier back to needing a person
+  masna kill on|off [<project>]       Stop (or resume) all auto-merging; no project = every project
+  masna policy check <file>            Validate a policy file
 
 Run:
-  factory serve [--port 4600] [--host 127.0.0.1] [--poll 60]
+  masna serve [--port 4600] [--host 127.0.0.1] [--poll 60]
         Dashboard + webhook endpoint (/webhook/github) + job worker + poller.
-  factory gate <project> <pr> [<pr>...]  Evaluate PRs now and record decisions
-  factory scan <project> [--state open|merged] [--limit N]
-  factory sync <project>                 Record what actually happened to judged PRs
-  factory report [<project>]             Calibration report and graduation check
-  factory cost [<project>] [--month YYYY-MM]  Model spend this month (or that month), per project, kind and task
-  factory reverts [<project>]            Merges watched after landing: clean, re-run, reverted or reported
-  factory ledger verify                  Check the event log hash chain
+  masna gate <project> <pr> [<pr>...]  Evaluate PRs now and record decisions
+  masna scan <project> [--state open|merged] [--limit N]
+  masna sync <project>                 Record what actually happened to judged PRs
+  masna report [<project>]             Calibration report and graduation check
+  masna cost [<project>] [--month YYYY-MM]  Model spend this month (or that month), per project, kind and task
+  masna reverts [<project>]            Merges watched after landing: clean, re-run, reverted or reported
+  masna ledger verify                  Check the event log hash chain
 
 Tasks (phase 2: a person approves each plan before code is written):
-  factory task new <project> <title> [--body TEXT]
-  factory task list [project]
-  factory task show|approve|retry|cancel <id>
-  factory task revise <id> <notes>
-  factory check <repo-dir> <branch> [<branch>...] [--base main]
+  masna task new <project> <title> [--body TEXT]
+  masna task list [project]
+  masna task show|approve|retry|cancel <id>
+  masna task revise <id> <notes>
+  masna check <repo-dir> <branch> [<branch>...] [--base main]
         Judge local branches before opening a PR (not recorded; CI assumed green)
 
 Common flags:  --json   machine-readable output
 
 Environment:
-  FACTORY_HOME                 Factory directory (default ./.factory): factory.yml, ledger.db, workspaces/
-  FACTORY_DEPLOYMENT           Overrides deployment in factory.yml (individual|team)
-  FACTORY_DATABASE_URL         postgres://… shared team database (otherwise SQLite at FACTORY_DB)
-  FACTORY_DB                   SQLite file (default $FACTORY_HOME/ledger.db)
-  FACTORY_DASHBOARD_PASSWORD   Dashboard login (required for team, or when not on localhost)
-  FACTORY_WEBHOOK_SECRET       GitHub webhook secret (required for team; webhooks off without it)
-  FACTORY_PUBLIC_URL           Public dashboard URL, used for links in PR comments and secure cookies
-  <token_env>                  Read-only token per project (GitHub App installation token or CI secret)
-  <write_token_env>            Advisory-mode token per project (may comment / create check runs)
-  FACTORY_USER                 Email you approve plans as (default: git config user.email)
-  FACTORY_ANTHROPIC_API_KEY    Team API key for the optional AI classifier (FACTORY_LLM_MODEL to override)
+  MASNA_HOME                 Masna's folder (default ./.masna): masna.yml, ledger.db, workspaces/
+  MASNA_DEPLOYMENT           Overrides deployment in masna.yml (individual|team)
+  MASNA_DATABASE_URL         postgres://… shared team database (otherwise SQLite at MASNA_DB)
+  MASNA_DB                   SQLite file (default $MASNA_HOME/ledger.db)
+  MASNA_DASHBOARD_PASSWORD   Dashboard login (required for team, or when not on localhost)
+  MASNA_WEBHOOK_SECRET       GitHub webhook secret (required for team; webhooks off without it)
+  MASNA_PUBLIC_URL           Public dashboard URL, used for links in PR comments and secure cookies
+  <token_env>                Read-only token per project (GitHub App installation token or CI secret)
+  <write_token_env>          Advisory-mode token per project (may comment / create check runs)
+  MASNA_USER                 Email you approve plans as (default: git config user.email)
+  MASNA_ANTHROPIC_API_KEY    Team API key for the optional AI classifier (MASNA_LLM_MODEL to override)
 `;
 
 function die(msg: string): never {
@@ -232,11 +233,11 @@ async function main(): Promise<void> {
       if (dep !== 'individual' && dep !== 'team') die('--deployment must be individual or team');
       cfg.deployment = dep;
       saveConfig(cfg);
-      console.log(`factory home ${cfg.home} set to ${dep} deployment.`);
+      console.log(`Masna home ${cfg.home} set to ${dep} deployment.`);
       if (dep === 'team') {
-        console.log('Before `factory serve`, set FACTORY_DATABASE_URL (Postgres), FACTORY_DASHBOARD_PASSWORD and FACTORY_WEBHOOK_SECRET.');
+        console.log('Before `masna serve`, set MASNA_DATABASE_URL (Postgres), MASNA_DASHBOARD_PASSWORD and MASNA_WEBHOOK_SECRET.');
       } else {
-        console.log('Next: factory project add <id> --repo owner/name, then factory serve (dashboard on http://127.0.0.1:4600).');
+        console.log('Next: masna project add <id> --repo owner/name, then masna serve (dashboard on http://127.0.0.1:4600).');
       }
       return;
     }
@@ -254,7 +255,7 @@ async function main(): Promise<void> {
           apiUrl: 'https://api.github.com',
           tokenEnv: 'GITHUB_TOKEN',
           advisoryChannel: 'comment',
-          policyPath: '.factory/policy.yml',
+          policyPath: POLICY_PATH,
           mode: 'observe',
         };
         const p: ProjectConfig = {
@@ -285,24 +286,24 @@ async function main(): Promise<void> {
         cfg.projects = existing ? cfg.projects.map((x) => (x.id === id ? p : x)) : [...cfg.projects, p];
         saveConfig(cfg);
         projectWorkspace(cfg, id);
-        console.log(`${sub === 'add' ? 'added' : 'updated'} project ${id} (${p.repo}, ${p.mode} mode). Config: ${path.join(cfg.home, 'factory.yml')}`);
-        if (p.pipeline) console.log('pipeline on: run factory agent build-image, then factory doctor.');
+        console.log(`${sub === 'add' ? 'added' : 'updated'} project ${id} (${p.repo}, ${p.mode} mode). Config: ${configFile(cfg.home)}`);
+        if (p.pipeline) console.log('pipeline on: run masna agent build-image, then masna doctor.');
         if (p.mode === 'advisory' && cfg.deployment === 'individual') {
           console.log('note: in individual deployments, advisory mode posts from your machine. If teammates also run it, they will update the same PR comment.');
         }
       } else if (sub === 'list') {
         if (values.json) return console.log(JSON.stringify(cfg.projects, null, 2));
         console.log(`deployment: ${cfg.deployment}`);
-        if (!cfg.projects.length) console.log('no projects yet: factory project add <id> --repo owner/name');
+        if (!cfg.projects.length) console.log('no projects yet: masna project add <id> --repo owner/name');
         for (const p of cfg.projects) {
           console.log(`${p.id}\t${p.repo}\t${p.mode}${p.mode === 'advisory' ? `(${p.advisoryChannel})` : ''}\tread:${p.tokenEnv}${p.writeTokenEnv ? `\twrite:${p.writeTokenEnv}` : ''}\tpolicy:${p.localPolicy ?? p.policyPath}${p.pipeline ? `\tpipeline:on(push:${p.pushTokenEnv}${p.linear ? `, linear:${p.linear.team}` : ''})` : ''}`);
         }
-      } else die('usage: factory project add|set|list');
+      } else die('usage: masna project add|set|list');
       return;
     }
 
     case 'policy': {
-      if (sub !== 'check' || !rest[0]) die('usage: factory policy check <file>');
+      if (sub !== 'check' || !rest[0]) die('usage: masna policy check <file>');
       const pol = parsePolicy(fs.readFileSync(rest[0], 'utf8'));
       console.log(`ok: ${pol.rules.length} rules, ${pol.tripwires.length} tripwires (+ built-ins), default tier ${pol.defaultTier}, auto_merge low=${pol.autoMerge.low} medium=${pol.autoMerge.medium}, llm ${pol.llm.enabled ? 'on' : 'off'}`);
       return;
@@ -313,8 +314,8 @@ async function main(): Promise<void> {
         host: values.host ?? (cfg.deployment === 'team' ? '0.0.0.0' : '127.0.0.1'),
         port: Number(values.port ?? process.env.PORT ?? 4600),
         pollSeconds: Number(values.poll ?? (cfg.deployment === 'team' ? 300 : 60)),
-        dashboardPassword: process.env.FACTORY_DASHBOARD_PASSWORD || undefined,
-        webhookSecret: process.env.FACTORY_WEBHOOK_SECRET || undefined,
+        dashboardPassword: process.env.MASNA_DASHBOARD_PASSWORD || undefined,
+        webhookSecret: process.env.MASNA_WEBHOOK_SECRET || undefined,
       };
       const db = await openDb(cfg.home);
       const problems = checkDeployment(cfg, settings, db.kind);
@@ -324,12 +325,12 @@ async function main(): Promise<void> {
       }
       const ledger = await Ledger.open(db);
       await new SpendStore(ledger.db).backfill(); // agent runs from before cost tracking
-      const publicUrl = process.env.FACTORY_PUBLIC_URL?.replace(/\/+$/, '');
+      const publicUrl = process.env.MASNA_PUBLIC_URL?.replace(/\/+$/, '');
       const service = new FactoryService(cfg, ledger, { dashboardUrl: publicUrl });
       if (appConfigured()) console.log(`  github: the factory's GitHub App${cfg.githubApp?.slug ? ` (${cfg.githubApp.slug}[bot])` : ''} for every project`);
       else {
         for (const p of cfg.projects) {
-          if (!process.env[p.tokenEnv]) console.error(`warning: ${p.id}: ${p.tokenEnv} is not set (unauthenticated, public repos only). Run factory github-app create to give the factory its own GitHub identity.`);
+          if (!process.env[p.tokenEnv]) console.error(`warning: ${p.id}: ${p.tokenEnv} is not set (unauthenticated, public repos only). Run masna github-app create to give the factory its own GitHub identity.`);
           if (p.mode === 'advisory' && !process.env[p.writeTokenEnv!]) console.error(`warning: ${p.id}: advisory mode but ${p.writeTokenEnv} is not set; nothing will be posted`);
         }
       }
@@ -337,11 +338,11 @@ async function main(): Promise<void> {
       const server = createServer({ ...settings, service, dbKind: db.kind, secureCookies: publicUrl?.startsWith('https://'), actor });
       server.listen(settings.port, settings.host, () => {
         const shown = settings.host === '0.0.0.0' ? 'localhost' : settings.host;
-        console.log(`software factory (${cfg.deployment}, ${db.kind}) on http://${shown}:${settings.port}`);
+        console.log(`Masna (${cfg.deployment}, ${db.kind}) on http://${shown}:${settings.port}`);
         console.log(`  projects: ${cfg.projects.map((p) => `${p.id}[${p.mode}]`).join(', ') || '(none)'}`);
-        console.log(`  webhooks: ${settings.webhookSecret ? `POST /webhook/github` : 'off (no FACTORY_WEBHOOK_SECRET)'}   polling: ${settings.pollSeconds ? `every ${settings.pollSeconds}s` : 'off'}`);
+        console.log(`  webhooks: ${settings.webhookSecret ? `POST /webhook/github` : 'off (no MASNA_WEBHOOK_SECRET)'}   polling: ${settings.pollSeconds ? `every ${settings.pollSeconds}s` : 'off'}`);
         console.log(`  dashboard login: ${settings.dashboardPassword ? 'password' : 'none (localhost only)'}`);
-        if (service.tasks) console.log(`  task pipeline: on for ${cfg.projects.filter((p) => p.pipeline).map((p) => p.id).join(', ')}; approving as ${actor ?? '(nobody: set FACTORY_USER)'}`);
+        if (service.tasks) console.log(`  task pipeline: on for ${cfg.projects.filter((p) => p.pipeline).map((p) => p.id).join(', ')}; approving as ${actor ?? '(nobody: set MASNA_USER)'}`);
       });
       service.start({ pollSeconds: settings.pollSeconds });
       const shutdown = () => {
@@ -356,7 +357,7 @@ async function main(): Promise<void> {
 
     case 'gate':
     case 'scan': {
-      const project = getProject(cfg, sub ?? die(`usage: factory ${cmd} <project> ...`));
+      const project = getProject(cfg, sub ?? die(`usage: masna ${cmd} <project> ...`));
       const host = hostFor(project);
       const loaded = await loadPolicy(project, host);
       const classifier = loaded.policy.llm.enabled ? classifierFromEnv(loaded.policy.llm.model) : null;
@@ -395,7 +396,7 @@ async function main(): Promise<void> {
     }
 
     case 'check': {
-      const dir = path.resolve(sub ?? die('usage: factory check <repo-dir> <branch> [...]'));
+      const dir = path.resolve(sub ?? die('usage: masna check <repo-dir> <branch> [...]'));
       if (!rest.length) die('check needs at least one branch');
       const local: ProjectConfig = {
         id: 'local',
@@ -404,7 +405,7 @@ async function main(): Promise<void> {
         apiUrl: 'https://api.github.com',
         tokenEnv: 'GITHUB_TOKEN',
         advisoryChannel: 'comment',
-        policyPath: values['policy-path'] ?? '.factory/policy.yml',
+        policyPath: values['policy-path'] ?? POLICY_PATH,
         localPolicy: values['local-policy'] ? path.resolve(values['local-policy']) : undefined,
         mode: 'observe',
       };
@@ -424,7 +425,7 @@ async function main(): Promise<void> {
     }
 
     case 'sync': {
-      const project = getProject(cfg, sub ?? die('usage: factory sync <project>'));
+      const project = getProject(cfg, sub ?? die('usage: masna sync <project>'));
       const ledger = await openLedger(cfg.home);
       try {
         const { updated } = await syncOutcomes(project.id, hostFor(project), ledger);
@@ -459,7 +460,7 @@ async function main(): Promise<void> {
     }
 
     case 'ledger': {
-      if (sub !== 'verify') die('usage: factory ledger verify');
+      if (sub !== 'verify') die('usage: masna ledger verify');
       const ledger = await openLedger(cfg.home);
       try {
         const v = await ledger.verify();
@@ -484,16 +485,16 @@ async function main(): Promise<void> {
         const who = localActor() ?? 'cli';
         if (c.kind === 'new') {
           const p = getProject(cfg, c.project);
-          if (!p.pipeline) die(`the pipeline is off for ${p.id}: factory project set ${p.id} --pipeline on --push-token-env NAME`);
+          if (!p.pipeline) die(`the pipeline is off for ${p.id}: masna project set ${p.id} --pipeline on --push-token-env NAME`);
           const wf = workflowOf(p);
           if (!wf.settings.buildTasks) die(`${p.id} runs the ${wf.preset} workflow, which does not build tasks`);
           const t = await sys.store.create({ project: p.id, source: 'dashboard', title: c.title, body: c.body, workflow: wf });
           await ledger.enqueue(p.id, t.id, 'task', 'cli: new task');
-          console.log(`task #${t.id} created. A running factory serve plans it next; follow it with: factory task show ${t.id}`);
+          console.log(`task #${t.id} created. A running masna serve plans it next; follow it with: masna task show ${t.id}`);
         } else if (c.kind === 'list') {
           const list = await sys.store.list(c.project);
           if (values.json) return console.log(JSON.stringify(list, null, 2));
-          if (!list.length) console.log('no tasks yet: factory task new <project> <title>');
+          if (!list.length) console.log('no tasks yet: masna task new <project> <title>');
           for (const t of list) console.log(`#${t.id}\t${t.project}\t${stateLabel(t.state)}\t${t.linearKey ?? ''}\t${t.title}`);
         } else {
           const t = (await sys.store.get(c.id)) ?? die(`no task #${c.id}`);
@@ -504,10 +505,10 @@ async function main(): Promise<void> {
             if (t.findings.length) console.log(`\n--- findings ---\n${t.findings.map((f) => `[${f.priority ? `P${f.priority} ` : ''}${f.severity}] ${f.file ?? ''}${f.lines ? `:${f.lines[0]}-${f.lines[1]}` : ''} ${f.message.split('\n')[0]}`).join('\n')}`);
           } else if (c.kind === 'approve' || c.kind === 'revise') {
             if (cfg.deployment === 'team') die('in a team deployment, approve on the Linear issue');
-            const actor = localActor() ?? die('set FACTORY_USER to your email (or git user.email) to approve');
+            const actor = localActor() ?? die('set MASNA_USER to your email (or git user.email) to approve');
             const r = c.kind === 'approve' ? await sys.pipeline.approve(t.id, { email: actor }) : await sys.pipeline.revise(t.id, (c as { notes: string }).notes, { email: actor });
             if (!r.ok) die(`${actor} cannot do that: ${r.reason}`);
-            console.log(c.kind === 'approve' ? `#${t.id} approved by ${actor}; a running factory serve builds it next.` : `#${t.id} sent back for a new plan.`);
+            console.log(c.kind === 'approve' ? `#${t.id} approved by ${actor}; a running masna serve builds it next.` : `#${t.id} sent back for a new plan.`);
           } else if (c.kind === 'retry') {
             const r = await sys.pipeline.retry(t.id, who);
             console.log(r ? `#${t.id} resumes at: ${stateLabel(r.state)}.` : `#${t.id} is not stuck (${stateLabel(t.state)}).`);
@@ -533,7 +534,7 @@ async function main(): Promise<void> {
         for (const p of piped.filter((x) => x.agent?.image)) console.log(`by hand ${p.id}: ${p.agent!.image} (not built or checked by the factory)`);
         return;
       }
-      if (sub !== 'build-image') die('usage: factory agent stacks | factory agent build-image');
+      if (sub !== 'build-image') die('usage: masna agent stacks | masna agent build-image');
       // One image per distinct stack or base image; hand-set images are the owner's to build.
       const wanted = new Map<string, { tag: string; src: ImageSource; projects: string[] }>();
       const sources: ImageSource[] = piped.length ? [] : [{ stack: DEFAULT_STACK }];
@@ -598,11 +599,11 @@ async function main(): Promise<void> {
 
     case 'github-app': {
       if (sub === 'create') {
-        if (appConfigured() && cfg.githubApp === undefined) die('FACTORY_APP_ID and FACTORY_APP_PRIVATE_KEY are already set in this shell: unset them first, or keep using that App.');
-        if (cfg.githubApp) console.log(`note: this replaces the App ${cfg.githubApp.slug ?? cfg.githubApp.appId} in factory.yml (its key file stays where it is).`);
+        if (appConfigured() && cfg.githubApp === undefined) die('MASNA_APP_ID and MASNA_APP_PRIVATE_KEY are already set in this shell: unset them first, or keep using that App.');
+        if (cfg.githubApp) console.log(`note: this replaces the App ${cfg.githubApp.slug ?? cfg.githubApp.appId} in ${path.basename(configFile(cfg.home))} (its key file stays where it is).`);
         const apiUrl = values['api-url'] ?? 'https://api.github.com';
         const name = values['app-name'] ?? (await suggestAppName({ apiUrl, owner: values.org ?? yourLogin(cfg) }));
-        const flow = await runSetupFlow({ apiUrl, home: cfg.home, name, org: values.org, publicUrl: process.env.FACTORY_PUBLIC_URL });
+        const flow = await runSetupFlow({ apiUrl, home: cfg.home, name, org: values.org, publicUrl: process.env.MASNA_PUBLIC_URL });
         console.log(`Opening ${flow.url} in your browser. If nothing opens, open it yourself.`);
         console.log(`GitHub will ask you to confirm the App ${name}${values.org ? ` for ${values.org}` : ''}, then send you back here.`);
         await realExec(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open', [flow.url], { timeoutMs: 10_000 }).catch(() => undefined);
@@ -612,7 +613,7 @@ async function main(): Promise<void> {
           saveConfig(cfg);
           console.log(`created ${app.slug} (App id ${app.appId}). Key: ${path.join(cfg.home, app.keyFile!)} (only you can read it).`);
           console.log(`Next: install it on your account and on any organisation, choosing the repos: ${installUrl}`);
-          console.log('Then: factory github-app status');
+          console.log('Then: masna github-app status');
         } catch (e) {
           die((e as Error).message);
         }
@@ -620,7 +621,7 @@ async function main(): Promise<void> {
       }
       if (sub === 'status') {
         if (!appConfigured()) {
-          console.log('No GitHub App: projects use their token env vars. Run factory github-app create to give the factory its own identity.');
+          console.log('No GitHub App: projects use their token env vars. Run masna github-app create to give the factory its own identity.');
           return;
         }
         for (const p of cfg.projects) {
@@ -632,10 +633,10 @@ async function main(): Promise<void> {
             console.log(`${p.id}\t${p.repo}\t${(e as Error).message}`);
           }
         }
-        if (!cfg.projects.length) console.log(`App ${cfg.githubApp?.slug ?? process.env.FACTORY_APP_ID} is set up; no projects yet.`);
+        if (!cfg.projects.length) console.log(`App ${cfg.githubApp?.slug ?? process.env.MASNA_APP_ID} is set up; no projects yet.`);
         return;
       }
-      die('usage: factory github-app create [--org ORG] [--app-name NAME] | factory github-app status');
+      die('usage: masna github-app create [--org ORG] [--app-name NAME] | masna github-app status');
     }
 
     case 'enforce': {
@@ -651,7 +652,7 @@ async function main(): Promise<void> {
         }
         const policy = (await loadPolicy(p, hostFor(p))).policy;
         console.log(await runEnforce(cmd, { state, report, policy, actor: localActor() ?? 'cli' }));
-        if (cmd.on && p.mode !== 'enforce') console.log(`note: ${p.id} is in ${p.mode} mode; nothing merges until: factory project set ${p.id} --mode enforce`);
+        if (cmd.on && p.mode !== 'enforce') console.log(`note: ${p.id} is in ${p.mode} mode; nothing merges until: masna project set ${p.id} --mode enforce`);
       } finally {
         await ledger.close();
       }
@@ -703,11 +704,11 @@ async function main(): Promise<void> {
     }
 
     default:
-      die(`unknown command "${cmd}". Run factory --help`);
+      die(`unknown command "${cmd}". Run masna --help`);
   }
 }
 
-/** Reads what `factory doctor` needs to judge a project's enforce setup. */
+/** Reads what `masna doctor` needs to judge a project's enforce setup. */
 async function probeEnforce(p: ProjectConfig): Promise<EnforceProbe> {
   const probe: EnforceProbe = { rules: new Error('not read'), login: new Error('not signed in'), appId: null, seenChecks: [], groupChecks: null };
   let client;

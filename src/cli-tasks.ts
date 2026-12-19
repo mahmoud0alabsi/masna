@@ -1,7 +1,8 @@
-// CLI pieces for phase 2: `factory task …`, the pipeline flags of
-// `factory project set`, and `factory doctor`, which checks that a pipeline
+// CLI pieces for phase 2: `masna task …`, the pipeline flags of
+// `masna project set`, and `masna doctor`, which checks that a pipeline
 // project has everything it needs. Secrets are reported by env var name only.
 
+import { LINEAR_LABEL } from './names.ts';
 import { execFileSync } from 'node:child_process';
 import { agentSettings, DEFAULT_LINEAR_STATES, type AgentKind, type FactoryConfig, type ProjectConfig } from './config.ts';
 import type { TaskState } from './tasks/types.ts';
@@ -23,7 +24,7 @@ const STATE_LABEL: Record<TaskState, string> = {
   cancelled: 'Cancelled',
   stuck: 'Stuck',
 };
-/** How `factory task list/show` names a task's state. */
+/** How `masna task list/show` names a task's state. */
 export const stateLabel = (s: TaskState): string => STATE_LABEL[s] ?? s;
 
 export type TaskCommand =
@@ -32,10 +33,10 @@ export type TaskCommand =
   | { kind: 'show' | 'approve' | 'retry' | 'cancel'; id: number }
   | { kind: 'revise'; id: number; notes: string };
 
-export const TASK_USAGE = `usage: factory task new <project> <title> [--body TEXT]
-       factory task list [project]
-       factory task show|approve|retry|cancel <id>
-       factory task revise <id> <notes>`;
+export const TASK_USAGE = `usage: masna task new <project> <title> [--body TEXT]
+       masna task list [project]
+       masna task show|approve|retry|cancel <id>
+       masna task revise <id> <notes>`;
 
 export function parseTaskCommand(sub: string | undefined, rest: string[], body = ''): TaskCommand {
   const id = () => {
@@ -46,7 +47,7 @@ export function parseTaskCommand(sub: string | undefined, rest: string[], body =
   switch (sub) {
     case 'new': {
       const [project, ...words] = rest;
-      if (!project || !words.length) throw new Error(`usage: factory task new <project> <title> [--body TEXT]`);
+      if (!project || !words.length) throw new Error(`usage: masna task new <project> <title> [--body TEXT]`);
       return { kind: 'new', project, title: words.join(' '), body };
     }
     case 'list':
@@ -84,7 +85,7 @@ export interface PipelineFlags {
   'base-image'?: string;
 }
 
-/** Applies the pipeline flags of `factory project set` to a project (config validation happens after). */
+/** Applies the pipeline flags of `masna project set` to a project (config validation happens after). */
 export function applyPipelineFlags(p: ProjectConfig, f: PipelineFlags): ProjectConfig {
   const out: ProjectConfig = { ...p };
   if (f.pipeline !== undefined) {
@@ -105,7 +106,7 @@ export function applyPipelineFlags(p: ProjectConfig, f: PipelineFlags): ProjectC
     if (!apiKeyEnv) throw new Error('Linear needs --linear-key-env (the env var holding a Linear API key)');
     if (!team) throw new Error('Linear needs --linear-team (the team key, like ENG)');
     const project = f['linear-project'] ?? prev?.project;
-    out.linear = { apiKeyEnv, team, label: f['linear-label'] ?? prev?.label ?? 'factory', states: prev?.states ?? { ...DEFAULT_LINEAR_STATES }, ...(project ? { project } : {}) };
+    out.linear = { apiKeyEnv, team, label: f['linear-label'] ?? prev?.label ?? LINEAR_LABEL, states: prev?.states ?? { ...DEFAULT_LINEAR_STATES }, ...(project ? { project } : {}) };
   }
   const agent = { ...(p.agent ?? {}) };
   if (f.agent) agent.runner = f.agent as AgentKind;
@@ -129,12 +130,12 @@ export function applyPipelineFlags(p: ProjectConfig, f: PipelineFlags): ProjectC
   return out;
 }
 
-/** Who the dashboard and CLI approve as: FACTORY_USER, else git's user.email. */
+/** Who the dashboard and CLI approve as: MASNA_USER, else git's user.email. */
 export function localActor(
   env: Record<string, string | undefined> = process.env,
   git: () => string = () => execFileSync('git', ['config', '--get', 'user.email'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }),
 ): string | undefined {
-  if (env.FACTORY_USER?.trim()) return env.FACTORY_USER.trim();
+  if (env.MASNA_USER?.trim()) return env.MASNA_USER.trim();
   try {
     return git().trim() || undefined;
   } catch {
@@ -170,7 +171,7 @@ export async function pipelineDoctor(
 ): Promise<DoctorCheck[]> {
   const out: DoctorCheck[] = [];
   const piped = cfg.projects.filter((p) => p.pipeline);
-  if (!piped.length) return [{ project: '-', ok: true, line: 'No project has the pipeline on (factory project set <id> --pipeline on --push-token-env NAME).' }];
+  if (!piped.length) return [{ project: '-', ok: true, line: 'No project has the pipeline on (masna project set <id> --pipeline on --push-token-env NAME).' }];
   const add = (project: string, ok: boolean, line: string) => out.push({ project, ok, line });
   const safe = async <T>(f: () => Promise<T>): Promise<T | Error> => {
     try {
@@ -182,14 +183,14 @@ export async function pipelineDoctor(
   if (cfg.deployment === 'team') add('-', false, 'The task pipeline runs in individual deployments only for now.');
   const docker = await probe.dockerUp();
   add('-', docker, docker ? 'Docker is running.' : 'Docker is not running. Start Docker Desktop (or the docker daemon); agents only ever run in containers.');
-  add('-', Boolean(actor), actor ? `Dashboard and CLI approve as ${actor}.` : 'Set FACTORY_USER to your email (or git user.email) so you can approve plans from the dashboard.');
+  add('-', Boolean(actor), actor ? `Dashboard and CLI approve as ${actor}.` : 'Set MASNA_USER to your email (or git user.email) so you can approve plans from the dashboard.');
 
   for (const p of piped) {
     const a = agentSettings(p);
     if (docker) {
       const img = await probe.imagePresent(a.image);
       const what = p.agent?.image ? 'set by hand' : describeSource(a);
-      add(p.id, img, img ? `Agent image ${a.image} (${what}) is built.` : `Agent image ${a.image} (${what}) is missing: run factory agent build-image.`);
+      add(p.id, img, img ? `Agent image ${a.image} (${what}) is built.` : `Agent image ${a.image} (${what}) is missing: run masna agent build-image.`);
     }
     if (p.agent?.image) {
       add(p.id, false, `agent.image is set by hand, so the factory cannot build or vouch for it: pick one with --stack ${STACK_NAMES.join('|')}, or --base-image <pinned image>.`);
@@ -202,15 +203,15 @@ export async function pipelineDoctor(
     const push = pushed instanceof Error ? undefined : pushed;
     if (pushed instanceof Error) add(p.id, false, `The factory's GitHub App cannot reach ${p.repo}: ${pushed.message.slice(0, 200)}`);
     else if (access.via === 'app') add(p.id, true, `GitHub: everything for ${p.repo} goes through the factory's GitHub App (shows as the bot, not you).`);
-    else if (push) add(p.id, true, `${p.pushTokenEnv} is set (push token). Tip: factory github-app create makes the factory act as its own bot instead.`);
-    else add(p.id, false, p.pushTokenEnv ? `${p.pushTokenEnv} is not set: the factory cannot push branches or open PRs.` : `No way to push branches or open PRs: run factory github-app create (recommended), or set --push-token-env.`);
+    else if (push) add(p.id, true, `${p.pushTokenEnv} is set (push token). Tip: masna github-app create makes the factory act as its own bot instead.`);
+    else add(p.id, false, p.pushTokenEnv ? `${p.pushTokenEnv} is not set: the factory cannot push branches or open PRs.` : `No way to push branches or open PRs: run masna github-app create (recommended), or set --push-token-env.`);
     if (push) {
       const prot = await safe(() => probe.branchProtected(p, push));
       if (prot instanceof Error) add(p.id, false, `Could not check branch protection on ${p.repo}: ${prot.message.slice(0, 160)}`);
       else if (prot) add(p.id, true, `The default branch of ${p.repo} is protected.`);
       else if (p.allowUnprotectedBranch) {
-        add(p.id, true, `WARNING: the default branch of ${p.repo} is not protected, allowed for testing only. The factory could push there. Protect it, then run factory project set ${p.id} --allow-unprotected-branch off.`);
-      } else add(p.id, false, `The default branch of ${p.repo} is not protected. Protect it (require a PR) before turning the pipeline on: the factory could otherwise push there. For a test repo that cannot be protected: factory project set ${p.id} --allow-unprotected-branch on.`);
+        add(p.id, true, `WARNING: the default branch of ${p.repo} is not protected, allowed for testing only. The factory could push there. Protect it, then run masna project set ${p.id} --allow-unprotected-branch off.`);
+      } else add(p.id, false, `The default branch of ${p.repo} is not protected. Protect it (require a PR) before turning the pipeline on: the factory could otherwise push there. For a test repo that cannot be protected: masna project set ${p.id} --allow-unprotected-branch on.`);
     }
     const tc = await safe(() => probe.testCommand(p));
     if (tc instanceof Error) add(p.id, false, `Could not read the policy of ${p.repo}: ${tc.message.slice(0, 160)}`);
@@ -240,7 +241,7 @@ export async function pipelineDoctor(
   return out;
 }
 
-/** `factory project set` flags for the workflow, by flag name → workflow setting. */
+/** `masna project set` flags for the workflow, by flag name → workflow setting. */
 export const WORKFLOW_FLAGS: Record<string, keyof WorkflowSettings> = {
   'build-tasks': 'buildTasks',
   'plan-approval': 'planApproval',

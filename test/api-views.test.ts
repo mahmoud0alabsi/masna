@@ -332,7 +332,7 @@ describe('api views', () => {
 
   it('a failed poll shows in health instead of a stale checked time', async () => {
     const host = new FakeHost();
-    host.files.set('main:.factory/policy.yml', examplePolicyText);
+    host.files.set('main:.masna/policy.yml', examplePolicyText);
     host.listPullRequests = async () => {
       throw new Error('GitHub 401 GET /repos/acme/web/pulls: Bad credentials');
     };
@@ -376,7 +376,7 @@ describe('api views', () => {
     const t = await taskIn('approve me', ['planning', 'plan_review'], { plan: 'p', planHash: 'h' });
     const solo = (await taskDetail(deps, t, null))!;
     assert.equal(solo.canApproveHere, false);
-    assert.match(solo.approveNote, /FACTORY_USER/);
+    assert.match(solo.approveNote, /MASNA_USER/);
     assert.equal((await taskDetail(deps, t, 'me@example.com'))!.canApproveHere, true);
     const teamCfg: FactoryConfig = { ...deps.service.cfg, deployment: 'team' };
     const team = new FactoryService(teamCfg, ledger, { log: () => {}, tasks: { store, pipeline: { approversFor: async () => null } as any, linearFor: () => null } });
@@ -497,7 +497,7 @@ describe('api views', () => {
   });
   it('pipeline: every stage with its settings, what is there now, and the last 30 days', async () => {
     const host = new FakeHost();
-    host.files.set('main:.factory/policy.yml', examplePolicyText);
+    host.files.set('main:.masna/policy.yml', examplePolicyText);
     const cfg: FactoryConfig = { home: '/tmp', deployment: 'individual', projects: [project('web', { pipeline: true }), project('api')] };
     const service = new FactoryService(cfg, ledger, { hostFor: () => host, classifier: () => null, log: () => {}, tasks: { store, pipeline: {} as any, linearFor: () => null } });
     const d: ApiDeps = { service, spend: new SpendStore(ledger.db) };

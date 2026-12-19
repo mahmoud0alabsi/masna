@@ -20,7 +20,7 @@ export interface ProofShot {
   page: string;
   width: number;
   side: 'before' | 'after';
-  /** Path on the factory/proof branch. */
+  /** Path on the masna/proof branch. */
   path: string;
 }
 

@@ -68,7 +68,7 @@ describe('proof: rendering', () => {
   it('screenshots side by side from the proof branch, or the reason they are missing', () => {
     const md = renderProof(base, links);
     assert.match(md, /\| before \| after \|/);
-    assert.match(md, /https:\/\/github\.com\/acme\/web\/blob\/factory\/proof\/7\/abc1234\/history-390-after\.png\?raw=true/);
+    assert.match(md, /https:\/\/github\.com\/acme\/web\/blob\/masna\/proof\/7\/abc1234\/history-390-after\.png\?raw=true/);
     assert.match(renderProof({ ...base, screenshots: { error: 'timed out after 300 s' } }, links), /Screenshots could not be taken: timed out after 300 s/);
   });
 

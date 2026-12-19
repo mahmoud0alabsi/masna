@@ -1,4 +1,4 @@
-import { GATE_CHECK } from '../config.ts';
+import { GATE_CHECK } from '../names.ts';
 import type { CheckRunInfo, StatusInfo } from '../enforce/check.ts';
 
 /** One check's result on one commit. `none`: no result to go by (never ran, cancelled, skipped). */

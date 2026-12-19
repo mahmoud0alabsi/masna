@@ -103,7 +103,7 @@ import type { EnforceClient, PrMergeState, PullInfo } from '../src/hosts/github-
 
 export class FakeEnforceClient implements EnforceClient {
   identity: 'app' | 'token' = 'app';
-  rules: BranchRules = { requiredChecks: [{ context: 'software-factory/gate', appId: 42 }], requiredReviews: 0, strict: true, mergeQueue: false, allowAutoMerge: true, readable: { classic: true } };
+  rules: BranchRules = { requiredChecks: [{ context: 'masna/gate', appId: 42 }], requiredReviews: 0, strict: true, mergeQueue: false, allowAutoMerge: true, readable: { classic: true } };
   runs = new Map<string, CheckRunInfo[]>();
   stats = new Map<string, StatusInfo[]>();
   reviewList = new Map<number, ReviewInfo[]>();

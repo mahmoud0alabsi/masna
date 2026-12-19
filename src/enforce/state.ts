@@ -104,7 +104,7 @@ export class EnforceState {
   }
 
   async killed(project: string): Promise<KillState> {
-    if (/^(1|true|on|yes)$/i.test(this.env.FACTORY_KILL_SWITCH ?? '')) return { on: true, scope: 'env' };
+    if (/^(1|true|on|yes)$/i.test(this.env.MASNA_KILL_SWITCH ?? '')) return { on: true, scope: 'env' };
     const g = await this.json<KillState | null>('enforce:kill:*', null);
     if (g?.on) return { ...g, scope: 'global' };
     const p = await this.json<KillState | null>(`enforce:kill:${project}`, null);

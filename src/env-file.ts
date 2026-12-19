@@ -1,8 +1,8 @@
-// The factory's own secrets file: $FACTORY_HOME/.env.
+// Masna's own secrets file: $MASNA_HOME/.env.
 //
 // One person running the factory puts the keys it needs here (CLAUDE_CODE_OAUTH_TOKEN,
 // LINEAR_API_KEY, ...) instead of exporting them in every shell. The file stays on this
-// machine, next to factory.yml (which only ever names these variables). A variable that is
+// machine, next to masna.yml (which only ever names these variables). A variable that is
 // already set in the environment wins over the file.
 
 import fs from 'node:fs';

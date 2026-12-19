@@ -1,11 +1,11 @@
-// `factory github-app create`: makes the factory's own GitHub App with GitHub's
+// `masna github-app create`: makes the factory's own GitHub App with GitHub's
 // manifest flow, so nobody fills in the App form by hand.
 //
 // The factory serves a one-page form on 127.0.0.1 that posts a manifest to GitHub.
 // The person names the App and presses Create on github.com; GitHub sends them back
 // to the factory with a one-time code, which the factory trades for the App's id and
 // private key. The key goes into a 0600 file under the factory home, never into
-// factory.yml. The App is installable on any account, so one App serves the person's
+// masna.yml. The App is installable on any account, so one App serves the person's
 // own repos and every organisation they install it on.
 
 import crypto from 'node:crypto';
@@ -15,7 +15,7 @@ import path from 'node:path';
 import type { GitHubAppConfig } from '../config.ts';
 import type { FetchFn } from './github.ts';
 
-/** What the factory needs on every repo: read code and CI, push factory/* branches, open and merge PRs, comment, post its check. */
+/** What the factory needs on every repo: read code and CI, push masna/* branches, open and merge PRs, comment, post its check. */
 export const APP_PERMISSIONS = {
   checks: 'write',
   statuses: 'write',
@@ -44,7 +44,7 @@ export function appManifest(o: ManifestOptions): Record<string, unknown> {
   return {
     name: o.name,
     url: 'https://github.com/apps',
-    description: 'Masna: reads pull requests, pushes factory/* branches, opens and merges pull requests, and posts its software-factory/gate check.',
+    description: 'Masna: reads pull requests, pushes masna/* branches, opens and merges pull requests, and posts its masna/gate check.',
     // Public only means other accounts may install it: you can then use it on your own repos and on any organisation you belong to.
     // It does nothing without the private key, which stays on this machine.
     public: true,
@@ -118,7 +118,7 @@ export async function convertCode(apiUrl: string, code: string, fetchFn: FetchFn
   return { id: Number(j.id), slug: String(j.slug), pem: j.pem, htmlUrl: String(j.html_url ?? ''), owner: String(j.owner?.login ?? ''), orgOwned: j.owner?.type === 'Organization', webhookSecret: j.webhook_secret ?? null };
 }
 
-/** Writes the key (0600) and returns the github_app block for factory.yml. */
+/** Writes the key (0600) and returns the github_app block for masna.yml. */
 export function saveApp(home: string, c: Conversion): GitHubAppConfig {
   const dir = path.join(home, 'github-app');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -131,7 +131,7 @@ export function saveApp(home: string, c: Conversion): GitHubAppConfig {
 
 /**
  * The two halves of the manifest flow, kept between them by a one-time state value.
- * `factory github-app create` and the dashboard both use it.
+ * `masna github-app create` and the dashboard both use it.
  */
 export class ManifestFlow {
   private readonly pending = new Map<string, { org?: string; until: number }>();

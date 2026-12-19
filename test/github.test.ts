@@ -51,7 +51,7 @@ describe('GitHub adapter', () => {
     assert.equal(await mk([], []), 'none');
   });
 
-  it("the factory's own software-factory/gate check never counts as CI", async () => {
+  it("the factory's own masna/gate check never counts as CI", async () => {
     const mk = (runs: unknown[], statuses: unknown[]) =>
       new GitHubHost({
         apiUrl: 'https://x',
@@ -59,18 +59,18 @@ describe('GitHub adapter', () => {
         fetchFn: fakeGitHub({ '/repos/a/b/commits/s/check-runs': { check_runs: runs }, '/repos/a/b/commits/s/status': { statuses } }),
       }).getChecksState('s');
     const ci = { name: 'test', status: 'completed', conclusion: 'success' };
-    assert.equal(await mk([ci, { name: 'software-factory/gate', status: 'in_progress' }], []), 'success');
-    assert.equal(await mk([ci, { name: 'software-factory/gate', status: 'completed', conclusion: 'failure' }], []), 'success');
-    assert.equal(await mk([ci], [{ context: 'software-factory/gate', state: 'pending' }]), 'success');
-    assert.equal(await mk([{ name: 'software-factory/gate', status: 'in_progress' }], []), 'none');
+    assert.equal(await mk([ci, { name: 'masna/gate', status: 'in_progress' }], []), 'success');
+    assert.equal(await mk([ci, { name: 'masna/gate', status: 'completed', conclusion: 'failure' }], []), 'success');
+    assert.equal(await mk([ci], [{ context: 'masna/gate', state: 'pending' }]), 'success');
+    assert.equal(await mk([{ name: 'masna/gate', status: 'in_progress' }], []), 'none');
   });
 
   it('reads files at a ref and returns null when missing', async () => {
     const fetchFn = fakeGitHub({
-      '/repos/a/b/contents/.factory/policy.yml': { type: 'file', content: Buffer.from('version: 1').toString('base64') },
+      '/repos/a/b/contents/.masna/policy.yml': { type: 'file', content: Buffer.from('version: 1').toString('base64') },
     });
     const host = new GitHubHost({ apiUrl: 'https://x', repo: 'a/b', fetchFn });
-    assert.equal(await host.readFile('main', '.factory/policy.yml'), 'version: 1');
+    assert.equal(await host.readFile('main', '.masna/policy.yml'), 'version: 1');
     assert.equal(await host.readFile('main', 'missing.yml'), null);
   });
 
@@ -89,7 +89,7 @@ describe('GitHub adapter', () => {
 });
 
 describe('project config validation', () => {
-  const base: ProjectConfig = { id: 'web', host: 'github', repo: 'acme/web', apiUrl: 'https://api.github.com', tokenEnv: 'WEB_GITHUB_TOKEN', policyPath: '.factory/policy.yml', advisoryChannel: 'comment', mode: 'observe' };
+  const base: ProjectConfig = { id: 'web', host: 'github', repo: 'acme/web', apiUrl: 'https://api.github.com', tokenEnv: 'WEB_GITHUB_TOKEN', policyPath: '.masna/policy.yml', advisoryChannel: 'comment', mode: 'observe' };
   it('accepts a valid project', () => assert.doesNotThrow(() => validateProject(base)));
   it('rejects bad ids, repos and token env names', () => {
     assert.throws(() => validateProject({ ...base, id: 'Web Site' }));

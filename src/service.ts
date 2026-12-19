@@ -314,7 +314,7 @@ export class FactoryService {
       await this.enforceClient(project).comment(
         o.prNumber,
         `Masna merged this PR without a person (${tier} risk, tier switched on). ${why}, so the ${tier} tier of ${project.id} needs a person again. ` +
-          `A person can switch it back on once it graduates again: \`factory enforce ${project.id} --auto ${tier}\`.`,
+          `A person can switch it back on once it graduates again: \`masna enforce ${project.id} --auto ${tier}\`.`,
       );
     } catch (e) {
       this.note(project.id, o.prNumber, `drop-back comment failed: ${(e as Error).message}`);

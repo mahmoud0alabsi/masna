@@ -14,7 +14,7 @@ export type StackName = (typeof STACK_NAMES)[number];
 export interface StackDef {
   /** Official image that supplies the toolchain. Must be Debian or Ubuntu based. */
   base: string;
-  /** What a person sees in `factory agent stacks` and doctor. */
+  /** What a person sees in `masna agent stacks` and doctor. */
   tools: string;
   /** Extra apt packages this stack needs. */
   apt?: string[];
@@ -81,7 +81,7 @@ export function agentDockerfile(src: ImageSource): string {
   }
   const apt = [...BASE_APT, ...(def?.apt ?? [])].join(' ');
   return [
-    '# Written by the software factory: change agent.stack or agent.base_image in factory.yml, not this file.',
+    '# Written by the software factory: change agent.stack or agent.base_image in masna.yml, not this file.',
     `FROM ${TOOLS_IMAGE} AS factory-tools`,
     'RUN mkdir -p /opt/sf/bin /opt/sf/lib/node_modules \\',
     ' && cp /usr/local/bin/node /opt/sf/bin/node \\',

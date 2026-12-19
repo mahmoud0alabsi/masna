@@ -28,7 +28,7 @@ describe('service reads for the dashboard', () => {
 
   it('reads tripwire reasons from the policy, and keeps the built-ins when it cannot', async () => {
     const host = new FakeHost();
-    host.files.set('main:.factory/policy.yml', examplePolicyText);
+    host.files.set('main:.masna/policy.yml', examplePolicyText);
     const r = await (await make(host)).tripwireReasons('web');
     assert.equal(r.database, 'schema and data changes');
     assert.ok(r['review-controls']);
@@ -76,7 +76,7 @@ describe('service reads for the dashboard', () => {
       if (broken) throw new Error('GitHub is down');
       return read(ref, p);
     };
-    host.files.set('main:.factory/policy.yml', examplePolicyText);
+    host.files.set('main:.masna/policy.yml', examplePolicyText);
     const service = await make(host);
     assert.equal((await service.tripwireReasons('web')).database, undefined);
     broken = false;
