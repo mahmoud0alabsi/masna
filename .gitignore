@@ -4,12 +4,8 @@ node_modules/
 *.db
 *.db-*
 .DS_Store
-.superpowers/
-.unslop-anything/wiring.json
 dashboard/.next/
 dashboard/out/
 dashboard/node_modules/
 dashboard/next-env.d.ts
 dashboard/tsconfig.tsbuildinfo
-.unslop-anything/
-docs/superpowers/
