@@ -5,6 +5,11 @@
 Each project runs a **workflow**: a preset plus any settings you change on top. Pick it on the
 project's Workflow page or with `masna project set <id> --workflow careful --fix-rounds 4`.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="figures/workflow-presets-dark.svg">
+  <img src="figures/workflow-presets-light.svg" alt="Which steps each preset runs. Standard: plan, approval, build, one review, 2 fix rounds, PR, 2 CI fix rounds. Careful: every step, with 3 rounds. Fast: approval only when a plan is not low risk, 1 round. Review only: two reviewers on the PRs you open">
+</picture>
+
 | Preset | Plan approval | Review | Fix rounds | Blocks at | Screenshots | Local CI | Fix PR comments | CI fix rounds |
 |---|---|---|---|---|---|---|---|---|
 | **Standard** (default) | always | one reviewer | 2 | P4 | yes | no | no | 2 |

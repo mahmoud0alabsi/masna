@@ -4,13 +4,10 @@
 
 ## How a task runs
 
-```
-request ─► plan ─► your approval ─► build ─► local CI ─► review ─► (challenge) ─► fix ⟲ ─► PR
-                                                                                        │
-         merge ◄── gate ◄── CI fix ⟲ · PR comment fixes ⟲ · conflict resolution ⟲ ◄─────┘
-           │
-           └─► watch main after the merge ─► revert if it broke
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="figures/task-journey-dark.svg">
+  <img src="figures/task-journey-light.svg" alt="How a task runs: you ask, an agent plans, you approve; an agent builds, Masna tests, an agent reviews and fixes until it is clean; then a pull request, the gate, the merge and a watch on main">
+</picture>
 
 Each step, in order:
 

@@ -4,6 +4,11 @@
 
 ## The gate and the policy file
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="figures/merge-gate-dark.svg">
+  <img src="figures/merge-gate-light.svg" alt="How the gate judges a pull request: rules, size, tripwires and an optional AI check set the risk tier; then drafts, tripwire hits, tiers kept for a person and CI that is not green stop it, and the rest can merge on its own">
+</picture>
+
 Every PR Masna works on is judged without an LLM first: facts from the GitHub API, the policy from the
 **default branch** (never the PR), rules, size limits and tripwires. An optional AI classifier can
 then only **raise** the risk. The verdict (`would_auto_merge`, `needs_human`, `blocked`, `pending`,
@@ -46,6 +51,11 @@ The mode only governs what the gate does. The task pipeline (pushing branches, o
 switched on separately with `--pipeline on`.
 
 ## Enforce: letting it merge
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="figures/earned-auto-merge-dark.svg">
+  <img src="figures/earned-auto-merge-light.svg" alt="How a tier earns auto-merge: you merge, the tier graduates, you switch it on, Masna merges and watches main; a merge that breaks main is reverted and the count starts again">
+</picture>
 
 `masna report` shows each tier's record. A tier **graduates** after at least 30 settled PRs with no
 reverts and at most 1.5% objections. Then:

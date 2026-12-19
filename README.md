@@ -86,13 +86,10 @@ working in this repository read [AGENTS.md](AGENTS.md).
 
 ## How it works
 
-```
-request ─► plan ─► your approval ─► build ─► local CI ─► review ─► (challenge) ─► fix ⟲ ─► PR
-                                                                                        │
-         merge ◄── gate ◄── CI fix ⟲ · PR comment fixes ⟲ · conflict resolution ⟲ ◄─────┘
-           │
-           └─► watch main after the merge ─► revert if it broke
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/task-journey-dark.svg">
+  <img src="docs/figures/task-journey-light.svg" alt="How a task runs: you ask, an agent plans, you approve; an agent builds, Masna tests, an agent reviews and fixes until it is clean; then a pull request, the gate, the merge and a watch on main">
+</picture>
 
 1. **Plan.** An agent reads your repo and writes a plan. You approve it, or ask for a new one.
 2. **Build.** An agent makes the change in its own Docker container, then Masna runs your tests.
@@ -108,6 +105,11 @@ Every step in detail: [docs/how-it-works.md](docs/how-it-works.md).
 
 ## Main components
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/components-dark.svg">
+  <img src="docs/figures/components-light.svg" alt="Main components: the dashboard and the masna command drive the engine on your machine, which keeps its records in .masna/, starts agents in Docker containers, and talks to GitHub and Linear">
+</picture>
+
 | Component | What it does | Where |
 |---|---|---|
 | **Engine and CLI** | The `masna` command, the job worker, the API and the task pipeline | `src/` |
@@ -119,14 +121,12 @@ Every step in detail: [docs/how-it-works.md](docs/how-it-works.md).
 
 ## Workflows
 
-Each project picks a preset, and you can change any setting on top of it.
+Each project picks a preset, and you can change any setting on top of it. **Standard** is the default.
 
-| Preset | In short |
-|---|---|
-| **Standard** (default) | You approve every plan, one reviewer, up to 2 fix rounds |
-| **Careful** | Adds a second reviewer that argues, your CI run locally, fixes for PR comments, and up to 3 fix rounds |
-| **Fast** | Low-risk plans start on their own, one reviewer, 1 fix round |
-| **Review only** | Builds nothing: two agents review the PRs you open |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/workflow-presets-dark.svg">
+  <img src="docs/figures/workflow-presets-light.svg" alt="Which steps each preset runs. Standard: plan, approval, build, one review, 2 fix rounds, PR, 2 CI fix rounds. Careful: every step, with 3 rounds. Fast: approval only when a plan is not low risk, 1 round. Review only: two reviewers on the PRs you open">
+</picture>
 
 All settings, and a model for each step: [docs/workflows.md](docs/workflows.md).
 
