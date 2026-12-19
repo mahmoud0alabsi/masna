@@ -1,6 +1,6 @@
 {
-  "name": "software-factory",
-  "url": "https://github.com/your-org/software-factory",
+  "name": "masna",
+  "url": "https://github.com/your-org/masna",
   "description": "Posts the required software-factory/gate check and merges pull requests that pass it.",
   "public": false,
   "hook_attributes": { "url": "https://factory.example.com/webhook/github", "active": true },

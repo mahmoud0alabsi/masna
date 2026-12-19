@@ -40,11 +40,11 @@ export interface ManifestOptions {
 export function appManifest(o: ManifestOptions): Record<string, unknown> {
   const hooks = o.publicUrl
     ? { hook_attributes: { url: `${o.publicUrl.replace(/\/+$/, '')}/webhook/github`, active: true }, default_events: APP_EVENTS }
-    : { hook_attributes: { url: 'https://example.com/software-factory-polls', active: false } };
+    : { hook_attributes: { url: 'https://example.com/masna-polls', active: false } };
   return {
     name: o.name,
     url: 'https://github.com/apps',
-    description: 'The software factory: reads pull requests, pushes factory/* branches, opens and merges pull requests, and posts its software-factory/gate check.',
+    description: 'Masna: reads pull requests, pushes factory/* branches, opens and merges pull requests, and posts its software-factory/gate check.',
     // Public only means other accounts may install it: you can then use it on your own repos and on any organisation you belong to.
     // It does nothing without the private key, which stays on this machine.
     public: true,
@@ -110,7 +110,7 @@ export async function convertCode(apiUrl: string, code: string, fetchFn: FetchFn
   if (!/^[A-Za-z0-9_-]{1,200}$/.test(code)) throw new Error('GitHub sent back an invalid code');
   const res = await fetchFn(`${apiUrl.replace(/\/+$/, '')}/app-manifests/${code}/conversions`, {
     method: 'POST',
-    headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'software-factory' },
+    headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'masna' },
   });
   if (!res.ok) throw new Error(`GitHub ${res.status} creating the App: ${(await res.text()).slice(0, 200)}`);
   const j = (await res.json()) as any;

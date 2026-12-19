@@ -313,7 +313,7 @@ export class FactoryService {
     try {
       await this.enforceClient(project).comment(
         o.prNumber,
-        `The software factory merged this PR without a person (${tier} risk, tier switched on). ${why}, so the ${tier} tier of ${project.id} needs a person again. ` +
+        `Masna merged this PR without a person (${tier} risk, tier switched on). ${why}, so the ${tier} tier of ${project.id} needs a person again. ` +
           `A person can switch it back on once it graduates again: \`factory enforce ${project.id} --auto ${tier}\`.`,
       );
     } catch (e) {

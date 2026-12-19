@@ -23,7 +23,7 @@ const LABEL: Record<string, string> = {
 export function renderComment(d: GateDecision, dashboardUrl?: string): string {
   const lines = [
     COMMENT_MARKER,
-    `### Software factory gate: ${LABEL[d.verdict] ?? d.verdict}`,
+    `### Masna gate: ${LABEL[d.verdict] ?? d.verdict}`,
     '',
     `**Risk tier:** \`${d.finalTier}\`${d.llm ? ` (rules: \`${d.deterministicTier}\`, AI classifier: \`${d.llm.tier}\`)` : ''}`,
     '',
@@ -61,7 +61,7 @@ export class GitHubReporter {
         Accept: 'application/vnd.github+json',
         Authorization: `Bearer ${await resolveToken(this.token)}`,
         'X-GitHub-Api-Version': '2022-11-28',
-        'User-Agent': 'software-factory',
+        'User-Agent': 'masna',
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,

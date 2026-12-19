@@ -17,7 +17,7 @@ export function readPem(value: string): string {
   return value.trimStart().startsWith('-----BEGIN') ? value : fs.readFileSync(value, 'utf8');
 }
 
-const HEADERS = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'software-factory' };
+const HEADERS = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'masna' };
 
 export interface AppInfo {
   slug: string;

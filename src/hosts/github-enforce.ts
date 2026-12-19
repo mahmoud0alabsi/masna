@@ -95,7 +95,7 @@ class GitHubEnforceClient implements EnforceClient {
       headers: {
         Accept: accept,
         'X-GitHub-Api-Version': '2022-11-28',
-        'User-Agent': 'software-factory',
+        'User-Agent': 'masna',
         Authorization: `Bearer ${await this.o.token()}`,
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },

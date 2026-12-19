@@ -398,7 +398,7 @@ export function saveConfig(cfg: FactoryConfig): void {
   };
   fs.writeFileSync(
     path.join(cfg.home, CONFIG_FILE),
-    '# Software factory configuration. No secrets here: tokens are referenced by env var name.\n' +
+    '# Masna configuration. No secrets here: tokens are referenced by env var name.\n' +
       '# deployment: individual (one machine, SQLite) | team (shared Postgres service)\n' +
       YAML.stringify(body),
   );

@@ -153,7 +153,7 @@ export class RevertWatcher {
       await this.d.clientFor(p).comment(
         w.pr,
         `After this PR was merged, \`${w.check}\` failed on the merge commit ${short(w.mergeSha)}${runLink(w.runUrl)}, and it had passed on the commit before. ` +
-          'The software factory could not confirm the failure (no re-run, and no later commit ran the check), so it is not reverting anything. Please take a look.',
+          'Masna could not confirm the failure (no re-run, and no later commit ran the check), so it is not reverting anything. Please take a look.',
       );
     }
     return null;
@@ -298,7 +298,7 @@ export class RevertWatcher {
 
     if (group.length > 1) {
       const list = group.map((n) => `#${n}`).join(', ');
-      const text = `${what.replace('this PR was merged', 'the merge queue landed ' + list)} The queue landed these PRs together, so the failure cannot be pinned on one of them: the software factory is not reverting anything. Please find the cause.`;
+      const text = `${what.replace('this PR was merged', 'the merge queue landed ' + list)} The queue landed these PRs together, so the failure cannot be pinned on one of them: Masna is not reverting anything. Please find the cause.`;
       for (const n of group) await client.comment(n, text);
       await this.set(w, { status: 'reported', reason: `merge group of ${list}: cannot blame one PR` });
       return null;
@@ -309,7 +309,7 @@ export class RevertWatcher {
     const mention = people.map((u) => `@${u}`).join(' ');
 
     if (p.mode === 'advisory') {
-      await client.comment(w.pr, `${what} The software factory advises reverting this PR.${mention ? ` ${mention}` : ''}`);
+      await client.comment(w.pr, `${what} Masna advises reverting this PR.${mention ? ` ${mention}` : ''}`);
       await this.d.tellTask(p, w.pr, `${what} A revert is advised.`);
       await this.set(w, { status: 'reported', reason: `advisory: revert advised (${w.check} broke ${defaultBranch})` });
       return null;
@@ -323,7 +323,7 @@ export class RevertWatcher {
         token: await client.gitToken(), base: defaultBranch, from: w.beforeSha, to: w.mergeSha, branch,
       });
       if (!made.ok) {
-        await client.comment(w.pr, `${what} The software factory tried to revert it, but ${made.reason}: a person needs to undo this.${mention ? ` ${mention}` : ''}`);
+        await client.comment(w.pr, `${what} Masna tried to revert it, but ${made.reason}: a person needs to undo this.${mention ? ` ${mention}` : ''}`);
         await this.d.tellTask(p, w.pr, `${what} The revert ${made.reason}; a person needs to undo it.`);
         await this.set(w, { status: 'reported', reason: made.reason });
         return null;
@@ -340,7 +340,7 @@ export class RevertWatcher {
       `\`${w.check}\` failed on ${defaultBranch} after #${w.pr} was merged${runLink(w.runUrl)}: it passed on ${short(w.beforeSha)} (before the merge) and failed on ${short(w.mergeSha)} (the merge), and ${confirmed}.`,
       '',
       autoMerge
-        ? 'The software factory merged #' + w.pr + ' on its own, so it will merge this revert on its own once the required checks pass. A person can merge or close it first.'
+        ? 'Masna merged #' + w.pr + ' on its own, so it will merge this revert on its own once the required checks pass. A person can merge or close it first.'
         : 'A person merged #' + w.pr + ' (or the project asks people to decide), so this revert waits for a person.',
     ].join('\n');
     const title = `Revert "${w.title}"`;
@@ -348,7 +348,7 @@ export class RevertWatcher {
       (await client.openPrFor(branch)) ??
       (await client.openPullRequest({ head: branch, base: defaultBranch, title: title.length > 256 ? `${title.slice(0, 254)}…"` : title, body }));
     await client.requestReviewers(opened.number, people);
-    await client.comment(w.pr, `${what} The software factory opened a revert: #${opened.number}${autoMerge ? ', which it will merge once its checks pass' : ', for a person to merge'}.${mention ? ` ${mention}` : ''}`);
+    await client.comment(w.pr, `${what} Masna opened a revert: #${opened.number}${autoMerge ? ', which it will merge once its checks pass' : ', for a person to merge'}.${mention ? ` ${mention}` : ''}`);
     await this.d.tellTask(p, w.pr, `${what} Revert opened: ${opened.url}`);
     await this.set(w, { status: 'revert_open', revertPr: opened.number, autoMerge, revertOpenedAt: this.iso(), reason: null });
     await this.d.enqueueGate(p, opened.number);
@@ -375,7 +375,7 @@ export class RevertWatcher {
     }
     if (w.autoMerge && w.revertOpenedAt && this.now() - Date.parse(w.revertOpenedAt) > REVERT_CI_WAIT_MS) {
       await this.set(w, { autoMerge: false });
-      await client.comment(w.revertPr!, 'This revert\'s required checks have not passed within 2 hours, so the software factory will not merge it on its own. A person needs to decide.');
+      await client.comment(w.revertPr!, 'This revert\'s required checks have not passed within 2 hours, so Masna will not merge it on its own. A person needs to decide.');
       await this.d.enqueueGate(p, w.revertPr!);
     }
     return WAIT_REVERT;

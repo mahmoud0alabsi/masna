@@ -68,7 +68,7 @@ export class LinearClient implements LinearApi {
   private async gql<T = any>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
     const res = await this.fetchFn(this.url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: this.apiKey, 'User-Agent': 'software-factory' },
+      headers: { 'Content-Type': 'application/json', Authorization: this.apiKey, 'User-Agent': 'masna' },
       body: JSON.stringify({ query, variables }),
     });
     if (!res.ok) throw new Error(`Linear ${res.status}: ${(await res.text()).replaceAll(this.apiKey, '***').slice(0, 200)}`);

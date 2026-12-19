@@ -33,7 +33,7 @@ export class GitHubHost implements GitHost {
     const headers: Record<string, string> = {
       Accept: accept,
       'X-GitHub-Api-Version': '2022-11-28',
-      'User-Agent': 'software-factory',
+      'User-Agent': 'masna',
     };
     const token = await resolveToken(this.token);
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -252,7 +252,7 @@ export class GitHubWriter {
       headers: {
         Accept: 'application/vnd.github+json',
         'X-GitHub-Api-Version': '2022-11-28',
-        'User-Agent': 'software-factory',
+        'User-Agent': 'masna',
         Authorization: `Bearer ${await resolveToken(this.token)}`,
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
@@ -336,7 +336,7 @@ export class GitHubWriter {
     const url = /\/api\/v3$/.test(this.apiUrl) ? this.apiUrl.replace(/\/v3$/, '/graphql') : `${this.apiUrl}/graphql`;
     const res = await this.fetchFn(url, {
       method: 'POST',
-      headers: { 'User-Agent': 'software-factory', Authorization: `Bearer ${await resolveToken(this.token)}`, 'Content-Type': 'application/json' },
+      headers: { 'User-Agent': 'masna', Authorization: `Bearer ${await resolveToken(this.token)}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ query: mutation, variables: { id: pr.node_id } }),
     });
     if (!res.ok) throw new Error(`GitHub ${res.status} GraphQL draft change on #${number}: ${(await res.text()).slice(0, 200)}`);

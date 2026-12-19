@@ -181,7 +181,7 @@ export function computeCheck(i: CheckInput): CheckResult {
   }
   if (i.approval.approved) return out('success', `approved by ${i.approval.approvers.join(', ')}`);
   const why = i.heldRevert
-    ? 'This is a revert the software factory opened for a person to merge: it never merges it on its own.'
+    ? 'This is a revert Masna opened for a person to merge: it never merges it on its own.'
     : i.killed
     ? 'The kill switch is on: every PR needs a person.'
     : !i.rulesOk
@@ -193,6 +193,6 @@ export function computeCheck(i: CheckInput): CheckResult {
           : '';
   if (i.approval.missing.length) return out('pending', `needs approval from ${people(i.approval.missing)}`, why);
   // GitHub shows a pending check with a spinner; say plainly that it waits for a person, not a stuck workflow.
-  const waits = 'This check stays in progress until a person approves the PR in the software factory (Approve and merge on its PR page). It is not a stuck workflow.';
-  return out('pending', 'waiting for your approval in the software factory', [why, waits].filter(Boolean).join('\n\n'));
+  const waits = 'This check stays in progress until a person approves the PR in Masna (Approve and merge on its PR page). It is not a stuck workflow.';
+  return out('pending', 'waiting for your approval in Masna', [why, waits].filter(Boolean).join('\n\n'));
 }

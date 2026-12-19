@@ -787,7 +787,7 @@ ${debateSummary(name, r.counts, note)}` };
 
   private prBody(task: Task, summary: string, findings: Finding[], draft: boolean, addressed: PrComment[] = []): string {
     const lines = [
-      `Opened by the software factory for ${task.linearUrl ? `[${task.linearKey}](${task.linearUrl})` : `task #${task.id}`}.`,
+      `Opened by Masna for ${task.linearUrl ? `[${task.linearKey}](${task.linearUrl})` : `task #${task.id}`}.`,
       task.approvedVia === 'workflow'
         ? 'Plan started without waiting for approval: every file it names is low risk, and the workflow allows that.'
         : `Plan approved by ${task.approvedBy ?? 'unknown'} (${task.approvedVia ?? 'unknown'}).`,
@@ -1026,7 +1026,7 @@ ${debateSummary(name, r.counts, note)}` };
     if ((await this.d.store.get(task.id))?.state !== 'reviewing') return;
     const token = await this.tokenOrStuck(p, 'push');
     const body = [
-      '## Software factory review',
+      '## Masna review',
       '',
       `Commit \`${head.slice(0, 7)}\`, ${PRESET_INFO[wf.preset].name} workflow. ${blocking ? `**${blocking} finding${blocking === 1 ? '' : 's'} at P${wf.settings.blockAt} or above.**` : 'Nothing at or above the blocking line.'}`,
       '',
@@ -1234,7 +1234,7 @@ ${debateSummary(name, r.counts, note)}` };
   private async ciComment(p: ProjectConfig, task: Task, lead: string, checks: FailingCheck[] | null, summary?: string): Promise<void> {
     if (!task.prNumber) return;
     const failed = (checks ?? []).map((c) => `- \`${c.name}\`${c.step ? `, step "${c.step}"` : ''}${c.error ? `: ${c.error}` : ''}${c.url ? ` ([log](${c.url}))` : ''}`);
-    const body = ['## Software factory: failing CI', '', lead, ...(failed.length ? ['', ...failed] : []), ...(summary ? ['', '<details><summary>What the fix agent said</summary>', '', summary, '', '</details>'] : [])].join('\n');
+    const body = ['## Masna: failing CI', '', lead, ...(failed.length ? ['', ...failed] : []), ...(summary ? ['', '<details><summary>What the fix agent said</summary>', '', summary, '', '</details>'] : [])].join('\n');
     try {
       const token = await this.tokenOrStuck(p, 'push');
       await this.d.writerFor(p, token).upsertComment(task.prNumber, CI_FIX_MARKER, body);
@@ -1359,7 +1359,7 @@ ${debateSummary(name, r.counts, note)}` };
   /** Keeps one comment on the PR saying what the factory did about conflicts. Trouble here never stops it. */
   private async conflictComment(p: ProjectConfig, task: Task, lead: string, summary?: string): Promise<void> {
     if (!task.prNumber) return;
-    const body = ['## Software factory: merge conflict', '', lead, ...(summary ? ['', '<details><summary>What the fix agent said</summary>', '', summary, '', '</details>'] : [])].join('\n');
+    const body = ['## Masna: merge conflict', '', lead, ...(summary ? ['', '<details><summary>What the fix agent said</summary>', '', summary, '', '</details>'] : [])].join('\n');
     try {
       const token = await this.tokenOrStuck(p, 'push');
       await this.d.writerFor(p, token).upsertComment(task.prNumber, CONFLICT_MARKER, body);
