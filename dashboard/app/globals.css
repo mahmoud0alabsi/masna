@@ -41,6 +41,8 @@
   --st-needs: #f5a742;
   --st-stuck: #f47176;
   --st-idle: #808b98;
+  /* The cursor in Masna's logo, exactly as in the brand files (the dark logo uses the deeper blue). */
+  --brand-cursor: #1f6fd0;
   /* Text on a solid status colour: dark here, because the dark theme's colours are bright. */
   --on-accent: #0b0e13;
 }
@@ -64,6 +66,7 @@
   --st-needs: #b25c00;
   --st-stuck: #d93a40;
   --st-idle: #8b939e;
+  --brand-cursor: #5ea6f5;
   --on-accent: #ffffff;
 }
 

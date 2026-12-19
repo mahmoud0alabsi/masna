@@ -196,8 +196,8 @@ export function FactorySettings() {
                   Rename the bot or change its picture
                 </a>
               )}
-              <a href="/brand/bot-logo.png" download="software-factory-bot.png" className={BTN}>
-                Download the bot’s logo
+              <a href="/brand/bot-logo.png" download="masna-bot.png" className={BTN}>
+                Download the bot’s picture
               </a>
               {edit && app.source === 'factory.yml' && (
                 <button
@@ -220,9 +220,9 @@ export function FactorySettings() {
             </div>
             <div className="flex items-center gap-3 rounded-md border border-line p-3">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/brand/bot-logo.png" alt="The factory's bot logo" width={48} height={48} className="rounded-lg" />
+              <img src="/brand/bot-logo.png" alt="Masna's bot picture" width={48} height={48} className="rounded-lg" />
               <p className="text-xs text-dim">
-                Give the bot the factory’s logo, so its comments and PRs are easy to spot: download it, then on GitHub open <strong>Rename the bot or change its picture</strong>, and under <em>Display information</em> upload it and set the badge background to <span className="mono">#0f1a1f</span>.
+                Give the bot Masna’s picture, so its comments and PRs are easy to spot: download it, then on GitHub open <strong>Rename the bot or change its picture</strong>, and under <em>Display information</em> upload it and set the badge background to <span className="mono">#14171c</span>.
               </p>
             </div>
             {app.source === 'environment' && <p className="text-xs text-dim">Set by FACTORY_APP_ID and FACTORY_APP_PRIVATE_KEY in the factory’s environment, so it is changed there.</p>}

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import type { SessionView } from '@api/types.ts';
 import { loginStart, safeNext } from '../../lib/route';
+import { MasnaLogo } from '../MasnaMark';
 
 /** Sign-in for a factory with a password. Posts to the engine, which sets the session cookie. */
 export function Login() {
@@ -55,7 +56,9 @@ export function Login() {
 
   return (
     <div className="flex flex-col gap-5 rounded-xl border border-line bg-panel p-6">
-      <h1 className="text-lg font-semibold">Software Factory</h1>
+      <h1>
+        <MasnaLogo className="h-7 w-auto" />
+      </h1>
       {state === 'checking' && <p className="text-sm text-dim">Checking…</p>}
       {state === 'open' && (
         <p className="text-sm">

@@ -30,7 +30,7 @@ const SAFE = [
   '-c', 'core.fsmonitor=false',
   '-c', 'credential.helper=',
   '-c', 'protocol.ext.allow=never',
-  '-c', 'user.name=Software Factory',
+  '-c', 'user.name=Masna',
   '-c', 'user.email=factory@users.noreply.github.com',
 ];
 const SAFE_ENV = { GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };

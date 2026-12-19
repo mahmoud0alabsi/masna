@@ -9,6 +9,7 @@ import type { ProjectSummary } from '@api/types.ts';
 import { factoryLive } from '../lib/projects';
 import { activeKey, factoryNav, needsYou, projectNav, type NavItem, type NavKey } from '../lib/nav';
 import type { Route } from '../lib/route';
+import { MasnaLogo, MasnaSymbol } from './MasnaMark';
 import { ProjectSwitcher } from './ProjectSwitcher';
 import { StatusLight } from './StatusLight';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
@@ -111,10 +112,13 @@ export function Sidebar({
   const Toggle = collapsed ? PanelLeftOpen : PanelLeftClose;
   return (
     <div className={`flex h-full flex-col gap-1 p-3 ${collapsed ? 'items-center' : ''}`}>
-      {/* Same height as the top bar, so their bottom lines meet. */}
-      <div className={`-mx-3 -mt-3 mb-2 flex h-14 shrink-0 items-center border-b border-line ${collapsed ? 'justify-center px-2' : 'px-3'}`}>
-        <ProjectSwitcher project={project} projects={projects} collapsed={collapsed} />
+      {/* Same height as the top bar, so their bottom lines meet. The logo goes home. */}
+      <div className={`-mx-3 -mt-3 mb-3 flex h-14 shrink-0 items-center border-b border-line ${collapsed ? 'justify-center px-2' : 'px-4'}`}>
+        <Link href="/" onClick={onNavigate} aria-label="Masna, all projects" title="All projects" className="rounded-md focus-visible:outline-2 focus-visible:outline-teal">
+          {collapsed ? <MasnaSymbol className="h-[18px] w-auto" /> : <MasnaLogo className="h-[22px] w-auto" />}
+        </Link>
       </div>
+      <ProjectSwitcher project={project} projects={projects} collapsed={collapsed} />
       {project && <Section title="Project" items={projectNav(project, { tasksNeedYou: counts.tasks, prsNeedYou: counts.prs })} active={active} collapsed={collapsed} onNavigate={onNavigate} />}
       <Section title="Factory" items={factoryNav()} active={active} collapsed={collapsed} onNavigate={onNavigate} />
       <div className="mt-auto flex w-full flex-col gap-2 pt-4">
