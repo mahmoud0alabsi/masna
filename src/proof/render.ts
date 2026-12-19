@@ -83,7 +83,7 @@ function screenshotBlock(p: Proof, links: ProofLinks): string[] {
 export function withProof(body: string, proof: string): string {
   const full = `${body}\n\n${proof}`;
   if (full.length <= BODY_LIMIT) return full;
-  return `${body.slice(0, BODY_LIMIT - 200)}\n\n## Proof of work\n\nProof of work is too long for the PR description; see the task page on the factory dashboard.`;
+  return `${body.slice(0, BODY_LIMIT - 200)}\n\n## Proof of work\n\nProof of work is too long for the PR description; see the task page on the Masna dashboard.`;
 }
 
 export function renderProof(p: Proof, links: ProofLinks, prHead?: string): string {

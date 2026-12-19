@@ -5,6 +5,7 @@ import picomatch from 'picomatch';
 import { GATE_CHECK } from '../names.ts';
 import type { GateDecision } from '../gate.ts';
 import type { Policy } from '../policy.ts';
+import { publicName } from '../tasks/approvals.ts';
 import { ownersFor, type OwnerRule } from './codeowners.ts';
 
 export interface CheckRunInfo {
@@ -106,7 +107,7 @@ export function approvalState(i: ApprovalInput): ApprovalState {
   const changesRequestedBy = [...latest].filter(([, r]) => r.state === 'CHANGES_REQUESTED').map(([who]) => who);
   const counted = i.dashboard?.login ? [...approvers, lc(i.dashboard.login)] : approvers;
   const missing = i.required.filter((group) => !group.some((g) => counted.includes(lc(g))));
-  if (i.dashboard) approvers.push(`${i.dashboard.by} in the dashboard`);
+  if (i.dashboard) approvers.push(`${publicName(i.dashboard.by, i.dashboard.login)} in the dashboard`);
   return { approved: approvers.length > 0 && !missing.length && !changesRequestedBy.length, changesRequestedBy, missing, approvers };
 }
 
@@ -166,10 +167,10 @@ export function computeCheck(i: CheckInput): CheckResult {
   });
 
   if (i.ci.state === 'failure') return out('failure', `CI failing: ${i.ci.failed.join(', ')}`, `Failing: ${i.ci.failed.join(', ')}. Listed CI checks must pass before anything merges.`);
-  if (i.ci.unlisted) return out('pending', 'no CI listed: the factory waits until the project lists the CI that must pass', 'Set it with: masna project set <project> --ci-check NAME');
+  if (i.ci.unlisted) return out('pending', 'no CI listed: Masna waits until the project lists the CI that must pass', 'Set it with: masna project set <project> --ci-check NAME');
   if (i.ci.state === 'pending') return out('pending', `waiting for CI${i.ci.missing.length ? `: ${i.ci.missing.join(', ')} not reported yet` : ''}`);
   if (d.verdict === 'not_ready' || d.facts.isDraft) return out('pending', 'draft: not ready');
-  if (!i.intoDefault) return out('pending', 'not into the default branch: the factory does not act on it');
+  if (!i.intoDefault) return out('pending', 'not into the default branch: Masna does not act on it');
   if (i.approval.changesRequestedBy.length) return out('pending', `changes requested by ${i.approval.changesRequestedBy.join(', ')}`);
   // A verified revert puts the branch back where it passed: no tier needed, everything else still applies.
   if (i.verifiedRevert && !i.killed && i.rulesOk && !i.approval.missing.length) {

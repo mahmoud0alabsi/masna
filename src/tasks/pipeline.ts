@@ -34,7 +34,7 @@ import type { Outcome } from '../ledger.ts';
 import type { LinearSync } from '../linear/sync.ts';
 import type { Policy } from '../policy.ts';
 import { approveTask, cancelTask, reviseTask, type ApprovalResult } from './actions.ts';
-import { planIsLowRisk, requiredApprovers, type Actor } from './approvals.ts';
+import { planIsLowRisk, publicName, requiredApprovers, type Actor } from './approvals.ts';
 import { hashText, type TaskStore } from './store.ts';
 import { AGENT_CONFIG_PATHS, classifyFindings, modelFor, PRESET_INFO, type ModelStep } from '../workflow/workflow.ts';
 import { AUTOMATIC_STATES, BUILD_SLOT_STATES, type AgentRole, type Deviation, type Finding, type PrComment, type Task, type TaskState } from './types.ts';
@@ -216,9 +216,9 @@ export class Pipeline {
     try {
       token = await a.token(kind);
     } catch (e) {
-      throw new StuckError(`the factory cannot reach ${p.repo} on GitHub: ${(e as Error).message}`);
+      throw new StuckError(`Masna cannot reach ${p.repo} on GitHub: ${(e as Error).message}`);
     }
-    if (!token) throw new StuckError(`${a.source(kind)} is not set, so the factory cannot ${kind === 'push' ? 'push the branch' : 'read the repository'}`);
+    if (!token) throw new StuckError(`${a.source(kind)} is not set, so Masna cannot ${kind === 'push' ? 'push the branch' : 'read the repository'}`);
     return token;
   }
 
@@ -792,29 +792,37 @@ ${debateSummary(name, r.counts, note)}` };
     this.d.log(`task ${task.id}: PR #${pr.prNumber} was opened just as the task was cancelled; close it on GitHub if it is not wanted`);
   }
 
+  /** The approver as a PR names them: a username or a name, never an email address. */
+  private approverName(task: Task): string {
+    if (!task.approvedBy) return 'unknown';
+    // On a one-person setup, whoever approves on the dashboard or in the CLI is you.
+    const you = task.approvedVia === 'dashboard' && this.d.cfg.deployment === 'individual' ? yourLogin(this.d.cfg) : null;
+    return publicName(task.approvedBy, you);
+  }
+
   private prBody(task: Task, summary: string, findings: Finding[], draft: boolean, addressed: PrComment[] = []): string {
     const lines = [
       `Opened by Masna for ${task.linearUrl ? `[${task.linearKey}](${task.linearUrl})` : `task #${task.id}`}.`,
       task.approvedVia === 'workflow'
         ? 'Plan started without waiting for approval: every file it names is low risk, and the workflow allows that.'
-        : `Plan approved by ${task.approvedBy ?? 'unknown'} (${task.approvedVia ?? 'unknown'}).`,
+        : `Plan approved by ${this.approverName(task)} (${task.approvedVia ?? 'unknown'}).`,
       '',
       draft
         ? findings.some((f) => f.severity === 'blocking')
           ? '> **Draft:** the reviewer still has blocking findings after the fix rounds. A person needs to look.'
-          : '> **Draft:** this change was too big for the factory to review. A person needs to look.'
+          : '> **Draft:** this change was too big for Masna to review. A person needs to look.'
         : '',
       '## Plan',
       '',
       task.plan ?? '',
       '',
-      '## Factory review',
+      '## Masna review',
       '',
       summary || '(no summary)',
     ];
     if (findings.length) lines.push('', ...findingsTable(findings));
     if (addressed.length) {
-      lines.push('', '## Review comments the factory worked on', '');
+      lines.push('', '## Review comments Masna worked on', '');
       for (const c of addressed) {
         const where = c.file ? ` on \`${c.file}${c.line ? `:${c.line}` : ''}\`` : '';
         lines.push(`- @${c.author}${where}: ${c.body.replaceAll('\n', ' ')}${c.url ? ` ([comment](${c.url}))` : ''}`);
@@ -841,11 +849,11 @@ ${debateSummary(name, r.counts, note)}` };
     const diff = await this.d.workspace.diff(repo);
     if (diff.files.length) {
       const author = await this.access(p).author().catch(() => undefined);
-      await this.d.workspace.commitAll(repo, `${task.title}\n\nFactory task ${task.linearKey ?? `#${task.id}`}.`, author);
+      await this.d.workspace.commitAll(repo, `${task.title}\n\nMasna task ${task.linearKey ?? `#${task.id}`}.`, author);
     }
     const remote = await this.d.workspace.fetchBranch({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch, token });
     if (remote && !(await this.d.workspace.isAncestor(repo, remote))) {
-      throw new StuckError(`someone pushed to ${branch} after the factory did. Press Retry to carry on from their commits.`);
+      throw new StuckError(`someone pushed to ${branch} after Masna did. Press Retry to carry on from their commits.`);
     }
     await this.d.workspace.push({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch, token, expect: remote });
     const addressed: PrComment[] = JSON.parse((await this.d.store.getCursor(`pr_feedback_addressed:${task.id}`)) || '[]');
@@ -1199,14 +1207,14 @@ ${debateSummary(name, r.counts, note)}` };
       : !diff.files.length
         ? 'the fix agent found nothing to change'
         : guarded.length
-          ? `the fix changed ${guarded.join(', ')}, which the factory never changes on its own`
+          ? `the fix changed ${guarded.join(', ')}, which Masna never changes on its own`
           : null;
     if (why) {
       await this.d.workspace.resetTo(repo, remote);
       return this.ciHandOff(p, task, `CI fails (${names}) and ${why}.`, summary);
     }
     const author = await this.access(p).author().catch(() => undefined);
-    await this.d.workspace.commitAll(repo, `Fix CI: ${names.replaceAll('`', '')}\n\nFactory task ${task.linearKey ?? `#${task.id}`}.`, author);
+    await this.d.workspace.commitAll(repo, `Fix CI: ${names.replaceAll('`', '')}\n\nMasna task ${task.linearKey ?? `#${task.id}`}.`, author);
     if (task.source === 'pr') {
       // Your PR: onto your own branch, only if it still is where the fix started.
       await this.d.workspace.pushPrBranch({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch: task.branch, token, expect: remote, defaultBranch });
@@ -1230,7 +1238,7 @@ ${debateSummary(name, r.counts, note)}` };
   private async ciHandOff(p: ProjectConfig, task: Task, why: string, summary: string): Promise<void> {
     const st = await this.ciState(task.id);
     await this.setCiState(task.id, { ...st, stuck: true });
-    await this.ciComment(p, task, `${why} **Over to you:** fix it on the branch, or press Retry on the task to let the factory try again.`, null, summary);
+    await this.ciComment(p, task, `${why} **Over to you:** fix it on the branch, or press Retry on the task to let Masna try again.`, null, summary);
     const t = await this.d.store.transition(task.id, ['fixing'], 'stuck', { stuckReason: `${why} The PR is yours now; fix it by hand, or press Retry.`, resumeState: 'fixing', attempts: 0 }, {
       type: 'task.stuck', payload: { reason: 'ci not fixed', pr: task.prNumber },
     });
@@ -1288,9 +1296,9 @@ ${debateSummary(name, r.counts, note)}` };
     if (st.rounds >= limit) {
       const reason = limit
         ? `The PR still conflicts with ${defaultBranch} after ${st.rounds} ${st.rounds === 1 ? 'try' : 'tries'}, so it is yours now. Resolve it by hand, or press Retry for ${limit} more ${limit === 1 ? 'try' : 'tries'}.`
-        : `The PR conflicts with ${defaultBranch}, and this workflow does not fix PRs. Resolve it by hand, or press Retry to let the factory try.`;
+        : `The PR conflicts with ${defaultBranch}, and this workflow does not fix PRs. Resolve it by hand, or press Retry to let Masna try.`;
       await this.setConflictState(task.id, { ...st, stuck: true });
-      await this.conflictComment(p, task, `This PR conflicts with \`${defaultBranch}\`. **Over to you:** resolve it on the branch, or press Retry on the task to let the factory try${limit ? ' again' : ''}.`);
+      await this.conflictComment(p, task, `This PR conflicts with \`${defaultBranch}\`. **Over to you:** resolve it on the branch, or press Retry on the task to let Masna try${limit ? ' again' : ''}.`);
       const t = await this.d.store.transition(task.id, ['pr_open'], 'stuck', { findings: [finding], stuckReason: reason, resumeState: 'fixing', attempts: 0 }, {
         type: 'task.stuck', payload: { reason: 'conflict', pr: task.prNumber },
       });
@@ -1330,7 +1338,7 @@ ${debateSummary(name, r.counts, note)}` };
       const why = left.length
         ? `the fix agent left conflict markers in ${left.join(', ')}`
         : guarded.length
-          ? `resolving it changed ${guarded.join(', ')}, which the factory never changes on its own`
+          ? `resolving it changed ${guarded.join(', ')}, which Masna never changes on its own`
           : null;
       if (why) {
         await this.d.workspace.resetTo(repo, remote); // drops the half-done merge
@@ -1339,7 +1347,7 @@ ${debateSummary(name, r.counts, note)}` };
     }
     const author = await this.access(p).author().catch(() => undefined);
     const files = merged.conflicts.map((f) => `- ${f}`).join('\n');
-    if (!merged.upToDate) await this.d.workspace.commitAll(repo, `Merge ${defaultBranch} into ${task.branch}${files ? `\n\nResolved conflicts in:\n${files}` : ''}\n\nFactory task ${task.linearKey ?? `#${task.id}`}.`, author);
+    if (!merged.upToDate) await this.d.workspace.commitAll(repo, `Merge ${defaultBranch} into ${task.branch}${files ? `\n\nResolved conflicts in:\n${files}` : ''}\n\nMasna task ${task.linearKey ?? `#${task.id}`}.`, author);
     // The proof and the review now measure the change against the default branch it was merged with.
     await this.d.store.setCursor(`proof_base:${task.id}`, merged.base);
     const st = await this.conflictState(task.id);
@@ -1356,7 +1364,7 @@ ${debateSummary(name, r.counts, note)}` };
   private async conflictHandOff(p: ProjectConfig, task: Task, defaultBranch: string, why: string, summary: string): Promise<void> {
     const st = await this.conflictState(task.id);
     await this.setConflictState(task.id, { ...st, stuck: true });
-    await this.conflictComment(p, task, `${why} **Over to you:** merge \`${defaultBranch}\` and resolve it on the branch, or press Retry on the task to let the factory try again.`, summary);
+    await this.conflictComment(p, task, `${why} **Over to you:** merge \`${defaultBranch}\` and resolve it on the branch, or press Retry on the task to let Masna try again.`, summary);
     const t = await this.d.store.transition(task.id, ['fixing'], 'stuck', { stuckReason: `${why} The PR is yours now; resolve it by hand, or press Retry.`, resumeState: 'fixing', attempts: 0 }, {
       type: 'task.stuck', payload: { reason: 'conflict not resolved', pr: task.prNumber },
     });

@@ -3,6 +3,7 @@
 import { enforceEnvMissing, enforceSettings, GATE_CHECK, type EnforceSettings, type GateMode, type ProjectConfig } from './config.ts';
 import { protectionProblems, type BranchRules } from './enforce/protection.ts';
 import type { AutoTier, DropBack, EnforceState, KillState } from './enforce/state.ts';
+import type { GitHost } from './hosts/host.ts';
 import type { ProjectReport } from './outcomes.ts';
 import type { Policy } from './policy.ts';
 
@@ -95,12 +96,22 @@ export interface EnforceProbe {
   rules: BranchRules | Error;
   login: string | Error;
   appId: number | null;
-  /** Check names seen on recent PR head commits. */
+  /** Check names seen on recent PR head commits, open or merged. */
   seenChecks: string[];
   /** Check names seen on merge-group commits, or null when there is no merge queue or no group yet. */
   groupChecks: string[] | null;
   /** Whether the App may re-run Actions workflows; null when unknown. */
   actionsWrite?: boolean | null;
+}
+
+/** Check names on recent PR heads: open PRs first, then merged ones when a wanted check is still missing. */
+export async function recentChecks(host: Pick<GitHost, 'listPullRequests'>, names: (sha: string) => Promise<string[]>, wanted: string[]): Promise<string[]> {
+  const seen: string[] = [];
+  for (const state of ['open', 'merged'] as const) {
+    for (const pr of await host.listPullRequests(state, 5)) if (pr.headSha) seen.push(...(await names(pr.headSha)));
+    if (wanted.every((c) => seen.includes(c))) break;
+  }
+  return seen;
 }
 
 export function enforceDoctor(p: ProjectConfig, env: Record<string, string | undefined>, probe: EnforceProbe): { ok: string[]; fix: string[]; warn: string[] } {

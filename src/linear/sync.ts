@@ -9,7 +9,7 @@
 import { workflowOf, type ProjectConfig } from '../config.ts';
 import type { Policy } from '../policy.ts';
 import { approveTask, cancelTask, closeTaskDone, reviseTask } from '../tasks/actions.ts';
-import { requiredApprovers } from '../tasks/approvals.ts';
+import { publicName, requiredApprovers } from '../tasks/approvals.ts';
 import { hashText, type TaskStore } from '../tasks/store.ts';
 import type { Task, TaskState } from '../tasks/types.ts';
 import type { LinearApi, LinearIssue } from './client.ts';
@@ -130,7 +130,7 @@ export class LinearSync {
       });
       if (r) {
         t = r;
-        await this.push(t, { comment: 'The description changed after the plan was written, so the factory is writing a new plan.' });
+        await this.push(t, { comment: 'The description changed after the plan was written, so Masna is writing a new plan.' });
       }
     }
     return t;
@@ -178,11 +178,11 @@ export class LinearSync {
     }
     if (!(await this.hasStatus(expected))) {
       // The factory cannot move it back to a status the team does not have: note it once, never every poll.
-      return this.noteOnce(task, issue.state, `${who} moved this to ${issue.state}. The factory still has the task as ${STATE_WORDS[task.state]}; this team has no "${expected}" status to show that.`);
+      return this.noteOnce(task, issue.state, `${publicName(who)} moved this to ${issue.state}. Masna still has the task as ${STATE_WORDS[task.state]}; this team has no "${expected}" status to show that.`);
     }
     await this.push(task, {
       force: true,
-      comment: `${who} moved this to ${issue.state}, so the factory moved it back to ${expected}: the task is ${STATE_WORDS[task.state]}. ` +
+      comment: `${publicName(who)} moved this to ${issue.state}, so Masna moved it back to ${expected}: the task is ${STATE_WORDS[task.state]}. ` +
         `To steer it, reply /approve or /revise <notes> while the plan waits, or move it to ${this.cfg.states.cancelled} to stop it.`,
     });
     return task;
@@ -214,7 +214,7 @@ export class LinearSync {
     await this.noteOnce(
       task,
       issue.state,
-      `This task is already ${STATE_WORDS[task.state]} in the factory, so moving the issue to ${issue.state} does not start it again. ` +
+      `This task is already ${STATE_WORDS[task.state]} in Masna, so moving the issue to ${issue.state} does not start it again. ` +
         `To build more, open a new issue with the \`${this.cfg.label}\` label.`,
     );
   }
@@ -240,7 +240,7 @@ export class LinearSync {
       if (!t) continue;
       touch(t.id);
       await this.push(t, {
-        comment: `The \`${started}\` label was removed from this issue, so the factory stopped the task. ` +
+        comment: `The \`${started}\` label was removed from this issue, so Masna stopped the task. ` +
           'Anything it already pushed stays as it is. Add the label to a new issue to start again.',
       });
     }
@@ -348,7 +348,7 @@ export class LinearSync {
     } else if (!st) {
       const missKey = `linear:missing:${task.id}`;
       if ((await this.store.getCursor(missKey)) !== task.state) {
-        await this.api.comment(task.linearId, `${TASK_MARKER}\nFactory status: ${STATE_WORDS[task.state]} (this team has no "${name}" status).`);
+        await this.api.comment(task.linearId, `${TASK_MARKER}\nMasna status: ${STATE_WORDS[task.state]} (this team has no "${name}" status).`);
         await this.store.setCursor(missKey, task.state);
       }
     }
@@ -361,9 +361,9 @@ export class LinearSync {
   }
 
   private async progress(task: Task): Promise<void> {
-    const lines = [`${TASK_MARKER}`, `**Factory status:** ${STATE_WORDS[task.state]}`];
+    const lines = [`${TASK_MARKER}`, `**Masna status:** ${STATE_WORDS[task.state]}`];
     if (task.approvedVia === 'workflow') lines.push('Plan started without waiting for approval: low risk, and the workflow allows it.');
-    else if (task.approvedBy) lines.push(`Plan approved by ${task.approvedBy} (${task.approvedVia}).`);
+    else if (task.approvedBy) lines.push(`Plan approved by ${publicName(task.approvedBy)} (${task.approvedVia}).`);
     if (task.fixRounds) lines.push(`Fix rounds: ${task.fixRounds} of ${task.fixGrant}.`);
     if (task.stuckReason) lines.push(`Needs a person: ${task.stuckReason}`);
     if (task.prUrl) lines.push(`Pull request: ${task.prUrl}`);

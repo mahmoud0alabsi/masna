@@ -107,7 +107,7 @@ export function verifyChecklist(
     const checks = [...where.map((w) => w.check), ...tests.map((t) => t.check)];
     // A "run the tests" step: the factory's own passing run of that command is the evidence.
     if (status === 'done' && !checks.length && stepRunByFactory(text, ctx.ran)) {
-      return { step, text, status, reason: `The factory ran \`${ctx.ran!.command}\` and it passed.`, where, tests };
+      return { step, text, status, reason: `Masna ran \`${ctx.ran!.command}\` and it passed.`, where, tests };
     }
     if (status === 'done' && !(checks.some((x) => x.ok) && checks.every((x) => x.ok))) status = 'unverified';
     return { step, text, status, ...(status === 'changed' && deviation ? { reason: deviation.reason } : c.note ? { reason: c.note } : {}), where, tests };

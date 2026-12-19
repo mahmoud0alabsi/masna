@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parsePolicy } from '../src/policy.ts';
-import { checkApproval, requiredApprovers, resolveActor } from '../src/tasks/approvals.ts';
+import { checkApproval, publicName, requiredApprovers, resolveActor } from '../src/tasks/approvals.ts';
 
 const policy = parsePolicy(`version: 1
 people:
@@ -33,6 +33,14 @@ describe('approvals', () => {
 
   it('lets anyone approve unguarded files, keeping their email when unknown', () => {
     assert.deepEqual(checkApproval(policy, ['README.md'], { email: 'dev@example.com' }), { ok: true, who: 'dev@example.com' });
+  });
+
+  it('names an approver without showing an email address', () => {
+    assert.equal(publicName('1234+octo-dev@users.noreply.github.com'), 'octo-dev');
+    assert.equal(publicName('octo-dev@users.noreply.github.com', 'other'), 'octo-dev', 'the address already names the account');
+    assert.equal(publicName('dev@example.com', 'octo-dev'), 'octo-dev');
+    assert.equal(publicName('dev@example.com'), 'dev');
+    assert.equal(publicName('sara'), 'sara', 'a name from the policy stays as it is');
   });
 
   it('refuses an anonymous approval', () => {

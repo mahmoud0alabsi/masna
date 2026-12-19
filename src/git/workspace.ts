@@ -32,7 +32,7 @@ const SAFE = [
   '-c', 'credential.helper=',
   '-c', 'protocol.ext.allow=never',
   '-c', 'user.name=Masna',
-  '-c', 'user.email=factory@users.noreply.github.com',
+  '-c', 'user.email=masna@localhost',
 ];
 const SAFE_ENV = { GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
 
@@ -152,7 +152,7 @@ export class Workspace {
       await this.git(o.dir, ['fetch', '-q', '--unshallow', urlOf(o), `+refs/heads/${o.branch}:refs/factory/base`], authEnv(o.token), 600_000);
     }
     if ((await this.run(o.dir, ['merge-base', '--is-ancestor', base, 'HEAD'])).code === 0) return { base, conflicts: [], upToDate: true };
-    const r = await this.run(o.dir, ['-c', 'user.name=masna', '-c', 'user.email=factory@localhost', 'merge', '--no-ff', '--no-commit', base]);
+    const r = await this.run(o.dir, ['-c', 'user.name=masna', '-c', 'user.email=masna@localhost', 'merge', '--no-ff', '--no-commit', base]);
     const conflicts = (await this.git(o.dir, ['diff', '--name-only', '--diff-filter=U'])).split('\n').filter(Boolean);
     if (r.code !== 0 && !conflicts.length) throw new Error(`git merge failed: ${(r.stderr || r.stdout).trim().slice(0, 300)}`);
     return { base, conflicts, upToDate: false };

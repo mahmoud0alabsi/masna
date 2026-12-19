@@ -218,9 +218,19 @@ describe('task pipeline', () => {
     assert.match(s.pushes[0], /^masna\/\d+-add-csv-export$/);
     assert.equal(s.prs[0].draft, false);
     assert.match(s.prs[0].body, /Add CSV export/);
-    assert.match(s.prs[0].body, /dev@example\.com/);
+    assert.match(s.prs[0].body, /Plan approved by dev \(dashboard\)/, 'never the email address');
+    assert.match(s.prs[0].body, /## Masna review/);
     const runs = await s.store.runs(t.id);
     assert.ok(runs.every((x) => x.endedAt));
+  });
+
+  it('names you by your GitHub login in the PR when Masna knows it', async () => {
+    const s = await setup({ you: 'octo-dev' });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: 'Export history as CSV' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    assert.match(s.prs[0].body, /Plan approved by octo-dev \(dashboard\)/);
   });
 
   it('fixes blocking findings, at most twice, then opens a draft PR and asks for a person', async () => {
@@ -813,7 +823,7 @@ describe('task pipeline under a workflow', () => {
     assert.equal(cur.state, 'pr_open');
     assert.ok(!s.runner.calls.some((c) => c.role === 'review'), 'no reviewer ran');
     assert.equal(s.prs[0].draft, true);
-    assert.match(s.prs[0].body, /too big for the factory to review/);
+    assert.match(s.prs[0].body, /too big for Masna to review/);
     assert.match(cur.findings.at(-1)!.message, /11 changed lines is over this workflow's limit of 5/);
   });
 
@@ -936,7 +946,7 @@ describe('task pipeline under a workflow', () => {
     const cur = (await s.store.get(t.id))!;
     assert.equal(cur.state, 'pr_open');
     assert.equal(s.prs.length, 1, 'the same PR is updated');
-    assert.match(s.bodies.at(-1)!, /## Review comments the factory worked on/);
+    assert.match(s.bodies.at(-1)!, /## Review comments Masna worked on/);
     assert.match(s.bodies.at(-1)!, /- @mahmoud on `src\/export\.ts:1`: Use a header row too \(\[comment\]/);
     // Already handled: nothing happens the next time.
     assert.equal(await s.pipe.pickUpFeedback(projectOf(s), cur, NOW), null);
@@ -1164,7 +1174,7 @@ describe('task pipeline under a workflow', () => {
     for (const [diff, out, why] of [
       [[], 'Looked at it.', /found nothing to change/],
       [['src/x.ts'], 'NOT FIXABLE: the runner ran out of disk', /cannot be fixed in the code: the runner ran out of disk/],
-      [['.github/workflows/ci.yml'], 'Skipped the step.', /changed \.github\/workflows\/ci\.yml, which the factory never changes/],
+      [['.github/workflows/ci.yml'], 'Skipped the step.', /changed \.github\/workflows\/ci\.yml, which Masna never changes/],
     ] as [string[], string, RegExp][]) {
       const s = await setup();
       const t = await openUnder(s);

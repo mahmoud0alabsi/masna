@@ -28,6 +28,16 @@ export function resolveActor(policy: Policy, actor: Actor): string | null {
   return null;
 }
 
+/**
+ * How to name a person on GitHub or Linear, where an email address should not show: a GitHub no-reply
+ * address gives its username; any other address gives `login` when known, else the part before the @.
+ */
+export function publicName(who: string, login?: string | null): string {
+  if (!who.includes('@')) return who;
+  const noreply = /^(?:\d+\+)?([^@+]+)@users\.noreply\.github\.com$/i.exec(who);
+  return noreply?.[1] ?? login ?? (who.split('@')[0] || 'unknown');
+}
+
 export function checkApproval(policy: Policy, files: string[], actor: Actor): { ok: true; who: string } | { ok: false; need: string[] } {
   const need = requiredApprovers(policy, files);
   const who = resolveActor(policy, actor);

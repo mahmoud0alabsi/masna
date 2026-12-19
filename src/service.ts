@@ -223,7 +223,7 @@ export class FactoryService {
    * required check still has to say something, so it says a person decides (never a merge).
    */
   private async leaveToPeople(project: ProjectConfig, host: GitHost, loaded: Awaited<ReturnType<typeof loadPolicy>>, pr: number, facts: { author: string; headSha: string }): Promise<GateDecision | null> {
-    const reason = `opened by ${facts.author}: this factory works only on your PRs and its own, so a person decides`;
+    const reason = `opened by ${facts.author}: Masna works only on your PRs and its own, so a person decides`;
     this.notMine.set(`${project.id}#${pr}`, facts.headSha);
     this.note(project.id, pr, `left to people: ${reason}`);
     if (!this.enforce || project.mode !== 'enforce') return null;

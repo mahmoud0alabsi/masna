@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { enforceDoctor, parseEnforceCommand, parseKillCommand, runEnforce, type EnforceProbe } from '../src/cli-enforce.ts';
+import { enforceDoctor, parseEnforceCommand, parseKillCommand, recentChecks, runEnforce, type EnforceProbe } from '../src/cli-enforce.ts';
 import { SqliteDb } from '../src/db.ts';
 import { EnforceState, graduationReport } from '../src/enforce/state.ts';
 import type { BranchRules } from '../src/enforce/protection.ts';
@@ -97,6 +97,16 @@ describe('masna doctor: enforce', () => {
   });
   it('a listed CI check never seen on recent PRs warns', () => {
     assert.match(enforceDoctor(p, env, probe({ seenChecks: [] })).warn.join(), /"test" was not seen/);
+  });
+  it('looks at merged PRs for a listed check the open ones did not run', async () => {
+    const asked: string[] = [];
+    const host = { listPullRequests: async (state: 'open' | 'merged') => (asked.push(state), state === 'merged' ? [{ number: 23, title: 'old', state, headSha: 'm1' }] : []) };
+    const names = async (sha: string) => (sha === 'm1' ? ['check'] : []);
+    assert.deepEqual(await recentChecks(host, names, ['check']), ['check']);
+    assert.deepEqual(asked, ['open', 'merged']);
+    asked.length = 0;
+    await recentChecks({ listPullRequests: async (state) => (asked.push(state), [{ number: 24, title: 'new', state, headSha: 'm1' }]) }, names, ['check']);
+    assert.deepEqual(asked, ['open'], 'no need to look further once every listed check was seen');
   });
   it('with a merge queue, a listed check never seen on group commits warns', () => {
     assert.match(enforceDoctor(p, env, probe({ rules: { ...rules, mergeQueue: true }, groupChecks: [] })).warn.join(), /merge_group/);

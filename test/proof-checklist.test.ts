@@ -75,7 +75,7 @@ describe('proof: checklist', () => {
     const claims = [1, 2, 3, 4].map((step) => claim({ step }));
     const rows = verifyChecklist(run, claims, [], { ...ctx, ran: { command: 'npm test && npm run typecheck', ok: true } })!;
     assert.deepEqual(rows.map((r) => r.status), ['done', 'done', 'unverified', 'unverified'], 'lint was not run; a code step still needs evidence');
-    assert.equal(rows[0].reason, 'The factory ran `npm test && npm run typecheck` and it passed.');
+    assert.equal(rows[0].reason, 'Masna ran `npm test && npm run typecheck` and it passed.');
     assert.deepEqual(checklistFindings(rows).map((f) => f.message), [
       'Plan step 3 was claimed done but not verified: Run `npm run lint`',
       'Plan step 4 was claimed done but not verified: Add export',

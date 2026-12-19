@@ -385,7 +385,7 @@ describe('enforcer: approve and merge from the dashboard', () => {
     await s.state.setApproval('web', 7, { sha: 'abc', by: 'me@example.com', at: 'now' });
     const r = await s.enforcer.act(s.p, decision(7, 'abc', 'needs_human'), s.ctx);
     assert.equal(r.state, 'success');
-    assert.match(r.title, /approved by me@example.com in the dashboard/);
+    assert.match(r.title, /approved by me in the dashboard/);
     assert.deepEqual(s.client.merges, [{ pr: 7, sha: 'abc', method: 'squash' }]);
     const merged = (await s.ledger.events({ project: 'web' })).find((e) => e.type === 'enforce.merged')!;
     assert.equal((merged.payload as { approved_by?: string }).approved_by, 'me@example.com');

@@ -40,11 +40,11 @@ import { createServer } from './server.ts';
 import { FactoryService } from './service.ts';
 import { realExec } from './agents/runner.ts';
 import { agentDockerfile, agentImageTag, describeSource, DEFAULT_STACK, STACK_NAMES, STACKS, type ImageSource } from './agents/stacks.ts';
-import { applyEnforceFlags, enforceDoctor, enforceSummary, parseEnforceCommand, parseKillCommand, runEnforce, type EnforceProbe } from './cli-enforce.ts';
+import { applyEnforceFlags, enforceDoctor, enforceSummary, parseEnforceCommand, parseKillCommand, recentChecks, runEnforce, type EnforceProbe } from './cli-enforce.ts';
 import { EnforceState, graduationReport } from './enforce/state.ts';
 import { enforceClientFor } from './hosts/github-enforce.ts';
 import { applyPipelineFlags, applyWorkflowFlags, localActor, parseTaskCommand, stateLabel } from './cli-tasks.ts';
-import { agentSettings, pricesOf, workflowOf } from './config.ts';
+import { agentSettings, enforceSettings, pricesOf, workflowOf } from './config.ts';
 import { TaskStore } from './tasks/store.ts';
 import { workflowLockReason } from './workflow/workflow.ts';
 import { appConfigured, appTokens, factoryAppEnv, githubAccess } from './hosts/identity.ts';
@@ -780,7 +780,7 @@ async function probeEnforce(p: ProjectConfig): Promise<EnforceProbe> {
     const branch = await host.getDefaultBranch();
     probe.rules = await client.branchRules(branch);
     const names = async (sha: string) => [...(await client.checkRuns(sha)).map((c) => c.name), ...(await client.statuses(sha)).map((x) => x.context)];
-    for (const pr of (await host.listPullRequests('open', 5)).filter((x) => x.headSha)) probe.seenChecks.push(...(await names(pr.headSha!)));
+    probe.seenChecks = await recentChecks(host, names, enforceSettings(p).ciChecks);
     if (probe.rules.mergeQueue) {
       const groups = (await client.queueEntries(branch)).filter((e) => e.groupSha);
       if (groups.length) probe.groupChecks = await names(groups[0].groupSha!);

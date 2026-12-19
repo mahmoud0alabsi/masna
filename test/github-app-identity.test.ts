@@ -46,7 +46,7 @@ describe('the factory as its own GitHub identity', () => {
     const a = githubAccess(p, { R: 'r', W: 'w', P: 'p' });
     assert.equal(a.via, 'tokens');
     assert.deepEqual([await a.token('read'), await a.token('write'), await a.token('push')], ['r', 'w', 'p']);
-    assert.deepEqual(await a.author(), { name: 'Masna', email: 'factory@users.noreply.github.com' });
+    assert.deepEqual(await a.author(), { name: 'Masna', email: 'masna@localhost' });
   });
 
   it('with the App, reads, writes and pushes all use its installation token, and commits are the bot\'s', async () => {

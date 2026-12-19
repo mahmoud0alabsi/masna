@@ -61,7 +61,7 @@ export interface GitHubAccess {
   author(): Promise<{ name: string; email: string }>;
 }
 
-const GENERIC_AUTHOR = { name: 'Masna', email: 'factory@users.noreply.github.com' };
+const GENERIC_AUTHOR = { name: 'Masna', email: 'masna@localhost' };
 
 /** How the factory reaches GitHub for one project. */
 export function githubAccess(p: ProjectConfig, env: Env = process.env, fetchFn: FetchFn = fetch): GitHubAccess {
