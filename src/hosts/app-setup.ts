@@ -167,7 +167,7 @@ export class ManifestFlow {
 export class StateError extends Error {}
 
 /** A name GitHub will accept and that is unlikely to be taken. */
-export const defaultAppName = () => `software-factory-${crypto.randomBytes(3).toString('hex')}`;
+export const defaultAppName = () => `masna-${crypto.randomBytes(3).toString('hex')}`;
 
 export interface SetupFlow {
   /** The local address to open in a browser. */
