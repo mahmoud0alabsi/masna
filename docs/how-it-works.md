@@ -41,9 +41,10 @@ Each step, in order:
 8. **Fix.** A fix agent works through the blocking findings, then the change is tested and reviewed
    again, up to the workflow's fix rounds. After that the task opens a draft PR and stops as
    **Stuck**; Retry grants as many rounds again.
-9. **Pull request.** Masna pushes a `masna/*` branch and opens a PR as its bot, ending with a
-   **Proof of work**: the test receipt, the plan's steps checked one by one against the diff, and
-   before/after screenshots of UI changes.
+9. **Pull request.** Masna pushes a `masna/*` branch and opens a PR as its bot, titled with the task's
+   title. Its description puts what you need to decide first (see [The PR description](#the-pr-description)),
+   with the plan, the full review and the **Proof of work** folded underneath: the test receipt, the
+   plan's steps checked one by one against the diff, and before/after screenshots of UI changes.
 10. **CI fix.** If CI fails on its PR, Masna reads the failed step's log and a fix agent makes the
     smallest change that makes CI pass, pushed to the same branch. A fix that changes nothing, blames
     something outside the code (a flaky runner, a missing secret) or touches `.github/` or the policy
@@ -69,9 +70,28 @@ Each step, in order:
 
 Every agent step can run on its own model: see [Models per step](workflows.md#models-per-step).
 
+## The PR description
+
+Masna writes every PR description in the same order, most important first, so a long change still
+reads in one screen. The repository's own PR template is not used.
+
+1. **Verdict:** ready for you, or a draft and why (blocking findings left after the fix rounds, or
+   too big to review).
+2. **What this PR is for:** the problem or feature, in a few sentences. The reviewer writes it from
+   the task; without it, Masna uses the plan's "What will change and why" or the task's first paragraph.
+3. **Blocking: fix these before merging:** only on a draft, each finding with a link to its lines.
+4. **What changed:** two to four bullets from the reviewer.
+5. **Needs your attention** (**Also worth a look** under blockers): findings of P3 and up that do
+   not block, steps changed from the plan, and proof gaps such as tests that did not run on this commit.
+6. **One proof line:** tests, local CI and screens.
+
+Folded underneath, one click each: the **Plan**, the **Full review** (the reviewer's summary and every
+finding), the **Proof of work**, and the **review comments Masna worked on**. A small footer names the
+task and who approved the plan. Masna writes the whole description again after every fix round.
+
 ## Proof of work
 
-Every PR Masna opens ends with a **Proof of work** section, so you can decide without reading all the
+Every PR Masna opens carries a **Proof of work** section, so you can decide without reading all the
 code. The task's dashboard page shows the same section. Proof never changes the gate's verdict.
 
 <picture>
@@ -79,7 +99,7 @@ code. The task's dashboard page shows the same section. Proof never changes the 
   <img src="screenshots/pr-proof-light.png" alt="Example of the proof of work in a pull request Masna opened: the test result, then the plan's three steps with links to the code and the tests that show them">
 </picture>
 
-<sub>Example with made-up data. The plan and the review come before this section in the PR.</sub>
+<sub>Example with made-up data. In the PR this section is folded, under the plan and the full review.</sub>
 
 - **Test receipt:** the test command, pass and fail counts, how long it took, the new or changed tests
   and the end of the output, for the exact commit the tests ran on.

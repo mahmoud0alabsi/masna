@@ -128,7 +128,8 @@ working in this repository read [AGENTS.md](AGENTS.md).
 1. **Plan.** An agent reads your repo and writes a plan. You approve it, or ask for a new one.
 2. **Build.** An agent makes the change in its own Docker container, then Masna runs your tests.
 3. **Review.** Another agent reviews the change. Blocking findings go back to be fixed, up to a limit.
-4. **Pull request.** Masna's bot opens it with a [proof of work](docs/how-it-works.md#proof-of-work):
+4. **Pull request.** Masna's bot opens it with [a short description](docs/how-it-works.md#the-pr-description)
+   (verdict, what it's for, what needs you) and a [proof of work](docs/how-it-works.md#proof-of-work):
    the test receipt and the plan checked against the diff.
 5. **Keep it moving.** Failing CI and merge conflicts get fix rounds. Your review comments do too, in
    the Careful workflow, and Masna replies to each with the commit that fixed it.

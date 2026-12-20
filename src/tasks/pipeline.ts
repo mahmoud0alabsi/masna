@@ -27,7 +27,9 @@ import { DEFAULT_LOCAL_CI_IMAGE, localCiSummary, type LocalCiOptions, type Local
 import type { ChecksState } from '../types.ts';
 import { checklistFindings, testNameIndex, verifyChecklist, type ChecklistRow } from '../proof/checklist.ts';
 import { changedTests, isTestFile, parseTestCounts, stripAnsi } from '../proof/receipt.ts';
-import { renderProof, withProof } from '../proof/render.ts';
+import { renderProof } from '../proof/render.ts';
+import { findingsTable, renderPrBody } from './pr-body.ts';
+export { findingsTable } from './pr-body.ts';
 import { copyTree, problemText, takeScreenshots, uiTouched, visualFindings, type VisualCheck } from '../proof/screenshots.ts';
 import { ProofStore, type Proof, type ProofShot, type Receipt } from '../proof/store.ts';
 import type { Workspace } from '../git/workspace.ts';
@@ -108,17 +110,6 @@ function withMarkers(repo: string, files: string[]): string[] {
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 /** Findings as a Markdown table, most severe first. */
-export function findingsTable(findings: Finding[]): string[] {
-  if (!findings.length) return [];
-  const lines = ['| Severity | Where | Finding |', '|---|---|---|'];
-  for (const f of [...findings].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0))) {
-    const sev = [f.priority ? `P${f.priority}${f.severity === 'blocking' ? ' (blocks)' : ''}` : f.severity, f.debate && f.debate !== 'agreed' ? f.debate : ''].filter(Boolean).join(', ');
-    const where = f.file ? `${f.file}${f.lines ? `:${f.lines[0]}-${f.lines[1]}` : ''}` : '';
-    lines.push(`| ${sev} | ${where} | ${f.message.split('\n')[0].replaceAll('|', '\\|')} |`);
-  }
-  return lines;
-}
-
 /** A person's review comment, as a finding the fix agent works on. */
 export function commentFinding(c: PrComment): Finding {
   const where = c.file ? '' : c.id.startsWith('i') ? ' (in the PR conversation)' : ' (on the whole PR)';
@@ -170,6 +161,8 @@ interface ProofParts {
   hasSteps: boolean;
   deviations: Deviation[];
   shots: VisualCheck | { error: string } | null;
+  /** The repository's CI run locally, for the PR's proof line. Not saved with the proof. */
+  localCi?: LocalCiResult | null;
 }
 
 const PROOF_COMPACT_MS = 7 * 24 * 3600_000;
@@ -516,7 +509,7 @@ export class Pipeline {
           changedTests: changedTests(whole.patch), tail: tests.output.split('\n').slice(-40).join('\n'), testedTree, changedByTests,
         }
       : null;
-    const parts: ProofParts = { receipt, checklist, hasSteps, deviations: extras.deviations, shots: visual };
+    const parts: ProofParts = { receipt, checklist, hasSteps, deviations: extras.deviations, shots: visual, localCi: local };
     findings.push(...(await this.drift(p, task, policy, whole.files)));
     if (tooBig) findings.push({ severity: 'minor', priority: 3, message: review.summary });
     const classified = classifyFindings(findings, wf.settings.blockAt);
@@ -528,7 +521,7 @@ export class Pipeline {
     if (tooBig && !blocking.length) {
       // Nothing the factory checked blocks it, but no agent read it: a draft PR waits for a person.
       if (!(await stillReviewing())) return;
-      const pr = await this.openPr(p, task, true, review.summary, findings, parts);
+      const pr = await this.openPr(p, task, true, review, findings, parts);
       const t = await s.transition(task.id, ['reviewing'], 'pr_open', { ...pr, findings, attempts: 0 }, { type: 'task.pr_opened', payload: { pr: pr.prNumber, too_big: size } });
       if (!t) await this.orphanedPr(task, pr);
       await this.moved(p, t);
@@ -536,7 +529,7 @@ export class Pipeline {
     }
     if (!blocking.length) {
       if (!(await stillReviewing())) return;
-      const pr = await this.openPr(p, task, false, review.summary, findings, parts);
+      const pr = await this.openPr(p, task, false, review, findings, parts);
       const t = await s.transition(task.id, ['reviewing'], 'pr_open', { ...pr, findings, attempts: 0 }, { type: 'task.pr_opened', payload: { pr: pr.prNumber } });
       if (!t) await this.orphanedPr(task, pr);
       await this.moved(p, t);
@@ -547,7 +540,7 @@ export class Pipeline {
       return;
     }
     if (!(await stillReviewing())) return;
-    const pr = await this.openPr(p, task, true, review.summary, findings, parts);
+    const pr = await this.openPr(p, task, true, review, findings, parts);
     const more = retryRounds(wf.settings.fixRounds);
     const reason = `review found blocking problems after ${task.fixRounds} fix round${task.fixRounds === 1 ? '' : 's'}; a draft PR is open. Fix it by hand, or press Retry for ${more} more round${more === 1 ? '' : 's'}.`;
     await this.moved(
@@ -863,38 +856,7 @@ ${debateSummary(name, r.counts, note)}` };
     return publicName(task.approvedBy, you);
   }
 
-  private prBody(task: Task, summary: string, findings: Finding[], draft: boolean, addressed: PrComment[] = []): string {
-    const lines = [
-      `Opened by Masna for ${task.linearUrl ? `[${task.linearKey}](${task.linearUrl})` : `task #${task.id}`}.`,
-      task.approvedVia === 'workflow'
-        ? 'Plan started without waiting for approval: every file it names is low risk, and the workflow allows that.'
-        : `Plan approved by ${this.approverName(task)} (${task.approvedVia ?? 'unknown'}).`,
-      '',
-      draft
-        ? findings.some((f) => f.severity === 'blocking')
-          ? '> **Draft:** the reviewer still has blocking findings after the fix rounds. A person needs to look.'
-          : '> **Draft:** this change was too big for Masna to review. A person needs to look.'
-        : '',
-      '## Plan',
-      '',
-      task.plan ?? '',
-      '',
-      '## Masna review',
-      '',
-      summary || '(no summary)',
-    ];
-    if (findings.length) lines.push('', ...findingsTable(findings));
-    if (addressed.length) {
-      lines.push('', '## Review comments Masna worked on', '');
-      for (const c of addressed) {
-        const where = c.file ? ` on \`${c.file}${c.line ? `:${c.line}` : ''}\`` : '';
-        lines.push(`- @${c.author}${where}: ${c.body.replaceAll('\n', ' ')}${c.url ? ` ([comment](${c.url}))` : ''}`);
-      }
-    }
-    return lines.filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n');
-  }
-
-  private async openPr(p: ProjectConfig, task: Task, draft: boolean, summary: string, findings: Finding[], parts: ProofParts): Promise<Pick<Task, 'branch' | 'prNumber' | 'prUrl'>> {
+  private async openPr(p: ProjectConfig, task: Task, draft: boolean, review: { summary: string; purpose?: string; changes?: string[] }, findings: Finding[], parts: ProofParts): Promise<Pick<Task, 'branch' | 'prNumber' | 'prUrl'>> {
     const token = await this.tokenOrStuck(p, 'push');
     const { defaultBranch } = await this.d.loadPolicy(p);
     const writer = this.d.writerFor(p, token);
@@ -921,11 +883,12 @@ ${debateSummary(name, r.counts, note)}` };
     await this.d.workspace.push({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch, token, expect: remote });
     const pushed = await this.d.workspace.head(repo);
     const addressed: PrComment[] = JSON.parse((await this.d.store.getCursor(`pr_feedback_addressed:${task.id}`)) || '[]');
-    let body = this.prBody(task, summary, findings, draft, addressed);
+    const extras = await this.d.store.extras(task.id);
+    let commit: string | null | undefined;
     const proof = await this.proofStep(p, task, 'pr section', async () => {
       const head = await this.d.workspace.head(repo);
       // Pinned only when the pushed commit holds exactly the files the tests ran on.
-      const commit = parts.receipt && (await this.d.workspace.treeOf(repo)) === parts.receipt.testedTree ? head : null;
+      commit = parts.receipt && (await this.d.workspace.treeOf(repo)) === parts.receipt.testedTree ? head : null;
       const record: Proof = {
         taskId: task.id, commit, receipt: parts.receipt, checklist: parts.checklist, hasSteps: parts.hasSteps, deviations: parts.deviations,
         screenshots: await this.publishShots(p, task, token, commit, parts.shots), createdAt: new Date().toISOString(),
@@ -933,7 +896,11 @@ ${debateSummary(name, r.counts, note)}` };
       await new ProofStore(this.d.store.db).save(record);
       return renderProof(record, { blob: (f, lines) => blobUrl(p.apiUrl, p.repo, head, f, lines), image: (f) => proofImageUrl(p.apiUrl, p.repo, f) }, head);
     }, null);
-    if (proof) body = withProof(body, proof);
+    const body = renderPrBody({
+      task, approver: this.approverName(task), draft, review, findings, addressed, deviations: parts.deviations,
+      planSteps: extras.planSteps.length, planFiles: task.planFiles.length, receipt: parts.receipt, testedCommit: commit,
+      shots: parts.shots, localCi: parts.localCi, proof, blob: (f, lines) => blobUrl(p.apiUrl, p.repo, pushed, f, lines),
+    });
     if (task.prNumber) {
       await writer.updatePullRequest(task.prNumber, { body });
       // A later round can change the verdict: a clean review readies a draft, a blocking one drafts it again.

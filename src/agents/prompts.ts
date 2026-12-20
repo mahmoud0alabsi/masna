@@ -130,10 +130,14 @@ Give every finding a severity from P1 to P5:
 Point at the code: "file", "lines" ([first, last] in the new file) and "evidence" (the lines or test output that show it). Say how sure you are in "confidence" (high, medium, low). Only report P4 or P5 when you can point at the code${screens?.shots.length ? ' or the picture' : ''} that proves it.
 ${steps.length ? `For every plan step, add a "checklist" entry: status "done", "partial", "not_done", or "changed" (only for steps listed as changed on purpose);
 "where" lists the changed lines that do it (file and [first, last] line numbers in the new file); "tests" names the tests that show it, exactly as written in the test files.
-` : ''}End your answer with a fenced JSON block exactly like this:
+` : ''}Also write two things for the pull request description, for a reader who has not seen the task:
+"purpose": one to three plain sentences on the problem or feature this change is for, from the task (not how it is built);
+"changes": two to four short bullets on what the change does, as a user or the next developer would notice it (no file lists).
+
+End your answer with a fenced JSON block exactly like this:
 
 \`\`\`json
-{"summary": "one or two sentences", "findings": [{"severity": "P4", "file": "src/a.ts", "lines": [12, 14], "evidence": "the code or output that shows it", "confidence": "high", "message": "what is wrong and how to fix it"}]${steps.length ? ', "checklist": [{"step": 1, "status": "done", "where": [{"file": "src/a.ts", "lines": [10, 24]}], "tests": ["exports history as CSV"]}]' : ''}}
+{"summary": "one or two sentences", "purpose": "People can't take their transactions anywhere else. This adds a CSV download of what is on screen.", "changes": ["New Export CSV button on the transactions page"], "findings": [{"severity": "P4", "file": "src/a.ts", "lines": [12, 14], "evidence": "the code or output that shows it", "confidence": "high", "message": "what is wrong and how to fix it"}]${steps.length ? ', "checklist": [{"step": 1, "status": "done", "where": [{"file": "src/a.ts", "lines": [10, 24]}], "tests": ["exports history as CSV"]}]' : ''}}
 \`\`\``;
 }
 
@@ -287,13 +291,18 @@ function checklistOf(v: unknown): ChecklistClaim[] | null {
   }));
 }
 
-export function parseReview(output: string): { summary: string; findings: Finding[]; checklist: ChecklistClaim[] | null } {
+export function parseReview(output: string): { summary: string; purpose?: string; changes?: string[]; findings: Finding[]; checklist: ChecklistClaim[] | null } {
   const j = lastJson(output);
   const v = j?.value;
   const ok = v && Array.isArray(v.findings) && v.findings.every((f: any) => priorityOf(f?.severity) !== null && typeof f.message === 'string');
   if (!ok) throw new Error('no review JSON with valid findings');
   return {
     summary: String(v.summary ?? ''),
+    // For the PR description only: missing or malformed is fine, the description falls back to the plan.
+    ...(typeof v.purpose === 'string' && v.purpose.trim() ? { purpose: v.purpose.trim().slice(0, 1000) } : {}),
+    ...(Array.isArray(v.changes) && v.changes.some((c: unknown) => typeof c === 'string' && c.trim())
+      ? { changes: v.changes.filter((c: unknown): c is string => typeof c === 'string' && Boolean(c.trim())).slice(0, 6).map((c: string) => c.trim().slice(0, 300)) }
+      : {}),
     findings: v.findings.map((f: any): Finding => {
       const priority = priorityOf(f.severity)!;
       const lines = Array.isArray(f.lines) && f.lines.length === 2 && f.lines.every((n: unknown) => Number.isInteger(n) && (n as number) > 0) ? ([f.lines[0], f.lines[1]] as [number, number]) : undefined;

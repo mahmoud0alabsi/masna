@@ -226,7 +226,10 @@ describe('task pipeline', () => {
     assert.equal(s.prs[0].draft, false);
     assert.match(s.prs[0].body, /Add CSV export/);
     assert.match(s.prs[0].body, /Plan approved by dev \(dashboard\)/, 'never the email address');
-    assert.match(s.prs[0].body, /## Masna review/);
+    assert.match(s.prs[0].body, /^> ✅ \*\*Ready for you\.\*\* Tests pass, review found nothing\./, 'the verdict comes first');
+    assert.match(s.prs[0].body, /## What this PR is for\n\nAdd CSV export\./, "from the plan's What will change when the reviewer gave none");
+    assert.match(s.prs[0].body, /<summary><b>Full review<\/b> · no findings<\/summary>\n\nLooks right\./);
+    assert.match(s.prs[0].body, /<summary><b>Plan<\/b>[^<]*<\/summary>\n\n### What will change/, 'the plan is folded');
     const runs = await s.store.runs(t.id);
     assert.ok(runs.every((x) => x.endedAt));
   });
@@ -254,6 +257,8 @@ describe('task pipeline', () => {
     assert.equal(s.runner.calls.filter((c) => c.role === 'fix').length, 2);
     assert.equal(s.prs[0].draft, true);
     assert.match(s.prs[0].body, /escape commas/);
+    assert.match(s.prs[0].body, /^> ⛔ \*\*Draft: needs you before it can merge\.\*\* 1 blocking finding still open after 2 fix rounds\./);
+    assert.match(s.prs[0].body, /## Blocking: fix these before merging\n\n- ⛔ \*\*escape commas\*\* P4\. \(\[export\.ts\]\(https:\/\/github\.com\/acme\/web\/blob\/abc123\/src\/export\.ts\)\)/);
 
     s.runner.scripts.review = [CLEAN];
     await s.pipe.retry(t.id);
@@ -532,7 +537,8 @@ describe('task pipeline: proof of work', () => {
     s.runner.scripts.plan = [STEPS_PLAN];
     s.runner.scripts.review = [review([done(1), done(2)])];
     await toPr(s);
-    assert.match(s.prs[0].body, /## Proof of work — for commit abc123/);
+    assert.match(s.prs[0].body, /<summary><b>Proof of work<\/b> · commit abc123 · tests, plan checklist<\/summary>/);
+    assert.match(s.prs[0].body, /\*\*Tests\*\* ✅ [^\n]*on `abc123`/, 'one proof line at the top');
     assert.match(s.prs[0].body, /\| ✅ \| 1\. Add CSV export/);
     assert.match(s.prs[0].body, /npm test/);
   });
@@ -973,7 +979,7 @@ describe('task pipeline under a workflow', () => {
     const cur = (await s.store.get(t.id))!;
     assert.equal(cur.state, 'pr_open');
     assert.equal(s.prs.length, 1, 'the same PR is updated');
-    assert.match(s.bodies.at(-1)!, /## Review comments Masna worked on/);
+    assert.match(s.bodies.at(-1)!, /<summary><b>2 review comments Masna worked on<\/b><\/summary>/);
     assert.match(s.bodies.at(-1)!, /- @mahmoud on `src\/export\.ts:1`: Use a header row too \(\[comment\]/);
     // Already handled: nothing happens the next time.
     assert.equal(await s.pipe.pickUpFeedback(projectOf(s), cur, NOW), null);
