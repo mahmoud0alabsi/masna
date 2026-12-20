@@ -69,8 +69,8 @@ dashboard change.
 ## Releases
 
 Maintainers cut a release with `npm run release` (or `npm run release minor | major`) on a clean
-main, then `git push --follow-tags`. GitHub builds and publishes the Docker image and writes the
-release notes; see [Run with Docker, Releasing](docs/docker.md#releasing-maintainers).
+main, then `git push --follow-tags`. GitHub publishes the Docker image and the npm package and
+writes the release notes; see [Releasing](docs/releasing.md).
 
 ## License of your contribution
 

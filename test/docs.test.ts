@@ -100,9 +100,9 @@ describe('dashboard docs and boundaries', () => {
     }
   });
 
-  it('a failed dashboard build does not fail npm install', () => {
+  it('a failed dashboard build does not fail npm install in a clone', () => {
     const pkg = JSON.parse(read('package.json'));
-    assert.match(pkg.scripts.postinstall, /npm run dashboard:build\s*\|\|/);
+    assert.match(pkg.scripts.prepare, /npm run dashboard:build\s*\|\|/);
   });
 
   it('no file path is taken from a URL pathname (it stays percent-encoded, so a space breaks it)', () => {

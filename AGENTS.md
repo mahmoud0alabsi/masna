@@ -25,13 +25,16 @@ npm test               # engine tests: node --test, TypeScript run directly on N
 npm run typecheck
 npm run dashboard:test
 npm run dashboard:build
+npm run pack:check     # the npm package: build, check what ships, test-install it
 ```
 
 - `src/` the engine: `cli.ts` (the `masna` command), `setup/` (doctor checks, setup wizard,
   `env set`, repo guessing), `api/` (the dashboard's JSON API), `tasks/`, `agents/`, `gate.ts`,
   `ledger.ts`. `dashboard/` is the Next.js dashboard, exported to static files that `masna serve`
   serves. `test/` holds the engine's tests.
-- There is no build step for the engine; keep imports with their `.ts` extension.
+- Development runs `src/` directly; keep imports with their `.ts` extension. Only the npm package is
+  compiled (`npm run build` to `dist/`, see docs/releasing.md), so files that `src/` reads at run
+  time must sit at the same depth in `dist/` and be listed in `package.json`'s `files`.
 - Every check, hint and message names env vars, never their values.
 - Every name is `masna`: the command, the `.masna/` home and repo policy, `masna.yml`, `MASNA_*`,
   `masna/gate` and `masna/*` branches. Take them from `src/names.ts` instead of writing them by hand.

@@ -46,7 +46,21 @@ file, serves its dashboard on `localhost`, and acts on GitHub as its own bot, ne
 
 ## Quick start
 
-### With Docker (nothing to clone)
+### With npm
+
+You need **Node 24 or newer**, **Docker** (the agents run in containers), **git**, and a Claude
+subscription or API key.
+
+```bash
+npm i -g masna
+masna setup                     # walks you through the rest, asking only what it needs
+masna serve                     # dashboard at http://127.0.0.1:4600
+```
+
+Your config, secrets and workspaces live in `~/.masna`. Update with `npm update -g masna`;
+`masna doctor` tells you when a new version is out.
+
+### With Docker (no Node needed)
 
 You need **Docker** and a Claude subscription or API key. In any empty folder:
 
@@ -62,7 +76,7 @@ Masna's commands run in the container: `docker exec -it masna masna doctor` (or
 Your config, secrets and workspaces stay in `~/.masna`. How it works, and the one rule that matters
 (the folder is mounted at the same path on both sides): [Run with Docker](docs/docker.md).
 
-### From a clone
+### From a clone (to work on Masna)
 
 You need **Node 24 or newer**, **Docker** (for the agents' sandboxes), **git**, and a Claude
 subscription or API key.
@@ -78,7 +92,7 @@ masna serve                     # dashboard at http://127.0.0.1:4600
 
 `masna setup` checks your machine, creates the factory home, creates Masna's GitHub App in your
 browser, adds your repo with the task pipeline on, builds the agents' image and signs the agents in
-to Claude (`masna agent login`, or a token from `claude setup-token`; kept in `.masna/.env`). It is
+to Claude (`masna agent login`, or a token from `claude setup-token`; kept in `~/.masna/.env`). It is
 safe to run again: it skips what is done. Without `npm link`, use `npm run masna -- setup`.
 
 Then:
@@ -177,7 +191,8 @@ The full list: [safety properties](docs/how-it-works.md#safety-properties).
 |---|---|
 | [How it works](docs/how-it-works.md) | Every step of a task, proof of work, safety properties |
 | [Setup](docs/setup.md) | Tokens, projects, language stacks, Linear, running it for a team |
-| [Run with Docker](docs/docker.md) | The image, what it mounts and why, setup, updates, releasing |
+| [Run with Docker](docs/docker.md) | The image, what it mounts and why, setup, updates |
+| [Releasing](docs/releasing.md) | One tag publishes the npm package and the image; the one-time npm setup |
 | [Using Masna](docs/usage.md) | Daily use, the dashboard, all commands and environment variables |
 | [Workflows](docs/workflows.md) | Presets, every setting, models per step |
 | [The merge gate](docs/merge-gate.md) | The policy file, modes, auto-merge, the post-merge watch |

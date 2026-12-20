@@ -7,8 +7,9 @@ explains each part, and how to change it later.
 
 ## The Masna home and secrets
 
-Everything Masna keeps lives in the **Masna home**, `./.masna` by default (`MASNA_HOME` moves
-it). It is git-ignored.
+Everything Masna keeps lives in the **Masna home**, `~/.masna` by default. `MASNA_HOME` moves it,
+and a folder that already has a `.masna/` (an older clone setup) keeps using that one when you run
+`masna` from inside it. In a clone it is git-ignored.
 
 | File | What it holds |
 |---|---|

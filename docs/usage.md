@@ -74,4 +74,5 @@ Run with `masna <command>` after `npm link`, or `npm run masna -- <command>`. Ev
 Other environment variables: `MASNA_HOME`, `MASNA_DB` (SQLite path), `MASNA_KILL_SWITCH`,
 `MASNA_DASHBOARD_PASSWORD`, `MASNA_WEBHOOK_SECRET`, `MASNA_PUBLIC_URL`, `MASNA_APP_ID` and
 `MASNA_APP_PRIVATE_KEY` (override the App in `masna.yml`), `MASNA_ANTHROPIC_API_KEY` (the
-optional AI classifier), `MASNA_LOCAL_CI_IMAGE` (the act runner image).
+optional AI classifier), `MASNA_LOCAL_CI_IMAGE` (the act runner image), `MASNA_NO_UPDATE_CHECK=1` (no daily check for a newer
+Masna in `masna serve` and `masna doctor`).

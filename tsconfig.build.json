@@ -1,0 +1,14 @@
+{
+  // The published npm package: compiles src/ to plain JavaScript in dist/ (Node does not run
+  // .ts files inside node_modules). Development keeps running src/ directly.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": "src",
+    "outDir": "dist",
+    "declaration": false,
+    "sourceMap": false
+  },
+  "include": ["src"]
+}

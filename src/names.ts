@@ -1,5 +1,7 @@
 // The names Masna uses on disk, in the environment and on GitHub.
 
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 export const HOME_DIR = '.masna';
@@ -13,9 +15,19 @@ export const LINEAR_LABEL = 'masna';
 
 type Env = Record<string, string | undefined>;
 
-/** The home folder: MASNA_HOME, else ./.masna. */
-export function defaultHome(env: Env = process.env, cwd = process.cwd()): string {
-  return path.resolve(cwd, env.MASNA_HOME || HOME_DIR);
+/**
+ * The home folder: MASNA_HOME; else ./.masna when the current folder already has one (a clone set up
+ * before Masna moved home); else ~/.masna, so an installed `masna` finds the same home from anywhere.
+ */
+export function defaultHome(
+  env: Env = process.env,
+  cwd = process.cwd(),
+  o: { homedir?: string; exists?: (p: string) => boolean } = {},
+): string {
+  if (env.MASNA_HOME) return path.resolve(cwd, env.MASNA_HOME);
+  const local = path.resolve(cwd, HOME_DIR);
+  if ((o.exists ?? fs.existsSync)(local)) return local;
+  return path.join(o.homedir ?? os.homedir(), HOME_DIR);
 }
 
 /** The config file in a home. */

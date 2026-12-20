@@ -11,7 +11,9 @@ import { readSecret } from './env-file-edit.ts';
 import type { ReadRoot } from './repo-detect.ts';
 import type { WizardIO } from './wizard.ts';
 
-const CLI_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'cli.ts');
+// cli.ts next to the sources, cli.js in the npm package's compiled dist/.
+const SELF = fileURLToPath(import.meta.url);
+const CLI_FILE = path.join(path.dirname(SELF), '..', `cli${path.extname(SELF)}`);
 
 async function question(q: string): Promise<string> {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });

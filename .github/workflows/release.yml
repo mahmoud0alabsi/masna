@@ -1,10 +1,12 @@
-# Builds Masna's Docker image for amd64 and arm64 and publishes it to GitHub's registry
-# (ghcr.io/<owner>/masna) with the repo's own token; no secrets to add.
-#   push to main  -> :edge          (newest code; only for trying main)
-#   tag vX.Y.Z    -> :X.Y.Z :X.Y :latest, and a GitHub Release with notes from the commits
+# Tests Masna, builds its Docker image and npm package, and publishes them on release tags.
+# No secrets to add: the image goes to GitHub's registry (ghcr.io/<owner>/masna) with the repo's own
+# token, and npm trusts this workflow file through trusted publishing (OIDC), so there is no npm token.
+#   push to main  -> image :edge   (newest code; only for trying main). npm gets releases only.
+#   tag vX.Y.Z    -> image :X.Y.Z :X.Y :latest, npm masna@X.Y.Z, and a GitHub Release with notes
 #   pull request  -> built and tested, never published
-# Tags come from `npm run release`; see the README's "Releasing" section.
-name: image
+# Tags come from `npm run release`; see CONTRIBUTING.md, "Releasing". If you rename this file,
+# change it in the package's Trusted publishing settings on npmjs.com too.
+name: release
 
 on:
   push:
@@ -14,7 +16,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: image-${{ github.ref }}
+  group: release-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -75,9 +77,35 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  npm:
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # trusted publishing: npm checks this workflow's identity instead of a token
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24 # ships npm 11, new enough for trusted publishing
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - run: npm ci --ignore-scripts # npm pack builds the engine and the dashboard itself
+      - name: Pack, check what ships, and try a real install
+        run: npm run pack:check
+      - name: Publish to npm
+        if: startsWith(github.ref, 'refs/tags/v')
+        # The tarball pack:check just tested, so nothing is rebuilt. Provenance is added
+        # automatically because the repo is public.
+        # Skipped when this version is already on npm (the first one is published by hand).
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          if [ "$(npm view "masna@$v" version 2>/dev/null)" = "$v" ]; then echo "masna@$v is already on npm"; exit 0; fi
+          npm publish "masna-$v.tgz"
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: image
+    needs: [image, npm]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -87,4 +115,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes \
-            --notes "Run it: \`docker pull ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_REF_NAME#v}\` (or \`:latest\`). See the README, Run with Docker."
+            --notes "Install it: \`npm i -g masna@${GITHUB_REF_NAME#v}\`, or run it: \`docker pull ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_REF_NAME#v}\` (or \`:latest\`). See the README."

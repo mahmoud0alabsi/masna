@@ -76,13 +76,5 @@ Point the mount at your existing folder, at its own path:
 
 ## Releasing (maintainers)
 
-```bash
-npm run release            # 0.1.0 -> 0.1.1; or: npm run release minor | major
-git push --follow-tags
-```
+One tag publishes the image and the npm package together: see [Releasing](releasing.md).
 
-`npm run release` checks you are on a clean main, runs the typecheck and tests, bumps
-`package.json`, and makes the commit and the `vX.Y.Z` tag. The push starts
-[.github/workflows/image.yml](../.github/workflows/image.yml): it builds the image for amd64 and
-arm64, publishes `:X.Y.Z`, `:X.Y` and `:latest` to GitHub's registry with the repo's own token, and
-writes a GitHub Release with notes from the commits. Every push to main also publishes `:edge`.

@@ -1,13 +1,39 @@
 {
   "name": "masna",
   "version": "0.1.0",
-  "private": true,
   "description": "Masna: a software factory that turns a written request into a reviewed pull request, on your own machine",
+  "keywords": [
+    "coding-agents",
+    "code-review",
+    "pull-requests",
+    "claude-code",
+    "codex",
+    "github",
+    "ai",
+    "cli"
+  ],
+  "homepage": "https://mahmoud0alabsi.github.io/masna",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mahmoud0alabsi/masna.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mahmoud0alabsi/masna/issues"
+  },
   "license": "AGPL-3.0-only",
   "type": "module",
   "bin": {
     "masna": "./bin/masna"
   },
+  "files": [
+    "bin/",
+    "dist/",
+    "dashboard/out/",
+    "examples/policy.yml",
+    "plugins/masna/",
+    "LICENSE",
+    "README.md"
+  ],
   "engines": {
     "node": ">=24"
   },
@@ -15,9 +41,12 @@
     "masna": "node src/cli.ts",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
+    "build": "node scripts/build.ts",
+    "prepack": "npm run build",
+    "pack:check": "node scripts/pack-check.ts",
     "dashboard:dev": "npm run dev -w dashboard",
     "dashboard:build": "npm run build -w dashboard",
-    "postinstall": "npm run dashboard:build || echo 'warning: the dashboard was not built; the engine works without it. Run: npm run dashboard:build'",
+    "prepare": "npm run dashboard:build || echo 'warning: the dashboard was not built; the engine works without it. Run: npm run dashboard:build'",
     "dashboard:test": "npm test -w dashboard",
     "release": "node scripts/release.ts"
   },
@@ -35,5 +64,8 @@
   },
   "workspaces": [
     "dashboard"
-  ]
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
 }

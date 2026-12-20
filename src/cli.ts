@@ -53,6 +53,7 @@ import { runSetupFlow, suggestAppName } from './hosts/app-setup.ts';
 import { envFilePath, loadEnvFile } from './env-file.ts';
 import { configFile, POLICY_PATH } from './names.ts';
 import { createTaskSystem } from './tasks/wiring.ts';
+import { checkForUpdate, updateCheckWanted } from './update-check.ts';
 import { inContainer, SETUP_PORT } from './container.ts';
 import { VERSION } from './version.ts';
 import { findToken, loginImage, runLogin, TOKEN_NAME } from './agents/login.ts';
@@ -133,7 +134,7 @@ Tasks (phase 2: a person approves each plan before code is written):
 Common flags:  --json   machine-readable output
 
 Environment:
-  MASNA_HOME                 Masna's folder (default ./.masna): masna.yml, ledger.db, workspaces/
+  MASNA_HOME                 Masna's folder (default ~/.masna, or ./.masna if there is one): masna.yml, ledger.db, workspaces/
   MASNA_IN_CONTAINER         Set to 1 by the Docker image (listens on 0.0.0.0 inside it; doctor checks the home path)
   MASNA_DEPLOYMENT           Overrides deployment in masna.yml (individual|team)
   MASNA_DATABASE_URL         postgres://… shared team database (otherwise SQLite at MASNA_DB)
@@ -144,6 +145,7 @@ Environment:
   <token_env>                Read-only token per project (GitHub App installation token or CI secret)
   <write_token_env>          Advisory-mode token per project (may comment / create check runs)
   MASNA_USER                 Email you approve plans as (default: git config user.email)
+  MASNA_NO_UPDATE_CHECK      1: never check npm for a newer Masna (serve and doctor check once a day)
   MASNA_ANTHROPIC_API_KEY    Team API key for the optional AI classifier (MASNA_LLM_MODEL to override)
 `;
 
@@ -428,6 +430,7 @@ async function main(): Promise<void> {
         console.log(`  webhooks: ${settings.webhookSecret ? `POST /webhook/github` : 'off (no MASNA_WEBHOOK_SECRET)'}   polling: ${settings.pollSeconds ? `every ${settings.pollSeconds}s` : 'off'}`);
         console.log(`  dashboard login: ${settings.dashboardPassword ? 'password' : 'none (localhost only)'}`);
         if (service.tasks) console.log(`  task pipeline: on for ${cfg.projects.filter((p) => p.pipeline).map((p) => p.id).join(', ')}; approving as ${actor ?? '(nobody: set MASNA_USER)'}`);
+        if (updateCheckWanted({ tty: Boolean(process.stdout.isTTY) })) void checkForUpdate(cfg.home).then((m) => m && console.log(`  ${m}`));
       });
       service.start({ pollSeconds: settings.pollSeconds });
       const shutdown = () => {
@@ -690,6 +693,10 @@ async function main(): Promise<void> {
       else {
         console.log(formatChecks(rep.checks));
         console.log(rep.ready ? '\nReady: open the dashboard and start a task.' : rep.ok ? '\nNothing is broken; finish the warnings above to start tasks.' : `\n${rep.checks.filter((c) => c.status === 'fix').length} to fix. ${CLI} setup walks you through them.`);
+        if (updateCheckWanted({ tty: Boolean(process.stdout.isTTY) })) {
+          const update = await progress.track('Checking for a newer Masna', () => checkForUpdate(cfg.home));
+          if (update) console.log(`\n${update}`);
+        }
       }
       if (!rep.ok) process.exitCode = 1;
       return;
