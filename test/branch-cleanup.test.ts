@@ -182,6 +182,15 @@ describe('branch cleanup in the service', () => {
     assert.equal(late.ok, false, 'no choice after the merge');
   });
 
+  it('asks GitHub for the branch of a PR judged before branch names were stored', async () => {
+    const s = await service();
+    delete s.host.prs.get(7)!.headRef;
+    delete s.host.prs.get(7)!.headRepo;
+    await s.svc.judge(s.p, 7);
+    const v = (await prDetail({ service: s.svc } as any, 'web', 7, 'me@x.dev'))!.branch;
+    assert.deepEqual([v.name, v.fromFork, v.willDelete], ['feature', false, true]);
+  });
+
   it('Delete branch from the dashboard needs to know who you are', async () => {
     const s = await service({ deleteBranch: undefined });
     s.client.prBranches.get(7)!.state = 'merged';

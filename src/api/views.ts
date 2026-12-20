@@ -469,13 +469,16 @@ export async function prDetail(d: ApiDeps, project: string, pr: number, actor: s
 async function branchViewOf(d: ApiDeps, p: ProjectConfig, pr: number, facts: PullRequestFacts | null, actor: string | null): Promise<BranchView> {
   const state = d.service.branchState;
   const choice = await branchChoice(state, p.id, pr);
+  const result = await branchResult(state, p.id, pr);
+  // PRs judged before Masna stored branch names: ask GitHub (unless a result already names the branch).
+  const live = !facts?.headRef && !result?.branch ? await d.service.prBranchName(p, pr) : null;
   return {
-    name: facts?.headRef ?? null,
-    fromFork: Boolean(facts?.headRepo && facts.headRepo.toLowerCase() !== p.repo.toLowerCase()),
+    name: facts?.headRef ?? result?.branch ?? live?.name ?? null,
+    fromFork: facts?.headRef ? Boolean(facts.headRepo && facts.headRepo.toLowerCase() !== p.repo.toLowerCase()) : Boolean(live?.fromFork),
     projectDeletes: Boolean(p.deleteBranch),
     choice,
     willDelete: deletesAfterMerge(p, choice),
-    result: await branchResult(state, p.id, pr),
+    result,
     canChange: branchBlocked(d.service, actor) === null,
   };
 }

@@ -415,6 +415,24 @@ export class FactoryService {
   }
   private autoDeleteSeen = new Map<string, { at: number; on: boolean | null }>();
 
+  /**
+   * A PR's head branch read from GitHub, for PRs judged before Masna stored branch names. Kept in
+   * memory (a PR's head branch never changes); null when GitHub cannot be asked.
+   */
+  async prBranchName(project: ProjectConfig, pr: number): Promise<{ name: string; fromFork: boolean } | null> {
+    const key = `${project.id}#${pr}`;
+    if (this.branchNames.has(key)) return this.branchNames.get(key)!;
+    try {
+      const b = await this.enforceClient(project).prBranch(pr);
+      const v = b.head ? { name: b.head, fromFork: b.fromFork } : null;
+      this.branchNames.set(key, v);
+      return v;
+    } catch {
+      return null;
+    }
+  }
+  private branchNames = new Map<string, { name: string; fromFork: boolean } | null>();
+
   /** "Delete branch" from a merged or closed PR's page. */
   async deleteBranchNow(project: ProjectConfig, pr: number, by: string): Promise<BranchResult> {
     const r = await deleteNow({ client: () => this.enforceClient(project), state: this.branchState, ledger: this.ledger }, project, pr, by, await this.deps.hostFor(project).getDefaultBranch());

@@ -44,8 +44,8 @@ export function BranchCard({ project, pr, open, b, gh, onDone }: { project: stri
   const { session } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const name = b.name ?? b.result?.branch;
-  if (!name) return null;
+  // Unknown only when GitHub could not be asked: the card still works, without the name.
+  const name = b.name ?? b.result?.branch ?? null;
   const can = b.canChange && Boolean(session);
   const s = stateOf(b, open);
   const def = b.projectDeletes ? 'delete' : 'keep';
@@ -81,10 +81,12 @@ export function BranchCard({ project, pr, open, b, gh, onDone }: { project: stri
         </h3>
         <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${PILL[s.pill]}`}>{s.title}</span>
       </div>
-      <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-line bg-raise/60 px-2 py-0.5 font-mono text-xs text-ink" title={name}>
-        <GitBranch aria-hidden className="size-3.5 shrink-0 text-dim" />
-        <span className="truncate">{name}</span>
-      </span>
+      {name && (
+        <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-line bg-raise/60 px-2 py-0.5 font-mono text-xs text-ink" title={name}>
+          <GitBranch aria-hidden className="size-3.5 shrink-0 text-dim" />
+          <span className="truncate">{name}</span>
+        </span>
+      )}
       {open && !b.fromFork ? (
         <div className="flex flex-col gap-1.5">
           {can ? (
