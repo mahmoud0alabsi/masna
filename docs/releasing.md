@@ -16,12 +16,18 @@ git push --follow-tags
 [.github/workflows/release.yml](../.github/workflows/release.yml), which:
 
 1. runs the typecheck and tests, and checks the tag matches `package.json`;
-2. builds the image for amd64 and arm64 and publishes `:X.Y.Z`, `:X.Y` and `:latest` to GitHub's
+2. scans the repo with Trivy (npm lockfiles and the Dockerfile);
+3. builds the amd64 image, checks that nothing of Masna's runs as root, and scans it with Trivy;
+   then builds the image for amd64 and arm64 and publishes `:X.Y.Z`, `:X.Y` and `:latest` to GitHub's
    registry with the repo's own token;
-3. packs the npm package, checks what it holds, installs it in a throwaway folder and runs
+4. packs the npm package, checks what it holds, installs it in a throwaway folder and runs
    `masna --version` and `masna doctor --json` (`npm run pack:check` does the same on your machine),
    then stages that exact tarball on npm as `@masna-dev/cli@X.Y.Z`;
-4. writes a GitHub Release with notes from the commits.
+5. writes a GitHub Release with notes from the commits.
+
+A HIGH or CRITICAL vulnerability that has a fix stops the image (step 3), and with it the GitHub
+Release; npm still stages, since the package carries no Debian. What to do then:
+[Security scanning](security-scanning.md#when-a-scan-fails).
 
 Every push to main also publishes the image as `:edge`. npm only gets releases. Pull requests build
 and check both, and publish nothing.

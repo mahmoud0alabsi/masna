@@ -1,0 +1,33 @@
+# Installs Trivy, pinned, and its vulnerability database, cached for the day.
+# Every action is pinned by commit: in March 2026 attackers moved trivy-action's and setup-trivy's
+# version tags to malicious commits (GHSA-69fq-xp46-6x23). Dependabot keeps the pins current.
+name: Trivy
+description: Trivy and today's vulnerability database
+inputs:
+  save-db:
+    description: Save the database to the Actions cache (only main and the weekly scan do, so pull requests cannot replace it)
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+      with:
+        version: v0.77.0
+        cache: true
+    - id: day
+      shell: bash
+      run: echo "value=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+    - id: db
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/trivy/db
+        key: trivy-db-${{ steps.day.outputs.value }}
+        restore-keys: trivy-db-
+    # Downloads only when the cached database is out of date. Scans then run with --skip-db-update.
+    - shell: bash
+      run: trivy image --download-db-only --no-progress
+    - if: inputs.save-db == 'true' && steps.db.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/trivy/db
+        key: trivy-db-${{ steps.day.outputs.value }}

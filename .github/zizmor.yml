@@ -1,0 +1,6 @@
+# zizmor's settings (security.yml runs it on every change to .github).
+rules:
+  # Asks for GitHub's newer `uses: $/path` for local actions. The workflows keep `./.github/actions/...`
+  # after a checkout, which works everywhere and pins the action to the same commit.
+  self-repository:
+    disable: true

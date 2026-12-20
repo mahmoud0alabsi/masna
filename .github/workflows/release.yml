@@ -1,12 +1,15 @@
-# Tests Masna, builds its Docker image and npm package, and publishes them on release tags.
+# Tests Masna, scans it, builds its Docker image and npm package, and publishes them on release tags.
 # No secrets to add: the image goes to GitHub's registry (ghcr.io/<owner>/masna) with the repo's own
 # token, and npm trusts this workflow file through trusted publishing (OIDC), so there is no npm token.
 #   push to main  -> image :edge   (newest code; only for trying main). npm gets releases only.
 #   tag vX.Y.Z    -> image :X.Y.Z :X.Y :latest, npm @masna-dev/cli@X.Y.Z (staged: live once
 #                    you approve it on npmjs.com), and a GitHub Release with notes
-#   pull request  -> built and tested, never published
-# Tags come from `npm run release`; see CONTRIBUTING.md, "Releasing". If you rename this file,
+#   pull request  -> built, tested and scanned, never published
+# Scans (Trivy): a HIGH or CRITICAL vulnerability that has a fix fails the run, and the image is not
+# published. Accepted findings: .trivyignore.yaml. Results also go to the Security tab (code scanning).
+# Tags come from `npm run release`; see docs/releasing.md. If you rename this file,
 # change it in the package's Trusted publishing settings on npmjs.com too.
+# Every action is pinned by commit (see .github/actions/trivy); Dependabot keeps the pins current.
 name: release
 
 on:
@@ -16,19 +19,32 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions: {}
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # Code scanning takes results from this repo's own branches and tags only: a pull request from a
+  # fork or from Dependabot gets a read-only token. Its scan still fails the run.
+  UPLOAD_SARIF: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No npm cache anywhere in this workflow: it publishes, and a cache that a pull request could
+      # write must not reach a release (zizmor: cache-poisoning). npm ci takes seconds without it.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
+          package-manager-cache: false
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm test
@@ -38,24 +54,58 @@ jobs:
           want="v$(node -p "require('./package.json').version")"
           if [ "$want" != "$GITHUB_REF_NAME" ]; then echo "tag $GITHUB_REF_NAME but package.json says $want: use npm run release"; exit 1; fi
 
+  # The repo itself: vulnerable npm packages in the lockfiles, and mistakes in the Dockerfile.
+  # site/ is the landing page, never shipped.
+  scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/trivy
+        with:
+          save-db: ${{ github.ref == 'refs/heads/main' }}
+      - name: Scan for the Security tab
+        run: >-
+          trivy fs . --skip-db-update --skip-check-update --scanners vuln,misconfig
+          --severity HIGH,CRITICAL --ignore-unfixed --ignorefile .trivyignore.yaml --skip-dirs site
+          --format sarif --output trivy-repo.sarif
+      - if: ${{ !cancelled() && env.UPLOAD_SARIF == 'true' }}
+        continue-on-error: true # the scan below decides, not GitHub's upload
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-repo.sarif
+          category: trivy-repo
+      - name: Fail on HIGH or CRITICAL with a fix
+        run: >-
+          trivy fs . --skip-db-update --skip-check-update --scanners vuln,misconfig
+          --severity HIGH,CRITICAL --ignore-unfixed --ignorefile .trivyignore.yaml --skip-dirs site
+          --exit-code 1
+
   image:
     needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
+      security-events: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-qemu-action@v4
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: github.event_name != 'pull_request'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/${{ github.repository }}
           flavor: latest=auto
@@ -64,47 +114,89 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=ref,event=pr
+      # VERSION: the package's version, plus the commit unless this is a release tag.
+      # APT_REFRESH: the week, so Debian's fixes reach the image within a week despite the layer cache.
       - name: Version
         id: version
-        run: echo "value=$(node -p "require('./package.json').version")${{ startsWith(github.ref, 'refs/tags/v') && '' || format('-{0}', github.sha) }}" >> "$GITHUB_OUTPUT"
+        env:
+          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          v="$(node -p "require('./package.json').version")"
+          if [ "$IS_TAG" != true ]; then v="$v-$GITHUB_SHA"; fi
+          echo "value=$v" >> "$GITHUB_OUTPUT"
+          echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
       # The runner's own platform first, loaded but not published; the next build reuses its layers.
       - name: Build the image to check
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
           load: true
           tags: masna:check
-          build-args: VERSION=${{ steps.version.outputs.value }}
+          build-args: |
+            VERSION=${{ steps.version.outputs.value }}
+            APT_REFRESH=${{ steps.version.outputs.week }}
           cache-from: type=gha
       - name: Masna does not run as root
         run: docker/check-user.sh masna:check
-      - uses: docker/build-push-action@v7
+      - uses: ./.github/actions/trivy
+        with:
+          save-db: ${{ github.ref == 'refs/heads/main' }}
+      - name: Scan the image for the Security tab
+        run: >-
+          trivy image masna:check --skip-db-update --scanners vuln,secret
+          --severity HIGH,CRITICAL --ignore-unfixed --ignorefile .trivyignore.yaml
+          --format sarif --output trivy-image.sarif
+      - if: ${{ !cancelled() && env.UPLOAD_SARIF == 'true' }}
+        continue-on-error: true # the scan below decides, not GitHub's upload
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-image.sarif
+          category: trivy-image
+      # Debian's own vulnerabilities without a fix yet: listed, never failing (nothing to update to).
+      - name: Vulnerabilities without a fix (information only)
+        run: >-
+          trivy image masna:check --skip-db-update --scanners vuln --severity HIGH,CRITICAL
+          --ignorefile .trivyignore.yaml --quiet
+      - name: Fail on HIGH or CRITICAL with a fix
+        run: >-
+          trivy image masna:check --skip-db-update --scanners vuln,secret
+          --severity HIGH,CRITICAL --ignore-unfixed --ignorefile .trivyignore.yaml --exit-code 1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: VERSION=${{ steps.version.outputs.value }}
+          build-args: |
+            VERSION=${{ steps.version.outputs.value }}
+            APT_REFRESH=${{ steps.version.outputs.week }}
+          # A list of everything in the image (SBOM), published next to it.
+          sbom: true
           cache-from: type=gha
           # Only main saves layers: every branch and tag can read main's, but nothing else reads a tag's.
           cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max' || '' }}
 
+  # Waits for the tests and the repo scan, not the image: a Debian vulnerability that blocks the image
+  # does not hold back the npm package, which has no Debian in it.
   npm:
-    needs: image
+    needs: [test, scan]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write # trusted publishing: npm checks this workflow's identity instead of a token
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24 # ships npm 11, new enough for trusted publishing
-          cache: npm
+          package-manager-cache: false
           registry-url: https://registry.npmjs.org
-      - run: npm install -g npm@^11.15.0 # npm stage needs 11.15; the runner's Node 24 may carry an older npm
+      # npm stage needs 11.15 or newer; the runner's Node 24 may carry an older npm. An exact version.
+      - run: npm install -g npm@11.21.3 # zizmor: ignore[adhoc-packages]
       - run: npm ci --ignore-scripts # npm pack builds the engine and the dashboard itself
       - name: Pack, check what ships, and try a real install
         run: npm run pack:check

@@ -40,9 +40,17 @@ LABEL org.opencontainers.image.title="Masna" \
       org.opencontainers.image.description="A software factory that turns a written request into a reviewed pull request, on your own machine" \
       org.opencontainers.image.source="https://github.com/mahmoud0alabsi/masna" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
-RUN apt-get update \
+# Changes every week in CI (the workflow passes the week), so Debian's fixes arrive despite the cache.
+ARG APT_REFRESH=none
+# The base image's npm, npx, corepack and yarn go: Masna does not use them in here, and they carry
+# vulnerabilities of their own (npm's tar). Agents install packages in their own containers.
+RUN export DEBIAN_FRONTEND=noninteractive \
+ && apt-get update \
+ && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends git ca-certificates openssh-client tini \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-v* \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
 WORKDIR /app
