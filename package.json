@@ -1,6 +1,6 @@
 {
   "name": "masna",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Masna: a software factory that turns a written request into a reviewed pull request, on your own machine",
   "keywords": [
     "coding-agents",
