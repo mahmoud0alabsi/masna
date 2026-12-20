@@ -19,6 +19,7 @@ import { RunGraph } from '../task/RunGraph';
 import { TaskList } from '../task/TaskList';
 import { WorkflowDots } from '../WorkflowDots';
 import { Timeline } from '../task/Timeline';
+import { TaskActions } from '../TaskActions';
 import { useApi } from '../useApi';
 import { useNow } from '../useNow';
 import { useRoute } from '../useRoute';
@@ -261,6 +262,8 @@ function Runs({ d, now }: { d: TaskDetail; now: number }) {
 }
 
 const FINISHED = new Set(['done', 'cancelled']);
+/** Steps that only run when something happens (PR comments, failing CI) or after the merge: not "up next". */
+const ON_DEMAND_STAGES = new Set(['pr-fixes', 'ci-fixes', 'watch']);
 
 /** What the right-hand panel leads with: where the task is and what that means for you. */
 function focus(t: TaskDetail['task'], at: { title: string } | undefined, outcome: string): { badge: string; cls: string; title: string; text: string } {
@@ -320,6 +323,8 @@ export function TaskPage() {
   const activeTab: TaskTab = (tabs as readonly string[]).includes(tab) ? (tab as TaskTab) : defaultTaskTab(t.state);
 
   const f = focus(t, current, taskOutcome({ ...t, mergedBy: data.pr?.mergedBy }));
+  // While the plan waits or the task is stuck, the timeline's card on top holds the buttons, so the box below steps aside.
+  const actionsInTimeline = activeTab === 'timeline' && (t.state === 'plan_review' || t.state === 'stuck');
 
   return (
     <div className="flex w-full flex-col gap-5 xl:min-h-0 xl:flex-1 xl:flex-row xl:gap-0">
@@ -376,7 +381,7 @@ export function TaskPage() {
         <div className="xl:hidden">
           <WorkflowDots stages={stages} />
         </div>
-        {!finished && (
+        {!finished && !actionsInTimeline && (
           <div className="xl:hidden">
             <NextForYou d={data} />
           </div>
@@ -405,7 +410,13 @@ export function TaskPage() {
               </TabsList>
               <TabsContent value="timeline">
                 <section aria-label="Timeline" className={CARD}>
-                  <Timeline history={data.history} now={now} />
+                  <Timeline
+                    history={data.history}
+                    now={now}
+                    head={{ state: t.state, stuckReason: t.stuckReason, outcome: taskOutcome({ ...t, mergedBy: data.pr?.mergedBy }), finished, tookMs: took }}
+                    upNext={stages.filter((s) => s.state === 'todo' && !ON_DEMAND_STAGES.has(s.id)).map((s) => s.title)}
+                    actions={actionsInTimeline ? <TaskActions detail={data} /> : undefined}
+                  />
                 </section>
               </TabsContent>
               <TabsContent value="plan">
@@ -432,7 +443,7 @@ export function TaskPage() {
               )}
             </Tabs>
         </div>
-        {!finished && (
+        {!finished && !actionsInTimeline && (
           <div className="hidden border-t border-line p-4 xl:block">
             <NextForYou d={data} />
           </div>

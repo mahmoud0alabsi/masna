@@ -40,7 +40,9 @@ describe('task history', () => {
 
     const approved = ev(6, 'task.approved', { by: 'me@x.com' });
     assert.equal(one(approved, task(), 'me@x.com').actor, 'You');
-    assert.equal(one(approved).actor, 'me@x.com');
+    assert.equal(one(approved).actor, 'You', 'Masna is for one developer: a person acting from the dashboard is you');
+    assert.equal(one(ev(6, 'task.approved', { by: 'sam' })).actor, 'sam', 'a GitHub login stays as it is');
+    assert.equal(one(approved).icon, 'person');
     assert.equal(one(approved).stage, 'approve');
     assert.equal(one(approved).text, 'Plan approved');
 
@@ -62,7 +64,7 @@ describe('task history', () => {
     assert.deepEqual([stuck.stage, stuck.kind, stuck.text], ['build', 'stuck', 'Stuck: tests failed']);
 
     const failed = one(ev(15, 'task.step_failed', { state: 'reviewing', attempt: 2, error: 'timeout' }));
-    assert.deepEqual([failed.stage, failed.kind, failed.text], ['review', 'info', 'Attempt 2 failed: timeout. Trying again.']);
+    assert.deepEqual([failed.stage, failed.kind, failed.text, failed.note], ['review', 'info', 'Attempt 2 failed, trying again', 'timeout']);
 
     const h = buildHistory(task({ state: 'cancelled' }), [ev(1, 'task.building'), ev(2, 'task.cancelled', { by: 'me@x.com' })], [], null);
     assert.deepEqual([h[0].stage, h[0].text], ['build', 'Cancelled']);
@@ -70,14 +72,14 @@ describe('task history', () => {
 
   it('includes agent runs with their runner and log path', () => {
     const [s] = buildHistory(task(), [], [run({ transcriptPath: '/f/t.jsonl' })], null);
-    assert.deepEqual(s, { at: at(12), stage: 'build', kind: 'done', actor: 'Claude Code', text: 'Build agent finished in 2m', links: [], logPath: '/f/t.jsonl' });
+    assert.deepEqual(s, { at: at(12), stage: 'build', kind: 'done', actor: 'Claude Code', text: 'Build agent finished in 2m', links: [], logPath: '/f/t.jsonl', durationMs: 120_000 });
     assert.equal(buildHistory(task(), [], [run({ runner: 'codex' })], null)[0].actor, 'Codex');
     assert.equal(buildHistory(task(), [], [run({ runner: 'claude-code' })], null)[0].actor, 'Claude Code');
     const tests = buildHistory(task(), [], [run({ role: 'test', runner: 'docker' })], null)[0];
-    assert.deepEqual([tests.stage, tests.actor, tests.text], ['build', 'Factory', 'Tests passed in 2m']);
+    assert.deepEqual([tests.stage, tests.actor, tests.text, tests.chip, tests.durationMs], ['build', 'Factory', 'Tests passed', 'Tests', 120_000]);
     assert.equal(buildHistory(task(), [], [run({ role: 'test', runner: 'docker', ok: false })], null)[0].text, 'Tests failed after 2m');
     const install = buildHistory(task(), [], [run({ role: 'install', runner: 'docker' })], null)[0];
-    assert.deepEqual([install.actor, install.text], ['Factory', 'Dependencies installed in 2m']);
+    assert.deepEqual([install.actor, install.text, install.quiet], ['Factory', 'Dependencies installed in 2m', true]);
     assert.equal(buildHistory(task(), [], [run({ role: 'review' })], null)[0].actor, 'Reviewer');
     assert.equal(buildHistory(task(), [], [run({ ok: false, exitCode: 1 })], null)[0].text, 'Build agent failed after 2m');
     const live = buildHistory(task({ state: 'done' }), [], [run({ endedAt: null })], null)[0];
@@ -102,9 +104,8 @@ describe('task history', () => {
     const runs = [run({ id: 1, role: 'review', startedAt: at(20), endedAt: at(24) }), run({ id: 2, role: 'challenge', runner: 'codex', startedAt: at(24), endedAt: at(28) })];
     const h = buildHistory(task(), [ev(28, 'task.debated', { challenger: 'codex', agreed: 2, downgraded: 0, contested: 0, withdrawn: 0, added: 0 })], runs, null);
     const challenge = h.filter((s) => s.stage === 'challenge');
-    assert.equal(challenge.length, 2, 'the challenger run and its result');
-    assert.ok(challenge.every((s) => s.actor === 'Challenger'));
-    assert.ok(challenge.some((s) => s.text === 'Challenged by Codex: 2 agreed.'), 'the result says what the challenger did');
+    assert.equal(challenge.length, 1, 'the challenger run and its result are one step');
+    assert.deepEqual([challenge[0].actor, challenge[0].text, challenge[0].durationMs], ['Challenger', 'Challenged by Codex: 2 agreed.', 4 * 60_000]);
     assert.equal(h.find((s) => s.actor === 'Reviewer')!.stage, 'review');
     const live = buildHistory(task({ state: 'reviewing' }), [], [run({ id: 3, role: 'challenge', startedAt: at(24), endedAt: null })], null)[0];
     assert.deepEqual([live.stage, live.kind, live.text], ['challenge', 'now', 'Challenging the review']);
@@ -139,5 +140,53 @@ describe('task history', () => {
     assert.equal(one(ev(25, 'task.ci_fixed', { pr: 12, round: 1, head: 'abcdef1234' })).text, 'CI fix round 1 pushed, commit abcdef1');
     const fixing = buildHistory(task({ state: 'fixing', prNumber: 12, findings: [{ severity: 'blocking', priority: 5, message: 'x', ci: 'check' }] }), [], [], null)[0];
     assert.deepEqual([fixing.stage, fixing.text], ['ci-fixes', 'Fixing the failing CI']);
+  });
+
+  it('makes an agent run and the event it produced one step, with what the agent said', () => {
+    const runs = [
+      run({ id: 1, role: 'build', startedAt: at(10), endedAt: at(12), transcriptPath: '/l/b.jsonl', summary: 'The footer shows the version. Tests pass.' }),
+      run({ id: 2, role: 'fix', startedAt: at(20), endedAt: at(21), summary: '**Fixed** findings 1 and 3. I could not open a browser.\n\n- more' }),
+    ];
+    const h = buildHistory(task(), [ev(12, 'task.built', { files: 5 }), ev(21, 'task.fixed', { round: 1 })], runs, null);
+    assert.equal(h.length, 2);
+    const fixed = h[0];
+    assert.deepEqual([fixed.text, fixed.actor, fixed.durationMs, fixed.note, fixed.chip], ['Fix round 1 done', 'Claude Code', 60_000, 'Fixed findings 1 and 3.', 'Fix']);
+    const built = h[1];
+    assert.deepEqual([built.text, built.actor, built.durationMs, built.logPath, built.note], ['Built, changing 5 files', 'Claude Code', 120_000, '/l/b.jsonl', undefined]);
+  });
+
+  it('never shows local CI that could not run as passed', () => {
+    const notRun = run({ role: 'test', runner: 'act', summary: 'Local CI: not run (it could not run: could not read the workflow files at 1626506: fatal: not a tree object).' });
+    const s = buildHistory(task(), [], [notRun], null)[0];
+    assert.deepEqual([s.stage, s.kind, s.icon, s.text, s.chip], ['local-ci', 'info', 'warn', 'Local CI did not run', 'Local CI']);
+    assert.match(s.note ?? '', /could not read the workflow files/);
+    const passed = buildHistory(task(), [], [run({ role: 'test', runner: 'act', summary: 'Local CI (act): `check` passed in 43s.' })], null)[0];
+    assert.deepEqual([passed.stage, passed.kind, passed.text], ['local-ci', 'done', 'Local CI passed: check']);
+    const tests = buildHistory(task(), [], [run({ role: 'test', runner: 'docker', summary: '\u001b[2m      Tests \u001b[22m 55 passed | 1 skipped (56)' })], null)[0];
+    assert.equal(tests.note, '55 passed, 1 skipped');
+  });
+
+  it('marks where rounds start, a PR pushed to again, and a plan a new request replaced', () => {
+    const h = buildHistory(task({ prNumber: 20 }), [
+      ev(1, 'task.planned', { files: 7 }), ev(2, 'task.plan_stale', { reason: 'the Linear description changed after the plan was written' }),
+      ev(3, 'task.planned', { files: 7 }), ev(5, 'task.building'), ev(9, 'task.pr_opened', { pr: 20 }),
+      ev(30, 'task.conflict', { pr: 20, round: 1, of: 3 }), ev(31, 'task.conflict_resolved', { pr: 20, files: ['a.ts'] }), ev(33, 'task.pr_opened', { pr: 20 }),
+      ev(40, 'task.ci_failed', { pr: 20, checks: ['check'], round: 1, of: 3 }), ev(50, 'task.pr_comments', { pr: 20, comments: 1, authors: ['me'] }),
+    ], [], null);
+    const by = (min: number) => h.find((s) => s.at === at(min))!;
+    assert.deepEqual([by(5).starts, by(5).quiet], ['build', true]);
+    assert.deepEqual([by(30).starts, by(30).icon, by(30).note], ['conflict', 'conflict', 'Resolving, try 1 of 3']);
+    assert.equal(by(31).text, 'Default branch merged in, 1 conflicting file resolved');
+    assert.deepEqual([by(9).text, by(33).text], ['Pull request #20 opened', 'PR #20 updated']);
+    assert.equal(by(40).starts, 'ci');
+    assert.equal(by(50).starts, 'comments');
+    assert.equal(by(1).replaced, true);
+    assert.equal(by(3).replaced, undefined);
+    assert.deepEqual([by(2).icon, by(2).text], ['edit', 'The request changed']);
+  });
+
+  it('says a failed attempt and its error on two lines', () => {
+    const f = one(ev(15, 'task.step_failed', { state: 'fixing', attempt: 1, error: 'fix agent failed: Not logged in' }));
+    assert.deepEqual([f.text, f.note, f.icon], ['Attempt 1 failed, trying again', 'fix agent failed: Not logged in', 'retry']);
   });
 });

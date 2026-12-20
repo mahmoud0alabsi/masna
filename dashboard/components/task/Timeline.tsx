@@ -1,17 +1,57 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
-import { Check, Copy } from 'lucide-react';
-import type { HistoryStep } from '@api/types.ts';
-import { ago } from '../../lib/format';
-import { groupHistory } from '../../lib/pipeline';
-import type { Tone } from '../../lib/projects';
+import { useEffect, useState, type ReactNode } from 'react';
+import {
+  ArrowUpDown, Check, ChevronDown, ChevronRight, Clock, Dot, FileText, GitBranch, GitMerge, GitPullRequest, LoaderCircle,
+  MessageSquare, Pencil, RotateCcw, TriangleAlert, User, X, type LucideIcon,
+} from 'lucide-react';
+import type { HistoryIcon, HistoryStep } from '@api/types.ts';
+import { ago, durationText } from '../../lib/format';
+import { STAGE_TITLES } from '../../lib/pipeline';
+import { useNow } from '../useNow';
+import { lastDuration, stepDuration, timelineGroups, timer, waitText, type TimelineGroup, type TimelineRow } from '../../lib/timeline';
 
-const TONE: Record<HistoryStep['kind'], Tone> = { done: 'done', now: 'working', needs: 'needs', stuck: 'stuck', info: 'idle' };
-const DOT: Record<Tone, string> = { done: 'bg-st-done', working: 'bg-st-working', needs: 'bg-st-needs', stuck: 'bg-st-stuck', idle: 'bg-st-idle' };
-const KIND_WORD: Record<HistoryStep['kind'], string> = { done: 'Done', now: 'Now', needs: 'Needs you', stuck: 'Stuck', info: 'Note' };
 const LINK = 'text-xs text-st-working underline underline-offset-2';
+const ORDER_KEY = 'sf-timeline-order';
+const DETAIL_KEY = 'sf-timeline-detail';
+
+/** How the task stands, for the card on top. */
+export interface TimelineHead {
+  state: string;
+  stuckReason: string | null;
+  /** "Merged by you", "Cancelled": how a finished task ended. */
+  outcome: string;
+  finished: boolean;
+  tookMs: number;
+}
+
+const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const clockSec = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+
+type Look = { icon: LucideIcon; node: string; text?: string };
+const SOLID = 'border-transparent text-panel';
+/** A step's circle on the rail: its kind first, then what it is about. Shape and colour, never colour alone. */
+function look(s: HistoryStep): Look {
+  if (s.kind === 'now') return { icon: LoaderCircle, node: `${SOLID} bg-st-working ring-4 ring-st-working/20`, text: 'font-semibold' };
+  if (s.kind === 'needs') return { icon: TriangleAlert, node: `${SOLID} bg-st-needs`, text: 'font-semibold' };
+  if (s.kind === 'stuck') return { icon: X, node: `${SOLID} bg-st-stuck`, text: 'font-semibold text-st-stuck' };
+  if (s.replaced) return { icon: Check, node: 'border-line bg-panel text-dim', text: 'text-dim line-through decoration-dim/60' };
+  const byIcon: Partial<Record<HistoryIcon, Look>> = {
+    warn: { icon: TriangleAlert, node: 'border-st-needs bg-panel text-st-needs', text: 'font-semibold' },
+    retry: { icon: RotateCcw, node: 'border-st-needs bg-st-needs/10 text-st-needs' },
+    conflict: { icon: GitBranch, node: 'border-st-needs bg-panel text-st-needs', text: 'font-semibold' },
+    ci: { icon: TriangleAlert, node: 'border-st-needs bg-panel text-st-needs', text: 'font-semibold' },
+    comment: { icon: MessageSquare, node: 'border-st-needs bg-panel text-st-needs', text: 'font-semibold' },
+    edit: { icon: Pencil, node: 'border-st-needs bg-panel text-st-needs', text: 'font-semibold' },
+    person: { icon: User, node: 'border-violet bg-panel text-violet' },
+    pr: { icon: GitPullRequest, node: 'border-st-working bg-panel text-st-working', text: 'font-semibold' },
+    merge: { icon: GitMerge, node: `${SOLID} bg-st-done` },
+  };
+  if (s.icon && byIcon[s.icon]) return byIcon[s.icon]!;
+  if (s.kind === 'done') return { icon: Check, node: `${SOLID} bg-st-done` };
+  return { icon: Dot, node: 'border-line bg-panel text-dim' };
+}
 
 function StepLink({ label, href }: { label: string; href: string }) {
   if (href.startsWith('#')) return <a href={href} className={LINK}>{label}</a>;
@@ -23,7 +63,8 @@ function StepLink({ label, href }: { label: string; href: string }) {
   );
 }
 
-function LogPath({ path }: { path: string }) {
+/** Copies the agent log's path (no endpoint serves the log itself); the path shows on hover. */
+function LogButton({ path }: { path: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
@@ -35,64 +76,311 @@ function LogPath({ path }: { path: string }) {
     }
   };
   return (
-    <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-dim">
-      <span>Agent log stored on the factory machine:</span>
-      <span className="flex min-w-0 items-center gap-1">
-        <code className="code truncate text-ink" title={path}>
-          {path}
-        </code>
-        <button
-          type="button"
-          onClick={copy}
-          className="inline-flex size-6 shrink-0 items-center justify-center rounded text-dim hover:bg-raise hover:text-ink focus-visible:outline-2 focus-visible:outline-st-working"
-          aria-label={copied ? 'Path copied' : 'Copy the log path'}
-        >
-          {copied ? <Check aria-hidden className="size-3.5" /> : <Copy aria-hidden className="size-3.5" />}
-        </button>
+    <button
+      type="button"
+      onClick={copy}
+      title={`Agent log on the factory machine: ${path}`}
+      aria-label={copied ? 'Log path copied' : 'Copy the agent log path'}
+      className="inline-flex h-5 items-center gap-1 rounded border border-line px-1.5 text-[11px] text-dim hover:bg-raise hover:text-ink focus-visible:outline-2 focus-visible:outline-st-working"
+    >
+      {copied ? <Check aria-hidden className="size-3" /> : <FileText aria-hidden className="size-3" />}
+      {copied ? 'Copied' : 'Log'}
+    </button>
+  );
+}
+
+const KIND_WORD: Record<HistoryStep['kind'], string> = { done: 'Done', now: 'Now', needs: 'Needs you', stuck: 'Stuck', info: 'Note' };
+
+function Row({ row, now, history }: { row: TimelineRow; now: number; history: HistoryStep[] }) {
+  const s = row.step;
+  const l = look(s);
+  const Icon = l.icon;
+  const chip = s.chip ?? STAGE_TITLES[s.stage];
+  const running = s.kind === 'now';
+  const actor = s.actor && s.actor !== 'Factory' ? s.actor : null;
+  const prior = running ? lastDuration(history, s) : undefined;
+  return (
+    <li className="relative grid grid-cols-[44px_22px_minmax(0,1fr)] gap-x-2 py-1.5">
+      <time dateTime={s.at} title={`${new Date(s.at).toLocaleString()} · ${ago(s.at, now)}`} className="mono text-right font-mono text-[11.5px] leading-5 text-dim">
+        {clock(s.at)}
+      </time>
+      <span aria-hidden className={`relative z-10 grid size-[22px] place-items-center rounded-full border-[1.5px] ${l.node}`}>
+        <Icon className={`size-3 ${running ? 'animate-spin motion-reduce:animate-none' : ''}`} strokeWidth={2.4} />
       </span>
+      <div className="min-w-0">
+        <p className="flex items-start justify-between gap-2 text-sm leading-5">
+          <span className={`min-w-0 ${l.text ?? ''}`}>
+            <span className="sr-only">{KIND_WORD[s.kind]}: </span>
+            {s.text}
+          </span>
+          <span className="flex shrink-0 items-center gap-1">
+            {s.replaced && <span className="rounded bg-raise px-1 text-[10.5px] leading-4 font-semibold text-dim">replaced</span>}
+            {chip && <span className="rounded border border-line px-1.5 text-[10.5px] leading-4 text-dim">{chip}</span>}
+          </span>
+        </p>
+        {s.note && <p className="text-xs text-dim">{s.note}</p>}
+        {row.repeats.length > 0 && (
+          <p className="text-xs italic text-dim">
+            Same {row.repeats.length === 1 ? 'once' : `${row.repeats.length} times`} before, at {row.repeats.map(clock).join(', ')}
+          </p>
+        )}
+        {(actor || s.durationMs !== undefined || running || s.links.length > 0 || s.logPath) && (
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-dim">
+            {actor && <span className={`font-medium ${actor === 'You' ? 'text-violet' : 'text-ink'}`}>{actor}</span>}
+            {running ? (
+              <span className="mono inline-flex items-center gap-1 font-semibold text-st-working">
+                <Clock aria-hidden className="size-3" />
+                {`${timer(now - Date.parse(s.at))} so far`}
+                {prior !== undefined && <span className="font-normal text-dim">{`· last time ${stepDuration(prior)}`}</span>}
+              </span>
+            ) : (
+              s.durationMs !== undefined && (
+                <span className="mono inline-flex items-center gap-1">
+                  <Clock aria-hidden className="size-3" />
+                  {stepDuration(s.durationMs)}
+                </span>
+              )
+            )}
+            {s.links.map((x) => (
+              <StepLink key={x.href + x.label} {...x} />
+            ))}
+            {s.logPath && <LogButton path={s.logPath} />}
+          </p>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function Wait({ text, inside }: { text: string; inside?: boolean }) {
+  return (
+    <li className="grid grid-cols-[44px_22px_minmax(0,1fr)] items-center gap-x-2">
+      <span />
+      <span aria-hidden className={`mx-auto h-5 ${inside ? '' : 'border-l-2 border-dashed border-line'}`} />
+      <span className="inline-flex items-center gap-1 text-[11.5px] italic text-dim">
+        <Clock aria-hidden className="size-3" />
+        {text}
+      </span>
+    </li>
+  );
+}
+
+const OUT: Record<TimelineGroup['outcome']['tone'], string> = {
+  done: 'bg-st-done/10 text-st-done', working: 'bg-st-working/10 text-st-working', warn: 'bg-st-needs/15 text-st-needs',
+  needs: 'bg-st-needs/15 text-st-needs', stuck: 'bg-st-stuck/10 text-st-stuck', idle: 'bg-raise text-dim',
+};
+
+function spanText(g: TimelineGroup, now: number): string {
+  const start = new Date(g.startAt);
+  const day = start.toDateString() === new Date(now).toDateString() ? '' : `${start.toLocaleDateString([], { month: 'short', day: 'numeric' })}, `;
+  if (g.live) return `${day}${clock(g.startAt)} – now`;
+  const took = Date.parse(g.endAt) - Date.parse(g.startAt);
+  return `${day}${clock(g.startAt)}${took >= 60_000 ? ` – ${clock(g.endAt)} · ${stepDuration(took)}` : ''}`;
+}
+
+function Group({ g, open, onToggle, newestFirst, now, history }: { g: TimelineGroup; open: boolean; onToggle: () => void; newestFirst: boolean; now: number; history: HistoryStep[] }) {
+  const items: ReactNode[] = [];
+  g.rows.forEach((r, i) => {
+    const before = g.rows[i - 1];
+    const wait = before ? waitText(before.step.at, r.step.at, r.step, before.step) : null;
+    if (wait) items.push(<Wait key={`w${i}`} text={wait} inside />);
+    items.push(<Row key={`${r.step.at}-${i}`} row={r} now={now} history={history} />);
+  });
+  if (newestFirst) items.reverse();
+  const Chev = open ? ChevronDown : ChevronRight;
+  return (
+    <section className={`overflow-hidden rounded-lg border ${open ? 'border-ink/20' : 'border-line'}`}>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className={`grid w-full grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-x-2 px-2.5 py-2 text-left hover:bg-raise focus-visible:outline-2 focus-visible:outline-st-working ${open ? 'bg-raise' : ''}`}
+      >
+        <Chev aria-hidden className="size-3.5 text-dim" />
+        <span className="truncate text-[13px] font-semibold">{g.title}</span>
+        <span className={`rounded-full px-2 text-[11px] leading-[18px] font-semibold whitespace-nowrap ${OUT[g.outcome.tone]}`}>{g.outcome.text}</span>
+        <span className="mono col-start-2 col-end-4 text-[11.5px] text-dim">{spanText(g, now)}</span>
+        {!open && g.summary && <span className="col-start-2 col-end-4 mt-1 text-[12.5px] text-dim">{g.summary}</span>}
+      </button>
+      {open && <ol className="relative py-2 pr-2.5 before:absolute before:top-5 before:bottom-5 before:left-[62px] before:border-l-2 before:border-line">{items}</ol>}
+    </section>
+  );
+}
+
+const CARD_TONE = {
+  now: ['bg-st-working/10', 'bg-st-working', 'text-st-working'],
+  needs: ['bg-st-needs/10', 'bg-st-needs', 'text-st-needs'],
+  stuck: ['bg-st-stuck/10', 'bg-st-stuck', 'text-st-stuck'],
+} as const;
+
+function Card({ tone, icon: Icon, spin, label, title, children, actions }: { tone: keyof typeof CARD_TONE; icon: LucideIcon; spin?: boolean; label: string; title: string; children: ReactNode; actions?: ReactNode }) {
+  const [bg, node, ink] = CARD_TONE[tone];
+  return (
+    <div role="status" className={`flex items-start gap-2.5 rounded-lg px-3 py-2.5 ${bg}`}>
+      <span aria-hidden className={`grid size-[26px] shrink-0 place-items-center rounded-full text-panel ${node}`}>
+        <Icon className={`size-4 ${spin ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <p className={`text-[11px] font-semibold tracking-wide uppercase ${ink}`}>{label}</p>
+        <p className="text-[15px] font-semibold">{title}</p>
+        <p className="text-xs text-dim">{children}</p>
+        {actions && <div className="mt-2.5">{actions}</div>}
+      </div>
     </div>
   );
 }
 
-/** The task's history, newest first, grouped under the stage each step belongs to, on one rail. */
-export function Timeline({ history, now }: { history: HistoryStep[]; now: number }) {
-  if (history.length === 0) return <p className="text-sm text-dim">Nothing has happened yet.</p>;
-  const groups = groupHistory(history);
+/** The card on top: what the task is doing now, what it needs from you, or how it ended. */
+function NowCard({ head, current, history, groups, now, actions }: { head: TimelineHead; current?: HistoryStep; history: HistoryStep[]; groups: TimelineGroup[]; now: number; actions?: ReactNode }) {
+  const where = groups[groups.length - 1]?.title;
+  if (head.finished) {
+    const rounds = groups.filter((g) => g.title.startsWith('Round')).length;
+    const merged = head.state === 'done';
+    return (
+      <div className={`flex items-start gap-2.5 rounded-lg px-3 py-2.5 ${merged ? 'bg-st-done/10' : 'bg-raise'}`}>
+        <span aria-hidden className={`grid size-[26px] shrink-0 place-items-center rounded-full text-panel ${merged ? 'bg-st-done' : 'bg-st-idle'}`}>
+          {merged ? <GitMerge className="size-4" /> : <X className="size-4" />}
+        </span>
+        <div className="min-w-0">
+          <p className="text-[15px] font-semibold">{head.outcome}</p>
+          <p className="text-xs text-dim">
+            Took {durationText(head.tookMs)}
+            {rounds > 0 && ` · ${rounds} round${rounds === 1 ? '' : 's'}`}
+          </p>
+        </div>
+      </div>
+    );
+  }
+  if (head.state === 'stuck') {
+    const at = history.find((s) => s.kind === 'stuck')?.at;
+    return (
+      <Card tone="stuck" icon={X} label="Stuck · needs you" title={head.stuckReason ? head.stuckReason[0].toUpperCase() + head.stuckReason.slice(1) : 'Stuck'} actions={actions}>
+        {at ? `Stuck since ${clock(at)}.` : 'The factory stopped working on it.'}
+      </Card>
+    );
+  }
+  if (!current) return null;
+  if (current.kind === 'needs') {
+    return (
+      <Card tone="needs" icon={TriangleAlert} label="Your turn" title={current.stage === 'approve' ? 'Approve the plan' : current.text} actions={actions}>
+        Waiting <b className="mono text-ink">{timer(now - Date.parse(current.at))}</b>
+      </Card>
+    );
+  }
+  // The running step: an agent or check when one runs, else the state's own words.
+  const run = history.find((s) => !s.current && s.kind === 'now') ?? current;
+  const label = run.chip ?? STAGE_TITLES[run.stage];
+  const prior = run !== current ? lastDuration(history, run) : undefined;
+  const round = where?.startsWith('Round') ? where.split(' · ')[0] : null;
   return (
-    <ol className="relative flex flex-col before:absolute before:top-2 before:bottom-2 before:left-[5px] before:border-l before:border-line">
-      {groups.map((g, gi) => (
-        <li key={`${g.stage}-${gi}`} className="relative pb-4 pl-6 last:pb-0">
-          <h3 className="mb-1.5 text-xs font-medium text-dim">{g.title}</h3>
-          <ol className="flex flex-col gap-2.5">
-            {g.steps.map((s, si) => {
-              const tone = TONE[s.kind];
-              return (
-                <li key={`${s.at}-${si}`} className="relative">
-                  <span
-                    aria-hidden
-                    className={`absolute top-1.5 -left-6 size-[11px] rounded-full border-2 border-panel ${DOT[tone]} ${s.kind === 'now' ? 'sf-pulse' : ''}`}
-                  />
-                  <p className="text-sm text-ink">
-                    <span className="sr-only">{KIND_WORD[s.kind]}: </span>
-                    {s.text}
-                  </p>
-                  <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-dim">
-                    <span>{s.actor}</span>
-                    <span aria-hidden>·</span>
-                    <time dateTime={s.at} title={new Date(s.at).toLocaleString()} className="mono">
-                      {ago(s.at, now)}
-                    </time>
-                    {s.links.map((l) => (
-                      <StepLink key={l.href + l.label} {...l} />
-                    ))}
-                  </p>
-                  {s.logPath && <LogPath path={s.logPath} />}
-                </li>
-              );
-            })}
-          </ol>
-        </li>
-      ))}
-    </ol>
+    <Card tone="now" icon={LoaderCircle} spin label={['Now', round, label].filter(Boolean).join(' · ')} title={run.text}>
+      Started {clockSec(run.at)} · <b className="mono text-ink">{timer(now - Date.parse(run.at))}</b> so far
+      {prior !== undefined && ` · last time ${stepDuration(prior)}`}
+    </Card>
+  );
+}
+
+function usePref(key: string, initial: string): [string, (v: string) => void] {
+  const [v, setV] = useState(initial);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved) setV(saved);
+    } catch {
+      // private mode: the default stays
+    }
+  }, [key]);
+  const set = (x: string) => {
+    setV(x);
+    try {
+      localStorage.setItem(key, x);
+    } catch {
+      // private mode: lasts for this page only
+    }
+  };
+  return [v, set];
+}
+
+/**
+ * The task's history in rounds: the request and plan, the first build, then a round for each PR
+ * conflict, failing CI or PR comments. The current round is open; older ones fold to one line.
+ * A card on top says what is happening now, what the task needs from you, or how it ended.
+ */
+export function Timeline({ history, now: pageNow, head, upNext = [], actions }: { history: HistoryStep[]; now: number; head: TimelineHead; upNext?: string[]; actions?: ReactNode }) {
+  // Live timers tick every second; the page itself re-reads the time less often.
+  const tick = useNow(head.finished ? 60_000 : 1_000);
+  const now = Math.max(pageNow, tick);
+  const [order, setOrder] = usePref(ORDER_KEY, 'newest');
+  const [detail, setDetail] = usePref(DETAIL_KEY, 'key');
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  if (history.length === 0) return <p className="text-sm text-dim">Nothing has happened yet.</p>;
+
+  const current = history.find((s) => s.current);
+  const groups = timelineGroups(history, { hideQuiet: detail !== 'all' });
+  const newestFirst = order !== 'oldest';
+  const all = history.filter((s) => !s.current).length;
+  const isOpen = (g: TimelineGroup, i: number) => toggled[g.key] ?? (i === groups.length - 1 || g.live);
+
+  const blocks: ReactNode[] = [];
+  groups.forEach((g, i) => {
+    const prev = groups[i - 1];
+    const wait = prev ? waitText(prev.endAt, g.startAt, g.rows[0]?.step, prev.rows[prev.rows.length - 1]?.step) : null;
+    if (wait) {
+      blocks.push(
+        <ol key={`gap-${g.key}`}>
+          <Wait text={wait} />
+        </ol>,
+      );
+    }
+    blocks.push(
+      <Group
+        key={g.key}
+        g={g}
+        open={isOpen(g, i)}
+        onToggle={() => setToggled((t) => ({ ...t, [g.key]: !isOpen(g, i) }))}
+        newestFirst={newestFirst}
+        now={now}
+        history={history}
+      />,
+    );
+  });
+  if (newestFirst) blocks.reverse();
+  const card = <NowCard head={head} current={current} history={history} groups={groups} now={now} actions={actions} />;
+
+  const seg = (on: boolean) => `inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs ${on ? 'bg-panel font-semibold text-ink shadow-[0_0_0_1px_var(--line)]' : 'text-dim hover:text-ink'}`;
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <div role="group" aria-label="How much to show" className="inline-flex rounded-md bg-raise p-0.5">
+          <button type="button" aria-pressed={detail !== 'all'} onClick={() => setDetail('key')} className={seg(detail !== 'all')}>
+            Key steps
+          </button>
+          <button type="button" aria-pressed={detail === 'all'} onClick={() => setDetail('all')} className={seg(detail === 'all')}>
+            Everything <span className="mono font-normal text-dim">{all}</span>
+          </button>
+        </div>
+        <button
+          type="button"
+          onClick={() => setOrder(newestFirst ? 'oldest' : 'newest')}
+          className="inline-flex items-center gap-1.5 rounded px-1.5 py-1 text-xs text-dim hover:text-ink focus-visible:outline-2 focus-visible:outline-st-working"
+        >
+          <ArrowUpDown aria-hidden className="size-3" />
+          {newestFirst ? 'Newest first' : 'Oldest first'}
+        </button>
+      </div>
+      {newestFirst && card}
+      {blocks}
+      {!newestFirst && card}
+      {!head.finished && upNext.length > 0 && (
+        <p className="flex flex-wrap items-center gap-1.5 text-xs text-dim">
+          <span className="mr-0.5 font-semibold">Up next</span>
+          {upNext.map((u) => (
+            <span key={u} className="rounded-full border border-dashed border-line px-2 py-px">
+              {u}
+            </span>
+          ))}
+        </p>
+      )}
+    </div>
   );
 }

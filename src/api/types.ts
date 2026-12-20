@@ -216,7 +216,25 @@ export interface HistoryStep {
   links: { label: string; href: string }[];
   /** Where the agent's log is kept on the factory machine (no endpoint serves it). */
   logPath?: string;
+  /** What the step's icon shows beyond its kind: a person acted, a warning, a retry, an outside change, the PR. */
+  icon?: HistoryIcon;
+  /** This step starts a new round of work: the first build, a PR conflict, failing CI, PR comments. A new plan stays in its round. */
+  starts?: 'build' | 'conflict' | 'ci' | 'comments';
+  /** How long the agent or check behind this step ran. */
+  durationMs?: number;
+  /** One line under the step: what the agent said it did, a test count, a reason. */
+  note?: string;
+  /** The short label on the step when its stage title would mislead (Fix, Tests, Local CI). */
+  chip?: string;
+  /** Routine bookkeeping (started, linked, installed): hidden under "Key steps". */
+  quiet?: true;
+  /** A plan that a later plan replaced. */
+  replaced?: true;
+  /** The step on top that says where the task is now; not one of its recorded steps. */
+  current?: true;
 }
+
+export type HistoryIcon = 'person' | 'warn' | 'retry' | 'conflict' | 'ci' | 'comment' | 'edit' | 'pr' | 'merge';
 
 export type CheckState = 'success' | 'failure' | 'pending' | 'neutral';
 
