@@ -1,0 +1,20 @@
+{
+  "name": "masna-site",
+  "private": true,
+  "type": "module",
+  "description": "Masna's landing page, published on GitHub Pages",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "assets": "node scripts/copy-assets.mjs",
+    "dev": "npm run assets && astro dev",
+    "build": "npm run assets && astro build",
+    "preview": "astro preview"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-sans-arabic": "^5.3.1",
+    "astro": "^7.5.2"
+  }
+}

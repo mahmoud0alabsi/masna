@@ -1,0 +1,48 @@
+---
+import "@fontsource/ibm-plex-sans-arabic/arabic-600.css";
+import "../styles/global.css";
+
+interface Props {
+  title: string;
+  description: string;
+}
+const { title, description } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const media = (file: string) => `${base}/media/${file}`;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+---
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href={media("masna-symbol.svg")} type="image/svg+xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={new URL(media("showcase-light.png"), Astro.site)} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="color-scheme" content="light dark" />
+    <style is:inline set:html={`
+      @font-face { font-family: "Instrument Sans"; font-weight: 400 700; font-display: swap; src: url("${media("fonts/InstrumentSans-latin.woff2")}") format("woff2"); }
+      @font-face { font-family: "JetBrains Mono"; font-weight: 400 700; font-display: swap; src: url("${media("fonts/JetBrainsMono-latin.woff2")}") format("woff2"); }
+    `}></style>
+    <script is:inline>
+      // Pick the theme before the page paints: ?theme=, then the saved choice, then the system's.
+      (() => {
+        const q = new URLSearchParams(location.search).get("theme");
+        let saved = null;
+        try { saved = localStorage.getItem("masna-theme"); } catch {}
+        const t = q === "dark" || q === "light" ? q : saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+        document.documentElement.dataset.theme = t;
+      })();
+    </script>
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

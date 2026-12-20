@@ -1,0 +1,226 @@
+---
+import Base from "../layouts/Base.astro";
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const media = (file: string) => `${base}/media/${file}`;
+const title = "Masna: agents ship fast, your rules decide what you review";
+const description =
+  "Masna plans, builds, tests and reviews each change on your own machine, then sorts every pull request by the risk rules in your repo.";
+---
+<Base title={title} description={description}>
+<header>
+  <div class="wrap">
+    <a class="brand" href={`${base}/`} aria-label="Masna home"><img class="on-light" src={media("masna-logo.svg")} alt="masna"><img class="on-dark" src={media("masna-logo-on-dark.svg")} alt="masna"></a>
+    <nav aria-label="Sections">
+      <a href="#how">How it works</a><a href="#compare">Compare</a><a href="#dashboard">Dashboard</a><a href="#start">Quick start</a>
+      <a href="https://github.com/mahmoud0alabsi/masna/tree/main/docs">Docs</a><a href="https://github.com/mahmoud0alabsi/masna">GitHub</a>
+      <button class="icon-btn" id="theme" aria-label="Switch light or dark"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="hero wrap">
+    <h1>Agents ship fast.<br>Your rules decide what you <span style="white-space:nowrap">review.<span class="cursor" aria-hidden="true"></span></span></h1>
+    <p class="lede">Masna plans, builds, tests and reviews each change on your own machine, then sorts every pull request by the risk rules in your repo. Low-risk work merges on its own once it has earned it. The rest comes to you with proof.</p>
+    <div class="cta">
+      <a class="btn primary" href="#start">Get started</a>
+      <a class="btn" href="https://github.com/mahmoud0alabsi/masna"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8"/></svg>View on GitHub</a>
+    </div>
+    <p class="small">Free and open source. Runs on your laptop with your own Claude or Codex account.</p>
+    <div class="showcase">
+      <img class="on-light" src={media("showcase-light.png")} alt="Masna's dashboard: the Workflow graph in front, a task page and the Pull requests page behind it" width="2400" height="1395">
+      <img class="on-dark" src={media("showcase-dark.png")} alt="Masna's dashboard in dark mode" width="2400" height="1395">
+    </div>
+  </div>
+
+  <section>
+    <div class="wrap">
+      <div class="head">
+        <h2>Your agents write more than you can review</h2>
+        <p>Coding agents turn a prompt into a pull request in minutes. Reviewing it now takes longer, so the PRs pile up, or you start approving code you don't fully understand.</p>
+      </div>
+      <div class="figures">
+        <div><b>45%</b><span>say review capacity is now their biggest delivery bottleneck</span></div>
+        <div><b>7 in 10</b><span>reviewers check AI-written code they don't fully understand</span></div>
+        <div><b>68%</b><span>say reviewers can't consistently tell routine changes from risky ones</span></div>
+      </div>
+      <p class="src"><a href="https://leaddev.com/wp-content/uploads/2026/11/FINALL-AI-Code-Review-Report-2026.pdf">LeadDev AI Code Review Report 2026</a>: a survey of 377 engineers and engineering leaders, September to October 2026, sponsored by CodeRabbit.</p>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="narrow">
+      <div class="head">
+        <h2>Review the plan, the proof, and only the risky part</h2>
+      </div>
+      <ol class="points">
+        <li><div><h3>Approve the plan, not every line</h3><p>An agent reads your repo and writes a plan. You agree on the intent before any code exists.</p></div></li>
+        <li><div><h3>Agents clear the obvious issues first</h3><p>Your tests run, a second agent reviews the change, and blocking findings get fixed before you see the PR.</p></div></li>
+        <li><div><h3>Every PR shows its proof</h3><p>Masna's bot opens it with the test receipt and the plan checked against the diff.</p></div></li>
+        <li><div><h3>Your rules decide which PRs need you</h3><p>A policy file in your repo sets the risk per path, size limits and tripwires. An AI can raise a PR's risk, never lower it.</p></div></li>
+        <li><div><h3>Low risk earns auto-merge</h3><p>Masna starts by only watching. When a risk tier has a clean record, you switch it on, and those PRs stop reaching you. High risk always needs you.</p></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="head">
+        <h2>From one written task to a watched merge</h2>
+        <p>Write a task on the dashboard, in the terminal or in Linear. Masna takes it through plan, build, test, review and fix, opens the PR, keeps it moving through CI and your comments, and watches main after the merge.</p>
+      </div>
+      <div class="figure">
+        <img class="on-light" src={media("task-journey-light.svg")} alt="How a task runs, from your request to a watched merge">
+        <img class="on-dark" src={media("task-journey-dark.svg")} alt="How a task runs, from your request to a watched merge">
+      </div>
+      <p class="note">You act at most twice. <span>Approve the plan, and merge what your rules mark as risky.</span></p>
+    </div>
+  </section>
+
+  <section id="compare">
+    <div class="wrap">
+      <div class="head">
+        <h2>Masna decides what reaches you</h2>
+        <p>Other tools help an agent write or review. Masna sorts the result by your rules, so only the risky part needs you.</p>
+      </div>
+      <div class="cmp-wrap">
+      <table class="cmp">
+        <thead><tr><th></th><th class="m"><img class="on-light" src={media("masna-logo.svg")} alt="Masna"><img class="on-dark" src={media("masna-logo-on-dark.svg")} alt="Masna"></th><th>GitHub Copilot</th><th>Claude Code Review</th><th>Claude Code or Codex alone</th></tr></thead>
+        <tbody>
+          <tr><th>Who decides the merge</th><td class="m yes">Plain code reading your repo's rules</td><td>Copilot's approval can count toward required reviews</td><td>You. It never approves</td><td>You</td></tr>
+          <tr><th>Plan agreed before code</th><td class="m yes">Yes</td><td>No</td><td>No</td><td>Up to you</td></tr>
+          <tr><th>Fixes failing CI and conflicts</th><td class="m yes">Yes, and your review comments</td><td>Yes, with Agent Merge</td><td>No, it reports findings</td><td>By hand</td></tr>
+          <tr><th>Tells you which PRs need you</th><td class="m yes">Yes, by risk tier from your rules</td><td>No</td><td>Ranks bugs by severity</td><td>No</td></tr>
+          <tr><th>Where it runs</th><td class="m yes">Your laptop</td><td>GitHub's cloud</td><td>Anthropic's cloud</td><td>Your laptop</td></tr>
+          <tr><th>What it costs</th><td class="m yes">Free, with your own subscription</td><td>A paid Copilot plan</td><td>Team or Enterprise, about $15 to $25 a review</td><td>Your subscription</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p class="src">As of December 2026, from each vendor's own pages: <a href="https://github.blog/changelog/2026-10-28-agent-merge-watches-and-fixes-pull-requests-in-the-cloud">Agent Merge</a>, <a href="https://github.blog/changelog/2026-09-01-copilot-code-review-can-now-approve-pull-requests">Copilot approvals</a>, <a href="https://claude.com/blog/code-review">Claude Code Review</a>.</p>
+    </div>
+  </section>
+
+  <section id="dashboard">
+    <div class="wrap">
+      <div class="head">
+        <h2>See everything it did</h2>
+        <p>Every task, agent run, verdict and dollar is in one file on your machine, and the dashboard shows it on localhost.</p>
+      </div>
+      <div class="tabs-row"><div class="tabs" role="tablist" aria-label="Dashboard pages">
+        <button role="tab" aria-selected="true" data-shot="workflow">Workflow</button>
+        <button role="tab" aria-selected="false" data-shot="task">A task</button>
+        <button role="tab" aria-selected="false" data-shot="prs">Pull requests</button>
+      </div></div>
+      <div class="shot"><img id="shot-img" data-name="workflow" data-media={media("")} src={media("workflow-light.png")} alt="The Workflow page" width="2163" height="1419"></div>
+      <p class="cap" id="shot-cap">Every step a task goes through, who does it, and how often it ran.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="head">
+        <h2>It works on GitHub as its own bot</h2>
+        <p>Masna never acts in your name. Its bot opens the PRs, posts reviews with each finding's severity, and explains the gate's verdict with its reasons.</p>
+      </div>
+      <div class="shot bot">
+        <img class="on-light" src={media("pr-comments-light.png")} alt="A pull request with a review and a gate verdict from Masna's bot" width="1920" height="1696">
+        <img class="on-dark" src={media("pr-comments-dark.png")} alt="A pull request with a review and a gate verdict from Masna's bot" width="1920" height="1696">
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="head">
+        <h2>Pick how careful each project is</h2>
+        <p>Start from a preset and change any step on top of it, down to the model each step uses. Standard is the default.</p>
+      </div>
+      <div class="figure">
+        <img class="on-light" src={media("workflow-presets-light.svg")} alt="The steps each workflow runs: Standard, Careful, Fast and Review only">
+        <img class="on-dark" src={media("workflow-presets-dark.svg")} alt="The steps each workflow runs: Standard, Careful, Fast and Review only">
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <p class="principle">Agents propose. <span>Deterministic code decides.</span></p>
+      <div class="rules">
+        <div><h3>It starts by watching</h3><p>In observe mode, the gate writes nothing to GitHub.</p></div>
+        <div><h3>Agents are boxed in</h3><p>One task's copy of the repo each, and no GitHub token.</p></div>
+        <div><h3>High risk needs you</h3><p>Masna merges only tiers you switched on, and only the commit it judged.</p></div>
+        <div><h3>One switch stops it</h3><p>Run <code>masna kill on</code>, or use the kill switch on the dashboard.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="start">
+    <div class="narrow">
+      <div class="head">
+        <h2>Quick start</h2>
+        <p>You need Node 24, Docker, git, and a Claude subscription or API key. Setup asks only what it needs and skips what is already done.</p>
+      </div>
+      <div class="term">
+        <button class="copy" id="copy">Copy</button>
+<pre id="cmds"><span class="p">$ </span>git clone https://github.com/mahmoud0alabsi/masna.git
+<span class="p">$ </span>cd masna &amp;&amp; npm install &amp;&amp; npm link
+<span class="p">$ </span>masna setup     <span class="c"># asks only what it needs</span>
+<span class="p">$ </span>masna serve     <span class="c"># dashboard at 127.0.0.1:4600</span></pre>
+      </div>
+      <p class="agent-line">Or ask your coding agent to "set up Masna" with the <a href="https://github.com/mahmoud0alabsi/masna#quick-start">Masna setup skill</a>.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <img class="mark on-light" src={media("masna-logo.svg")} alt="masna"><img class="mark on-dark" src={media("masna-logo-on-dark.svg")} alt="masna">
+    <div>Masna (<span class="ar" lang="ar">مصنع</span>) is Arabic for factory. Free and open source under the AGPL v3.</div>
+    <nav><a href="https://github.com/mahmoud0alabsi/masna">GitHub</a><a href="https://github.com/mahmoud0alabsi/masna/tree/main/docs">Docs</a><a href="https://github.com/mahmoud0alabsi/masna/blob/main/CONTRIBUTING.md">Contributing</a></nav>
+  </div>
+</footer>
+
+<script>
+  // Theme switch, dashboard tabs and the copy button. The theme itself is set in Base.astro.
+  const root = document.documentElement;
+  const shots: Record<string, { alt: string; caption: string }> = {
+    workflow: { alt: "The Workflow page", caption: "Every step a task goes through, who does it, and how often it ran." },
+    task: { alt: "A task page", caption: "A task: its timeline, plan, time and cost, from request to merge." },
+    prs: { alt: "The Pull requests page", caption: "Every open PR, its risk, and where it stands at the gate." },
+  };
+  const img = document.getElementById("shot-img") as HTMLImageElement;
+  const caption = document.getElementById("shot-cap") as HTMLElement;
+  const paint = () => {
+    img.src = `${img.dataset.media}${img.dataset.name}-${root.dataset.theme}.png`;
+  };
+  paint();
+
+  document.getElementById("theme")?.addEventListener("click", () => {
+    root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+    try {
+      localStorage.setItem("masna-theme", root.dataset.theme);
+    } catch {}
+    paint();
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-shot]").forEach((tab) =>
+    tab.addEventListener("click", () => {
+      const name = tab.dataset.shot ?? "workflow";
+      document.querySelectorAll("[data-shot]").forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
+      img.dataset.name = name;
+      img.alt = shots[name].alt;
+      caption.textContent = shots[name].caption;
+      paint();
+    }),
+  );
+
+  const copy = document.getElementById("copy") as HTMLButtonElement;
+  copy.addEventListener("click", async () => {
+    const lines = (document.getElementById("cmds") as HTMLElement).innerText;
+    const text = lines.replace(/^\$ /gm, "").replace(/\s+#.*$/gm, "");
+    await navigator.clipboard.writeText(text);
+    copy.textContent = "Copied";
+  });
+</script>
+</Base>
