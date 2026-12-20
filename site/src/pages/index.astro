@@ -6,6 +6,21 @@ const media = (file: string) => `${base}/media/${file}`;
 const title = "Masna: agents ship fast, your rules decide what you review";
 const description =
   "Masna plans, builds, tests and reviews each change on your own machine, then sorts every pull request by the risk rules in your repo.";
+// The workflow presets figure: which steps each preset runs, drawn inline so it can move.
+const steps = [["Plan"], ["You", "approve"], ["Build", "and test"], ["CI on your", "machine"], ["Review"], ["Second", "reviewer"], ["Fix", "rounds"], ["Open", "the PR"], ["Fix PR", "comments"], ["Fix failing", "CI"]];
+const colX = (c: number) => 214 + c * 80;
+type Step = { c: number; who: "you" | "agent" | "masna"; n?: number; opt?: boolean };
+const presets: { name: string; sub: string; steps: Step[] }[] = [
+  { name: "Standard", sub: "the default", steps: [{ c: 0, who: "agent" }, { c: 1, who: "you" }, { c: 2, who: "agent" }, { c: 4, who: "agent" }, { c: 6, who: "agent", n: 2 }, { c: 7, who: "masna" }, { c: 9, who: "agent", n: 2 }] },
+  { name: "Careful", sub: "for code that matters", steps: [{ c: 0, who: "agent" }, { c: 1, who: "you" }, { c: 2, who: "agent" }, { c: 3, who: "masna" }, { c: 4, who: "agent" }, { c: 5, who: "agent" }, { c: 6, who: "agent", n: 3 }, { c: 7, who: "masna" }, { c: 8, who: "agent" }, { c: 9, who: "agent", n: 3 }] },
+  { name: "Fast", sub: "for small changes", steps: [{ c: 0, who: "agent" }, { c: 1, who: "you", opt: true }, { c: 2, who: "agent" }, { c: 4, who: "agent" }, { c: 6, who: "agent", n: 1 }, { c: 7, who: "masna" }, { c: 9, who: "agent", n: 1 }] },
+  { name: "Review only", sub: "for PRs you open", steps: [{ c: 4, who: "agent" }, { c: 5, who: "agent" }] },
+];
+const rows = presets.map((p, i) => {
+  const xs = p.steps.map((st) => colX(st.c));
+  const gaps = steps.map((_, c) => c).filter((c) => !p.steps.some((st) => st.c === c));
+  return { ...p, y: 112 + i * 78, x0: Math.min(...xs), x1: Math.max(...xs), gaps };
+});
 ---
 <Base title={title} description={description}>
 <header>
@@ -90,6 +105,7 @@ const description =
         <h2>One file in your repo decides what needs you</h2>
         <p>Masna reads <code>.masna/policy.yml</code> from your default branch, never from the pull request, and plain code applies it. An AI can raise a PR's risk, never lower it.</p>
       </div>
+      <div class="policy-track" id="policy-track">
       <div class="policy" data-reveal>
         <div class="file">
           <div class="file-head"><span class="file-dot"></span><code>.masna/policy.yml</code><span class="file-sub">example for a web app</span></div>
@@ -129,6 +145,7 @@ const description =
             <li><b>Size limits only raise risk.</b> A big low-risk change is treated as medium.</li>
           </ul>
         </div>
+      </div>
       </div>
       <p class="cap">Masna starts in observe mode: it records these verdicts and merges nothing until you switch a tier on.</p>
     </div>
@@ -206,9 +223,35 @@ const description =
         <h2>Pick how careful each project is</h2>
         <p>Start from a preset and change any step on top of it, down to the model each step uses. Standard is the default.</p>
       </div>
-      <div class="figure" data-reveal>
-        <img class="on-light" src={media("workflow-presets-light.svg")} alt="The steps each workflow runs: Standard, Careful, Fast and Review only">
-        <img class="on-dark" src={media("workflow-presets-dark.svg")} alt="The steps each workflow runs: Standard, Careful, Fast and Review only">
+      <div class="figure modes" id="modes" data-reveal>
+        <svg viewBox="0 0 1000 456" role="img" aria-label="The steps each workflow runs. Careful runs all of them; Review only runs just the two reviewers on pull requests you open.">
+          <rect class="m-bg" width="1000" height="456" rx="12" />
+          {steps.map((lines, c) => lines.map((t, j) => <text class="m-head" x={colX(c)} y={56 - (lines.length - 1 - j) * 18} text-anchor="middle">{t}</text>))}
+          {rows.map((p) => (
+            <g class="m-row" data-x0={p.x0} data-x1={p.x1}>
+              <rect class="m-card" x="24" y={p.y - 31} width="952" height="62" rx="10" />
+              <text class="m-name" x="40" y={p.y - 2}>{p.name}</text>
+              <text class="m-sub" x="40" y={p.y + 17}>{p.sub}</text>
+              {p.gaps.map((c) => <circle class="m-gap" cx={colX(c)} cy={p.y} r="3" />)}
+              <path class="m-line" d={`M${p.x0} ${p.y}H${p.x1}`} pathLength="1" />
+              <circle class="m-token" cx="0" cy={p.y} r="5" />
+              {p.steps.map((st) => (
+                <g class={`m-dot ${st.who}${st.opt ? " opt" : ""}`} data-x={colX(st.c)} style={`--c:${st.c}`}>
+                  <circle class="m-ring" cx={colX(st.c)} cy={p.y} r="13" />
+                  {st.opt ? <circle class="m-opt" cx={colX(st.c)} cy={p.y} r="12" /> : <circle class="m-fill" cx={colX(st.c)} cy={p.y} r="13" />}
+                  {st.n && <text class="m-n" x={colX(st.c)} y={p.y + 5} text-anchor="middle">{st.n}</text>}
+                </g>
+              ))}
+            </g>
+          ))}
+          <g class="m-key">
+            <rect class="you" x="40" y="410" width="11" height="11" rx="3" /><text class="you" x="57" y="420">You</text>
+            <rect class="agent" x="110" y="410" width="11" height="11" rx="3" /><text class="agent" x="127" y="420">Agent</text>
+            <rect class="masna" x="190" y="410" width="11" height="11" rx="3" /><text class="masna" x="207" y="420">Masna</text>
+            <circle class="m-opt" cx="284" cy="415" r="8" /><text class="m-note" x="300" y="420">only when the plan is not low risk</text>
+            <text class="m-note" x="960" y="420" text-anchor="end">Numbers are the most rounds it tries</text>
+          </g>
+        </svg>
       </div>
     </div>
   </section>
@@ -499,20 +542,95 @@ const description =
         <div class="final ${p.out}" style="--i:${c.length}">${final}</div>`;
     };
     show(0);
-    let timer = 0, playing = !calm;
+
+    // Wide screens: the file stays in view while you scroll, and each stretch of scrolling
+    // judges the next pull request. Smaller screens play through them on a timer instead.
+    const track = document.getElementById("policy-track") as HTMLElement;
+    const policy = track.querySelector(".policy") as HTMLElement;
+    const HEADER = 68;
+    let scrolly = false, step = 0;
+    const fits = () => matchMedia("(min-width: 901px)").matches && policy.offsetHeight + HEADER + 32 <= innerHeight;
+    const layout = () => {
+      scrolly = fits();
+      track.classList.toggle("scrolly", scrolly);
+      if (!scrolly) { track.style.height = ""; policy.style.top = ""; return; }
+      step = Math.round(innerHeight * 0.4);
+      policy.style.top = `${HEADER + Math.max(16, (innerHeight - HEADER - policy.offsetHeight) / 2)}px`;
+      track.style.height = `${policy.offsetHeight + cases.length * step}px`;
+      onScroll();
+    };
+    const scrolled = () => policy.getBoundingClientRect().top - track.getBoundingClientRect().top;
+    const onScroll = () => {
+      if (!scrolly) return;
+      const i = Math.min(cases.length - 1, Math.floor(scrolled() / step));
+      bar.style.width = `${Math.min(100, (scrolled() / (cases.length * step)) * 100)}%`;
+      if (i !== cur) show(i);
+    };
+    addEventListener("scroll", onScroll, { passive: true });
+    addEventListener("resize", layout);
+    layout();
+
+    let timer = 0, playing = !calm && !scrolly;
     const SPAN = 5200;
     const tick = () => {
       bar.getAnimations().forEach((a) => a.cancel());
-      if (!playing) return;
+      if (!playing || scrolly) return;
       bar.animate([{ width: "0%" }, { width: "100%" }], { duration: SPAN, easing: "linear" });
       timer = window.setTimeout(() => { show((cur + 1) % cases.length); tick(); }, SPAN);
     };
-    const stop = () => { playing = false; clearTimeout(timer); bar.getAnimations().forEach((a) => a.cancel()); bar.style.width = "0"; };
-    const policy = document.querySelector(".policy") as HTMLElement;
+    const stop = () => { playing = false; clearTimeout(timer); bar.getAnimations().forEach((a) => a.cancel()); if (!scrolly) bar.style.width = "0"; };
+    [...tabs.children].forEach((t, i) => t.addEventListener("click", () => {
+      if (!scrolly) return;
+      // jump to the middle of that pull request's stretch, so a small scroll doesn't undo it
+      const y = scrollY + track.getBoundingClientRect().top + i * step + step / 2;
+      scrollTo({ top: y, behavior: calm ? "auto" : "smooth" });
+    }));
     let paused = false;
-    policy.addEventListener("mouseenter", () => { if (playing) { paused = true; clearTimeout(timer); bar.getAnimations().forEach((a) => a.pause()); } });
-    policy.addEventListener("mouseleave", () => { if (playing && paused) { paused = false; tick(); } });
+    policy.addEventListener("mouseenter", () => { if (playing && !scrolly) { paused = true; clearTimeout(timer); bar.getAnimations().forEach((a) => a.pause()); } });
+    policy.addEventListener("mouseleave", () => { if (playing && paused && !scrolly) { paused = false; tick(); } });
     if (playing) new IntersectionObserver(([e], o) => { if (e.isIntersecting) { tick(); o.disconnect(); } }, { threshold: 0.3 }).observe(policy);
+  }
+
+  // ---------- Workflow presets: each preset runs its steps in turn ----------
+  const modes = document.getElementById("modes");
+  if (modes && !calm) {
+    modes.classList.add("anim");
+    const rows = [...modes.querySelectorAll<SVGGElement>(".m-row")];
+    const SPEED = 320; // svg units per second
+    let on = false;
+    const wait = (ms: number) => modes.animate([], { duration: ms }).finished;
+    const run = async (row: SVGGElement) => {
+      const x0 = Number(row.dataset.x0), x1 = Number(row.dataset.x1);
+      const dur = Math.max(700, ((x1 - x0) / SPEED) * 1000);
+      rows.forEach((r) => r.classList.toggle("run", r === row));
+      modes.classList.add("running");
+      const token = row.querySelector(".m-token") as SVGCircleElement;
+      token.animate([{ transform: `translateX(${x0}px)`, opacity: 0 }, { opacity: 1, offset: 0.06 }, { opacity: 1, offset: 0.94 }, { transform: `translateX(${x1}px)`, opacity: 0 }],
+        { duration: dur, easing: "linear" });
+      row.querySelectorAll<SVGGElement>(".m-dot").forEach((d) => {
+        const delay = ((Number(d.dataset.x) - x0) / (x1 - x0 || 1)) * dur;
+        d.animate([{ transform: "scale(1)" }, { transform: "scale(1.18)", offset: 0.3 }, { transform: "scale(1)" }], { duration: 520, delay, easing: "ease-out" });
+        (d.querySelector(".m-ring") as SVGElement).animate([{ transform: "scale(1)", opacity: 0.8 }, { transform: "scale(2)", opacity: 0 }], { duration: 800, delay, easing: "ease-out" });
+      });
+      await wait(dur + 700);
+    };
+    const loop = async () => {
+      await wait(1500); // let the figure draw itself first
+      for (;;) {
+        for (const r of rows) await run(r);
+        rows.forEach((r) => r.classList.remove("run"));
+        modes.classList.remove("running");
+        await wait(1400);
+      }
+    };
+    const pauseAll = (go: boolean) => modes.getAnimations({ subtree: true }).forEach((a) => (go ? a.play() : a.pause()));
+    let started = false;
+    new IntersectionObserver(([e]) => {
+      on = e.isIntersecting;
+      if (on && !started) { started = true; modes.classList.add("drawn"); loop(); }
+      else if (started) pauseAll(on && !document.hidden);
+    }, { threshold: 0.35 }).observe(modes);
+    document.addEventListener("visibilitychange", () => started && pauseAll(on && !document.hidden));
   }
 </script>
 </Base>

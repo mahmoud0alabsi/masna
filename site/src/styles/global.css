@@ -285,3 +285,39 @@ header.scrolled { border-bottom-color: var(--line); }
   .gate-node { grid-row: auto; margin-top: 64px; }
   .track { bottom: auto; height: 236px; }
 }
+
+/* ================= Policy: scroll through the pull requests ================= */
+.policy-track.scrolly .policy { position: sticky; }
+.policy-track.scrolly .autoplay span { transition: width .15s linear; }
+
+/* ================= Workflow presets, drawn inline ================= */
+.modes svg { display: block; width: 100%; height: auto; font-family: "Instrument Sans", sans-serif; }
+.m-bg { fill: var(--bg); }
+.m-head { font-size: 13px; font-weight: 600; fill: var(--ink); }
+.m-card { fill: var(--panel); stroke: transparent; stroke-width: 1.5; transition: stroke .4s; }
+.m-name { font-size: 16px; font-weight: 650; fill: var(--ink); }
+.m-sub { font-size: 13px; fill: var(--dim); }
+.m-gap { fill: var(--line); }
+.m-line { fill: none; stroke: var(--line); stroke-width: 3; }
+.m-token { fill: var(--ink); opacity: 0; }
+.m-dot, .m-ring { transform-box: fill-box; transform-origin: center; }
+.m-dot.you { --who: var(--you); } .m-dot.agent { --who: var(--agent); } .m-dot.masna { --who: var(--masna); }
+.m-fill { fill: var(--who); }
+.m-ring { fill: none; stroke: var(--who); stroke-width: 2; opacity: 0; }
+.m-opt { fill: var(--panel); stroke: var(--you); stroke-width: 2.4; stroke-dasharray: 4 3; }
+.m-n { font-size: 14px; font-weight: 700; fill: var(--bg); }
+.m-key .you { fill: var(--you); } .m-key .agent { fill: var(--agent); } .m-key .masna { fill: var(--masna); }
+.m-key text { font-size: 13px; font-weight: 600; }
+.m-key .m-note { font-size: 13.5px; font-weight: 400; fill: var(--dim); }
+.m-key .m-opt { fill: none; stroke-width: 2.2; stroke-dasharray: 3 2; }
+.m-row { transition: opacity .5s ease; }
+.modes.running .m-row:not(.run) { opacity: .4; }
+.m-row.run .m-card { stroke: var(--line); }
+/* first sight: each line draws itself and the steps pop in along it */
+.modes.anim .m-line { stroke-dasharray: 1; stroke-dashoffset: 1; }
+.modes.anim .m-dot { opacity: 0; transform: scale(.4); }
+.modes.anim.drawn .m-line { stroke-dashoffset: 0; transition: stroke-dashoffset .9s cubic-bezier(.4, 0, .2, 1); }
+.modes.anim.drawn .m-dot { opacity: 1; transform: none; transition: opacity .3s ease, transform .45s cubic-bezier(.3, 1.5, .5, 1); transition-delay: calc(var(--c) * 70ms + .1s); }
+.modes.anim.drawn .m-row:nth-of-type(2) .m-line { transition-delay: .1s; }
+.modes.anim.drawn .m-row:nth-of-type(3) .m-line { transition-delay: .2s; }
+.modes.anim.drawn .m-row:nth-of-type(4) .m-line { transition-delay: .3s; }
