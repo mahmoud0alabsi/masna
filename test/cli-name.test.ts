@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
+// In a colour terminal the test runner sets FORCE_COLOR, which the CLI would inherit.
+const plainEnv = { ...process.env, NO_COLOR: '1', FORCE_COLOR: undefined };
+
 describe('the masna command', () => {
   it('is installed as masna', () => {
     const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -17,7 +20,7 @@ describe('the masna command', () => {
   });
 
   it('prints help that names masna', () => {
-    const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/cli.ts', '--help'], { cwd: root, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/cli.ts', '--help'], { cwd: root, encoding: 'utf8', env: plainEnv });
     assert.equal(r.status, 0);
     assert.match(r.stdout, /^masna — /);
     assert.match(r.stdout, /^  serve +Start the dashboard/m);
@@ -26,7 +29,7 @@ describe('the masna command', () => {
   });
 
   it('the shell wrapper runs the same CLI', { skip: process.platform === 'win32' }, () => {
-    assert.match(execFileSync(`${root}bin/masna`, ['--help'], { encoding: 'utf8' }), /^masna — /);
+    assert.match(execFileSync(`${root}bin/masna`, ['--help'], { encoding: 'utf8', env: plainEnv }), /^masna — /);
   });
 
   it('the shell wrapper still finds the CLI when run through npm link style symlinks', { skip: process.platform === 'win32' }, () => {
@@ -39,7 +42,7 @@ describe('the masna command', () => {
       fs.mkdirSync(path.join(prefix, 'lib', 'node_modules'), { recursive: true });
       fs.symlinkSync(root, path.join(prefix, 'lib', 'node_modules', 'masna'), 'dir');
       fs.symlinkSync('../lib/node_modules/masna/bin/masna', path.join(prefix, 'bin', 'masna'));
-      const out = execFileSync(path.join(prefix, 'bin', 'masna'), ['--help'], { cwd: os.tmpdir(), encoding: 'utf8' });
+      const out = execFileSync(path.join(prefix, 'bin', 'masna'), ['--help'], { cwd: os.tmpdir(), encoding: 'utf8', env: plainEnv });
       assert.match(out, /^masna — /);
     } finally {
       fs.rmSync(prefix, { recursive: true, force: true });

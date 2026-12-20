@@ -9,7 +9,7 @@ import { colors, colorWanted, didYouMean, errorText, plain } from '../src/ui.ts'
 
 const root = path.join(import.meta.dirname, '..');
 const cli = (...args: string[]) =>
-  spawnSync(process.execPath, ['src/cli.ts', ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, MASNA_HOME: '/nonexistent/masna-test', NO_COLOR: '1' } });
+  spawnSync(process.execPath, ['src/cli.ts', ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, MASNA_HOME: '/nonexistent/masna-test', NO_COLOR: '1', FORCE_COLOR: undefined } });
 
 describe('colour', () => {
   it('only for a terminal, NO_COLOR wins, FORCE_COLOR forces', () => {
