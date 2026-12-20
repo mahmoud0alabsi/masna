@@ -84,7 +84,7 @@ Permissions (repository unless noted):
 | Checks | Read & write | post the `masna/gate` check |
 | Commit statuses | Read & write | read CI that reports as statuses |
 | Contents | Read & write | merge, update a PR branch, read `CODEOWNERS` and the policy |
-| Pull requests | Read & write | read reviews and your PR comments, reply to them, comment on a drop-back, turn on auto-merge, use the merge queue |
+| Pull requests | Read & write | read reviews and your PR comments, reply to them and resolve their threads, comment on a drop-back, turn on auto-merge, use the merge queue |
 | Administration | Read | read classic branch protection, so `masna doctor` can check it |
 | Members (organisation) | Read | expand a team named in `CODEOWNERS` to its people |
 | Metadata | Read | always required |

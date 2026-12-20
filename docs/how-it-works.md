@@ -55,8 +55,9 @@ Each step, in order:
     only thanks or approves ("LGTM", "thanks!", an emoji) starts nothing. Masna replies when it picks
     a comment up, then again once the fix is pushed, with the commit, the files it changed and a note
     on what it did: in the comment's thread for an inline comment, in the conversation for the rest.
-    The fix is reviewed as usual, and the PR lists the comments it addressed. Threads are not resolved
-    for you.
+    Once a fix with code changes is pushed, Masna resolves the inline comments' threads (reopen one if
+    the fix is not right); when it changed nothing, the thread stays open for you. The fix is reviewed
+    as usual, and the PR lists the comments it addressed.
 12. **Conflict resolution.** When Masna's PR conflicts with the default branch, it merges main into
     the PR branch, a fix agent resolves the conflicted files keeping both sides' intent, and the
     result goes through tests, review and local CI again before it is pushed. It never pushes

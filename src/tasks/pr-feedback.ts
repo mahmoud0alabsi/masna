@@ -69,7 +69,9 @@ export function doneReply(o: { outcomes: CommentOutcome[]; commit: string; commi
   const lines = [REPLY_MARKER];
   if (o.thread) {
     const note = o.outcomes[0]?.note;
-    lines.push(o.files.length ? `Masna pushed a fix for this in ${short}.` : `Masna looked at this; the PR is at ${short} with no code change for it.`);
+    lines.push(o.files.length
+      ? `Masna pushed a fix for this in ${short} and resolved this thread. Reopen it if the fix is not right.`
+      : `Masna looked at this; the PR is at ${short} with no code change for it, so the thread stays open.`);
     if (note) lines.push('', note);
   } else {
     lines.push(o.files.length ? `Masna pushed a fix for these in ${short}:` : `Masna looked at these; the PR is at ${short} with no code change for them:`, '');

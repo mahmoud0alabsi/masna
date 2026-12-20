@@ -349,16 +349,51 @@ export class GitHubWriter {
     const mutation = draft
       ? 'mutation($id: ID!) { convertPullRequestToDraft(input: { pullRequestId: $id }) { clientMutationId } }'
       : 'mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { clientMutationId } }';
+    await this.graphql(mutation, { id: pr.node_id }, `draft change on #${number}`);
+  }
+
+  /**
+   * Resolves the review threads that hold these inline comments (numeric ids), when they are still open.
+   * REST cannot resolve a thread; GraphQL can. Returns how many threads it resolved.
+   */
+  async resolveReviewThreads(number: number, commentIds: number[]): Promise<number> {
+    if (!commentIds.length) return 0;
+    const [owner, name] = this.repo.split('/');
+    const want = new Set(commentIds);
+    const query = `query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewThreads(first: 100, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes { id isResolved comments(first: 100) { nodes { databaseId } } }
+  } } } }`;
+    const open: string[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < 5; page++) {
+      const data: any = await this.graphql(query, { owner, name, number, after }, `review threads of #${number}`);
+      const threads = data?.repository?.pullRequest?.reviewThreads;
+      for (const t of threads?.nodes ?? []) {
+        if (!t.isResolved && (t.comments?.nodes ?? []).some((c: any) => want.has(c.databaseId))) open.push(t.id);
+      }
+      if (!threads?.pageInfo?.hasNextPage) break;
+      after = threads.pageInfo.endCursor;
+    }
+    for (const id of open) {
+      await this.graphql('mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { thread { isResolved } } }', { id }, `resolving a thread on #${number}`);
+    }
+    return open.length;
+  }
+
+  private async graphql(query: string, variables: Record<string, unknown>, what: string): Promise<any> {
     // github.com: api.github.com/graphql; GitHub Enterprise Server: <host>/api/graphql next to /api/v3.
     const url = /\/api\/v3$/.test(this.apiUrl) ? this.apiUrl.replace(/\/v3$/, '/graphql') : `${this.apiUrl}/graphql`;
     const res = await this.fetchFn(url, {
       method: 'POST',
       headers: { 'User-Agent': 'masna', Authorization: `Bearer ${await resolveToken(this.token)}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query: mutation, variables: { id: pr.node_id } }),
+      body: JSON.stringify({ query, variables }),
     });
-    if (!res.ok) throw new Error(`GitHub ${res.status} GraphQL draft change on #${number}: ${(await res.text()).slice(0, 200)}`);
-    const json = (await res.json()) as { errors?: { message: string }[] };
-    if (json.errors?.length) throw new Error(`GitHub GraphQL draft change on #${number}: ${json.errors.map((e) => e.message).join('; ').slice(0, 200)}`);
+    if (!res.ok) throw new Error(`GitHub ${res.status} GraphQL ${what}: ${(await res.text()).slice(0, 200)}`);
+    const json = (await res.json()) as { data?: unknown; errors?: { message: string }[] };
+    if (json.errors?.length) throw new Error(`GitHub GraphQL ${what}: ${json.errors.map((e) => e.message).join('; ').slice(0, 200)}`);
+    return json.data;
   }
 
   /** True when the branch has branch protection or a ruleset (GitHub reports both as `protected`). */

@@ -137,7 +137,7 @@ export interface PipelineDeps {
   runnerFor: (p: ProjectConfig, role: AgentRole, kind?: AgentKind) => AgentRunner;
   sandbox: { available(): Promise<boolean>; run(o: SandboxRun): Promise<ExecResult> };
   workspace: Pick<Workspace, 'fetchPr' | 'clone' | 'reset' | 'diff' | 'commitAll' | 'push' | 'fetchBranch' | 'isAncestor' | 'resetTo' | 'head' | 'treeHash' | 'treeOf' | 'changedSince' | 'publish' | 'pushPrBranch' | 'mergeDefault'>;
-  writerFor: (p: ProjectConfig, token: string) => Pick<GitHubWriter, 'createPullRequest' | 'updatePullRequest' | 'setDraft' | 'branchProtected' | 'upsertComment' | 'replyToReviewComment' | 'postComment'>;
+  writerFor: (p: ProjectConfig, token: string) => Pick<GitHubWriter, 'createPullRequest' | 'updatePullRequest' | 'setDraft' | 'branchProtected' | 'upsertComment' | 'replyToReviewComment' | 'postComment' | 'resolveReviewThreads'>;
   /** People's comments on a PR (inline, reviews, conversation) that Masna may act on (fix_pr_comments): yours, or writers'. */
   prFeedback?: (p: ProjectConfig, pr: number, token: string) => Promise<PrComment[]>;
   /** Why CI failed on a commit, with the end of each failed step's log (the CI fix loop). */
@@ -1206,6 +1206,15 @@ ${debateSummary(name, r.counts, note)}` };
     const link = commitUrl(p.apiUrl, p.repo, commit);
     await this.replyToComments(p, pr, pending, (group, thread) =>
       doneReply({ outcomes: group.map((c) => ({ comment: c, note: notes[c.id] })), commit, commitLink: link, files, draft, thread }));
+    // A pushed fix resolves the inline comments' threads (you can reopen one); with no code change they stay open for you.
+    const threads = files.length ? pending.map(threadId).filter((id): id is number => id !== null) : [];
+    if (!threads.length) return;
+    try {
+      const token = await this.tokenOrNull(p, 'push');
+      if (token) await this.d.writerFor(p, token).resolveReviewThreads(pr, threads);
+    } catch (e) {
+      this.d.log(`[${p.id}] could not resolve comment threads on PR #${pr}: ${(e as Error).message}`);
+    }
   }
 
   // --- the CI fix loop ----------------------------------------------------------

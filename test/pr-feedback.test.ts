@@ -24,7 +24,7 @@ describe('PR feedback', () => {
     assert.equal(threadId(c('r12', 'x')), null);
     assert.equal(threadId(c('i12', 'x')), null);
     const body = doneReply({ outcomes: [{ comment: c('c1', 'mahmoud'), note: 'Out of scope for this task.' }], commit: 'abcdef123', commitLink: 'L', files: [], draft: true, thread: true });
-    assert.match(body, /^<!-- masna:reply -->\nMasna looked at this; the PR is at \[`abcdef1`\]\(L\) with no code change for it\.\n\nOut of scope/);
+    assert.match(body, /^<!-- masna:reply -->\nMasna looked at this; the PR is at \[`abcdef1`\]\(L\) with no code change for it, so the thread stays open\.\n\nOut of scope/);
     assert.match(body, /PR is a draft/);
   });
 });

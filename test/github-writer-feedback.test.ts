@@ -56,6 +56,30 @@ describe('review feedback from GitHub', () => {
     assert.deepEqual(calls, [['POST', '/pulls/41/comments/1/replies', { body: 'done' }], ['POST', '/issues/41/comments', { body: 'done too' }]]);
   });
 
+  it('resolves the open review threads that hold the given comments, through GraphQL', async () => {
+    const sent: any[] = [];
+    const w = new GitHubWriter({
+      apiUrl: 'https://api.github.com', repo: 'acme/web', token: 't',
+      fetchFn: async (url, init) => {
+        assert.equal(String(url), 'https://api.github.com/graphql');
+        const b = JSON.parse(String(init?.body));
+        sent.push(b);
+        if (b.query.startsWith('query')) {
+          return json({ data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [
+            { id: 'T1', isResolved: false, comments: { nodes: [{ databaseId: 1 }, { databaseId: 6 }] } },
+            { id: 'T2', isResolved: true, comments: { nodes: [{ databaseId: 2 }] } },
+            { id: 'T3', isResolved: false, comments: { nodes: [{ databaseId: 3 }] } },
+          ] } } } } });
+        }
+        return json({ data: { resolveReviewThread: { thread: { isResolved: true } } } });
+      },
+    });
+    assert.equal(await w.resolveReviewThreads(41, [6, 2]), 1);
+    assert.deepEqual(sent[0].variables, { owner: 'acme', name: 'web', number: 41, after: null });
+    assert.deepEqual(sent.slice(1).map((b) => b.variables), [{ id: 'T1' }], 'an already resolved thread and other threads are left alone');
+    assert.equal(await w.resolveReviewThreads(41, []), 0);
+  });
+
   it('keeps one factory comment on a PR: edits it when it is there, posts it when not', async () => {
     const calls: [string, string, any][] = [];
     let existing: any[] = [{ id: 9, body: 'nice' }];

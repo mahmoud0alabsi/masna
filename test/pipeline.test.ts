@@ -87,6 +87,7 @@ async function setup(
   const bodies: string[] = [];
   const comments: { n: number; marker: string; body: string }[] = [];
   const replies: { n: number; to: string; body: string }[] = [];
+  const resolved: { n: number; ids: number[] }[] = [];
   const queued: { id: number; delay: number }[] = [];
   const api = new FakeLinear();
   const policy = parsePolicy(
@@ -166,6 +167,7 @@ async function setup(
       upsertComment: async (n, marker, body) => void comments.push({ n, marker, body }),
       replyToReviewComment: async (n, id, body) => void replies.push({ n, to: `c${id}`, body }),
       postComment: async (n, body) => void replies.push({ n, to: 'conversation', body }),
+      resolveReviewThreads: async (n, ids) => (resolved.push({ n, ids }), ids.length),
     }),
     prState: async () => opts.prState ?? 'open',
     prMergeable: async () => merge.mergeable,
@@ -195,7 +197,7 @@ async function setup(
   };
   const setRemote = (r: { sha: string; ancestor: boolean } | null) => void (remote = r);
   const setDiff = (files: string[] | null) => void (diffNow = files);
-  return { replies, merge, localCiRuns, prBranchPushes, ci, setDiff, comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
+  return { resolved, replies, merge, localCiRuns, prBranchPushes, ci, setDiff, comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
 }
 
 describe('task pipeline', () => {
@@ -1000,13 +1002,25 @@ describe('task pipeline under a workflow', () => {
     assert.equal((await s.store.get(t.id))!.state, 'pr_open');
     const done = s.replies.slice(2);
     assert.deepEqual(done.map((r) => r.to), ['c1', 'conversation']);
-    assert.match(done[0].body, /Masna pushed a fix for this in \[`abc123`\]\(https:\/\/github\.com\/acme\/web\/commit\/abc123\)\.\n\nAdded a header row to the CSV\.\n\nFiles changed: `src\/export\.ts`\./);
+    assert.match(done[0].body, /Masna pushed a fix for this in \[`abc123`\]\(https:\/\/github\.com\/acme\/web\/commit\/abc123\) and resolved this thread\. Reopen it if the fix is not right\.\n\nAdded a header row to the CSV\.\n\nFiles changed: `src\/export\.ts`\./);
     assert.match(done[1].body, /Masna pushed a fix for these in \[`abc123`\]/);
+    assert.deepEqual(s.resolved, [{ n: 41, ids: [1] }], 'only the inline comment has a thread to resolve');
     assert.match(done[1].body, /“The empty state needs a message too\.”\n  The empty list now says "No rows yet"\./);
     // Replied once: another push (a later round) does not reply again.
     const cur = (await s.store.get(t.id))!;
     assert.equal(await s.pipe.pickUpFeedback(projectOf(s), cur, NOW), null);
     assert.equal(s.replies.length, 4);
+  });
+
+  it('leaves the thread open when the fix pushed no code change', async () => {
+    const s = await setup();
+    const t = await openUnder(s);
+    s.feedback.push(COMMENT('c1', LONG_AGO));
+    await s.pipe.pickUpFeedback(projectOf(s), t, NOW);
+    s.setDiff([]);
+    await s.runUntilIdle(t.id);
+    assert.match(s.replies.at(-1)!.body, /no code change for it, so the thread stays open/);
+    assert.deepEqual(s.resolved, []);
   });
 
   it('"LGTM" and "thanks!" start no fix round and get no reply', async () => {
