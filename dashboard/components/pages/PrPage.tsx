@@ -22,6 +22,7 @@ import { ApproveMergeDialog } from '../pr/ApproveMergeDialog';
 import { FileList } from '../pr/FileList';
 import { GateFlow } from '../pr/GateFlow';
 import { MergeBox } from '../pr/MergeBox';
+import { BranchCard } from '../pr/BranchCard';
 import { PrWhy } from '../pr/PrWhy';
 import { flaggedFiles, prStatus, reasonRows, summary } from '../../lib/prStatus';
 
@@ -40,7 +41,7 @@ export function PrPage() {
   const { session } = useSession();
   const { projects } = useLive();
   const now = useNow(30_000);
-  const { data, error } = useApi<PrDetail>(project && pr ? `/api/projects/${enc}/prs/${pr}` : null, { project: project ?? undefined, pr: pr ?? undefined, jobs: true });
+  const { data, error, reload } = useApi<PrDetail>(project && pr ? `/api/projects/${enc}/prs/${pr}` : null, { project: project ?? undefined, pr: pr ?? undefined, jobs: true });
   const [noteFor, setNoteFor] = useState<{ key: string; ok: boolean; text: string } | null>(null);
   const note = noteFor && noteFor.key === `${project}#${pr}` ? noteFor : null; // a note never follows you to another PR
   const [confirming, setConfirming] = useState(false);
@@ -163,7 +164,7 @@ export function PrPage() {
       {note && <p className={`-mt-3 text-xs ${note.ok ? 'text-dim' : 'text-st-stuck'}`}>{note.text}</p>}
       <ApproveMergeDialog
         project={data.project}
-        items={[{ pr, title: d.title, headSha: d.headSha, risk: risk.toLowerCase() }]}
+        items={[{ pr, title: d.title, headSha: d.headSha, risk: risk.toLowerCase(), ...(data.branch.name && !data.branch.fromFork ? { branch: `Branch ${data.branch.name} will be ${data.branch.willDelete ? 'deleted' : 'kept'} after merge.` } : {}) }]}
         open={confirming}
         onOpenChange={setConfirming}
       />
@@ -189,6 +190,7 @@ export function PrPage() {
               </>
             }
           />
+          <BranchCard project={data.project} pr={pr} open={open} b={data.branch} gh={gh} onDone={() => void reload()} />
         </aside>
         <div className="flex min-w-0 flex-col gap-5 lg:order-1">
           <PrWhy sentence={summary(input)} rows={reasonRows(input)} concerns={d.llm?.concerns ?? []} policy={d.policySource} riskTone={riskTone} />

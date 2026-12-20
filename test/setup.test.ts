@@ -230,12 +230,18 @@ describe('masna setup', () => {
   });
 
   it('in a terminal takes the token hidden and creates the App when you say yes', async () => {
-    const h = harness({ interactive: true, secret: 'tok', answers: ['y', 'acme/web', '', 'y'], reports: [r(['agent-credential', 'github-app']), r(['github-app']), r([])] });
+    const h = harness({ interactive: true, secret: 'tok', answers: ['y', 'acme/web', '', 'n', 'y'], reports: [r(['agent-credential', 'github-app']), r(['github-app']), r([])] });
     await runWizard(h.io, h.deps);
     assert.deepEqual(h.secrets, [['CLAUDE_CODE_OAUTH_TOKEN', 'tok']]);
     assert.deepEqual(h.ran[0], ['github-app', 'create']);
     assert.deepEqual(h.ran[2], ['project', 'set', 'web', '--pipeline', 'on', '--stack', 'python']);
     assert.ok(!h.said.join('\n').includes('tok\n'));
+  });
+
+  it('asks once whether to delete branches after merge, and sets it on the new project', async () => {
+    const h = harness({ interactive: true, secret: 'tok', answers: ['y', 'acme/web', '', 'y', 'y'], reports: [r(['agent-credential', 'github-app']), r(['github-app']), r([])] });
+    await runWizard(h.io, h.deps);
+    assert.deepEqual(h.ran[2], ['project', 'set', 'web', '--pipeline', 'on', '--stack', 'python', '--delete-branch', 'on']);
   });
 
   it('on a guided terminal picks the stack from a list and opens and closes the session', async () => {

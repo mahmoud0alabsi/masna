@@ -62,6 +62,15 @@ describe('pipeline config', () => {
     assert.equal(api.allowUnprotectedBranch, undefined);
   });
 
+  it('round-trips delete-branch-after-merge, and leaves it out when off', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-'));
+    saveConfig({ home, deployment: 'individual', projects: [project('web', { deleteBranch: true }), project('api')] });
+    assert.match(fs.readFileSync(path.join(home, 'masna.yml'), 'utf8'), /delete_branch: on/);
+    const [web, api] = loadConfig(home).projects;
+    assert.equal(web.deleteBranch, true);
+    assert.equal(api.deleteBranch, undefined);
+  });
+
   it('round-trips a Linear project, and leaves it out when not set', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-'));
     const linear = { apiKeyEnv: 'LINEAR_API_KEY', team: 'PER', label: 'factory', states: { ...DEFAULT_LINEAR_STATES } };

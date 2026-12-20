@@ -108,6 +108,7 @@ async function main(): Promise<void> {
       pipeline: { type: 'string' },
       'push-token-env': { type: 'string' },
       'allow-unprotected-branch': { type: 'string' },
+      'delete-branch': { type: 'string' },
       'linear-team': { type: 'string' },
       'linear-key-env': { type: 'string' },
       'linear-label': { type: 'string' },

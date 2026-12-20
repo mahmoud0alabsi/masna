@@ -99,7 +99,7 @@ export class FakeLinear implements LinearApi {
 
 import type { CheckResult, CheckRunInfo, ReviewInfo, StatusInfo } from '../src/enforce/check.ts';
 import type { BranchRules } from '../src/enforce/protection.ts';
-import type { EnforceClient, PrMergeState, PullInfo } from '../src/hosts/github-enforce.ts';
+import type { BranchState, EnforceClient, PrBranch, PrMergeState, PullInfo } from '../src/hosts/github-enforce.ts';
 
 export class FakeEnforceClient implements EnforceClient {
   identity: 'app' | 'token' = 'app';
@@ -165,6 +165,47 @@ export class FakeEnforceClient implements EnforceClient {
     this.disarmed.push(nodeId);
   }
   async queueEntries() { return this.queue; }
+
+  // Branch cleanup after a merge.
+  prBranches = new Map<number, PrBranch>();
+  branches = new Map<string, BranchState>();
+  /** Open PRs by number: their head and base branch. */
+  openOn = new Map<number, { head: string; base: string }>();
+  retargeted: { pr: number; base: string }[] = [];
+  deleted: string[] = [];
+  /** Branch name → GitHub's refusal message. */
+  refuseDelete = new Map<string, string>();
+  repoAutoDelete = false;
+  /** A merged PR from branch `head` into main, with the branch still there at the PR's head. */
+  branchPr(n: number, head: string, o: Partial<PrBranch> = {}): void {
+    const b: PrBranch = { head, base: 'main', headSha: `h${n}`, fromFork: false, state: 'merged', author: 'dev', ...o };
+    this.prBranches.set(n, b);
+    if (!b.fromFork) this.branches.set(head, { sha: b.headSha, protected: false });
+  }
+  async prBranch(pr: number) {
+    const b = this.prBranches.get(pr);
+    if (!b) throw new Error(`no PR ${pr}`);
+    return { ...b };
+  }
+  async branchState(branch: string) { const b = this.branches.get(branch); return b ? { ...b } : null; }
+  async openPrsOn(branch: string) {
+    const open = [...this.openOn.entries()];
+    return { asHead: open.filter(([, x]) => x.head === branch).map(([n]) => n), asBase: open.filter(([, x]) => x.base === branch).map(([n]) => n) };
+  }
+  async retargetPr(pr: number, base: string) {
+    this.retargeted.push({ pr, base });
+    const o = this.openOn.get(pr);
+    if (o) o.base = base;
+  }
+  async deleteBranch(branch: string) {
+    const refused = this.refuseDelete.get(branch);
+    if (refused) return { deleted: false, gone: false, message: refused };
+    if (!this.branches.has(branch)) return { deleted: false, gone: true, message: 'Reference does not exist' };
+    this.branches.delete(branch);
+    this.deleted.push(branch);
+    return { deleted: true, gone: false, message: '' };
+  }
+  async autoDeletesBranches() { return this.repoAutoDelete; }
   async comment(pr: number, body: string) { this.comments.push({ pr, body }); }
   /** "from>head" pairs whose head is a clean merge of the default branch into from. */
   baseOnly = new Set<string>();

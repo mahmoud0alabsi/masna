@@ -129,7 +129,9 @@ export async function runWizard(io: WizardIO, deps: WizardDeps, opts: WizardOpti
         io.say(`"${stack}" is not a stack; using node. Change it with ${CLI} project set ${id} --stack <stack>.`);
         stack = 'node';
       }
-      if ((await io.run(['project', 'add', id, '--repo', repo])) === 0) await io.run(['project', 'set', id, '--pipeline', 'on', '--stack', stack as StackName]);
+      // Asked once here; it changes later on the project's Settings page, and each PR can override it.
+      const deleteBranch = io.interactive && (await io.confirm('Delete a PR\'s branch after it merges? Each PR can still keep its own from its page.', false));
+      if ((await io.run(['project', 'add', id, '--repo', repo])) === 0) await io.run(['project', 'set', id, '--pipeline', 'on', '--stack', stack as StackName, ...(deleteBranch ? ['--delete-branch', 'on'] : [])]);
     } else io.say(`To do: add a project on the dashboard (Settings, Add project) or with ${CLI} project add <id> --repo owner/name.`, 'warn');
   } else if (!cfg.projects.some((p) => p.pipeline)) {
     const p = cfg.projects[0];

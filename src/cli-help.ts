@@ -41,6 +41,7 @@ Setup:
   Enforce flags for project set (phase 3; needs the identity's env vars set):
         [--enforce-style gate|reviews] [--identity app|token] [--app-id-env VAR --app-key-env VAR]
         [--enforce-token-env VAR] [--merge-method squash|merge|rebase] [--ci-check NAME ...]
+        [--delete-branch on|off]   delete a PR's branch after it merges (each PR can override it on its page)
   masna github-app create [--org ORG] [--app-name NAME] [--api-url URL]
                                         Give the factory its own GitHub identity: creates a GitHub App in
                                         your browser, keeps its key in the Masna home. Every read, comment,

@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { configChanges, configPatch, type Config } from '../lib/configPatch.ts';
 
 const base: Config = {
-  mode: 'enforce', advisoryChannel: 'comment', tokenEnv: 'T', writeTokenEnv: null, pipeline: true, pushTokenEnv: null, allowUnprotectedBranch: false, prs: null,
+  mode: 'enforce', advisoryChannel: 'comment', tokenEnv: 'T', writeTokenEnv: null, pipeline: true, pushTokenEnv: null, allowUnprotectedBranch: false, prs: null, deleteBranch: false,
   agent: { stack: 'node', baseImage: null, runner: 'claude-code', reviewer: 'claude-code', credentialEnv: null, timeoutMinutes: null, handSetImage: null },
   enforce: { identity: 'app', tokenEnv: null, style: 'gate', mergeMethod: 'squash', ciChecks: ['check'], revert: 'auto', revertWatchHours: null },
   linear: null,
@@ -37,5 +37,12 @@ describe('configPatch', () => {
     c.agent.baseImage = 'ghcr.io/a/b:1';
     assert.deepEqual((configPatch(base, c).agent as Record<string, unknown>).baseImage, 'ghcr.io/a/b:1');
     assert.deepEqual(configChanges(base, c), ['Toolchain node → ghcr.io/a/b:1']);
+  });
+
+  it('sends delete-branch-after-merge on its own', () => {
+    const c = structuredClone(base);
+    c.deleteBranch = true;
+    assert.deepEqual(configPatch(base, c), { deleteBranch: true });
+    assert.deepEqual(configChanges(base, c), ['Delete branch after merge off → on']);
   });
 });

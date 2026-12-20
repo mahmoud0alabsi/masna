@@ -89,3 +89,24 @@ that enforces, it watches the CI you listed (`ci_checks`) on the merge commit fo
   and `revert: off` turns the watch off.
 
 `masna reverts [<project>]` lists recent watches; the dashboard shows them on each PR page.
+
+## Deleting branches after merge
+
+With `delete_branch: on` (Settings, Gate and auto-merge, or `masna project set <id> --delete-branch on`),
+Masna deletes a PR's branch once GitHub reports the PR merged, however it merged: by Masna, through
+the merge queue, by GitHub auto-merge, or by you on GitHub. It works in every mode and only on PRs
+Masna works on (yours and its own). The kill switch stops it.
+
+- **Per PR:** the PR page says what will happen to its branch. "Keep it" (setting on) or "Delete it
+  after merge" (setting off) overrides the project for that PR only, until it merges.
+- **Always kept:** a branch in a fork, a protected branch (classic protection or a ruleset that blocks
+  deletion), the default branch, a branch another open PR uses as its head, and a branch with commits
+  pushed after the merge. The PR page says why.
+- **Stacked PRs:** open PRs based on the branch are moved onto the merged PR's base first, as GitHub
+  does when it deletes a branch itself.
+- **After the merge:** a kept branch, or one from a closed PR, gets a "Delete branch" button with the
+  same checks. A deleted branch can be restored from the PR on GitHub.
+- GitHub's own "Automatically delete head branches" repository setting deletes every merged branch and
+  cannot skip one PR. Leave it off to let Masna decide per PR; the settings page warns when it is on.
+
+Every deletion, and every branch kept on purpose, is a `branch.*` event on the ledger.

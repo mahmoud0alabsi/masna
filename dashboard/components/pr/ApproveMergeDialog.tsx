@@ -11,6 +11,8 @@ export interface ApproveItem {
   title: string;
   headSha: string;
   risk: string;
+  /** What happens to the branch after the merge, such as "Branch feature will be deleted after merge." */
+  branch?: string;
 }
 
 type Result = { state: 'sending' } | { state: 'ok' } | { state: 'refused'; why: string };
@@ -66,6 +68,7 @@ export function ApproveMergeDialog({ project, items, open, onOpenChange, onDone 
                   <span className="text-xs text-dim">
                     #{it.pr} · {it.risk} risk · commit <span className="code">{it.headSha.slice(0, 7)}</span>
                   </span>
+                  {it.branch && <span className="text-xs text-dim">{it.branch}</span>}
                   {r?.state === 'ok' && <span className="text-xs text-st-done">Approved. The factory is merging it.</span>}
                   {r?.state === 'refused' && <span className="text-xs text-st-stuck">{r.why}</span>}
                 </span>

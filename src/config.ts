@@ -199,6 +199,11 @@ export interface ProjectConfig {
    * 'all': every PR on the repository. Default: 'mine' for an individual factory, 'all' for a team.
    */
   prs?: 'mine' | 'all';
+  /**
+   * Delete a merged PR's branch once GitHub reports it merged, however it merged (Masna, the merge
+   * queue, GitHub auto-merge or a person). Each PR can override it from its page. Off unless set.
+   */
+  deleteBranch?: boolean;
   /** Env var holding a token allowed to push masna/* branches and open PRs. Required with pipeline. */
   pushTokenEnv?: string;
   agent?: Partial<AgentSettings>;
@@ -349,6 +354,7 @@ export function saveConfig(cfg: FactoryConfig): void {
       ...(p.pushTokenEnv ? { push_token_env: p.pushTokenEnv } : {}),
       ...(p.allowUnprotectedBranch ? { allow_unprotected_branch: 'on' } : {}),
       ...(p.prs ? { prs: p.prs } : {}),
+      ...(p.deleteBranch ? { delete_branch: 'on' } : {}),
       ...(p.agent && Object.keys(p.agent).length
         ? {
             agent: {
@@ -446,6 +452,7 @@ function normalizeProject(p: any): ProjectConfig {
     pushTokenEnv: p.push_token_env,
     ...(p.allow_unprotected_branch === true || p.allow_unprotected_branch === 'on' ? { allowUnprotectedBranch: true } : {}),
     ...(p.prs !== undefined ? { prs: p.prs } : {}),
+    ...(p.delete_branch === true || p.delete_branch === 'on' ? { deleteBranch: true } : {}),
     agent: p.agent
       ? {
           runner: p.agent.runner,

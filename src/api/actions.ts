@@ -12,7 +12,8 @@ import { saveConfig, workflowOf } from '../config.ts';
 import { envFilePath } from '../env-file.ts';
 import { PRESET_INFO, workflowLockReason } from '../workflow/workflow.ts';
 import { parseWorkerPatch } from './queue.ts';
-import { mergeBlocked } from './merge-here.ts';
+import { branchBlocked, mergeBlocked } from './merge-here.ts';
+import { setBranchChoice, type BranchChoice } from '../enforce/branch-cleanup.ts';
 
 const ok = (extra: Partial<ActionResult> = {}): ActionResult => ({ ok: true, status: 200, ...extra });
 const fail = (status: number, title: string, error: string): ActionResult & { title: string } => ({ ok: false, status, title, error });
@@ -107,6 +108,44 @@ export class Actions {
     await service.ledger.enqueue(p.id, pr, 'gate', `dashboard: approved by ${actor}`);
     void service.drain();
     return this.done(ok({ note: `Approved #${pr}. The factory merges it in a moment.` }));
+  }
+
+  /**
+   * This PR's branch after merge: 'keep' or 'delete' overrides the project's setting, 'follow' goes back
+   * to it. Only while the PR is open; after the merge, "Delete branch" takes over.
+   */
+  async branchChoice(project: string, pr: number, choice: string): Promise<ActionResult> {
+    const { service, actor } = this.d;
+    const p = service.project(project);
+    if (!p || !Number.isInteger(pr) || pr <= 0) return fail(404, 'Not found', 'No such project.');
+    const blocked = branchBlocked(service, actor);
+    if (blocked) return fail(403, 'Not changed', blocked);
+    if (!['keep', 'delete', 'follow'].includes(choice)) return fail(400, 'Not changed', 'Choose keep, delete or follow.');
+    const outcome = (await service.ledger.outcomes(p.id)).get(`${p.id}#${pr}`);
+    if (outcome && outcome.state !== 'open') return fail(409, 'Not changed', `PR #${pr} is already ${outcome.state}.`);
+    const value = choice === 'follow' ? null : (choice as BranchChoice);
+    await setBranchChoice(service.branchState, p.id, pr, value);
+    await service.ledger.recordEvent(p.id, 'branch.choice', { pr, choice: value, by: actor });
+    const after = (value ?? (p.deleteBranch ? 'delete' : 'keep')) === 'delete' ? 'deleted' : 'kept';
+    return this.done(ok({ note: `PR #${pr}: its branch will be ${after} after it merges.` }));
+  }
+
+  /** "Delete branch" on a merged or closed PR: the same safety checks as after a merge. */
+  async deleteBranch(project: string, pr: number): Promise<ActionResult> {
+    const { service, actor } = this.d;
+    const p = service.project(project);
+    if (!p || !Number.isInteger(pr) || pr <= 0) return fail(404, 'Not found', 'No such project.');
+    const blocked = branchBlocked(service, actor);
+    if (blocked) return fail(403, 'Not deleted', blocked);
+    let r;
+    try {
+      r = await service.deleteBranchNow(p, pr, actor!);
+    } catch (e) {
+      return fail(502, 'Not deleted', `Could not reach GitHub: ${(e as Error).message}`);
+    }
+    if (r.status === 'deleted') return this.done(ok({ note: `Deleted branch ${r.branch}.` }));
+    if (r.status === 'gone') return this.done(ok({ note: `Branch ${r.branch} was already deleted.` }));
+    return fail(409, 'Not deleted', `Kept branch ${r.branch}: ${r.reason}.`);
   }
 
   async kill(target: string, on: boolean): Promise<ActionResult> {

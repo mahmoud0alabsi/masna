@@ -54,6 +54,13 @@ describe('masna project set: pipeline flags', () => {
     assert.throws(() => applyPipelineFlags(project('web'), { 'allow-unprotected-branch': 'yes' }), /on or off/);
   });
 
+  it('switches deleting branches after merge on and off', () => {
+    const on = applyPipelineFlags(project('web'), { 'delete-branch': 'on' });
+    assert.equal(on.deleteBranch, true);
+    assert.equal(applyPipelineFlags(on, { 'delete-branch': 'off' }).deleteBranch, undefined);
+    assert.throws(() => applyPipelineFlags(project('web'), { 'delete-branch': 'yes' }), /on or off/);
+  });
+
   it('refuses a Linear team without a key env, and odd values', () => {
     assert.throws(() => applyPipelineFlags(project('web'), { 'linear-team': 'ENG' }), /--linear-key-env/);
     assert.throws(() => applyPipelineFlags(project('web'), { pipeline: 'maybe' }), /on or off/);

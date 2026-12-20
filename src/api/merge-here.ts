@@ -13,3 +13,10 @@ export async function mergeBlocked(service: FactoryService, p: ProjectConfig, ac
   if ((await service.enforce.state.killed(p.id)).on) return 'The kill switch is on: the factory merges nothing until it is off.';
   return null;
 }
+
+/** Why this dashboard cannot change what happens to a PR's branch, or null when it can (any mode). */
+export function branchBlocked(service: FactoryService, actor: string | null): string | null {
+  if (service.cfg.deployment === 'team') return 'The team dashboard cannot tell who you are yet.';
+  if (!actor) return 'Set MASNA_USER to your email (or set git user.email) and restart the factory to change this here.';
+  return null;
+}

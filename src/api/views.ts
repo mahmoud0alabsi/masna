@@ -13,7 +13,9 @@ import { buildReport, type TierStats } from '../outcomes.ts';
 import { ProofStore } from '../proof/store.ts';
 import { RevertStore, type MergeWatch, type WatchStatus } from '../revert/store.ts';
 import type { MachineInfo } from '../machine.ts';
-import { mergeBlocked } from './merge-here.ts';
+import { branchBlocked, mergeBlocked } from './merge-here.ts';
+import { branchChoice, branchResult, deletesAfterMerge } from '../enforce/branch-cleanup.ts';
+import type { PullRequestFacts } from '../types.ts';
 import type { FactoryService } from '../service.ts';
 import { linkErrorKey } from '../linear/sync.ts';
 import { TaskStore } from '../tasks/store.ts';
@@ -22,7 +24,7 @@ import { buildHistory } from './history.ts';
 import { parseReasons } from './reasons.ts';
 import type { Task, TaskState } from '../tasks/types.ts';
 import type {
-  NowKind, CiState, PrFilter, PrRow,
+  NowKind, CiState, PrFilter, PrRow, BranchView,
   AgentNow, CanvasEdge, CanvasItem, EnforceViewJson, FeedEntry, LedgerView, OrchestrationView, PrDetail, PrListView,
   ProjectHealthView, ProjectSummary, SettingsView, GitHubIdentityView, Signal, SpendView, Stage, TaskDetail, TaskPr, TaskRow, TaskWorkflowView,
 } from './types.ts';
@@ -137,6 +139,11 @@ export function eventText(e: LedgerEvent): string {
     'enforce.disarm_failed': () => `PR #${pl.pr}: could not take it out of auto-merge`,
     'enforce.disarm_gave_up': () => `PR #${pl.pr}: gave up taking it out of auto-merge`,
     'enforce.group_checked': () => `Merge group checked (${Array.isArray(pl.prs) ? pl.prs.length : 0} PRs)`,
+    'branch.deleted': () => `PR #${pl.pr}: branch ${pl.branch} deleted${pl.by && pl.by !== 'masna' ? ` by ${pl.by}` : ''}`,
+    'branch.gone': () => `PR #${pl.pr}: branch ${pl.branch} was already deleted`,
+    'branch.kept': () => `PR #${pl.pr}: branch ${pl.branch} kept (${pl.reason})`,
+    'branch.failed': () => `PR #${pl.pr}: could not delete branch ${pl.branch} (${pl.reason})`,
+    'branch.choice': () => `PR #${pl.pr}: branch ${pl.choice === 'keep' ? 'kept after merge' : pl.choice === 'delete' ? 'deleted after merge' : 'follows the project setting'} (${pl.by})`,
     'enforce.drop_back': () => `${pl.tier} tier dropped back after PR #${pl.pr}`,
     'task.unprotected_push': () => 'Pushed without branch protection',
     'task.adopted': () => 'Existing branch adopted',
@@ -455,6 +462,21 @@ export async function prDetail(d: ApiDeps, project: string, pr: number, actor: s
     mergeBlocked: await mergeBlocked(d.service, p, actor),
     approvedBy: await approvedBy(d, p.id, pr, history[0].headSha),
     failing,
+    branch: await branchViewOf(d, p, pr, facts, actor),
+  };
+}
+
+async function branchViewOf(d: ApiDeps, p: ProjectConfig, pr: number, facts: PullRequestFacts | null, actor: string | null): Promise<BranchView> {
+  const state = d.service.branchState;
+  const choice = await branchChoice(state, p.id, pr);
+  return {
+    name: facts?.headRef ?? null,
+    fromFork: Boolean(facts?.headRepo && facts.headRepo.toLowerCase() !== p.repo.toLowerCase()),
+    projectDeletes: Boolean(p.deleteBranch),
+    choice,
+    willDelete: deletesAfterMerge(p, choice),
+    result: await branchResult(state, p.id, pr),
+    canChange: branchBlocked(d.service, actor) === null,
   };
 }
 
@@ -609,6 +631,7 @@ export async function settingsView(d: ApiDeps, project: string): Promise<Setting
     graduation: d.service.enforce ? await graduationReport(d.service.ledger, d.service.enforce.state, p.id) : null,
     reverts: await revertsOf(d).recent(p.id, 10),
     config: editableOf(p),
+    repoDeletesBranches: await d.service.repoDeletesBranches(p),
     prScope: { scope: prScope(d.service.cfg, p), login: yourLogin(d.service.cfg), bot: d.service.cfg.githubApp?.slug ? `${d.service.cfg.githubApp.slug}[bot]` : null },
     github: await githubIdentityOf(p),
     stacks: STACK_NAMES.map((name) => ({ name, tools: STACKS[name].tools, base: STACKS[name].base })),

@@ -281,6 +281,17 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
             ]}
           />
         </Row>
+        <Row
+          title="Delete branch after merge"
+          hint="Masna deletes a PR’s branch once it merges, however it merged. Each PR can keep its branch, or ask for this, from its page. Forks, protected branches and branches other PRs use are always kept."
+        >
+          <Switch id="cfg-delete-branch" label="Delete branch after merge" on={c.deleteBranch} onChange={(v) => setC({ ...c, deleteBranch: v })} />
+          {data.repoDeletesBranches && (
+            <p className="text-xs text-st-needs">
+              GitHub already deletes every merged branch on this repository (Settings, General, “Automatically delete head branches”), so “Keep it” on a PR has no effect. Turn that off on GitHub to let Masna decide per PR.
+            </p>
+          )}
+        </Row>
         <Row title="CI that must pass" htmlFor="cfg-ci" hint="Check names as GitHub shows them, separated by commas.">
           <input
             id="cfg-ci"

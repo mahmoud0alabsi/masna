@@ -356,6 +356,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
       { label: 'Merges as', value: e?.identity === 'token' ? `token ${e.tokenEnv}` : (identity.bot ?? 'the factory’s bot'), edit: edit('cfg-ident') },
       { label: 'Style', value: e?.style ?? 'gate', edit: edit('cfg-style') },
       { label: 'Merge method', value: e?.mergeMethod ?? 'squash', edit: edit('cfg-merge') },
+      { label: 'Branch after merge', value: p.deleteBranch ? 'deleted (each PR can keep it)' : 'kept (each PR can ask to delete it)', edit: edit('cfg-delete-branch') },
     ],
     now: stillOpen.filter((x) => prBucket(x, mergeCtx) === 'needs_you').slice(0, 20).map((x) => ({ kind: 'pr' as const, ref: x.prNumber, title: x.title, since: x.createdAt, stuck: null, note: `${x.finalTier} risk: waiting for you` })),
     stats: { runs: outcomes.length, ok: outcomes.length, stuck: 0, medianMs: null, costUsd: null, label: 'PRs merged' },

@@ -10,7 +10,7 @@ function detail(d: Partial<D>, over: Partial<PrDetail> = {}): PrDetail {
     deterministicTier: 'low', llmTier: null, finalTier: 'low', verdict: 'would_auto_merge', reasons: [], tripwires: [], llm: null,
     createdAt: '2026-12-13T00:00:00Z', title: 't', url: '', author: 'me', ...d,
   } as D;
-  return { project: 'w', repo: 'o/w', history: [dec], reasons: [], taskId: null, files: [{ path: '.masna/policy.yml', status: 'modified', additions: 1, deletions: 1 }], outcome: null, report: null, inFlight: false, watch: null, ci: null, ciLive: false, mergeBlocked: null, approvedBy: null, failing: null, ...over };
+  return { project: 'w', repo: 'o/w', history: [dec], reasons: [], taskId: null, files: [{ path: '.masna/policy.yml', status: 'modified', additions: 1, deletions: 1 }], outcome: null, report: null, inFlight: false, watch: null, ci: null, ciLive: false, mergeBlocked: null, approvedBy: null, failing: null, branch: { name: 'feature', fromFork: false, projectDeletes: false, choice: null, willDelete: false, result: null, canChange: true }, ...over };
 }
 
 describe('gateChain', () => {

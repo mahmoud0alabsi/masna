@@ -73,6 +73,7 @@ export interface PipelineFlags {
   pipeline?: string;
   'push-token-env'?: string;
   'allow-unprotected-branch'?: string;
+  'delete-branch'?: string;
   'linear-team'?: string;
   'linear-key-env'?: string;
   'linear-label'?: string;
@@ -99,6 +100,12 @@ export function applyPipelineFlags(p: ProjectConfig, f: PipelineFlags): ProjectC
     if (v !== 'on' && v !== 'off') throw new Error('--allow-unprotected-branch must be on or off');
     if (v === 'on') out.allowUnprotectedBranch = true;
     else delete out.allowUnprotectedBranch;
+  }
+  if (f['delete-branch'] !== undefined) {
+    const v = f['delete-branch'];
+    if (v !== 'on' && v !== 'off') throw new Error('--delete-branch must be on or off');
+    if (v === 'on') out.deleteBranch = true;
+    else delete out.deleteBranch;
   }
   if (f['linear-team'] || f['linear-key-env'] || f['linear-label'] || f['linear-project']) {
     const prev = p.linear;

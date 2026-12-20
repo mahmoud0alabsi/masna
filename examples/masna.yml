@@ -8,6 +8,7 @@ projects:
     token_env: WEB_GITHUB_TOKEN          # read-only token for judging
     policy_path: .masna/policy.yml
     mode: enforce                        # observe | advisory | enforce
+    # delete_branch: on                  # delete a PR's branch after it merges (any mode); each PR can override it
     enforce:
       style: gate                        # gate: the factory merges | reviews: GitHub auto-merge does
       identity: app                      # app (recommended; see docs/github-app.md) | token

@@ -14,6 +14,7 @@ import { RevertStore } from './revert/store.ts';
 import { RevertWatcher } from './revert/watcher.ts';
 import { Enforcer } from './enforce/enforcer.ts';
 import { EnforceState } from './enforce/state.ts';
+import { afterMerge, deleteNow, type BranchResult } from './enforce/branch-cleanup.ts';
 import { enforceClientFor, type EnforceClient } from './hosts/github-enforce.ts';
 import { gateSpend, loadPolicy, runGate, type GateDecision } from './gate.ts';
 import { SpendStore } from './cost/spend.ts';
@@ -64,6 +65,8 @@ export class FactoryService {
   readonly reverts: (RevertWatcher & { store: RevertStore }) | null;
   /** Phase 3: null when no project uses enforce mode or enforce settings. */
   readonly enforce: { state: EnforceState; enforcer: Enforcer } | null;
+  /** Per-PR branch choices and what happened to each branch after its merge (every project, any mode). */
+  readonly branchState: EnforceState;
   /** Phase 2: null when no project has the pipeline turned on. */
   readonly tasks: TaskSystem | null;
   private timers: NodeJS.Timeout[] = [];
@@ -125,6 +128,7 @@ export class FactoryService {
       this.enforce = null;
       this.reverts = null;
     }
+    this.branchState = this.enforce?.state ?? new EnforceState(ledger, this.env);
     this.enforceClient = deps.enforceClientFor ?? ((p: ProjectConfig) => enforceClientFor(p));
     this.enforceEverywhere = Boolean(deps.enforceClientFor);
   }
@@ -377,8 +381,45 @@ export class FactoryService {
           this.note(project.id, job.prNumber, 'post-merge watch started');
         }
       }
+      if (o.state === 'merged') await this.afterMergeBranch(project, host, job.prNumber, facts);
       this.note(project.id, job.prNumber, `outcome: ${o.state}${o.changesRequested ? `, ${o.changesRequested} change request(s)` : ''}${o.reverted ? ', reverted' : ''}`);
     }
+  }
+
+  /** After a merge: deletes the PR's branch when its own choice or the project says so (enforce/branch-cleanup.ts). */
+  private async afterMergeBranch(project: ProjectConfig, host: GitHost, pr: number, facts: { author: string; headRef?: string }): Promise<void> {
+    // Only PRs the factory works on: yours and its own.
+    if (!(await this.ownsPr(project, facts.author, pr))) return;
+    try {
+      const killed = (await this.branchState.killed(project.id)).on;
+      const deps = { client: () => this.enforceClient(project), state: this.branchState, ledger: this.ledger };
+      const r = await afterMerge(deps, project, pr, { killed, defaultBranch: await host.getDefaultBranch(), head: facts.headRef });
+      if (r) this.note(project.id, pr, branchNote(r));
+    } catch (e) {
+      this.note(project.id, pr, `could not clean up the branch: ${(e as Error).message}`);
+    }
+  }
+
+  /** The repository's own auto-delete setting, for the settings page; null when it cannot be read. */
+  async repoDeletesBranches(project: ProjectConfig): Promise<boolean | null> {
+    const hit = this.autoDeleteSeen.get(project.id);
+    if (hit && Date.now() - hit.at < 5 * 60_000) return hit.on;
+    let on: boolean | null = null;
+    try {
+      on = await this.enforceClient(project).autoDeletesBranches();
+    } catch {
+      on = null;
+    }
+    this.autoDeleteSeen.set(project.id, { at: Date.now(), on });
+    return on;
+  }
+  private autoDeleteSeen = new Map<string, { at: number; on: boolean | null }>();
+
+  /** "Delete branch" from a merged or closed PR's page. */
+  async deleteBranchNow(project: ProjectConfig, pr: number, by: string): Promise<BranchResult> {
+    const r = await deleteNow({ client: () => this.enforceClient(project), state: this.branchState, ledger: this.ledger }, project, pr, by, await this.deps.hostFor(project).getDefaultBranch());
+    this.note(project.id, pr, branchNote(r));
+    return r;
   }
 
   get workers(): WorkerSettings {
@@ -644,4 +685,11 @@ function defaultReporter(p: ProjectConfig): GitHubReporter | null {
   const access = githubAccess(p);
   if (access.via === 'tokens' && !(p.writeTokenEnv && process.env[p.writeTokenEnv])) return null;
   return new GitHubReporter({ apiUrl: p.apiUrl, repo: p.repo, token: async () => (await access.token('write')) ?? '' });
+}
+
+function branchNote(r: BranchResult): string {
+  const b = r.branch ? `branch ${r.branch}` : 'branch';
+  if (r.status === 'deleted') return `${b} deleted${r.retargeted?.length ? ` (moved ${r.retargeted.map((n) => `#${n}`).join(', ')} onto its base first)` : ''}`;
+  if (r.status === 'gone') return `${b} was already deleted`;
+  return `${b} ${r.status === 'kept' ? 'kept' : 'not deleted'}: ${r.reason ?? ''}`;
 }

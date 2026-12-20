@@ -31,6 +31,24 @@ export interface PullInfo {
   headSha: string;
 }
 
+/** A PR's branches, as the branch cleanup after a merge needs them. */
+export interface PrBranch {
+  /** The head branch's name (in the fork, for a PR from a fork). */
+  head: string;
+  base: string;
+  headSha: string;
+  fromFork: boolean;
+  state: 'open' | 'merged' | 'closed';
+  author: string;
+}
+
+/** A branch of the repository: its tip, and whether rules keep it from being deleted. */
+export interface BranchState {
+  sha: string;
+  /** Classic protection, or a ruleset with a deletion rule. */
+  protected: boolean;
+}
+
 export interface EnforceClient {
   identity: EnforceIdentity;
   /** The token this client calls GitHub with, for git over HTTPS (pushing a revert branch). */
@@ -71,6 +89,18 @@ export interface EnforceClient {
   disableAutoMerge(nodeId: string): Promise<void>;
   queueEntries(branch: string): Promise<{ pr: number; headSha: string; groupSha: string | null }[]>;
   comment(pr: number, body: string): Promise<void>;
+  /** The PR's head and base branches. */
+  prBranch(pr: number): Promise<PrBranch>;
+  /** The branch's tip and protection; null when the branch does not exist. */
+  branchState(branch: string): Promise<BranchState | null>;
+  /** Open PRs of this repository whose head, or whose base, is this branch. */
+  openPrsOn(branch: string): Promise<{ asHead: number[]; asBase: number[] }>;
+  /** Points an open PR at another base branch. */
+  retargetPr(pr: number, base: string): Promise<void>;
+  /** Deletes a branch. gone: it was not there; otherwise refused with GitHub's message. */
+  deleteBranch(branch: string): Promise<{ deleted: boolean; gone: boolean; message: string }>;
+  /** Whether the repository's own "Automatically delete head branches" setting is on. */
+  autoDeletesBranches(): Promise<boolean>;
   /**
    * True only when `head` is a merge whose first parent is `from` and whose second parent is on the
    * default branch, and no file differs from both sides: every change came either from the approved
@@ -312,6 +342,54 @@ class GitHubEnforceClient implements EnforceClient {
 
   async gitToken(): Promise<string> {
     return this.o.token();
+  }
+
+  async prBranch(pr: number): Promise<PrBranch> {
+    const b = await this.ok('GET', this.r(`/pulls/${pr}`));
+    return {
+      head: String(b.head?.ref ?? ''),
+      base: String(b.base?.ref ?? ''),
+      headSha: String(b.head?.sha ?? ''),
+      fromFork: (b.head?.repo?.full_name ?? '').toLowerCase() !== this.o.repo.toLowerCase(),
+      state: b.merged_at ? 'merged' : b.state === 'open' ? 'open' : 'closed',
+      author: String(b.user?.login ?? ''),
+    };
+  }
+
+  async branchState(branch: string): Promise<BranchState | null> {
+    const r = await this.req('GET', this.r(`/branches/${encodeURIComponent(branch)}`));
+    if (r.status === 404) return null;
+    if (r.status >= 300) throw new Error(`GitHub ${r.status} reading branch ${branch}: ${r.text.slice(0, 200)}`);
+    let blocked = Boolean(r.body?.protected);
+    if (!blocked) {
+      // Rulesets: the rules in force on this branch. Unreadable (old GitHub Enterprise): GitHub still refuses the delete.
+      const rules = await this.req('GET', this.r(`/rules/branches/${encodeURIComponent(branch)}`));
+      if (rules.status === 200 && Array.isArray(rules.body)) blocked = rules.body.some((x: any) => x?.type === 'deletion');
+    }
+    return { sha: String(r.body?.commit?.sha ?? ''), protected: blocked };
+  }
+
+  async openPrsOn(branch: string): Promise<{ asHead: number[]; asBase: number[] }> {
+    const owner = this.o.repo.split('/')[0];
+    const list = async (q: string) => ((await this.ok('GET', this.r(`/pulls?state=open&per_page=100&${q}`))) ?? []).map((p: any) => Number(p.number));
+    return { asHead: await list(`head=${encodeURIComponent(`${owner}:${branch}`)}`), asBase: await list(`base=${encodeURIComponent(branch)}`) };
+  }
+
+  async retargetPr(pr: number, base: string): Promise<void> {
+    await this.ok('PATCH', this.r(`/pulls/${pr}`), { base });
+  }
+
+  async deleteBranch(branch: string): Promise<{ deleted: boolean; gone: boolean; message: string }> {
+    const r = await this.req('DELETE', this.r(`/git/refs/heads/${branch.split('/').map(encodeURIComponent).join('/')}`));
+    if (r.status === 204) return { deleted: true, gone: false, message: '' };
+    const message = String(r.body?.message ?? r.text.slice(0, 200));
+    if (r.status === 404 || (r.status === 422 && /does not exist/i.test(message))) return { deleted: false, gone: true, message };
+    if ([403, 409, 422].includes(r.status)) return { deleted: false, gone: false, message };
+    throw new Error(`GitHub ${r.status} deleting branch ${branch}: ${message}`);
+  }
+
+  async autoDeletesBranches(): Promise<boolean> {
+    return Boolean((await this.ok('GET', this.r())).delete_branch_on_merge);
   }
 
   async pullInfo(pr: number): Promise<PullInfo> {

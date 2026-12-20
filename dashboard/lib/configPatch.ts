@@ -50,6 +50,7 @@ const FIELDS: Field[] = [
   { label: 'Unprotected branch', get: (c) => c.allowUnprotectedBranch, show: (v) => (v ? 'allowed' : 'not allowed') },
   { label: 'Merges as', get: (c) => [c.enforce.identity, c.enforce.tokenEnv], show: (v) => w((v as string[])[0]) },
   { label: 'Style', get: (c) => c.enforce.style ?? 'gate', show: w },
+  { label: 'Delete branch after merge', get: (c) => c.deleteBranch, show: (v) => onOff(Boolean(v)) },
   { label: 'Merge method', get: (c) => c.enforce.mergeMethod ?? 'squash', show: w },
   { label: 'CI that must pass', get: (c) => c.enforce.ciChecks, show: (v) => ((v as string[]).length ? (v as string[]).join(', ') : 'none') },
   { label: 'When main breaks', get: (c) => c.enforce.revert ?? 'auto', show: w },
@@ -65,7 +66,7 @@ export function configChanges(base: Config, c: Config): string[] {
 /** The patch for POST /api/projects/:id/config: only the parts that changed. */
 export function configPatch(base: Config, c: Config): Record<string, unknown> {
   const p: Record<string, unknown> = {};
-  for (const k of ['mode', 'advisoryChannel', 'prs', 'pipeline', 'allowUnprotectedBranch'] as const) if (!same(base[k], c[k])) p[k] = c[k];
+  for (const k of ['mode', 'advisoryChannel', 'prs', 'pipeline', 'allowUnprotectedBranch', 'deleteBranch'] as const) if (!same(base[k], c[k])) p[k] = c[k];
   if (!same(base.agent, c.agent)) {
     p.agent = {
       // The toolchain only travels when it changed: saving it rebuilds the image.

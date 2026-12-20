@@ -1,5 +1,6 @@
 import type { PresetName, WorkflowSettings } from '../workflow/workflow.ts';
 import type { EditableConfig } from './config-edit.ts';
+import type { BranchResult } from '../enforce/branch-cleanup.ts';
 // JSON shapes of the dashboard API. The Next.js app imports these through a path alias,
 // so a change here breaks the build on both sides. Type-only imports keep this file free of runtime code.
 
@@ -167,6 +168,26 @@ export interface PrDetail {
   approvedBy: string | null;
   /** Why CI is failing, when it is and GitHub let us read it. */
   failing: FailingCheck[] | null;
+  /** What happens to the PR's branch after it merges, and what did happen. */
+  branch: BranchView;
+}
+
+/** The PR's branch after merge: the project's setting, the PR's own choice, and the result. */
+export interface BranchView {
+  /** The head branch; null when the stored facts do not have it. */
+  name: string | null;
+  /** In a fork: Masna never deletes it. */
+  fromFork: boolean;
+  /** The project's delete_branch setting. */
+  projectDeletes: boolean;
+  /** This PR's own choice; null follows the project. */
+  choice: 'keep' | 'delete' | null;
+  /** Whether Masna will delete it once the PR merges. */
+  willDelete: boolean;
+  /** What happened after the merge (or a Delete branch), if anything was tried. */
+  result: BranchResult | null;
+  /** Whether this dashboard may change the choice or delete the branch. */
+  canChange: boolean;
 }
 
 export type { WatchStatus };
@@ -265,6 +286,8 @@ export interface SettingsView {
   reverts: MergeWatch[];
   /** The settings the dashboard can change (individual deployments), as they are now. */
   config: EditableConfig;
+  /** The repository's own "Automatically delete head branches" setting: true makes a PR's "Keep" impossible. Null: not readable. */
+  repoDeletesBranches: boolean | null;
   /** Whose PRs this factory works on now, and your GitHub login it goes by (null: not known, so every PR). */
   prScope: { scope: 'mine' | 'all'; login: string | null; bot: string | null };
   github: GitHubIdentityView;
