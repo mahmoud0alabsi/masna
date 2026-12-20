@@ -1,6 +1,6 @@
 {
   "name": "@masna-dev/cli",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "description": "Masna: a software factory that turns a written request into a reviewed pull request, on your own machine",
   "keywords": [
     "coding-agents",
