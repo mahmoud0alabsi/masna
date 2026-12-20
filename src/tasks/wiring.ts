@@ -2,7 +2,7 @@
 // writer with the push token, and one Linear sync per project that has Linear.
 
 import { ClaudeCodeRunner, CodexRunner, realExec, Sandbox, type AgentRunner } from '../agents/runner.ts';
-import { agentFor, agentSettings, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
+import { agentFor, agentSettings, prScope, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
 import { loadPolicy } from '../gate.ts';
 import { GitHubWriter } from '../hosts/github.ts';
 import type { GitHost } from '../hosts/host.ts';
@@ -11,6 +11,7 @@ import type { Ledger } from '../ledger.ts';
 import { LinearClient } from '../linear/client.ts';
 import { LinearSync } from '../linear/sync.ts';
 import { CI_LOG_LINES, Pipeline } from './pipeline.ts';
+import { feedbackFromPeople } from './pr-feedback.ts';
 import { LocalCi } from '../ci/local.ts';
 import { loadEnvFile } from '../env-file.ts';
 import { hashText, TaskStore } from './store.ts';
@@ -81,13 +82,10 @@ export function createTaskSystem(
       const host = opts.hostFor(p);
       return host.failingChecks ? host.failingChecks(sha, { logLines: CI_LOG_LINES }) : [];
     },
-    // Only people who can write to the repository can send the factory back to work on its PR.
+    // Only you (PRs scoped to yours), or people who can write to the repository, send Masna back to work on its PR.
     prFeedback: async (p, n, token) => {
       const gh = new GitHubWriter({ apiUrl: p.apiUrl, repo: p.repo, token });
-      const all = await gh.reviewFeedback(n);
-      const writers = new Map<string, boolean>();
-      for (const a of new Set(all.map((c) => c.author))) writers.set(a, await gh.canWrite(a));
-      return all.filter((c) => writers.get(c.author));
+      return feedbackFromPeople(await gh.reviewFeedback(n), { scope: prScope(cfg, p), you: yourLogin(cfg), canWrite: (a) => gh.canWrite(a) });
     },
     linearFor,
     loadPolicy: policyOf,

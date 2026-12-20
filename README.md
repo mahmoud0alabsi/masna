@@ -96,8 +96,8 @@ working in this repository read [AGENTS.md](AGENTS.md).
 3. **Review.** Another agent reviews the change. Blocking findings go back to be fixed, up to a limit.
 4. **Pull request.** Masna's bot opens it with a [proof of work](docs/how-it-works.md#proof-of-work):
    the test receipt and the plan checked against the diff.
-5. **Keep it moving.** Failing CI and merge conflicts get fix rounds. Review comments do too, in the
-   Careful workflow.
+5. **Keep it moving.** Failing CI and merge conflicts get fix rounds. Your review comments do too, in
+   the Careful workflow, and Masna replies to each with the commit that fixed it.
 6. **Merge and watch.** The [merge gate](docs/merge-gate.md) judges the risk. You merge, or Masna does
    for tiers you switched on, and then it watches main and reverts a merge that broke it.
 

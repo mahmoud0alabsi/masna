@@ -15,12 +15,13 @@ import { githubAccess, type GitHubAccess, type TokenKind } from '../hosts/identi
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AgentRunner, ExecResult, SandboxRun } from '../agents/runner.ts';
-import { buildPrompt, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseDeviations, parseFinalCall, parsePlan, parseReview, planPrompt, reviewPrompt, type ChallengeVerdict } from '../agents/prompts.ts';
+import { buildPrompt, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseDeviations, parseFinalCall, parsePlan, parseReview, planPrompt, reviewPrompt, type ChallengeVerdict } from '../agents/prompts.ts';
 import { debateSummary, mergeDebate } from './debate.ts';
 import { agentFor, agentSettings, enforceSettings, projectWorkspace, workflowOf, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
 
 const AGENT_NAME: Record<AgentKind, string> = { 'claude-code': 'Claude Code', codex: 'Codex' };
-import { blobUrl, proofImageUrl, type GitHubWriter } from '../hosts/github.ts';
+import { blobUrl, commitUrl, proofImageUrl, type GitHubWriter } from '../hosts/github.ts';
+import { doneReply, isAcknowledgement, pickedUpReply, threadId } from './pr-feedback.ts';
 import type { FailingCheck } from '../hosts/host.ts';
 import { DEFAULT_LOCAL_CI_IMAGE, localCiSummary, type LocalCiOptions, type LocalCiResult } from '../ci/local.ts';
 import type { ChecksState } from '../types.ts';
@@ -120,10 +121,11 @@ export function findingsTable(findings: Finding[]): string[] {
 
 /** A person's review comment, as a finding the fix agent works on. */
 export function commentFinding(c: PrComment): Finding {
+  const where = c.file ? '' : c.id.startsWith('i') ? ' (in the PR conversation)' : ' (on the whole PR)';
   return {
-    severity: 'blocking', priority: 4, author: c.author,
+    severity: 'blocking', priority: 4, author: c.author, comment: c.id,
     ...(c.file ? { file: c.file } : {}), ...(c.file && c.line ? { lines: [c.line, c.line] as [number, number] } : {}),
-    message: `Review comment from @${c.author}${c.file ? '' : ' (on the whole PR)'}: ${c.body.trim().slice(0, 4000)}`,
+    message: `Review comment from @${c.author}${where}: ${c.body.trim().slice(0, 4000)}`,
   };
 }
 const MAX_ATTEMPTS = 2;
@@ -135,8 +137,8 @@ export interface PipelineDeps {
   runnerFor: (p: ProjectConfig, role: AgentRole, kind?: AgentKind) => AgentRunner;
   sandbox: { available(): Promise<boolean>; run(o: SandboxRun): Promise<ExecResult> };
   workspace: Pick<Workspace, 'fetchPr' | 'clone' | 'reset' | 'diff' | 'commitAll' | 'push' | 'fetchBranch' | 'isAncestor' | 'resetTo' | 'head' | 'treeHash' | 'treeOf' | 'changedSince' | 'publish' | 'pushPrBranch' | 'mergeDefault'>;
-  writerFor: (p: ProjectConfig, token: string) => Pick<GitHubWriter, 'createPullRequest' | 'updatePullRequest' | 'setDraft' | 'branchProtected' | 'upsertComment'>;
-  /** People's review comments on a PR, from people who can write to the repository (fix_pr_comments). */
+  writerFor: (p: ProjectConfig, token: string) => Pick<GitHubWriter, 'createPullRequest' | 'updatePullRequest' | 'setDraft' | 'branchProtected' | 'upsertComment' | 'replyToReviewComment' | 'postComment'>;
+  /** People's comments on a PR (inline, reviews, conversation) that Masna may act on (fix_pr_comments): yours, or writers'. */
   prFeedback?: (p: ProjectConfig, pr: number, token: string) => Promise<PrComment[]>;
   /** Why CI failed on a commit, with the end of each failed step's log (the CI fix loop). */
   ciFailures?: (p: ProjectConfig, sha: string) => Promise<FailingCheck[]>;
@@ -735,7 +737,18 @@ ${debateSummary(name, r.counts, note)}` };
     const extras = await this.d.store.extras(task.id);
     // Review comments from a person on the PR are the PR-comments step; the reviewer's findings are Fix.
     const step: ModelStep = task.findings.some((f) => f.author) ? 'pr_comments' : 'fix';
-    const fixed = parseDeviations(await this.agent(p, task, 'fix', fixPrompt(task, task.findings, extras.planSteps), false, undefined, step));
+    const output = await this.agent(p, task, 'fix', fixPrompt(task, task.findings, extras.planSteps), false, undefined, step);
+    const fixed = parseDeviations(output);
+    if (step === 'pr_comments') {
+      // The fix agent's note per comment goes into Masna's reply once the fix is pushed.
+      const notesKey = `pr_feedback_notes:${task.id}`;
+      const notes: Record<string, string> = JSON.parse((await this.d.store.getCursor(notesKey)) || '{}');
+      for (const n of parseCommentNotes(output)) {
+        const id = task.findings[n.finding - 1]?.comment;
+        if (id) notes[id] = n.note;
+      }
+      await this.d.store.setCursor(notesKey, JSON.stringify(notes));
+    }
     // Latest reason per step wins.
     const merged = new Map(extras.deviations.map((d) => [d.step, d]));
     for (const d of fixed) merged.set(d.step, d);
@@ -856,6 +869,7 @@ ${debateSummary(name, r.counts, note)}` };
       throw new StuckError(`someone pushed to ${branch} after Masna did. Press Retry to carry on from their commits.`);
     }
     await this.d.workspace.push({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch, token, expect: remote });
+    const pushed = await this.d.workspace.head(repo);
     const addressed: PrComment[] = JSON.parse((await this.d.store.getCursor(`pr_feedback_addressed:${task.id}`)) || '[]');
     let body = this.prBody(task, summary, findings, draft, addressed);
     const proof = await this.proofStep(p, task, 'pr section', async () => {
@@ -874,6 +888,7 @@ ${debateSummary(name, r.counts, note)}` };
       await writer.updatePullRequest(task.prNumber, { body });
       // A later round can change the verdict: a clean review readies a draft, a blocking one drafts it again.
       await writer.setDraft(task.prNumber, draft);
+      await this.replyFixPushed(p, task, task.prNumber, pushed, diff.files, draft);
       return { branch, prNumber: task.prNumber, prUrl: task.prUrl };
     }
     const pr = await writer.createPullRequest({ head: branch, base: defaultBranch, title: task.title, body, draft });
@@ -1078,9 +1093,15 @@ ${debateSummary(name, r.counts, note)}` };
     }
     const seenKey = `pr_feedback_seen:${task.id}`;
     const seen = new Set<string>(JSON.parse((await this.d.store.getCursor(seenKey)) || '[]'));
-    const fresh = comments.filter((c) => !seen.has(c.id) && c.body.trim()).sort((a, b) => (a.at < b.at ? -1 : 1));
-    if (!fresh.length) return null;
-    if (now - Math.max(...fresh.map((c) => Date.parse(c.at) || 0)) < FEEDBACK_QUIET_MS) return null;
+    const all = comments.filter((c) => !seen.has(c.id) && c.body.trim()).sort((a, b) => (a.at < b.at ? -1 : 1));
+    if (!all.length) return null;
+    if (now - Math.max(...all.map((c) => Date.parse(c.at) || 0)) < FEEDBACK_QUIET_MS) return null;
+    // "LGTM", "thanks!" and the like ask for nothing: seen, but no fix round and no reply.
+    const fresh = all.filter((c) => !isAcknowledgement(c.body));
+    if (!fresh.length) {
+      await this.d.store.setCursor(seenKey, JSON.stringify([...seen, ...all.map((c) => c.id)]));
+      return null;
+    }
     const findings = fresh.map(commentFinding);
     const authors = [...new Set(fresh.map((c) => c.author))];
     const t = await this.d.store.transition(task.id, ['pr_open'], 'fixing', { findings, attempts: 0, fixGrant: task.fixRounds + 1 + wf.settings.fixRounds }, {
@@ -1088,11 +1109,53 @@ ${debateSummary(name, r.counts, note)}` };
       payload: { pr: task.prNumber, comments: fresh.length, authors },
     });
     if (!t) return null;
-    await this.d.store.setCursor(seenKey, JSON.stringify([...seen, ...fresh.map((c) => c.id)]));
+    await this.d.store.setCursor(seenKey, JSON.stringify([...seen, ...all.map((c) => c.id)]));
+    const short = fresh.map((c) => ({ ...c, body: c.body.trim().split('\n')[0].slice(0, 200) }));
     const doneKey = `pr_feedback_addressed:${task.id}`;
     const done: PrComment[] = JSON.parse((await this.d.store.getCursor(doneKey)) || '[]');
-    await this.d.store.setCursor(doneKey, JSON.stringify([...done, ...fresh.map((c) => ({ ...c, body: c.body.trim().split('\n')[0].slice(0, 200) }))]));
+    await this.d.store.setCursor(doneKey, JSON.stringify([...done, ...short]));
+    // Replied to again, with the commit, once the fix is pushed (openPr).
+    const pendingKey = `pr_feedback_pending:${task.id}`;
+    const pending: PrComment[] = JSON.parse((await this.d.store.getCursor(pendingKey)) || '[]');
+    await this.d.store.setCursor(pendingKey, JSON.stringify([...pending.filter((c) => !fresh.some((f) => f.id === c.id)), ...short]));
+    await this.replyToComments(p, task.prNumber, fresh, (group, thread) => pickedUpReply(group, thread));
     return this.moved(p, t);
+  }
+
+  /**
+   * Replies to people's PR comments: in the thread of each inline comment, and in one conversation
+   * comment for reviews and conversation comments (they have no thread). Never fails the task.
+   */
+  private async replyToComments(p: ProjectConfig, pr: number, comments: PrComment[], body: (group: PrComment[], thread: boolean) => string): Promise<void> {
+    if (!comments.length) return;
+    try {
+      const token = await this.tokenOrNull(p, 'push');
+      if (!token) return;
+      const writer = this.d.writerFor(p, token);
+      const loose: PrComment[] = [];
+      for (const c of comments) {
+        const id = threadId(c);
+        if (id === null) loose.push(c);
+        else await writer.replyToReviewComment(pr, id, body([c], true));
+      }
+      if (loose.length) await writer.postComment(pr, body(loose, false));
+    } catch (e) {
+      this.d.log(`[${p.id}] could not reply to comments on PR #${pr}: ${(e as Error).message}`);
+    }
+  }
+
+  /** After a push: tells each comment that was being worked on what changed, with the commit. */
+  private async replyFixPushed(p: ProjectConfig, task: Task, pr: number, commit: string, files: string[], draft: boolean): Promise<void> {
+    const pendingKey = `pr_feedback_pending:${task.id}`;
+    const pending: PrComment[] = JSON.parse((await this.d.store.getCursor(pendingKey)) || '[]');
+    if (!pending.length) return;
+    const notesKey = `pr_feedback_notes:${task.id}`;
+    const notes: Record<string, string> = JSON.parse((await this.d.store.getCursor(notesKey)) || '{}');
+    await this.d.store.setCursor(pendingKey, '[]');
+    await this.d.store.setCursor(notesKey, '{}');
+    const link = commitUrl(p.apiUrl, p.repo, commit);
+    await this.replyToComments(p, pr, pending, (group, thread) =>
+      doneReply({ outcomes: group.map((c) => ({ comment: c, note: notes[c.id] })), commit, commitLink: link, files, draft, thread }));
   }
 
   // --- the CI fix loop ----------------------------------------------------------

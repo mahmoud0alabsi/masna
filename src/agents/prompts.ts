@@ -117,8 +117,15 @@ Some findings are review comments a person left on the pull request. Do what eac
 ` : ''}
 Rules: fix the findings and keep tests passing; do not commit, push, or change git configuration; do not touch CI configuration, the factory policy file, or secrets. Finish with a short summary.
 
-${DEVIATIONS}`;
+${findings.some((f) => f.author) ? COMMENT_NOTES : DEVIATIONS}`;
 }
+
+/** With review comments from a person: the same JSON block, plus a note per comment that Masna posts as its reply. */
+const COMMENT_NOTES = `End your answer with a fenced JSON block naming every plan step you changed or skipped on purpose, with the reason (an empty list if none), and one note for each finding that is a person's review comment, by its number above: one or two plain sentences, addressed to that person, on what you changed for it, or why you changed nothing. The note is posted as a reply on the pull request.
+
+\`\`\`json
+{"deviations": [{"step": 2, "reason": "why it was changed or skipped"}], "comments": [{"finding": 1, "note": "Renamed parseRow to parseLine and updated its two callers."}]}
+\`\`\``;
 
 /** The line the CI fix agent starts its answer with when the failure is not the change's to fix. */
 export const CI_NOT_FIXABLE = 'NOT FIXABLE:';
@@ -198,6 +205,15 @@ export function parsePlan(output: string): { markdown: string; files: string[]; 
   if (!ok) throw new Error('no "## Steps" list (1 to 12 steps) matching the JSON steps');
   const pages = (Array.isArray(j.value.pages) ? j.value.pages : []).filter((x: unknown) => typeof x === 'string' && x.startsWith('/')).slice(0, 6);
   return { markdown, files: [...new Set(files as string[])].map((f) => f.replace(/^\.\//, '')), steps: steps.map((s: string) => s.trim()), pages };
+}
+
+/** The fix agent's note per review comment (by finding number), for Masna's replies on the PR. */
+export function parseCommentNotes(output: string): { finding: number; note: string }[] {
+  const v = lastJson(output)?.value;
+  if (!v || !Array.isArray(v.comments)) return [];
+  return v.comments
+    .filter((c: any) => Number.isInteger(c?.finding) && c.finding > 0 && typeof c.note === 'string' && c.note.trim())
+    .map((c: any) => ({ finding: c.finding, note: c.note.trim().slice(0, 600) }));
 }
 
 export function parseDeviations(output: string): Deviation[] {

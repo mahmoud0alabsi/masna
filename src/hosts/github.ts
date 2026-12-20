@@ -268,33 +268,50 @@ export class GitHubWriter {
   }
 
   /**
-   * People's review feedback on a PR: inline comments and the text of submitted reviews (not
-   * approvals). Bots are left out. Conversation comments are not feedback the factory acts on.
+   * People's feedback on a PR: inline comments, the text of submitted reviews (not approvals), and
+   * comments in the PR's conversation. Bots are left out, and so is anything Masna wrote itself (its
+   * comments carry a `<!-- masna:` marker, which matters when it posts with a person's token), so its
+   * own replies never become feedback.
    */
   async reviewFeedback(number: number): Promise<PrComment[]> {
     const out: PrComment[] = [];
-    const pages = async (what: string) => {
+    const pages = async (path: string) => {
       const all: any[] = [];
       for (let page = 1; page <= 5; page++) {
-        const items = await this.call<any[]>('GET', `/pulls/${number}/${what}?per_page=100&page=${page}`);
+        const items = await this.call<any[]>('GET', `${path}?per_page=100&page=${page}`);
         all.push(...items);
         if (items.length < 100) break;
       }
       return all;
     };
-    for (const c of await pages('comments')) {
-      if (c.user?.type === 'Bot' || !c.user?.login) continue;
+    const person = (x: any) => x.user?.type !== 'Bot' && Boolean(x.user?.login) && !String(x.body ?? '').includes(MASNA_MARK);
+    for (const c of await pages(`/pulls/${number}/comments`)) {
+      if (!person(c)) continue;
       out.push({
         id: `c${c.id}`, author: c.user.login, body: String(c.body ?? ''), file: c.path ?? undefined,
         line: c.line ?? c.original_line ?? undefined, at: c.updated_at ?? c.created_at, url: c.html_url ?? undefined,
       });
     }
-    for (const r of await pages('reviews')) {
-      if (r.user?.type === 'Bot' || !r.user?.login || !String(r.body ?? '').trim()) continue;
+    for (const r of await pages(`/pulls/${number}/reviews`)) {
+      if (!person(r) || !String(r.body ?? '').trim()) continue;
       if (r.state !== 'CHANGES_REQUESTED' && r.state !== 'COMMENTED') continue;
       out.push({ id: `r${r.id}`, author: r.user.login, body: String(r.body), at: r.submitted_at, url: r.html_url ?? undefined });
     }
+    for (const c of await pages(`/issues/${number}/comments`)) {
+      if (!person(c) || !String(c.body ?? '').trim()) continue;
+      out.push({ id: `i${c.id}`, author: c.user.login, body: String(c.body), at: c.updated_at ?? c.created_at, url: c.html_url ?? undefined });
+    }
     return out;
+  }
+
+  /** Replies in the thread of an inline review comment (its numeric id). */
+  async replyToReviewComment(number: number, commentId: number, body: string): Promise<void> {
+    await this.call('POST', `/pulls/${number}/comments/${commentId}/replies`, { body });
+  }
+
+  /** Posts a new comment in the PR's conversation. */
+  async postComment(number: number, body: string): Promise<void> {
+    await this.call('POST', `/issues/${number}/comments`, { body });
   }
 
   /** Posts a PR comment, or edits the earlier one that holds `marker`, so a PR has one factory comment. */
@@ -349,6 +366,14 @@ export class GitHubWriter {
     const b = await this.call('GET', `/branches/${encodeURIComponent(branch)}`);
     return Boolean(b.protected);
   }
+}
+
+/** Every comment Masna writes on GitHub starts its hidden marker with this. */
+export const MASNA_MARK = '<!-- masna:';
+
+/** A link to a commit. */
+export function commitUrl(apiUrl: string, repo: string, sha: string): string {
+  return `${webBase(apiUrl)}/${repo}/commit/${sha}`;
 }
 
 /** The web address of a GitHub instance, from its API address (github.com or GitHub Enterprise). */

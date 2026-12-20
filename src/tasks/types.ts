@@ -72,6 +72,8 @@ export interface Finding {
   challenge?: string;
   /** Set when the finding is a person's review comment on the factory's PR, not the reviewer's. */
   author?: string;
+  /** With author: the comment's id (PrComment.id), so Masna can reply to it once the fix is pushed. */
+  comment?: string;
   /** Set when the finding is a failing CI check on the factory's PR (the check's name). */
   ci?: string;
   /** Set when the finding is the factory's PR conflicting with the default branch. */
@@ -125,9 +127,9 @@ export interface AgentRun {
   transcriptPath: string | null;
 }
 
-/** A person's review comment on a factory PR: an inline comment, or the text of a submitted review. */
+/** A person's comment on a factory PR: an inline comment, the text of a submitted review, or a conversation comment. */
 export interface PrComment {
-  /** "c<id>" for an inline comment, "r<id>" for a review. */
+  /** "c<id>" for an inline comment, "r<id>" for a review, "i<id>" for a comment in the PR's conversation. */
   id: string;
   author: string;
   body: string;

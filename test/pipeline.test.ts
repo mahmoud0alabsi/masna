@@ -86,6 +86,7 @@ async function setup(
   let diffNow: string[] | null = null;
   const bodies: string[] = [];
   const comments: { n: number; marker: string; body: string }[] = [];
+  const replies: { n: number; to: string; body: string }[] = [];
   const queued: { id: number; delay: number }[] = [];
   const api = new FakeLinear();
   const policy = parsePolicy(
@@ -161,6 +162,8 @@ async function setup(
       setDraft: async (n, draft) => { drafts.push([n, draft]); },
       branchProtected: async () => !opts.unprotected,
       upsertComment: async (n, marker, body) => void comments.push({ n, marker, body }),
+      replyToReviewComment: async (n, id, body) => void replies.push({ n, to: `c${id}`, body }),
+      postComment: async (n, body) => void replies.push({ n, to: 'conversation', body }),
     }),
     prState: async () => opts.prState ?? 'open',
     prMergeable: async () => merge.mergeable,
@@ -190,7 +193,7 @@ async function setup(
   };
   const setRemote = (r: { sha: string; ancestor: boolean } | null) => void (remote = r);
   const setDiff = (files: string[] | null) => void (diffNow = files);
-  return { merge, localCiRuns, prBranchPushes, ci, setDiff, comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
+  return { replies, merge, localCiRuns, prBranchPushes, ci, setDiff, comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
 }
 
 describe('task pipeline', () => {
@@ -952,6 +955,49 @@ describe('task pipeline under a workflow', () => {
     assert.equal(await s.pipe.pickUpFeedback(projectOf(s), cur, NOW), null);
     const ev = (await s.ledger.events({ project: 'web', limit: 80 })).find((e) => e.type === 'task.pr_comments')!;
     assert.deepEqual((ev.payload as any).authors, ['mahmoud']);
+  });
+
+  it('replies when it picks comments up, and again with the commit and what changed once the fix is pushed', async () => {
+    const s = await setup();
+    const t = await openUnder(s);
+    s.feedback.push(
+      COMMENT('c1', LONG_AGO),
+      COMMENT('i3', LONG_AGO, { file: undefined, line: undefined, body: 'The empty state needs a message too.' }),
+    );
+    s.runner.scripts.fix = [`Done.\n${fence({ deviations: [], comments: [{ finding: 1, note: 'Added a header row to the CSV.' }, { finding: 2, note: 'The empty list now says "No rows yet".' }] })}`];
+    const moved = (await s.pipe.pickUpFeedback(projectOf(s), t, NOW))!;
+    assert.equal(moved.state, 'fixing');
+    assert.deepEqual(moved.findings.map((f) => f.comment), ['c1', 'i3']);
+    assert.match(moved.findings[1].message, /Review comment from @mahmoud \(in the PR conversation\): The empty state/);
+    assert.deepEqual(s.replies.map((r) => [r.n, r.to]), [[41, 'c1'], [41, 'conversation']]);
+    assert.match(s.replies[0].body, /^<!-- masna:reply -->\nMasna is working on this\./);
+    assert.match(s.replies[1].body, /Masna is working on this comment:\n\n- @mahmoud's \[comment\]\(https:\/\/github\.com\/acme\/web\/pull\/41#i3\): “The empty state needs a message too\.”/);
+    await s.runUntilIdle(t.id);
+    const fix = s.runner.calls.filter((c) => c.role === 'fix').at(-1)!;
+    assert.match(fix.prompt, /"comments": \[\{"finding": 1, "note"/, 'the fix agent is asked for a note per comment');
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+    const done = s.replies.slice(2);
+    assert.deepEqual(done.map((r) => r.to), ['c1', 'conversation']);
+    assert.match(done[0].body, /Masna pushed a fix for this in \[`abc123`\]\(https:\/\/github\.com\/acme\/web\/commit\/abc123\)\.\n\nAdded a header row to the CSV\.\n\nFiles changed: `src\/export\.ts`\./);
+    assert.match(done[1].body, /Masna pushed a fix for these in \[`abc123`\]/);
+    assert.match(done[1].body, /“The empty state needs a message too\.”\n  The empty list now says "No rows yet"\./);
+    // Replied once: another push (a later round) does not reply again.
+    const cur = (await s.store.get(t.id))!;
+    assert.equal(await s.pipe.pickUpFeedback(projectOf(s), cur, NOW), null);
+    assert.equal(s.replies.length, 4);
+  });
+
+  it('"LGTM" and "thanks!" start no fix round and get no reply', async () => {
+    const s = await setup();
+    const t = await openUnder(s);
+    s.feedback.push(COMMENT('i1', LONG_AGO, { file: undefined, line: undefined, body: 'LGTM, thanks! 🚀' }), COMMENT('c2', LONG_AGO, { body: '👍' }));
+    assert.equal(await s.pipe.pickUpFeedback(projectOf(s), t, NOW), null);
+    assert.equal(s.replies.length, 0);
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+    // A real request alongside them is still picked up, alone.
+    s.feedback.push(COMMENT('c3', LONG_AGO, { body: 'Thanks, but please rename this.' }));
+    const moved = (await s.pipe.pickUpFeedback(projectOf(s), t, NOW))!;
+    assert.deepEqual(moved.findings.map((f) => f.comment), ['c3']);
   });
 
   it('waits until the newest comment is two minutes old', async () => {

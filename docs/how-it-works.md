@@ -46,9 +46,15 @@ Each step, in order:
     smallest change that makes CI pass, pushed to the same branch. A fix that changes nothing, blames
     something outside the code (a flaky runner, a missing secret) or touches `.github/` or the policy
     file is not pushed. You can turn this on for PRs you open yourself too (`fix_own_pr_ci`).
-11. **PR comment fixes** (Careful). Review comments people leave on Masna's PR send the task back to
-    work once the newest comment is two minutes old. The fix is reviewed as usual, and the PR lists
-    the comments it addressed.
+11. **PR comment fixes** (Careful). Your comments on Masna's PR send the task back to work once the
+    newest comment is two minutes old: inline comments, the text of a review, and comments in the PR's
+    conversation. Only your own comments count (with PRs scoped to everyone's, anyone who can write
+    to the repository); bots, collaborators and Masna's own replies are ignored, and a comment that
+    only thanks or approves ("LGTM", "thanks!", an emoji) starts nothing. Masna replies when it picks
+    a comment up, then again once the fix is pushed, with the commit, the files it changed and a note
+    on what it did: in the comment's thread for an inline comment, in the conversation for the rest.
+    The fix is reviewed as usual, and the PR lists the comments it addressed. Threads are not resolved
+    for you.
 12. **Conflict resolution.** When Masna's PR conflicts with the default branch, it merges main into
     the PR branch, a fix agent resolves the conflicted files keeping both sides' intent, and the
     result goes through tests, review and local CI again before it is pushed. It never pushes
