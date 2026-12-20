@@ -12,7 +12,7 @@ const description =
   <div class="wrap">
     <a class="brand" href={`${base}/`} aria-label="Masna home"><img class="on-light" src={media("masna-logo.svg")} alt="masna"><img class="on-dark" src={media("masna-logo-on-dark.svg")} alt="masna"></a>
     <nav aria-label="Sections">
-      <a href="#how">How it works</a><a href="#compare">Compare</a><a href="#dashboard">Dashboard</a><a href="#start">Quick start</a>
+      <a href="#how">How it works</a><a href="#policy">Your rules</a><a href="#compare">Compare</a><a href="#dashboard">Dashboard</a><a href="#start">Quick start</a>
       <a href="https://github.com/mahmoud0alabsi/masna/tree/main/docs">Docs</a><a href="https://github.com/mahmoud0alabsi/masna">GitHub</a>
       <button class="icon-btn theme-btn" id="theme" type="button" aria-label="Switch to dark theme">
         <svg class="sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></svg>
@@ -31,10 +31,27 @@ const description =
       <a class="btn" href="https://github.com/mahmoud0alabsi/masna"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8"/></svg>View on GitHub</a>
     </div>
     <p class="small rise r2">Free and open source. Runs on your laptop with your own Claude or Codex account.</p>
-    <div class="showcase rise r3">
-      <img class="on-light" src={media("showcase-light.png")} alt="Masna's dashboard: the Workflow graph in front, a task page and the Pull requests page behind it" width="2400" height="1395">
-      <img class="on-dark" src={media("showcase-dark.png")} alt="Masna's dashboard in dark mode" width="2400" height="1395">
+    <div class="machine rise r3" id="machine" role="img" aria-label="Pull requests moving through Masna. Agents plan, build and review, Masna tests, and the gate reads the repo's policy: low-risk pull requests merge on their own and the rest wait for you.">
+      <div class="lane" id="lane">
+        <div class="track" aria-hidden="true"><span class="track-fill" id="track-fill"></span></div>
+        <div class="node" data-who="you"><span class="dot"></span><b>Request</b><i>You</i></div>
+        <div class="node" data-who="agent"><span class="dot"></span><b>Plan</b><i>Agent</i></div>
+        <div class="node" data-who="agent"><span class="dot"></span><b>Build</b><i>Agent</i></div>
+        <div class="node" data-who="masna"><span class="dot"></span><b>Test</b><i>Masna</i></div>
+        <div class="node" data-who="agent"><span class="dot"></span><b>Review</b><i>Agent</i></div>
+        <div class="node gate-node" data-who="masna">
+          <div class="gate" id="gate">
+            <div class="gate-top"><b>Gate</b><code>.masna/policy.yml</code></div>
+            <div class="gate-read" id="gate-read"><span class="muted">Waiting for a pull request</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="trays">
+        <div class="tray auto"><div class="tray-head"><span>Merged on its own</span><b id="n-auto">0</b></div><ul id="list-auto"></ul></div>
+        <div class="tray you"><div class="tray-head"><span>Waiting for you</span><b id="n-you">0</b></div><ul id="list-you"></ul></div>
+      </div>
     </div>
+    <p class="machine-cap rise r3">A simulation of the gate with the example policy further down. Each pull request carries its tests and plan.</p>
   </div>
 
   <section>
@@ -64,6 +81,56 @@ const description =
         <li data-reveal><div><h3>Your rules decide which PRs need you</h3><p>A policy file in your repo sets the risk per path, size limits and tripwires. An AI can raise a PR's risk, never lower it.</p></div></li>
         <li data-reveal><div><h3>Low risk earns auto-merge</h3><p>Masna starts by only watching. When a risk tier has a clean record, you switch it on, and those PRs stop reaching you. High risk always needs you.</p></div></li>
       </ol>
+    </div>
+  </section>
+
+  <section id="policy">
+    <div class="wrap">
+      <div class="head" data-reveal>
+        <h2>One file in your repo decides what needs you</h2>
+        <p>Masna reads <code>.masna/policy.yml</code> from your default branch, never from the pull request, and plain code applies it. An AI can raise a PR's risk, never lower it.</p>
+      </div>
+      <div class="policy" data-reveal>
+        <div class="file">
+          <div class="file-head"><span class="file-dot"></span><code>.masna/policy.yml</code><span class="file-sub">example for a web app</span></div>
+          <ol class="yaml" id="yaml">
+            <li data-l="tier"><span class="k">default_tier</span>: <span class="hi">high</span>  <span class="c"># files no rule covers</span></li>
+            <li></li>
+            <li><span class="k">rules</span>:</li>
+            <li data-l="docs">  - name: <b>docs</b></li>
+            <li data-l="docs">    paths: [<span class="s">"docs/**"</span>, <span class="s">"**/*.md"</span>]</li>
+            <li data-l="docs">    tier: <span class="lo">low</span></li>
+            <li data-l="tests">  - name: <b>tests</b></li>
+            <li data-l="tests">    paths: [<span class="s">"**/*.test.*"</span>]</li>
+            <li data-l="tests">    tier: <span class="lo">low</span></li>
+            <li data-l="app">  - name: <b>app-code</b></li>
+            <li data-l="app">    paths: [<span class="s">"src/**"</span>, <span class="s">"app/**"</span>]</li>
+            <li data-l="app">    tier: <span class="md">medium</span></li>
+            <li></li>
+            <li><span class="k">tripwires</span>:  <span class="c"># always a human</span></li>
+            <li data-l="auth">  - name: <b>auth-and-payments</b></li>
+            <li data-l="auth">    paths: [<span class="s">"**/auth/**"</span>, <span class="s">"**/billing/**"</span>]</li>
+            <li></li>
+            <li><span class="k">size_limits</span>:</li>
+            <li data-l="size">  low: &#123; max_lines: <span class="lo">200</span> &#125;</li>
+            <li></li>
+            <li><span class="k">auto_merge</span>:</li>
+            <li data-l="auto">  low: <span class="lo">auto</span></li>
+            <li data-l="human">  medium: <span class="md">human</span></li>
+          </ol>
+        </div>
+        <div class="judge">
+          <div class="pr-tabs" role="tablist" aria-label="Example pull requests" id="pr-tabs"></div>
+          <div class="pr-card" id="pr-card" aria-live="polite"></div>
+          <div class="autoplay"><span id="autoplay-bar"></span></div>
+          <ul class="how">
+            <li><b>Strictest rule wins.</b> A file that matches several rules takes the riskiest tier.</li>
+            <li><b>Tripwires always need you,</b> whatever the tier. Changes to the policy itself are one.</li>
+            <li><b>Size limits only raise risk.</b> A big low-risk change is treated as medium.</li>
+          </ul>
+        </div>
+      </div>
+      <p class="cap">Masna starts in observe mode: it records these verdicts and merges nothing until you switch a tier on.</p>
     </div>
   </section>
 
@@ -303,6 +370,149 @@ const description =
       }
     }, { rootMargin: "0px 0px -12% 0px", threshold: 0.12 });
     document.querySelectorAll("[data-reveal]").forEach((el) => io.observe(el));
+  }
+
+  // ---------- Example pull requests, judged by the example policy ----------
+  type Pr = { n: number; title: string; file: string; lines: number; rule: string; tier: "low" | "medium"; trip?: string; big?: boolean; out: "auto" | "you"; hot: string[] };
+  const PRS: Pr[] = [
+    { n: 41, title: "Fix typos in the setup guide", file: "docs/setup.md", lines: 12, rule: "docs", tier: "low", out: "auto", hot: ["docs", "size", "auto"] },
+    { n: 42, title: "Refresh the session token", file: "src/auth/session.ts", lines: 9, rule: "app-code", tier: "medium", trip: "auth-and-payments", out: "you", hot: ["app", "auth"] },
+    { n: 43, title: "Add tests for date parsing", file: "src/dates.test.ts", lines: 86, rule: "tests", tier: "low", out: "auto", hot: ["tests", "size", "auto"] },
+    { n: 44, title: "Let people edit budget limits", file: "src/budgets/form.tsx", lines: 140, rule: "app-code", tier: "medium", out: "you", hot: ["app", "human"] },
+    { n: 45, title: "Rewrite the getting started guide", file: "docs/getting-started.md", lines: 420, rule: "docs", tier: "low", big: true, out: "you", hot: ["docs", "size", "human"] },
+    { n: 46, title: "Update the FAQ", file: "docs/faq.md", lines: 30, rule: "docs", tier: "low", out: "auto", hot: ["docs", "size", "auto"] },
+  ];
+  const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
+  const reason = (p: Pr) => p.trip ? `tripwire ${p.trip}` : p.big ? `${p.lines} lines, over the low limit` : `rule ${p.rule}: ${p.tier}`;
+
+  // ---------- The machine in the hero ----------
+  const lane = document.getElementById("lane");
+  if (lane) {
+    const nodes = [...lane.querySelectorAll<HTMLElement>(".node")];
+    const gate = document.getElementById("gate") as HTMLElement;
+    const read = document.getElementById("gate-read") as HTMLElement;
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const counts = { auto: 0, you: 0 };
+    const drop = (p: Pr) => {
+      counts[p.out]++;
+      (document.getElementById(`n-${p.out}`) as HTMLElement).textContent = String(counts[p.out]);
+      const list = document.getElementById(`list-${p.out}`) as HTMLElement;
+      const li = document.createElement("li");
+      li.textContent = `#${p.n} ${p.title}`;
+      list.prepend(li);
+      while (list.children.length > 3) list.lastElementChild?.remove();
+    };
+    const showRead = (p: Pr) => {
+      gate.classList.remove("auto", "you");
+      gate.classList.add(p.out);
+      read.innerHTML = `<span class="path">${esc(p.file)}</span><span class="rule">${esc(reason(p))}</span><span class="out ${p.out}">${p.out === "auto" ? "Merges once CI is green" : "Waiting for you"}</span>`;
+    };
+    const vertical = () => matchMedia("(max-width: 900px)").matches;
+    const spot = (i: number, chip: HTMLElement) => {
+      const L = lane.getBoundingClientRect();
+      const r = (i === 5 ? gate : nodes[i]).getBoundingClientRect();
+      const h = chip.offsetHeight;
+      if (vertical()) {
+        const x = L.width - chip.offsetWidth - 12;
+        return i === 5 ? { x, y: r.top - L.top - h / 2 } : { x, y: r.top - L.top + r.height / 2 - h / 2 };
+      }
+      const dot = nodes[0].querySelector(".dot")!.getBoundingClientRect();
+      const y = dot.top - L.top - h - 14;
+      return i === 5 ? { x: r.left - L.left + r.width / 2 - chip.offsetWidth / 2, y: r.top - L.top - h - 10 } : { x: r.left - L.left + r.width / 2 - chip.offsetWidth / 2, y };
+    };
+    const go = (chip: HTMLElement, from: { x: number; y: number }, to: { x: number; y: number }, ms: number, extra: Keyframe = {}) =>
+      chip.animate([{ transform: `translate(${from.x}px, ${from.y}px)` }, { transform: `translate(${to.x}px, ${to.y}px)`, ...extra }], { duration: ms, easing: "cubic-bezier(.45, 0, .2, 1)", fill: "forwards" }).finished;
+    const HOP = 650, HOLD = 750;
+    const run = async (p: Pr) => {
+      const chip = document.createElement("div");
+      chip.className = "chip-pr";
+      chip.innerHTML = `<b>#${p.n} ${esc(p.title)}</b><code>${esc(p.file)}</code>`;
+      lane.appendChild(chip);
+      let at = spot(0, chip);
+      chip.animate([{ opacity: 0, transform: `translate(${at.x}px, ${at.y - 10}px)` }, { opacity: 1, transform: `translate(${at.x}px, ${at.y}px)` }], { duration: 400, fill: "forwards" });
+      for (let i = 0; i <= 5; i++) {
+        if (i > 0) { const next = spot(i, chip); await go(chip, at, next, HOP); at = next; }
+        if (i < 5) { nodes[i].classList.add("busy"); await sleep(HOLD); nodes[i].classList.remove("busy"); }
+      }
+      chip.classList.add(p.out);
+      showRead(p);
+      await sleep(1300);
+      const tray = document.querySelector(`.tray.${p.out}`)!.getBoundingClientRect();
+      const L = lane.getBoundingClientRect();
+      await go(chip, at, { x: tray.left - L.left + 14, y: tray.top - L.top + 30 }, 700, { opacity: 0 });
+      chip.remove();
+      drop(p);
+    };
+    if (calm) {
+      PRS.forEach(drop);
+      showRead(PRS[3]);
+    } else {
+      let k = 0, live = true;
+      new IntersectionObserver(([e]) => { live = e.isIntersecting; }).observe(lane);
+      (async () => {
+        for (;;) {
+          if (live && !document.hidden) { run(PRS[k++ % PRS.length]); await sleep(2 * (HOP + HOLD)); }
+          else await sleep(500);
+        }
+      })();
+    }
+  }
+
+  // ---------- The policy, judging one pull request at a time ----------
+  const tabs = document.getElementById("pr-tabs");
+  if (tabs) {
+    const card = document.getElementById("pr-card") as HTMLElement;
+    const bar = document.getElementById("autoplay-bar") as HTMLElement;
+    const lines = [...document.querySelectorAll<HTMLElement>("#yaml li")];
+    const cases = PRS.slice(0, 5);
+    cases.forEach((p, i) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.role = "tab"; b.textContent = `#${p.n}`; b.title = p.title;
+      b.addEventListener("click", () => { stop(); show(i); });
+      tabs.appendChild(b);
+    });
+    const checks = (p: Pr) => {
+      const out: string[] = [];
+      out.push(`<span class="mark ${p.tier === "low" ? "lo" : "up"}">${p.tier === "low" ? "✓" : "M"}</span><span><code>${esc(p.file)}</code> matches rule <b>${p.rule}</b>, so its tier is <b>${p.tier}</b>.</span>`);
+      out.push(p.trip
+        ? `<span class="mark up">!</span><span>It touches <b>${p.trip}</b>, a tripwire. A human always reviews it, however small.</span>`
+        : `<span class="mark lo">✓</span><span>No tripwire matched.</span>`);
+      if (p.tier === "low") out.push(p.big
+        ? `<span class="mark up">↑</span><span>${p.lines} lines is over the 200-line limit for low, so it is raised to <b>medium</b>.</span>`
+        : `<span class="mark lo">✓</span><span>${p.lines} lines, under the 200-line limit for low.</span>`);
+      return out;
+    };
+    let cur = 0;
+    const show = (i: number) => {
+      cur = i;
+      const p = cases[i];
+      [...tabs.children].forEach((t, j) => t.setAttribute("aria-selected", String(j === i)));
+      lines.forEach((l) => l.classList.toggle("hot", p.hot.includes(l.dataset.l ?? "")));
+      lines.forEach((l) => l.classList.toggle("you", p.out === "you" && ["auth", "human", "size"].includes(l.dataset.l ?? "") && l.classList.contains("hot")));
+      const c = checks(p);
+      const final = p.out === "auto"
+        ? `Merges on its own <span>once CI is green, after you switch on low.</span>`
+        : `Needs you. <span>It reaches you with its tests and plan.</span>`;
+      card.innerHTML = `<div class="top"><h3>${esc(p.title)}</h3><span class="num">#${p.n}</span></div>
+        <div class="changed"><code>${esc(p.file)}</code><span>+${p.lines} lines</span></div>
+        <ul class="checks">${c.map((h, j) => `<li style="--i:${j}">${h}</li>`).join("")}</ul>
+        <div class="final ${p.out}" style="--i:${c.length}">${final}</div>`;
+    };
+    show(0);
+    let timer = 0, playing = !calm;
+    const SPAN = 5200;
+    const tick = () => {
+      bar.getAnimations().forEach((a) => a.cancel());
+      if (!playing) return;
+      bar.animate([{ width: "0%" }, { width: "100%" }], { duration: SPAN, easing: "linear" });
+      timer = window.setTimeout(() => { show((cur + 1) % cases.length); tick(); }, SPAN);
+    };
+    const stop = () => { playing = false; clearTimeout(timer); bar.getAnimations().forEach((a) => a.cancel()); bar.style.width = "0"; };
+    const policy = document.querySelector(".policy") as HTMLElement;
+    let paused = false;
+    policy.addEventListener("mouseenter", () => { if (playing) { paused = true; clearTimeout(timer); bar.getAnimations().forEach((a) => a.pause()); } });
+    policy.addEventListener("mouseleave", () => { if (playing && paused) { paused = false; tick(); } });
+    if (playing) new IntersectionObserver(([e], o) => { if (e.isIntersecting) { tick(); o.disconnect(); } }, { threshold: 0.3 }).observe(policy);
   }
 </script>
 </Base>
