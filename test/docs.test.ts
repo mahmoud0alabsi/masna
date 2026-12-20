@@ -85,8 +85,8 @@ describe('setup docs', () => {
 });
 
 describe('dashboard docs and boundaries', () => {
-  it('README says npm install builds the dashboard and CONTRIBUTING names dashboard:build', () => {
-    assert.match(read('README.md'), /npm install[^\n]*builds the dashboard|builds the dashboard[^\n]*npm install/i);
+  it('README and CONTRIBUTING say to build the dashboard in a clone', () => {
+    assert.match(read('README.md'), /npm install\nnpm run dashboard:build/);
     assert.match(read('CONTRIBUTING.md'), /npm run dashboard:build/);
   });
 
@@ -100,9 +100,9 @@ describe('dashboard docs and boundaries', () => {
     }
   });
 
-  it('a failed dashboard build does not fail npm install in a clone', () => {
+  it('installing runs no scripts, so npm i -g shows no install-scripts warning', () => {
     const pkg = JSON.parse(read('package.json'));
-    assert.match(pkg.scripts.prepare, /npm run dashboard:build\s*\|\|/);
+    for (const s of ['preinstall', 'install', 'postinstall', 'prepare']) assert.equal(pkg.scripts[s], undefined, s);
   });
 
   it('no file path is taken from a URL pathname (it stays percent-encoded, so a space breaks it)', () => {

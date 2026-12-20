@@ -46,7 +46,6 @@
     "pack:check": "node scripts/pack-check.ts",
     "dashboard:dev": "npm run dev -w dashboard",
     "dashboard:build": "npm run build -w dashboard",
-    "prepare": "npm run dashboard:build || echo 'warning: the dashboard was not built; the engine works without it. Run: npm run dashboard:build'",
     "dashboard:test": "npm test -w dashboard",
     "release": "node scripts/release.ts"
   },

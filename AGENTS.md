@@ -20,11 +20,11 @@ In short:
 ## Working on Masna's code
 
 ```bash
-npm install            # engine and dashboard (npm workspaces); builds the dashboard
+npm install            # engine and dashboard (npm workspaces)
 npm test               # engine tests: node --test, TypeScript run directly on Node 24
 npm run typecheck
 npm run dashboard:test
-npm run dashboard:build
+npm run dashboard:build  # builds the dashboard (once, and after pulling dashboard changes)
 npm run pack:check     # the npm package: build, check what ships, test-install it
 ```
 

@@ -10,7 +10,7 @@ npm install                 # engine + dashboard (npm workspaces)
 npm test                    # engine tests (node --test, TypeScript run directly)
 npm run typecheck
 npm run dashboard:dev       # dashboard on :4610, proxying /api to the engine on :4600
-npm run dashboard:build     # rebuild the static dashboard that `serve` uses
+npm run dashboard:build     # build the static dashboard that `serve` uses (npm install does not)
 npm run dashboard:test
 ```
 

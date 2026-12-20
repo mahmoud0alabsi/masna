@@ -19,9 +19,9 @@ describe('npm package', () => {
     assert.equal(pkg.scripts.prepack, 'npm run build');
   });
 
-  it('never builds the dashboard on a user install (no postinstall)', () => {
+  it('never builds the dashboard on a user install (no prepare or postinstall)', () => {
     assert.equal(pkg.scripts.postinstall, undefined);
-    assert.ok(pkg.scripts.prepare);
+    assert.equal(pkg.scripts.prepare, undefined);
   });
 
   it('bin/masna runs the sources in a clone, through a symlink too', () => {

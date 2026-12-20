@@ -83,7 +83,8 @@ subscription or API key.
 
 ```bash
 git clone https://github.com/mahmoud0alabsi/masna.git && cd masna
-npm install                     # also builds the dashboard
+npm install
+npm run dashboard:build         # builds the dashboard (once, and after pulling dashboard changes)
 npm link                        # puts the `masna` command on your PATH
 
 masna setup                     # walks you through the rest, asking only what it needs

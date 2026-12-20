@@ -48,7 +48,8 @@ To work on Masna itself, use a clone instead:
 
 ```bash
 git clone https://github.com/mahmoud0alabsi/masna.git && cd masna
-npm install        # also builds the dashboard
+npm install
+npm run dashboard:build  # builds the dashboard (once, and after pulling dashboard changes)
 npm link           # puts `masna` on the PATH
 ```
 
