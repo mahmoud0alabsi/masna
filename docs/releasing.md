@@ -2,11 +2,13 @@
 
 [Back to the README](../README.md)
 
-One tag publishes everything: the Docker image, the npm package and the GitHub Release.
+One tag releases everything: the Docker image, the GitHub Release and the npm package, which waits
+for your approval before it goes live.
 
 ```bash
 npm run release            # 0.1.0 -> 0.1.1; or: npm run release minor | major
 git push --follow-tags
+# when the workflow is done, approve the npm version: see "Approve the npm version"
 ```
 
 `npm run release` checks you are on a clean main, runs the typecheck and tests, bumps
@@ -18,11 +20,28 @@ git push --follow-tags
    registry with the repo's own token;
 3. packs the npm package, checks what it holds, installs it in a throwaway folder and runs
    `masna --version` and `masna doctor --json` (`npm run pack:check` does the same on your machine),
-   then publishes that exact tarball as `@masna-dev/cli@X.Y.Z`;
+   then stages that exact tarball on npm as `@masna-dev/cli@X.Y.Z`;
 4. writes a GitHub Release with notes from the commits.
 
 Every push to main also publishes the image as `:edge`. npm only gets releases. Pull requests build
 and check both, and publish nothing.
+
+## Approve the npm version
+
+The workflow can only stage a version (`npm stage publish`). Nobody can install it until you approve
+it with two-factor authentication, either way:
+
+- on npmjs.com, open **Staged Packages** in your account, check the version and click **Approve**;
+- or in a terminal (npm 11.15 or newer):
+
+  ```bash
+  npm stage list @masna-dev/cli     # shows the stage id
+  npm stage approve <stage-id>
+  ```
+
+To throw a staged version away, use **Reject** or `npm stage reject <stage-id>`. The Docker image and
+the GitHub Release do not wait for this approval. After it, npm can take a few minutes to serve the
+new version.
 
 ## What the npm package holds
 
@@ -37,8 +56,7 @@ skill in `plugins/masna/`, the license and the README. Tests, docs, the site and
 
 ## One-time npm setup
 
-npm only lets a workflow publish a package that already exists, so the first version goes out
-from your own machine:
+The first version went out from your own machine, before the workflow was linked:
 
 1. Create an account on [npmjs.com](https://www.npmjs.com/signup) and turn on two-factor
    authentication.
@@ -54,11 +72,12 @@ from your own machine:
    and the npm organization `masna` was taken. The command is still `masna`.
 3. Link the repo: on npmjs.com, open the `@masna-dev/cli` package's **Settings**, **Trusted publishing**, choose
    GitHub Actions, and enter owner `mahmoud0alabsi`, repository `masna`, workflow file
-   `release.yml`. The link expires if it sees no publish within 2 days, so set it up close to the
-   next release, or set it up again.
+   `release.yml`, with no environment. Leave `npm publish` and `npm dist-tag` unchecked under the
+   allowed actions: staging is always allowed, and it is all the workflow uses. The link expires
+   if it sees no publish within 2 days, so set it up close to the next release, or set it up again.
 4. Recommended: under **Publishing access**, choose **Require two-factor authentication and
-   disallow tokens**. The workflow keeps publishing, because it does not use a token.
+   disallow tokens**. The workflow keeps staging, because it does not use a token.
 
-From then on, releases need nothing but the two commands at the top. When a tag's version is
-already on npm (like the first one, published by hand), the workflow skips the npm publish and
+From then on, a release is the two commands at the top and your approval. When a tag's version is
+already on npm (like the first one, published by hand), the workflow skips the npm step and
 carries on with the image and the GitHub Release.

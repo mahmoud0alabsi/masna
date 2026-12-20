@@ -32,11 +32,12 @@ describe('npm package', () => {
     assert.equal(execFileSync(link, ['--version'], { encoding: 'utf8' }).trim(), `masna ${pkg.version}`);
   });
 
-  it('the release workflow publishes with trusted publishing, not a token', () => {
+  it('the release workflow stages with trusted publishing, not a token, so nothing goes live unapproved', () => {
     const wf = fs.readFileSync(path.join(root, '.github', 'workflows', 'release.yml'), 'utf8');
     assert.match(wf, /id-token: write/);
     assert.match(wf, /npm run pack:check/);
-    assert.ok(wf.includes(`npm publish "${pkg.name.replace(/^@/, '').replace('/', '-')}-$v.tgz"`));
+    assert.doesNotMatch(wf, /npm publish/);
+    assert.ok(wf.includes(`npm stage publish "${pkg.name.replace(/^@/, '').replace('/', '-')}-$v.tgz"`));
     assert.doesNotMatch(wf, /NPM_TOKEN/);
   });
 });
