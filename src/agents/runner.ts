@@ -13,6 +13,8 @@ export interface ExecOpts {
   env?: Record<string, string>;
   timeoutMs?: number;
   input?: string;
+  /** Called with each chunk of stdout and stderr as it arrives (for progress); the result still has all of it. */
+  onOutput?: (chunk: string) => void;
 }
 export interface ExecResult {
   code: number;
@@ -39,8 +41,14 @@ export const realExec: Exec = (cmd, args, opts = {}) =>
           child.kill('SIGKILL');
         }, opts.timeoutMs)
       : null;
-    child.stdout.on('data', (d) => stdout.length < MAX_OUTPUT && (stdout += d));
-    child.stderr.on('data', (d) => stderr.length < MAX_OUTPUT && (stderr += d));
+    child.stdout.on('data', (d) => {
+      if (stdout.length < MAX_OUTPUT) stdout += d;
+      opts.onOutput?.(String(d));
+    });
+    child.stderr.on('data', (d) => {
+      if (stderr.length < MAX_OUTPUT) stderr += d;
+      opts.onOutput?.(String(d));
+    });
     child.on('error', (e) => {
       if (timer) clearTimeout(timer);
       resolve({ code: 127, stdout, stderr: stderr + String(e.message), timedOut });

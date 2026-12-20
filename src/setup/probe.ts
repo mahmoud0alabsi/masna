@@ -4,15 +4,17 @@
 import fs from 'node:fs';
 import { appOutDir, appSrcDir, dashboardBundleCheck } from '../api/static.ts';
 import { realExec, Sandbox, type Exec } from '../agents/runner.ts';
-import { ACT_IMAGE, LocalCi } from '../ci/local.ts';
+import { ACT_IMAGE } from '../ci/local.ts';
 import { localActor, type DoctorProbe } from '../cli-tasks.ts';
 import { workflowOf, type FactoryConfig, type ProjectConfig } from '../config.ts';
 import { configFile } from '../names.ts';
+import { CLI } from './cli-name.ts';
 import { loadPolicy } from '../gate.ts';
 import { GitHubHost, GitHubWriter } from '../hosts/github.ts';
-import { appConfigured, githubAccess } from '../hosts/identity.ts';
+import { appConfigured, githubAccess, type GitHubAccess } from '../hosts/identity.ts';
 import { LinearClient } from '../linear/client.ts';
 import { envFilePath } from '../env-file.ts';
+import { silentProgress, type Progress } from '../progress.ts';
 import { machineChecks, report, setupChecks, type MachineProbe, type SetupCheck, type SetupReport } from './checks.ts';
 
 function readHost(p: ProjectConfig): GitHubHost {
@@ -69,10 +71,10 @@ export function realDoctorProbe(exec: Exec = realExec): DoctorProbe {
 }
 
 /** Local CI runs act in a container: one line per project that has it on. */
-async function localCiChecks(cfg: FactoryConfig, exec: Exec): Promise<SetupCheck[]> {
+async function localCiChecks(cfg: FactoryConfig, dockerUp: () => Promise<boolean>): Promise<SetupCheck[]> {
   const projects = cfg.projects.filter((p) => p.pipeline && workflowOf(p).settings.localCi);
   if (!projects.length) return [];
-  const ok = await new LocalCi(exec).available();
+  const ok = await dockerUp();
   return projects.map((p) => ({
     id: 'local-ci',
     project: p.id,
@@ -82,13 +84,53 @@ async function localCiChecks(cfg: FactoryConfig, exec: Exec): Promise<SetupCheck
   }));
 }
 
+/** Asks Docker once per run: the machine, the pipeline and local CI checks all want to know. */
+function once<T>(f: () => Promise<T>): () => Promise<T> {
+  let p: Promise<T> | null = null;
+  return () => (p ??= f());
+}
+
+/** The probes, each telling `progress` what it is waiting on (Docker, GitHub, Linear). */
+export function trackedProbes(machine: MachineProbe, doctor: DoctorProbe, progress: Progress): { machine: MachineProbe; doctor: DoctorProbe; dockerUp: () => Promise<boolean> } {
+  const dockerUp = once(() => progress.track('Checking that Docker is running', () => machine.dockerUp()));
+  const access = doctor.access ?? ((p: ProjectConfig) => githubAccess(p));
+  return {
+    dockerUp,
+    machine: { ...machine, dockerUp, has: (command) => progress.track(`Looking for ${command}`, () => machine.has(command)) },
+    doctor: {
+      ...doctor,
+      dockerUp,
+      imagePresent: (image) => progress.track(`Looking for the agent image ${image}`, () => doctor.imagePresent(image)),
+      branchProtected: (p, token) => progress.track(`Checking branch protection on ${p.repo}`, () => doctor.branchProtected(p, token)),
+      testCommand: (p) => progress.track(`Reading the policy of ${p.repo}`, () => doctor.testCommand(p)),
+      installCommand: (p) => progress.track(`Reading the policy of ${p.repo}`, () => doctor.installCommand(p)),
+      linearStates: (p, key) => progress.track(`Reading Linear team ${p.linear?.team ?? ''}`, () => doctor.linearStates(p, key)),
+      access: (p): GitHubAccess => {
+        const a = access(p);
+        return {
+          via: a.via,
+          token: (kind) => progress.track(`Signing in to GitHub for ${p.repo}`, () => a.token(kind)),
+          source: (kind) => a.source(kind),
+          author: () => a.author(),
+        };
+      },
+    },
+  };
+}
+
 /** Every setup check with the real probes. `full: false` skips the network (GitHub, Linear) for a quick look. */
-export async function runSetupChecks(cfg: FactoryConfig, o: { full?: boolean; checkServe?: boolean; port?: number; exec?: Exec } = {}): Promise<SetupReport> {
+export async function runSetupChecks(cfg: FactoryConfig, o: { full?: boolean; checkServe?: boolean; port?: number; exec?: Exec; progress?: Progress } = {}): Promise<SetupReport> {
   const exec = o.exec ?? realExec;
-  const machine = realMachineProbe(cfg, { exec, port: o.port });
-  if (o.checkServe) machine.serving = await serving(machine.serveUrl);
-  const checks = o.full === false
-    ? await machineChecks(cfg, process.env, machine)
-    : [...(await setupChecks(cfg, process.env, machine, realDoctorProbe(exec), machine.actor)), ...(await localCiChecks(cfg, exec))];
-  return report(checks, cfg);
+  const progress = o.progress ?? silentProgress;
+  const real = realMachineProbe(cfg, { exec, port: o.port });
+  const { machine, doctor, dockerUp } = trackedProbes(real, realDoctorProbe(exec), progress);
+  try {
+    if (o.checkServe) machine.serving = await progress.track(`Checking whether ${CLI} serve is running`, () => serving(real.serveUrl));
+    const checks = o.full === false
+      ? await machineChecks(cfg, process.env, machine)
+      : [...(await setupChecks(cfg, process.env, machine, doctor, machine.actor)), ...(await localCiChecks(cfg, dockerUp))];
+    return report(checks, cfg);
+  } finally {
+    progress.done();
+  }
 }

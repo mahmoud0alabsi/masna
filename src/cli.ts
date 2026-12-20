@@ -4,6 +4,7 @@
 import { formatChecks } from './setup/checks.ts';
 import { CLI } from './setup/cli-name.ts';
 import { runSetupChecks } from './setup/probe.ts';
+import { buildStep, silentProgress, terminalProgress } from './progress.ts';
 import { envNames, readSecret, setEnvVar, unsetEnvVar, validName } from './setup/env-file-edit.ts';
 import { guessRepo, suggestPolicy } from './setup/repo-detect.ts';
 import { terminalIO, rootReader } from './setup/terminal.ts';
@@ -335,6 +336,7 @@ async function main(): Promise<void> {
 
     case 'setup': {
       const interactive = Boolean(process.stdin.isTTY) && !values.yes;
+      const progress = terminalProgress();
       const fresh = () => {
         const c = loadConfig();
         Object.assign(process.env, factoryAppEnv(c, process.env));
@@ -347,12 +349,12 @@ async function main(): Promise<void> {
           c.deployment = 'individual';
           saveConfig(c);
         },
-        checks: async (full) => runSetupChecks(fresh(), { full }),
+        checks: async (full) => runSetupChecks(fresh(), { full, progress }),
         setSecret: (name, value) => {
           setEnvVar(cfg.home, name, value);
           process.env[name] = value;
         },
-        guess: (repo) => guessRepo(rootReader(repo, 'https://api.github.com')),
+        guess: (repo) => progress.track(`Reading ${repo} on GitHub to guess its stack`, () => guessRepo(rootReader(repo, 'https://api.github.com'))),
       }, { repo: values.repo, stack: values.stack, skipGithub: values['skip-github'] });
       if (!r.ok) process.exitCode = 1;
       return;
@@ -429,7 +431,8 @@ async function main(): Promise<void> {
     case 'scan': {
       const project = getProject(cfg, sub ?? die(`usage: masna ${cmd} <project> ...`));
       const host = hostFor(project);
-      const loaded = await loadPolicy(project, host);
+      const progress = values.json ? silentProgress : terminalProgress();
+      const loaded = await progress.track(`Reading the policy of ${project.repo}`, () => loadPolicy(project, host));
       const classifier = loaded.policy.llm.enabled ? classifierFromEnv(loaded.policy.llm.model) : null;
       if (loaded.policy.llm.enabled && !classifier) {
         console.error('warning: policy enables the LLM classifier but no API key is set; running rules only');
@@ -440,25 +443,29 @@ async function main(): Promise<void> {
         if (!numbers.length || numbers.some((n) => !Number.isInteger(n) || n <= 0)) die('gate needs PR numbers');
       } else {
         const state = values.state === 'merged' ? 'merged' : 'open';
-        numbers = (await host.listPullRequests(state, Number(values.limit))).map((p) => p.number);
+        numbers = (await progress.track(`Listing ${state} PRs in ${project.repo}`, () => host.listPullRequests(state, Number(values.limit)))).map((p) => p.number);
         console.error(`scanning ${numbers.length} ${state} PRs in ${project.repo} with policy ${loaded.hash} (${loaded.source})`);
       }
       const ledger = await openLedger(cfg.home);
       const out: GateDecision[] = [];
       try {
-        for (const n of numbers) {
+        for (const [i, n] of numbers.entries()) {
           try {
+            progress.step(`Judging PR #${n}${numbers.length > 1 ? ` (${i + 1} of ${numbers.length})` : ''}`);
             const d = await runGate({ project, host, prNumber: n, loaded, classifier });
+            progress.done();
             const spent = gateSpend(d);
             if (spent) await new SpendStore(ledger.db).tryRecord(spent, pricesOf(cfg));
             const recorded = await ledger.recordDecision(d);
             out.push(d);
             if (!values.json) printDecision(d, recorded);
           } catch (e) {
+            progress.done();
             console.error(`#${n}: ${(e as Error).message}`);
           }
         }
       } finally {
+        progress.done();
         await ledger.close();
       }
       if (values.json) console.log(JSON.stringify(out.map(({ facts, ...d }) => ({ ...d, title: facts.title })), null, 2));
@@ -480,11 +487,14 @@ async function main(): Promise<void> {
         mode: 'observe',
       };
       const out: GateDecision[] = [];
+      const progress = values.json ? silentProgress : terminalProgress();
       for (const branch of rest) {
         const host = new LocalGitHost({ dir, base: values.base!, head: branch });
-        const loaded = await loadPolicy(local, host);
-        const classifier = loaded.policy.llm.enabled ? classifierFromEnv(loaded.policy.llm.model) : null;
-        const d = await runGate({ project: local, host, prNumber: 0, loaded, classifier });
+        const d = await progress.track(`Checking ${branch}`, async () => {
+          const loaded = await loadPolicy(local, host);
+          const classifier = loaded.policy.llm.enabled ? classifierFromEnv(loaded.policy.llm.model) : null;
+          return runGate({ project: local, host, prNumber: 0, loaded, classifier });
+        });
         d.facts.title = `${branch}: ${d.facts.title}`;
         out.push(d);
         if (!values.json) printDecision(d, true);
@@ -498,7 +508,7 @@ async function main(): Promise<void> {
       const project = getProject(cfg, sub ?? die('usage: masna sync <project>'));
       const ledger = await openLedger(cfg.home);
       try {
-        const { updated } = await syncOutcomes(project.id, hostFor(project), ledger);
+        const { updated } = await terminalProgress().track(`Reading merged and closed PRs in ${project.repo}`, () => syncOutcomes(project.id, hostFor(project), ledger));
         console.log(`synced outcomes for ${updated} PRs in ${project.id}`);
       } finally {
         await ledger.close();
@@ -622,7 +632,17 @@ async function main(): Promise<void> {
       for (const src of sources) wanted.set(agentImageTag(src), { tag: agentImageTag(src), src, projects: [] });
       for (const w of wanted.values()) {
         console.log(`building ${w.tag}: ${describeSource(w.src)}${w.projects.length ? ` for ${w.projects.join(', ')}` : ''} (a few minutes the first time)…`);
-        const r = await realExec('docker', ['build', '-t', w.tag, '-'], { input: agentDockerfile(w.src), timeoutMs: 30 * 60_000 });
+        const progress = terminalProgress();
+        let last = '';
+        progress.step(`Building ${w.tag}`);
+        const r = await realExec('docker', ['build', '-t', w.tag, '-'], {
+          input: agentDockerfile(w.src),
+          timeoutMs: 30 * 60_000,
+          onOutput: (chunk) => {
+            const s = buildStep(chunk);
+            if (s && s !== last) progress.step(`Building ${w.tag}: ${(last = s)}`);
+          },
+        }).finally(() => progress.done());
         if (r.code !== 0) die(`docker build failed for ${w.tag}:\n${(r.stderr || r.stdout).slice(-2000)}`);
       }
       console.log(`built ${[...wanted.keys()].join(', ') || 'nothing'}.`);
@@ -630,9 +650,10 @@ async function main(): Promise<void> {
     }
 
     case 'doctor': {
-      const rep = await runSetupChecks(cfg, { checkServe: true });
+      const progress = values.json ? silentProgress : terminalProgress();
+      const rep = await runSetupChecks(cfg, { checkServe: true, progress });
       for (const p of cfg.projects.filter((x) => x.mode === 'enforce' || x.enforce)) {
-        const e = enforceDoctor(p, process.env, await probeEnforce(p));
+        const e = enforceDoctor(p, process.env, await progress.track(`Checking enforce on ${p.repo}`, () => probeEnforce(p)));
         for (const l of e.ok) rep.checks.push({ id: 'enforce', project: p.id, status: 'ok', line: `enforce: ${l}` });
         for (const l of e.warn) rep.checks.push({ id: 'enforce', project: p.id, status: 'warn', line: `enforce: ${l}` });
         for (const l of e.fix) rep.checks.push({ id: 'enforce', project: p.id, status: 'fix', line: `enforce: ${l}`, fix: { who: 'you' } });
@@ -659,7 +680,7 @@ async function main(): Promise<void> {
         console.log(`GitHub will ask you to confirm the App ${name}${values.org ? ` for ${values.org}` : ''}, then send you back here.`);
         await realExec(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open', [flow.url], { timeoutMs: 10_000 }).catch(() => undefined);
         try {
-          const { app, installUrl } = await flow.done;
+          const { app, installUrl } = await terminalProgress().track('Waiting for you to confirm the App on GitHub (Ctrl-C to stop)', flow.done);
           cfg.githubApp = app;
           saveConfig(cfg);
           console.log(`created ${app.slug} (App id ${app.appId}). Key: ${path.join(cfg.home, app.keyFile!)} (only you can read it).`);
@@ -675,10 +696,11 @@ async function main(): Promise<void> {
           console.log('No GitHub App: projects use their token env vars. Run masna github-app create to give the factory its own identity.');
           return;
         }
+        const progress = terminalProgress();
         for (const p of cfg.projects) {
           const tokens = appTokens(p.apiUrl)!;
           try {
-            await tokens.token(p.repo);
+            await progress.track(`Checking ${p.repo}`, () => tokens.token(p.repo));
             console.log(`${p.id}\t${p.repo}\tinstalled: acts as ${await tokens.slug()}[bot]`);
           } catch (e) {
             console.log(`${p.id}\t${p.repo}\t${(e as Error).message}`);
@@ -701,7 +723,7 @@ async function main(): Promise<void> {
           for (const l of enforceSummary(p, report, await state.tiersOn(p.id), await state.killed(p.id), await state.dropBacks(p.id))) console.log(l);
           return;
         }
-        const policy = (await loadPolicy(p, hostFor(p))).policy;
+        const policy = (await terminalProgress().track(`Reading the policy of ${p.repo}`, () => loadPolicy(p, hostFor(p)))).policy;
         console.log(await runEnforce(cmd, { state, report, policy, actor: localActor() ?? 'cli' }));
         if (cmd.on && p.mode !== 'enforce') console.log(`note: ${p.id} is in ${p.mode} mode; nothing merges until: masna project set ${p.id} --mode enforce`);
       } finally {
