@@ -5,8 +5,11 @@
 
 ARG NODE_IMAGE=node:24-bookworm-slim
 
+# Stages 1 and 2 make the same files on any processor, so they run once, on the builder's own
+# platform, and every platform's image copies them: no slow, emulated npm or Next.js.
+
 # 1. Build the dashboard (a static export the engine serves).
-FROM ${NODE_IMAGE} AS dashboard
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS dashboard
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY dashboard/package.json dashboard/
@@ -17,23 +20,26 @@ COPY dashboard dashboard
 RUN npm run dashboard:build
 
 # 2. The engine's runtime dependencies only (the dashboard's are not needed once it is built).
-FROM ${NODE_IMAGE} AS deps
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY dashboard/package.json dashboard/
 RUN npm ci --omit=dev --workspaces=false --ignore-scripts --no-audit --no-fund
+# Compiled code (a .node module, or a program such as esbuild's) runs only on the processor it was
+# installed for: then this stage cannot be shared between platforms.
+RUN native="$(find node_modules -type f \( -name '*.node' -o -name '*.so' -o -size +3c \) \
+      -exec sh -c 'for f; do [ "$(head -c 4 "$f" | od -An -tx1 | tr -d " ")" = 7f454c46 ] && echo "$f"; done; true' sh {} +)"; \
+    if [ -n "$native" ]; then echo "compiled code found, remove --platform from this stage: $native" >&2; exit 1; fi
 
 # 3. The Docker client: Masna drives the host's Docker through its socket; no daemon in here.
 FROM docker:29-cli AS docker-cli
 
 # 4. What runs.
 FROM ${NODE_IMAGE}
-ARG VERSION=dev
 LABEL org.opencontainers.image.title="Masna" \
       org.opencontainers.image.description="A software factory that turns a written request into a reviewed pull request, on your own machine" \
       org.opencontainers.image.source="https://github.com/mahmoud0alabsi/masna" \
-      org.opencontainers.image.licenses="AGPL-3.0-only" \
-      org.opencontainers.image.version="${VERSION}"
+      org.opencontainers.image.licenses="AGPL-3.0-only"
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates openssh-client tini \
  && rm -rf /var/lib/apt/lists/*
@@ -48,10 +54,17 @@ COPY plugins plugins
 COPY examples examples
 COPY --from=dashboard /app/dashboard/out dashboard/out
 COPY docker/entrypoint.sh /usr/local/bin/masna-entrypoint
-RUN chmod 0755 /usr/local/bin/masna-entrypoint bin/masna && ln -s /app/bin/masna /usr/local/bin/masna
+COPY docker/as-user.sh /usr/local/bin/masna-as-user
+# Root's folder for the HOME of Masna's user (see masna-as-user).
+RUN mkdir -p /var/lib/masna && chmod 0755 /var/lib/masna
+COPY docker/masna.sh /usr/local/bin/masna
+RUN chmod 0755 /usr/local/bin/masna-entrypoint /usr/local/bin/masna-as-user /usr/local/bin/masna bin/masna
 ENV MASNA_IN_CONTAINER=1 \
-    MASNA_VERSION=${VERSION} \
     NODE_ENV=production
 EXPOSE 4600 4601
+# Last, because the version changes on almost every build and every RUN after ARG would run again.
+ARG VERSION=dev
+LABEL org.opencontainers.image.version="${VERSION}"
+ENV MASNA_VERSION=${VERSION}
 ENTRYPOINT ["tini", "--", "masna-entrypoint"]
 CMD ["serve"]

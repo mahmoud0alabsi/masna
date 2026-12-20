@@ -8,6 +8,8 @@ services:
     container_name: masna
     restart: unless-stopped
     init: false # the image starts tini itself
+    security_opt:
+      - no-new-privileges:true # nothing in the container can become root again
     ports:
       - "127.0.0.1:4600:4600" # the dashboard; keep 127.0.0.1 so only this computer reaches it
       - "127.0.0.1:4601:4601" # the GitHub App setup page, used once by setup

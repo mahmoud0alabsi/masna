@@ -22,12 +22,14 @@ Without compose:
 
 ```bash
 docker run --rm -it \
+  --security-opt no-new-privileges:true \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v "$HOME/.masna:$HOME/.masna" -e MASNA_HOME="$HOME/.masna" \
   -p 127.0.0.1:4601:4601 \
   ghcr.io/mahmoud0alabsi/masna setup
 
 docker run -d --name masna --restart unless-stopped \
+  --security-opt no-new-privileges:true \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v "$HOME/.masna:$HOME/.masna" -e MASNA_HOME="$HOME/.masna" \
   -e MASNA_USER=you@example.com \
@@ -53,7 +55,20 @@ database, logs and the workspaces agents edit. When Masna asks your Docker to mo
 your Docker reads that path on your computer, so the path has to be the same inside and out. A
 Docker named volume does not work for this reason. `masna doctor` checks it (`home-path`).
 
-Masna runs as the folder's owner (or `PUID`/`PGID` if you set them), so the files it writes are yours.
+Masna runs as the folder's owner (or `PUID`/`PGID` if you set them), not as root, so the files it
+writes are yours. That goes for the server and for `docker exec masna masna ...`. `PUID=0` and
+`PGID=0` are refused, because the agents do not run as root.
+
+- The start script runs as root for a moment, to find that user, then hands over. Only `tini`, the
+  small init process that starts Masna, stays root.
+- Older images ran `docker exec masna masna ...` as root, which could leave root's files in the
+  folder. On Linux the container hands them to the folder's owner, once, when it first starts. Docker
+  Desktop needs nothing: files in a shared folder have no real owner there.
+- Any other command through `docker exec` is root, Docker's default. Put `masna-as-user` in front to
+  run it as Masna's user: `docker exec -it masna masna-as-user sh`.
+- `no-new-privileges` (in compose.yaml) keeps programs in the container from becoming root again. If
+  your compose.yaml does not have it, download the file again.
+- Rootless Docker (and userns-remap) is not supported yet: install Masna with npm instead.
 
 **Ports, on 127.0.0.1 only.** 4600 is the dashboard, 4601 the GitHub App page during setup. Without
 a password the dashboard answers only to `localhost`. To reach it from elsewhere, set
