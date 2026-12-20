@@ -27,6 +27,8 @@ const CHOICES: { v: Choice; label: string }[] = [
 ];
 
 const cap = (s: string) => s.replace(/^./, (c) => c.toUpperCase());
+/** A short name for who did it: a GitHub noreply address gives the login, any other email its name part. */
+const who = (by: string) => by.replace(/^\d+\+/, '').replace(/@.*$/, '');
 
 /** The pill and the line under the branch name, for each state. */
 function stateOf(b: BranchView, open: boolean): { pill: keyof typeof PILL; title: string; sub: string } {
@@ -34,7 +36,7 @@ function stateOf(b: BranchView, open: boolean): { pill: keyof typeof PILL; title
   if (open) return b.willDelete ? { pill: 'del', title: 'Will be deleted', sub: '' } : { pill: 'keep', title: 'Will be kept', sub: '' };
   const r = b.result;
   if (r?.status === 'deleted') return { pill: 'done', title: 'Branch deleted', sub: r.retargeted?.length ? `Moved ${r.retargeted.map((n) => `#${n}`).join(', ')} onto its base first.` : 'Deleted after the merge.' };
-  if (r?.status === 'restored') return { pill: 'keep', title: 'Branch restored', sub: `Restored${r.by && r.by !== 'masna' ? ` by ${r.by}` : ''} at ${r.sha?.slice(0, 7) ?? 'its last commit'}.` };
+  if (r?.status === 'restored') return { pill: 'keep', title: 'Branch restored', sub: `Restored${r.by && r.by !== 'masna' ? ` by ${who(r.by)}` : ''} at ${r.sha?.slice(0, 7) ?? 'its last commit'}.` };
   if (r?.status === 'gone') return { pill: 'done', title: 'Already deleted', sub: 'It was gone when Masna looked.' };
   if (r?.status === 'failed') return { pill: 'warn', title: 'Not deleted', sub: `${cap(r.reason ?? 'GitHub refused')}.` };
   if (r) return { pill: 'warn', title: 'Branch kept', sub: `${cap(r.reason ?? '')}.` };
@@ -125,8 +127,8 @@ export function BranchCard({ project, pr, open, b, gh, onDone }: { project: stri
         </div>
       ) : (
         (s.sub || after) && (
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-dim">{s.sub}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="min-w-0 flex-1 basis-40 text-xs text-dim [overflow-wrap:anywhere]">{s.sub}</span>
             {after}
           </div>
         )
