@@ -308,6 +308,9 @@ export interface SessionView {
   actor: string | null;
   csrf: string;
   can: { killOn: boolean; killOff: boolean; tiers: boolean; approve: boolean; merge: boolean; tasks: boolean; recheck: boolean; retryJobs: boolean; config: boolean };
+  /** Masna's version, and whether it runs from its Docker image. */
+  version?: string;
+  inContainer?: boolean;
 }
 
 export interface ActionResult {

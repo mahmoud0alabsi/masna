@@ -40,7 +40,7 @@ describe('setup checks from zero', () => {
     assert.deepEqual(fixes(checks), ['docker', 'home', 'agent-credential', 'github-app', 'approver', 'project']);
     const cred = checks.find((c) => c.id === 'agent-credential')!;
     assert.match(cred.line, /CLAUDE_CODE_OAUTH_TOKEN is not set/);
-    assert.deepEqual(cred.fix, { who: 'you', command: 'masna env set CLAUDE_CODE_OAUTH_TOKEN' });
+    assert.deepEqual(cred.fix, { who: 'you', command: 'masna agent login' });
     assert.equal(checks.find((c) => c.id === 'home')!.fix!.command, 'masna setup');
   });
 
@@ -50,9 +50,29 @@ describe('setup checks from zero', () => {
     assert.match(checks.find((c) => c.id === 'docker')!.line, /not installed/);
   });
 
-  it('tells you to install the Claude Code CLI when claude setup-token is not there', async () => {
+  it('signs Claude in with masna agent login, which needs no Claude Code on this machine', async () => {
     const checks = await machineChecks(empty, {}, machine({ has: async (c) => c !== 'claude' }));
-    assert.match(checks.find((c) => c.id === 'agent-credential')!.line, /npm install -g @anthropic-ai\/claude-code/);
+    const line = checks.find((c) => c.id === 'agent-credential')!.line;
+    assert.match(line, /masna agent login/);
+    assert.match(line, /claude setup-token yourself/);
+  });
+
+  it('in the Docker image, checks that Docker sees the home at the same path', async () => {
+    const outside = await machineChecks(empty, {}, machine());
+    assert.ok(!outside.some((c) => c.id === 'home-path'));
+    const same = await machineChecks(empty, {}, machine({ homeShared: async () => true }));
+    assert.equal(same.find((c) => c.id === 'home-path')!.status, 'ok');
+    const other = await machineChecks(empty, {}, machine({ homeShared: async () => false }));
+    assert.match(other.find((c) => c.id === 'home-path')!.line, /same path on both sides/);
+    assert.equal(other.find((c) => c.id === 'home-path')!.status, 'fix');
+    const unknown = await machineChecks(empty, {}, machine({ homeShared: async () => null }));
+    assert.match(unknown.find((c) => c.id === 'home-path')!.line, /Docker socket/);
+  });
+
+  it('in the Docker image, asks for MASNA_USER rather than a git email', async () => {
+    const checks = await machineChecks(empty, {}, machine({ actor: undefined, homeShared: async () => true }));
+    assert.match(checks.find((c) => c.id === 'approver')!.line, /MASNA_USER/);
+    assert.equal(checks.find((c) => c.id === 'approver')!.fix!.command, 'masna env set MASNA_USER');
   });
 
   it('spots a token line that is commented out in .env', async () => {

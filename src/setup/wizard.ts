@@ -9,6 +9,7 @@ import { STACK_NAMES, isStack, type StackName } from '../agents/stacks.ts';
 import type { FactoryConfig } from '../config.ts';
 import { formatChecks, type SetupCheck, type SetupReport } from './checks.ts';
 import { CLI } from './cli-name.ts';
+import { inContainer } from '../container.ts';
 import type { RepoGuess } from './repo-detect.ts';
 
 export interface WizardIO {
@@ -76,7 +77,7 @@ export async function runWizard(io: WizardIO, deps: WizardDeps, opts: WizardOpti
       continue;
     }
     io.say(name === 'CLAUDE_CODE_OAUTH_TOKEN'
-      ? `The agents sign in to Claude with a long-lived token from your subscription. In another terminal, run:\n\n    claude setup-token\n\nand copy the token it prints.`
+      ? `The agents sign in to Claude with a long-lived token from your subscription. If Claude Code is on this computer, run claude setup-token in another terminal and paste the token here. Otherwise press Enter: Masna signs you in from the agents' image once it is built.`
       : `The agents need ${name}.`);
     const value = await io.secret(`Paste ${name} (hidden; Enter to skip): `);
     if (value) {
@@ -126,13 +127,24 @@ export async function runWizard(io: WizardIO, deps: WizardDeps, opts: WizardOpti
     r = await deps.checks(true);
   }
 
-  // 7. What is left.
+  // 7. Claude's sign-in from the agents' image, when no token was pasted above.
+  const claude = r.checks.some((c) => c.id === 'agent-credential' && c.status === 'fix' && c.line.startsWith('CLAUDE_CODE_OAUTH_TOKEN '));
+  if (claude && io.interactive && !failing(r, 'agent-image').length) {
+    if (await io.confirm('Sign the agents in to Claude now? It shows a link to open in your browser.', true)) {
+      await io.run(['agent', 'login']);
+      r = await deps.checks(true);
+    }
+  }
+
+  // 8. What is left.
   const left = r.checks.filter((c) => c.status !== 'ok');
   io.say(`\n${left.length ? `Still to do:\n${formatChecks(left)}` : 'Everything checks out.'}`);
   if (r.checks.some((c) => c.id === 'policy-test-command' && c.status === 'fix')) {
     const p = r.checks.find((c) => c.id === 'policy-test-command' && c.status === 'fix')!.project;
     io.say(`\nYour repo needs a .masna/policy.yml that says how to install and test it. A starter, guessed from the repo:\n    ${CLI} policy suggest ${p} > .masna/policy.yml   (run inside your repo, check it, then commit it)`);
   }
-  io.say(`\nStart Masna with ${CLI} serve and open http://127.0.0.1:4600. ${CLI} doctor shows this list again at any time.`);
+  io.say(inContainer()
+    ? `\nStart Masna with docker compose up -d (or the docker run command in the README) and open http://127.0.0.1:4600. ${CLI} doctor shows this list again at any time.`
+    : `\nStart Masna with ${CLI} serve and open http://127.0.0.1:4600. ${CLI} doctor shows this list again at any time.`);
   return r;
 }

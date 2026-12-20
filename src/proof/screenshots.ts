@@ -155,6 +155,11 @@ export async function takeScreenshots(o: {
     `( sh -c ${q(o.settings.startCommand)} > /tmp/app.log 2>&1 & )`,
     'node /factory/capture.mjs',
   ].join(' && ');
+  // Docker mounts host paths, and when Masna itself runs in a container its source folder exists only
+  // in there: copy the scripts next to the task's pictures, which are on a folder the host shares.
+  const scripts = path.join(o.out, 'scripts');
+  fs.mkdirSync(scripts, { recursive: true });
+  for (const f of [CAPTURE, MEASURE]) fs.copyFileSync(f, path.join(scripts, path.basename(f)));
   const shots: Shot[] = [];
   const reports: Record<'before' | 'after', RawView[] | null> = { before: null, after: null };
   for (const side of ['before', 'after'] as const) {
@@ -174,8 +179,8 @@ export async function takeScreenshots(o: {
       network: true,
       image: o.settings.image,
       mounts: [
-        { host: CAPTURE, container: '/factory/capture.mjs', readOnly: true },
-        { host: MEASURE, container: '/factory/measure.mjs', readOnly: true },
+        { host: path.join(scripts, 'capture.mjs'), container: '/factory/capture.mjs', readOnly: true },
+        { host: path.join(scripts, 'measure.mjs'), container: '/factory/measure.mjs', readOnly: true },
         { host: outDir, container: '/factory/out', readOnly: false },
       ],
     });

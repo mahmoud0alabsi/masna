@@ -15,6 +15,8 @@ import { appConfigured, githubAccess, type GitHubAccess } from '../hosts/identit
 import { LinearClient } from '../linear/client.ts';
 import { envFilePath } from '../env-file.ts';
 import { silentProgress, type Progress } from '../progress.ts';
+import { homeShared } from './home-path.ts';
+import { inContainer } from '../container.ts';
 import { machineChecks, report, setupChecks, type MachineProbe, type SetupCheck, type SetupReport } from './checks.ts';
 
 function readHost(p: ProjectConfig): GitHubHost {
@@ -42,6 +44,7 @@ export function realMachineProbe(cfg: FactoryConfig, o: { exec?: Exec; serving?:
     actor: localActor(),
     dashboard: dashboardBundleCheck(appOutDir(), appSrcDir()),
     serving: o.serving,
+    ...(inContainer() ? { homeShared: () => homeShared(cfg.home, exec) } : {}),
   };
 }
 

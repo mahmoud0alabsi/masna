@@ -107,7 +107,7 @@ export function credentialRows(projects: ProjectConfig[], app: boolean, env: Env
   }
   const teams = [...new Set(projects.flatMap((p) => (p.linear ? [p.linear.team] : [])))];
   const how = new Map<string, string>([
-    ['CLAUDE_CODE_OAUTH_TOKEN', 'Run `claude setup-token` in a terminal and paste the token it prints.'],
+    ['CLAUDE_CODE_OAUTH_TOKEN', 'Run `masna agent login` in a terminal (it saves the token itself), or run `claude setup-token` and paste the token it prints.'],
     ['OPENAI_API_KEY', 'Create a project key at platform.openai.com/api-keys; the agent needs only model access.'],
   ]);
   for (const p of projects) {

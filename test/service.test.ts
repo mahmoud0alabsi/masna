@@ -49,6 +49,10 @@ describe('deployment modes', () => {
     assert.match(checkDeployment(cfg('individual'), { ...s, host: '0.0.0.0' }, 'sqlite')[0], /PASSWORD/);
     assert.deepEqual(checkDeployment(cfg('individual'), { ...s, host: '0.0.0.0', dashboardPassword: 'x' }, 'sqlite'), []);
   });
+  it('individual in the Docker image: 0.0.0.0 is the container\'s own network, so no password is needed', () => {
+    assert.deepEqual(checkDeployment(cfg('individual'), { ...s, host: '0.0.0.0', inContainer: true }, 'sqlite'), []);
+    assert.equal(checkDeployment(cfg('team'), { ...s, host: '0.0.0.0', inContainer: true }, 'sqlite').length, 3);
+  });
   it('team: requires Postgres, a dashboard password and a webhook secret', () => {
     const p = checkDeployment(cfg('team'), s, 'sqlite');
     assert.equal(p.length, 3);

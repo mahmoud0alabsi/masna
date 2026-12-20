@@ -55,6 +55,18 @@ describe('proof: screenshots', () => {
     assert.deepEqual(Object.keys(f.calls[0].env).sort(), ['CAPTURE_PORT', 'CAPTURE_READY_PATH', 'CAPTURE_VIEWS']);
   });
 
+  it('mounts only folders under the task, so Docker can see them when Masna itself runs in a container', async () => {
+    const d = dirs();
+    const f = fakeSandbox((out) => {
+      report(out, both('home'));
+      return {};
+    });
+    await takeScreenshots({ sandbox: f.sandbox, ...d, settings, views: [{ path: '/', steps: [] }] });
+    for (const m of f.calls[0].mounts!) assert.ok(m.host.startsWith(d.out + path.sep), m.host);
+    const capture = f.calls[0].mounts!.find((m) => m.container === '/factory/capture.mjs')!;
+    assert.ok(fs.readFileSync(capture.host, 'utf8').length > 0);
+  });
+
   it('a timeout gives an error, not a crash', async () => {
     const f = fakeSandbox(() => ({ timedOut: true }));
     const r = await takeScreenshots({ sandbox: f.sandbox, ...dirs(), settings, views: [{ path: '/', steps: [] }] });

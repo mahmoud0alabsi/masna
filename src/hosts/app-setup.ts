@@ -210,6 +210,8 @@ export async function runSetupFlow(o: {
   timeoutMs?: number;
   fetchFn?: FetchFn;
   port?: number;
+  /** Where to listen (default 127.0.0.1). Masna's Docker image uses 0.0.0.0 and publishes the port on the host's 127.0.0.1. */
+  bindHost?: string;
 }): Promise<SetupFlow> {
   const flow = new ManifestFlow({ apiUrl: o.apiUrl, home: o.home, publicUrl: o.publicUrl, fetchFn: o.fetchFn });
   let resolve!: (v: { app: GitHubAppConfig; installUrl: string }) => void;
@@ -237,7 +239,7 @@ export async function runSetupFlow(o: {
     }
     page(404, 'Not found');
   });
-  await new Promise<void>((r) => server.listen(o.port ?? 0, '127.0.0.1', r));
+  await new Promise<void>((r) => server.listen(o.port ?? 0, o.bindHost ?? '127.0.0.1', r));
   const port = (server.address() as { port: number }).port;
   const timer = setTimeout(() => reject(new Error('timed out waiting for GitHub (nothing was created on this machine)')), o.timeoutMs ?? 15 * 60_000);
   const close = () => {

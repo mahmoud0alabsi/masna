@@ -565,6 +565,8 @@ export interface ServeSettings {
   pollSeconds: number; // 0 disables polling
   dashboardPassword?: string;
   webhookSecret?: string;
+  /** Running in Masna's Docker image: listening on 0.0.0.0 there is the container's own network; the port is published on the host's 127.0.0.1. */
+  inContainer?: boolean;
 }
 
 /** Checks a deployment is safe to start; returns problems (empty = ok). */
@@ -577,7 +579,7 @@ export function checkDeployment(cfg: FactoryConfig, s: ServeSettings, dbKind: 's
     if (!s.webhookSecret) problems.push('team deployment needs MASNA_WEBHOOK_SECRET (GitHub webhook signature)');
     const piped = cfg.projects.filter((p) => p.pipeline).map((p) => p.id);
     if (piped.length) problems.push(`the task pipeline runs in individual deployments only for now; turn pipeline off for: ${piped.join(', ')}`);
-  } else if (!loopback && !s.dashboardPassword) {
+  } else if (!loopback && !s.dashboardPassword && !s.inContainer) {
     problems.push(`individual deployment listening on ${s.host} (not loopback) needs MASNA_DASHBOARD_PASSWORD`);
   }
   return problems;

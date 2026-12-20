@@ -1,0 +1,17 @@
+# Only what the image needs; never secrets or state.
+.git
+.masna
+.factory
+.worktrees
+**/node_modules
+dashboard/.next
+dashboard/out
+dashboard/tsconfig.tsbuildinfo
+*.db
+*.db-*
+**/.env
+**/*.pem
+.DS_Store
+docs
+test
+dashboard/test

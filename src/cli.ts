@@ -39,7 +39,7 @@ import { buildReport, syncOutcomes } from './outcomes.ts';
 import { parsePolicy } from './policy.ts';
 import { createServer } from './server.ts';
 import { FactoryService } from './service.ts';
-import { realExec } from './agents/runner.ts';
+import { realExec, Sandbox } from './agents/runner.ts';
 import { agentDockerfile, agentImageTag, describeSource, DEFAULT_STACK, STACK_NAMES, STACKS, type ImageSource } from './agents/stacks.ts';
 import { applyEnforceFlags, enforceDoctor, enforceSummary, parseEnforceCommand, parseKillCommand, recentChecks, runEnforce, type EnforceProbe } from './cli-enforce.ts';
 import { EnforceState, graduationReport } from './enforce/state.ts';
@@ -53,8 +53,13 @@ import { runSetupFlow, suggestAppName } from './hosts/app-setup.ts';
 import { envFilePath, loadEnvFile } from './env-file.ts';
 import { configFile, POLICY_PATH } from './names.ts';
 import { createTaskSystem } from './tasks/wiring.ts';
+import { inContainer, SETUP_PORT } from './container.ts';
+import { VERSION } from './version.ts';
+import { findToken, loginImage, runLogin, TOKEN_NAME } from './agents/login.ts';
 
 const HELP = `masna — Masna (مصنع), the software factory on your own machine
+
+  masna --version                     Which Masna this is
 
 Setup:
   masna setup [--yes] [--repo owner/name] [--stack STACK] [--skip-github]
@@ -96,6 +101,7 @@ Setup:
   masna github-app status             Which App the factory uses, and whether it is installed on each project's repo
   masna agent stacks                  List the predefined stacks and which projects use each
   masna agent build-image             Build the images the coding agents run in, one per stack in use
+  masna agent login                   Sign the agents in to Claude from their image and save the token (no Claude Code needed here)
   masna doctor                        Check everything from scratch: Node, Docker, credentials, the GitHub App,
                                         projects, the pipeline and enforce. --json gives each check an id and its fix
   masna enforce <project>             Show each tier: graduated?, auto or person, drop-backs, kill switch
@@ -128,6 +134,7 @@ Common flags:  --json   machine-readable output
 
 Environment:
   MASNA_HOME                 Masna's folder (default ./.masna): masna.yml, ledger.db, workspaces/
+  MASNA_IN_CONTAINER         Set to 1 by the Docker image (listens on 0.0.0.0 inside it; doctor checks the home path)
   MASNA_DEPLOYMENT           Overrides deployment in masna.yml (individual|team)
   MASNA_DATABASE_URL         postgres://… shared team database (otherwise SQLite at MASNA_DB)
   MASNA_DB                   SQLite file (default $MASNA_HOME/ledger.db)
@@ -229,9 +236,14 @@ async function main(): Promise<void> {
       yes: { type: 'boolean', short: 'y', default: false },
       'skip-github': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
+      version: { type: 'boolean', short: 'v', default: false },
     },
   });
   const [cmd, sub, ...rest] = positionals;
+  if (values.version || cmd === 'version') {
+    console.log(`masna ${VERSION}${inContainer() ? ' (Docker image)' : ''}`);
+    return;
+  }
   if (!cmd || values.help) {
     console.log(HELP);
     return;
@@ -383,11 +395,12 @@ async function main(): Promise<void> {
 
     case 'serve': {
       const settings = {
-        host: values.host ?? (cfg.deployment === 'team' ? '0.0.0.0' : '127.0.0.1'),
+        host: values.host ?? (cfg.deployment === 'team' || inContainer() ? '0.0.0.0' : '127.0.0.1'),
         port: Number(values.port ?? process.env.PORT ?? 4600),
         pollSeconds: Number(values.poll ?? (cfg.deployment === 'team' ? 300 : 60)),
         dashboardPassword: process.env.MASNA_DASHBOARD_PASSWORD || undefined,
         webhookSecret: process.env.MASNA_WEBHOOK_SECRET || undefined,
+        inContainer: inContainer(),
       };
       const db = await openDb(cfg.home);
       const problems = checkDeployment(cfg, settings, db.kind);
@@ -410,7 +423,7 @@ async function main(): Promise<void> {
       const server = createServer({ ...settings, service, dbKind: db.kind, secureCookies: publicUrl?.startsWith('https://'), actor });
       server.listen(settings.port, settings.host, () => {
         const shown = settings.host === '0.0.0.0' ? 'localhost' : settings.host;
-        console.log(`Masna (${cfg.deployment}, ${db.kind}) on http://${shown}:${settings.port}`);
+        console.log(`Masna ${VERSION} (${cfg.deployment}, ${db.kind}) on http://${shown}:${settings.port}`);
         console.log(`  projects: ${cfg.projects.map((p) => `${p.id}[${p.mode}]`).join(', ') || '(none)'}`);
         console.log(`  webhooks: ${settings.webhookSecret ? `POST /webhook/github` : 'off (no MASNA_WEBHOOK_SECRET)'}   polling: ${settings.pollSeconds ? `every ${settings.pollSeconds}s` : 'off'}`);
         console.log(`  dashboard login: ${settings.dashboardPassword ? 'password' : 'none (localhost only)'}`);
@@ -614,7 +627,20 @@ async function main(): Promise<void> {
         for (const p of piped.filter((x) => x.agent?.image)) console.log(`by hand ${p.id}: ${p.agent!.image} (not built or checked by the factory)`);
         return;
       }
-      if (sub !== 'build-image') die('usage: masna agent stacks | masna agent build-image');
+      if (sub === 'login') {
+        if (!process.stdin.isTTY) die(`masna agent login needs a terminal: it shows a sign-in link and waits for the code. (In Docker: docker exec -it masna masna agent login.)`);
+        const image = loginImage(cfg);
+        if (!(await new Sandbox(realExec, image).imagePresent())) die(`The agents' image ${image} is not built yet: run masna agent build-image first.`);
+        console.log(`Signing Claude in from ${image}. Open the link it shows, sign in, and paste the code back here.\n`);
+        const r = await runLogin(image);
+        let token = findToken(r.output);
+        if (!token && r.code === 0) token = (await readSecret(`\nCould not read the token above. Paste it (hidden; Enter to skip): `)) || null;
+        if (!token) die(r.code === 0 ? `Nothing saved. Later: masna agent login, or masna env set ${TOKEN_NAME}.` : `claude setup-token stopped (exit ${r.code}); nothing was saved.`);
+        setEnvVar(cfg.home, TOKEN_NAME, token);
+        console.log(`\nSaved ${TOKEN_NAME} (…${token.slice(-4)}) in ${envFilePath(cfg.home)}. Restart masna serve if it is running.`);
+        return;
+      }
+      if (sub !== 'build-image') die('usage: masna agent stacks | masna agent build-image | masna agent login');
       // One image per distinct stack or base image; hand-set images are the owner's to build.
       const wanted = new Map<string, { tag: string; src: ImageSource; projects: string[] }>();
       const sources: ImageSource[] = piped.length ? [] : [{ stack: DEFAULT_STACK }];
@@ -675,10 +701,13 @@ async function main(): Promise<void> {
         if (cfg.githubApp) console.log(`note: this replaces the App ${cfg.githubApp.slug ?? cfg.githubApp.appId} in ${path.basename(configFile(cfg.home))} (its key file stays where it is).`);
         const apiUrl = values['api-url'] ?? 'https://api.github.com';
         const name = values['app-name'] ?? (await suggestAppName({ apiUrl, owner: values.org ?? yourLogin(cfg) }));
-        const flow = await runSetupFlow({ apiUrl, home: cfg.home, name, org: values.org, publicUrl: process.env.MASNA_PUBLIC_URL });
-        console.log(`Opening ${flow.url} in your browser. If nothing opens, open it yourself.`);
+        // In the image the page must be reachable from the host's browser: a fixed port, published on 127.0.0.1.
+        const where = inContainer() ? { port: SETUP_PORT, bindHost: '0.0.0.0' } : {};
+        const flow = await runSetupFlow({ apiUrl, home: cfg.home, name, org: values.org, publicUrl: process.env.MASNA_PUBLIC_URL, ...where });
+        if (inContainer()) console.log(`Open ${flow.url} in your browser (the container publishes port ${SETUP_PORT} on 127.0.0.1).`);
+        else console.log(`Opening ${flow.url} in your browser. If nothing opens, open it yourself.`);
         console.log(`GitHub will ask you to confirm the App ${name}${values.org ? ` for ${values.org}` : ''}, then send you back here.`);
-        await realExec(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open', [flow.url], { timeoutMs: 10_000 }).catch(() => undefined);
+        if (!inContainer()) await realExec(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open', [flow.url], { timeoutMs: 10_000 }).catch(() => undefined);
         try {
           const { app, installUrl } = await terminalProgress().track('Waiting for you to confirm the App on GitHub (Ctrl-C to stop)', flow.done);
           cfg.githubApp = app;

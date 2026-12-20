@@ -22,7 +22,7 @@ The secrets a solo setup uses in `.masna/.env`:
 
 | Variable | Needed for | Where to get it |
 |---|---|---|
-| `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code agents | `claude setup-token` (uses your subscription). Or point a project at an API key with `--agent-credential-env ANTHROPIC_API_KEY`. |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code agents | `masna agent login`, or `claude setup-token` then `masna env set CLAUDE_CODE_OAUTH_TOKEN` (uses your subscription). Or point a project at an API key with `--agent-credential-env ANTHROPIC_API_KEY`. |
 | `OPENAI_API_KEY` | Only if a project uses Codex as builder, reviewer or challenger | OpenAI dashboard |
 | `LINEAR_API_KEY` | Only if you use Linear | Linear, Settings, Security & access, Personal API keys. Give it Read and Write (no Admin), for the project's team only. |
 | `MASNA_USER` | Optional: who you approve plans as | Defaults to `git config user.email` |

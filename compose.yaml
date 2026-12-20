@@ -1,0 +1,23 @@
+# Masna from its Docker image. Nothing to clone: save this file anywhere and run
+#   docker compose run --rm masna setup     (once, interactive)
+#   docker compose up -d                    (then open http://127.0.0.1:4600)
+# Updating: docker compose pull && docker compose up -d
+services:
+  masna:
+    image: ghcr.io/mahmoud0alabsi/masna:latest
+    container_name: masna
+    restart: unless-stopped
+    init: false # the image starts tini itself
+    ports:
+      - "127.0.0.1:4600:4600" # the dashboard; keep 127.0.0.1 so only this computer reaches it
+      - "127.0.0.1:4601:4601" # the GitHub App setup page, used once by setup
+    environment:
+      MASNA_HOME: ${HOME}/.masna
+      # The email you approve plans as (there is no git config in the image).
+      MASNA_USER: ${MASNA_USER:-}
+    volumes:
+      # Masna starts the agents' containers through your Docker.
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Config, secrets, database and workspaces. The same path on both sides: your Docker
+      # reads the folders Masna hands it on your computer.
+      - ${HOME}/.masna:${HOME}/.masna

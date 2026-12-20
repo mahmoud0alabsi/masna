@@ -20,6 +20,8 @@ import { handleApi } from './api/routes.ts';
 import { ChangeWatcher, serveEvents } from './api/events.ts';
 import { legacyRedirect } from './api/legacy.ts';
 import { appRoutes } from './api/app-routes.ts';
+import { VERSION } from './version.ts';
+import { inContainer } from './container.ts';
 import type { ManifestFlow } from './hosts/app-setup.ts';
 import { appOutDir, serveApp, serveProof } from './api/static.ts';
 import { TaskStore } from './tasks/store.ts';
@@ -165,7 +167,7 @@ export function createServer(opts: ServerOptions): http.Server {
         const csrf = csrfFor(session);
         const view: SessionView = {
           authed: Boolean(session), passwordSet: Boolean(opts.dashboardPassword), deployment: service.cfg.deployment,
-          actor: opts.actor ?? null, csrf, can: actions.can(),
+          actor: opts.actor ?? null, csrf, can: actions.can(), version: VERSION, inContainer: inContainer(),
         };
         const handled = await handleApi(req, path, url, {
           deps: apiDeps, actions, session: view, logoutCookie: LOGOUT_COOKIE,

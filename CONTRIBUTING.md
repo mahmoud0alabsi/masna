@@ -66,6 +66,12 @@ the only git host supported.
 Describe what changed and why, how you tested it, and include before and after screenshots for any
 dashboard change.
 
+## Releases
+
+Maintainers cut a release with `npm run release` (or `npm run release minor | major`) on a clean
+main, then `git push --follow-tags`. GitHub builds and publishes the Docker image and writes the
+release notes; see [Run with Docker, Releasing](docs/docker.md#releasing-maintainers).
+
 ## License of your contribution
 
 Your contribution is licensed under the AGPL v3, like the rest of Masna. By opening a pull request, you

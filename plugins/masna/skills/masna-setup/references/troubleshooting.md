@@ -5,6 +5,7 @@
 | `node` | Node older than 24 | The person installs Node 24+, then `npm install` again |
 | `git`, `docker` | Not installed or not running | The person installs or starts it |
 | `home` | No `.masna/masna.yml` | `masna setup --yes` |
+| `home-path` | Docker image only: Docker does not see the Masna folder at the same path | human-steps.md (Docker image) |
 | `agent-credential` | The agents cannot sign in | human-steps.md; restart serve afterwards |
 | `github-app` | No GitHub App yet | human-steps.md |
 | `github-access` | The App cannot reach the repo | Install the App on that repo (human-steps.md) |
@@ -24,7 +25,7 @@
 ## Symptoms
 
 - **Tasks fail with "Not logged in"**: the agent credential is missing or commented out in
-  `.masna/.env`. `masna env set CLAUDE_CODE_OAUTH_TOKEN`, restart serve.
+  `.masna/.env`. `masna agent login` (or `masna env set CLAUDE_CODE_OAUTH_TOKEN`), restart serve.
 - **Tests fail with "not found" in every task**: `install_command` is missing from the policy.
 - **"image ... is missing" after changing the stack**: `masna agent build-image`.
 - **The dashboard is blank or old**: `npm run dashboard:build`, then restart serve.

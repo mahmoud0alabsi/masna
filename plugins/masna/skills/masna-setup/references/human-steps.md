@@ -4,9 +4,12 @@ Give one step at a time, with the exact command or link, then re-run `masna doct
 
 ## The agents' Claude credential (`agent-credential`)
 
-> In a terminal of your own, run `claude setup-token` and sign in. It prints a long-lived token.
-> Then run `masna env set CLAUDE_CODE_OAUTH_TOKEN` and paste it (nothing shows while you type).
-> Restart `masna serve` if it is running.
+> In a terminal of your own, run `masna agent login` (from Docker: `docker exec -it masna masna agent login`).
+> It opens Claude's sign-in from the agents' image, so Claude Code does not need to be installed;
+> open the link, sign in, paste the code back, and Masna saves the token. It needs the agents' image
+> (`masna agent build-image`). Restart `masna serve` if it is running.
+>
+> With Claude Code installed, `claude setup-token` then `masna env set CLAUDE_CODE_OAUTH_TOKEN` works too.
 
 With an API key instead: `masna env set ANTHROPIC_API_KEY`, then
 `masna project set <id> --agent-credential-env ANTHROPIC_API_KEY`.
@@ -40,6 +43,16 @@ anyway, and doctor keeps warning.
 ## Docker (`docker`)
 
 > Start Docker Desktop and wait until it says it is running.
+
+## Masna's Docker image (`home-path`)
+
+> The Masna folder must be mounted at the same path inside the container as on your computer,
+> because Masna asks your Docker to mount task folders by their path:
+> `-v "$HOME/.masna:$HOME/.masna" -e MASNA_HOME="$HOME/.masna"` (compose.yaml in the repo does this).
+> The Docker socket must be mounted too: `-v /var/run/docker.sock:/var/run/docker.sock`.
+
+In the image there is no git email, so the approver comes from `MASNA_USER` (in compose.yaml, or
+`masna env set MASNA_USER`).
 
 ## Linear (`linear-key`, `linear-states`), only if they use Linear
 

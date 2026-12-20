@@ -46,6 +46,11 @@ export interface MachineProbe {
   dashboard: { ok: boolean; message: string };
   /** Whether `serve` answers; undefined when not checked (the server asking itself). */
   serving?: boolean;
+  /**
+   * Only in Masna's Docker image: whether the host's Docker sees the factory home at the same path
+   * (null when it could not be checked). Undefined everywhere else.
+   */
+  homeShared?: () => Promise<boolean | null>;
 }
 
 const MIN_NODE = 24;
@@ -103,6 +108,14 @@ export async function machineChecks(cfg: FactoryConfig, env: Record<string, stri
     add('docker', up ? 'ok' : 'fix', up ? 'Docker is running.' : 'Docker is not running: start Docker Desktop (or the docker daemon).', { who: 'you' });
   }
 
+  if (m.homeShared) {
+    const shared = await m.homeShared();
+    if (shared === true) add('home-path', 'ok', `Docker sees ${cfg.home} at the same path, so agents get the task's files.`);
+    else add('home-path', 'fix', shared === false
+      ? `Docker does not see ${cfg.home} at the same path, so agents would start in an empty folder. Mount it with the same path on both sides (-v "$HOME/.masna:$HOME/.masna" -e MASNA_HOME="$HOME/.masna").`
+      : `Could not check that Docker sees ${cfg.home} at the same path (is the Docker socket mounted?).`, { who: 'you' });
+  }
+
   add('home', m.configExists ? 'ok' : 'fix', m.configExists ? `The factory home is ${cfg.home} (${cfg.deployment}).` : `No masna.yml in ${cfg.home} yet.`, { who: 'cli', command: `${CLI} setup` });
 
   for (const name of agentCredentials(cfg)) {
@@ -111,10 +124,10 @@ export async function machineChecks(cfg: FactoryConfig, env: Record<string, stri
       continue;
     }
     const how = name === 'CLAUDE_CODE_OAUTH_TOKEN'
-      ? `Run claude setup-token in a terminal (it needs the Claude Code CLI${(await m.has('claude')) ? '' : ': npm install -g @anthropic-ai/claude-code'}), then store the token with ${CLI} env set ${name}.`
+      ? `Run ${CLI} agent login: it signs Claude in from the agents' image and saves the token (or run claude setup-token yourself and store it with ${CLI} env set ${name}).`
       : `Store it with ${CLI} env set ${name}.`;
     const why = commentedOut(m.envFileText, name) ? `${name} is commented out in .masna/.env, so the agents cannot sign in.` : `${name} is not set: the agents cannot sign in.`;
-    add('agent-credential', 'fix', `${why} ${how}`, { who: 'you', command: `${CLI} env set ${name}` });
+    add('agent-credential', 'fix', `${why} ${how}`, { who: 'you', command: name === 'CLAUDE_CODE_OAUTH_TOKEN' ? `${CLI} agent login` : `${CLI} env set ${name}` });
   }
   for (const { name, chosen } of challengerCredentials(cfg)) {
     if (env[name]) add('agent-credential', 'ok', `${name} is set (the challenger signs in with it).`);
@@ -125,7 +138,8 @@ export async function machineChecks(cfg: FactoryConfig, env: Record<string, stri
     ? `Masna has its own GitHub App${cfg.githubApp?.slug ? ` (${cfg.githubApp.slug}[bot])` : ''}.`
     : `Masna has no GitHub App yet: on the dashboard open Settings and press Connect GitHub, or run ${CLI} github-app create. You confirm it on GitHub, then install it on your repos.`, { who: 'you', command: `${CLI} github-app create` });
 
-  add('approver', m.actor ? 'ok' : 'fix', m.actor ? `You approve plans as ${m.actor}.` : 'Nobody to approve plans as: set your git email, or MASNA_USER in .masna/.env.', { who: 'you', command: 'git config --global user.email you@example.com' });
+  const inImage = Boolean(m.homeShared);
+  add('approver', m.actor ? 'ok' : 'fix', m.actor ? `You approve plans as ${m.actor}.` : inImage ? 'Nobody to approve plans as: set MASNA_USER to your email (in compose.yaml, or with masna env set MASNA_USER).' : 'Nobody to approve plans as: set your git email, or MASNA_USER in .masna/.env.', { who: 'you', command: inImage ? `${CLI} env set MASNA_USER` : 'git config --global user.email you@example.com' });
 
   add('dashboard', m.dashboard.ok ? 'ok' : 'warn', m.dashboard.ok ? 'The dashboard is built.' : `The ${m.dashboard.message}.`.replace('The dashboard not built', 'The dashboard is not built'), { who: 'cli', command: 'npm run dashboard:build' });
 
