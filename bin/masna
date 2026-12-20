@@ -1,4 +1,14 @@
 #!/bin/sh
 # Wrapper so `masna` works from anywhere once this folder is on PATH or installed with npm link.
-DIR="$(cd "$(dirname "$0")/.." && pwd)"
+# npm link and npm i -g put a symlink to this file in a bin folder (for example /opt/homebrew/bin),
+# so follow the links back to the real file before looking for src/cli.ts next to it.
+SELF="$0"
+while [ -L "$SELF" ]; do
+  LINK="$(readlink "$SELF")"
+  case "$LINK" in
+    /*) SELF="$LINK" ;;
+    *) SELF="$(dirname "$SELF")/$LINK" ;;
+  esac
+done
+DIR="$(cd "$(dirname "$SELF")/.." && pwd -P)"
 exec node --disable-warning=ExperimentalWarning "$DIR/src/cli.ts" "$@"

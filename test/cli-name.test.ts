@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -24,5 +26,22 @@ describe('the masna command', () => {
 
   it('the shell wrapper runs the same CLI', { skip: process.platform === 'win32' }, () => {
     assert.match(execFileSync(`${root}bin/masna`, ['--help'], { encoding: 'utf8' }), /^masna — /);
+  });
+
+  it('the shell wrapper still finds the CLI when run through npm link style symlinks', { skip: process.platform === 'win32' }, () => {
+    // npm link / npm i -g: <prefix>/bin/masna -> ../lib/node_modules/masna/bin/masna, and
+    // <prefix>/lib/node_modules/masna -> the repo. The wrapper must resolve src/cli.ts from the
+    // real file, not from <prefix>/bin (that gave "Cannot find module <prefix>/src/cli.ts").
+    const prefix = fs.mkdtempSync(path.join(os.tmpdir(), 'masna-link-'));
+    try {
+      fs.mkdirSync(path.join(prefix, 'bin'));
+      fs.mkdirSync(path.join(prefix, 'lib', 'node_modules'), { recursive: true });
+      fs.symlinkSync(root, path.join(prefix, 'lib', 'node_modules', 'masna'), 'dir');
+      fs.symlinkSync('../lib/node_modules/masna/bin/masna', path.join(prefix, 'bin', 'masna'));
+      const out = execFileSync(path.join(prefix, 'bin', 'masna'), ['--help'], { cwd: os.tmpdir(), encoding: 'utf8' });
+      assert.match(out, /^masna — /);
+    } finally {
+      fs.rmSync(prefix, { recursive: true, force: true });
+    }
   });
 });
