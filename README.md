@@ -48,10 +48,10 @@ file, serves its dashboard on `localhost`, and acts on GitHub as its own bot, ne
 
 ### With Docker (nothing to clone)
 
-You need **Docker** and a Claude subscription or API key. Save
-[compose.yaml](compose.yaml) anywhere, then:
+You need **Docker** and a Claude subscription or API key. In any empty folder:
 
 ```bash
+curl -fsSLO https://raw.githubusercontent.com/mahmoud0alabsi/masna/main/compose.yaml
 export MASNA_USER=you@example.com          # the email you approve plans as
 docker compose run --rm --service-ports masna setup   # once: asks only what it needs
 docker compose up -d                        # dashboard at http://127.0.0.1:4600

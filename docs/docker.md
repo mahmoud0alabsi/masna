@@ -5,9 +5,10 @@ dashboard. With it you need only Docker: no clone, no Node, no npm.
 
 ## Start
 
-Save [compose.yaml](../compose.yaml) anywhere, then:
+In any empty folder, get [compose.yaml](../compose.yaml), then start:
 
 ```bash
+curl -fsSLO https://raw.githubusercontent.com/mahmoud0alabsi/masna/main/compose.yaml
 export MASNA_USER=you@example.com                      # the email you approve plans as
 docker compose run --rm --service-ports masna setup    # once, interactive
 docker compose up -d                                   # http://127.0.0.1:4600
