@@ -68,7 +68,7 @@ describe('workflow editor', () => {
   });
 
   it('says what a task goes through', () => {
-    assert.equal(summaryLine(view.settings), 'plan → you approve → build → one reviewer, P4 and up block → up to 2 fix rounds → screenshots → pull request → up to 2 CI fix rounds → the gate');
+    assert.equal(summaryLine(view.settings), 'plan → you approve → build → visual check → one reviewer, P4 and up block → up to 2 fix rounds → pull request → up to 2 CI fix rounds → the gate');
     assert.match(summaryLine(pickPreset(view, 'fast').settings), /low-risk plans start on their own.*P5 block → up to 1 fix round → pull request/);
     assert.match(summaryLine(pickPreset(view, 'review-only').settings), /No tasks are built/);
     assert.deepEqual(summarySteps(pickPreset(view, 'review-only').settings), []);

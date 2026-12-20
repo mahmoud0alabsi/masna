@@ -23,7 +23,7 @@ const PRIMARY = 'h-9 rounded-md bg-st-working px-4 text-sm font-semibold text-on
 
 export const LABEL: Record<SettingKey, string> = {
   buildTasks: 'Build tasks', planApproval: 'Plan approval', review: 'Review', challenger: 'Challenger', fixRounds: 'Fix rounds',
-  blockAt: 'Blocks at', screenshots: 'Screenshots', localCi: 'Local CI', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review', models: 'Models',
+  blockAt: 'Blocks at', screenshots: 'Visual check', localCi: 'Local CI', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review', models: 'Models',
 };
 
 function Switch({ id, on, set, disabled, label }: { id: string; on: boolean; set: (v: boolean) => void; disabled: boolean; label?: string }) {
@@ -319,7 +319,7 @@ export function WorkflowEditor({
                     <option value="skip-low-risk">Low-risk plans start on their own</option>
                   </select>
                 </Setting>
-                <Setting k="screenshots" reset={back('screenshots')} hint="Before and after, when the change touches the UI and the policy sets them up." changed={ch('screenshots')} from={presetName} inline>
+                <Setting k="screenshots" reset={back('screenshots')} hint="When a change touches the UI, opens the changed screens before the review and sends anything newly cut off back to be fixed. Needs proof.screenshots in the policy." changed={ch('screenshots')} from={presetName} inline>
                   <Switch id="wf-screenshots" on={s.screenshots} set={(v) => set('screenshots', v)} disabled={off} />
                 </Setting>
                 <Setting k="localCi" reset={back('localCi')} hint="Runs the repo’s own GitHub Actions jobs on this Mac with act before the PR opens. A failing job goes back to be fixed. Needs act installed." changed={ch('localCi')} from={presetName} inline>

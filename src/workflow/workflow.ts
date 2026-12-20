@@ -36,7 +36,7 @@ export interface WorkflowSettings {
   fixRounds: number;
   /** The lowest severity that blocks: 4 means P4 and P5 block, 5 means only P5. */
   blockAt: Severity;
-  /** Before and after screenshots in the proof (the repo policy still has to set them up). */
+  /** The visual check: opens the changed screens before the review (the repo policy still has to set it up). */
   screenshots: boolean;
   /** Run the repository's own CI jobs (GitHub Actions, with act) on this machine before the PR opens. */
   localCi: boolean;
@@ -349,10 +349,10 @@ export const STAGES: readonly StageInfo[] = [
   { id: 'plan', name: 'Plan', path: 'task' },
   { id: 'approve', name: 'Approve the plan', path: 'task' },
   { id: 'build', name: 'Build', path: 'task' },
+  { id: 'screenshots', name: 'Visual check', path: 'task' },
   { id: 'review', name: 'Review', path: 'task' },
   { id: 'challenge', name: 'Challenge the review', path: 'task' },
   { id: 'fix', name: 'Fix', path: 'task' },
-  { id: 'screenshots', name: 'Screenshots', path: 'task' },
   { id: 'local-ci', name: 'Local CI', path: 'task' },
   { id: 'pr', name: 'Pull request', path: 'task' },
   { id: 'pr-fixes', name: 'Fix PR comments', path: 'task' },

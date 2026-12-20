@@ -14,8 +14,8 @@ import { BRANCH_PREFIX, PROOF_BRANCH } from '../names.ts';
 import { githubAccess, type GitHubAccess, type TokenKind } from '../hosts/identity.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AgentRunner, ExecResult, SandboxRun } from '../agents/runner.ts';
-import { buildPrompt, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseDeviations, parseFinalCall, parsePlan, parseReview, planPrompt, reviewPrompt, type ChallengeVerdict } from '../agents/prompts.ts';
+import { IMAGES_DIR, type AgentRunner, type ExecResult, type SandboxRun } from '../agents/runner.ts';
+import { buildPrompt, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseDeviations, parseFinalCall, parsePlan, parseReview, parseViews, planPrompt, reviewPrompt, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
 import { debateSummary, mergeDebate } from './debate.ts';
 import { agentFor, agentSettings, enforceSettings, projectWorkspace, workflowOf, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
 
@@ -28,7 +28,7 @@ import type { ChecksState } from '../types.ts';
 import { checklistFindings, testNameIndex, verifyChecklist, type ChecklistRow } from '../proof/checklist.ts';
 import { changedTests, isTestFile, parseTestCounts, stripAnsi } from '../proof/receipt.ts';
 import { renderProof, withProof } from '../proof/render.ts';
-import { copyTree, pageSlug, takeScreenshots, uiTouched, type Shot } from '../proof/screenshots.ts';
+import { copyTree, problemText, takeScreenshots, uiTouched, visualFindings, type VisualCheck } from '../proof/screenshots.ts';
 import { ProofStore, type Proof, type ProofShot, type Receipt } from '../proof/store.ts';
 import type { Workspace } from '../git/workspace.ts';
 import type { Outcome } from '../ledger.ts';
@@ -38,7 +38,7 @@ import { approveTask, cancelTask, reviseTask, type ApprovalResult } from './acti
 import { planIsLowRisk, publicName, requiredApprovers, type Actor } from './approvals.ts';
 import { hashText, type TaskStore } from './store.ts';
 import { AGENT_CONFIG_PATHS, classifyFindings, modelFor, PRESET_INFO, type ModelStep } from '../workflow/workflow.ts';
-import { AUTOMATIC_STATES, BUILD_SLOT_STATES, type AgentRole, type Deviation, type Finding, type PrComment, type Task, type TaskState } from './types.ts';
+import { AUTOMATIC_STATES, BUILD_SLOT_STATES, type AgentRole, type Deviation, type Finding, type PrComment, type Task, type TaskState, type UiView } from './types.ts';
 
 export const RETRY_DELAY_MS = 60_000;
 /** Review comments are picked up once the newest one is this old, so a person can finish writing. */
@@ -169,7 +169,7 @@ interface ProofParts {
   checklist: ChecklistRow[] | null;
   hasSteps: boolean;
   deviations: Deviation[];
-  shots: { shots: Shot[] } | { error: string } | null;
+  shots: VisualCheck | { error: string } | null;
 }
 
 const PROOF_COMPACT_MS = 7 * 24 * 3600_000;
@@ -324,14 +324,14 @@ export class Pipeline {
   }
 
   /** Runs one agent, records the run, returns its output, throws StepError when it fails. */
-  private async agent(p: ProjectConfig, task: Task, role: AgentRole, prompt: string, readOnly: boolean, kind?: AgentKind, step?: ModelStep): Promise<string> {
+  private async agent(p: ProjectConfig, task: Task, role: AgentRole, prompt: string, readOnly: boolean, kind?: AgentKind, step?: ModelStep, images?: { dir: string; files: string[] }): Promise<string> {
     const runner = this.d.runnerFor(p, role, kind);
     const { repo, runs } = this.dirs(p, task);
     // The model comes from the workflow the task started with, for the agent that actually runs.
     const modelStep: ModelStep = step ?? (role === 'plan' || role === 'build' || role === 'review' || role === 'challenge' ? role : 'fix');
     const model = modelFor((await this.d.store.workflow(task.id)).settings.models, modelStep, runner.name as AgentKind);
     const runId = await this.d.store.startRun({ taskId: task.id, role, runner: runner.name, startedAt: new Date().toISOString() });
-    const r = await runner.run({ role, prompt, workdir: repo, timeoutMs: this.timeoutMs(p), readOnly, model });
+    const r = await runner.run({ role, prompt, workdir: repo, timeoutMs: this.timeoutMs(p), readOnly, model, ...(images ? { images } : {}) });
     const usage = r.usage || model || modelStep !== role ? { ...(r.usage ?? {}), ...(model && !r.usage?.model ? { model } : {}), ...(modelStep !== role ? { step: modelStep } : {}) } : null;
     fs.mkdirSync(runs, { recursive: true });
     const transcript = path.join(runs, `${runId}-${role}.log`);
@@ -435,7 +435,12 @@ export class Pipeline {
       const r = await this.command(p, task, 'install', policy.pipeline.installCommand);
       if (!r.ok) throw new StepError(`install command failed: ${r.output.slice(-300)}`);
     }
-    const built = await this.agent(p, task, 'build', buildPrompt(task, (await this.d.store.extras(task.id)).planSteps), false);
+    const extras = await this.d.store.extras(task.id);
+    const visual = Boolean(policy.proof.screenshots) && (await this.d.store.workflow(task.id)).settings.screenshots;
+    const built = await this.agent(p, task, 'build', buildPrompt(task, extras.planSteps, visual), false);
+    // Without a usable list from the builder, the check opens the plan's pages as they load.
+    const listed = visual ? parseViews(built) : null;
+    if (visual) await this.setViews(task.id, listed?.length ? listed : extras.planPages.map((x) => ({ path: x, steps: [] })));
     await this.d.store.setExtras(task.id, { deviations: parseDeviations(built) });
     const diff = await this.d.workspace.diff(repo);
     if (!diff.files.length) throw new StuckError('the build agent made no changes');
@@ -466,6 +471,8 @@ export class Pipeline {
     const ciFailed = Boolean(local?.jobs.some((j) => j.ok === false));
     const size = changedLines(whole.patch);
     const tooBig = wf.settings.maxReviewLines !== null && size > wf.settings.maxReviewLines;
+    // A change going straight back for its CI is not opened either; the last round is, for the draft PR.
+    const visual = wf.settings.screenshots && (!ciFailed || task.fixRounds >= task.fixGrant) ? await this.visualCheck(p, task, policy, whole.files) : null;
     let review: ReturnType<typeof parseReview>;
     if (ciFailed) {
       review = { summary: 'Not reviewed yet: local CI failed, so the change goes back to be fixed first. The review runs once CI passes.', findings: [], checklist: null };
@@ -475,7 +482,8 @@ export class Pipeline {
       review = { summary: 'No agent review: review is off in this workflow. Tests and the gate still run.', findings: [], checklist: null };
     } else {
       // After a merge of the default branch the change is all committed: review the whole change then.
-      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', reviewPrompt(task, diff.files.length ? diff.patch : whole.patch, tests, extras.planSteps, extras.deviations), true));
+      const screens = this.screensFor(p, task, visual);
+      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', reviewPrompt(task, diff.files.length ? diff.patch : whole.patch, tests, extras.planSteps, extras.deviations, screens?.prompt), true, undefined, undefined, screens?.images));
       await this.d.workspace.reset(repo); // the reviewer may not edit; staged build changes survive
       try {
         review = parseReview(output);
@@ -494,6 +502,7 @@ export class Pipeline {
         ...(j.log ? { evidence: j.log } : {}),
       });
     }
+    if (visual && 'problems' in visual) findings.unshift(...visualFindings(visual.problems));
     if (local) review = { ...review, summary: `${review.summary}\n\n${localCiSummary(local)}` };
     const hasSteps = extras.planSteps.length > 0 && !tooBig && !ciFailed;
     const checklist = hasSteps
@@ -507,7 +516,7 @@ export class Pipeline {
           changedTests: changedTests(whole.patch), tail: tests.output.split('\n').slice(-40).join('\n'), testedTree, changedByTests,
         }
       : null;
-    const parts: ProofParts = { receipt, checklist, hasSteps, deviations: extras.deviations, shots: null };
+    const parts: ProofParts = { receipt, checklist, hasSteps, deviations: extras.deviations, shots: visual };
     findings.push(...(await this.drift(p, task, policy, whole.files)));
     if (tooBig) findings.push({ severity: 'minor', priority: 3, message: review.summary });
     const classified = classifyFindings(findings, wf.settings.blockAt);
@@ -516,7 +525,6 @@ export class Pipeline {
     const s = this.d.store;
     // A person may have cancelled while the reviewer ran: never push or open a PR for a task that moved on.
     const stillReviewing = async () => (await s.get(task.id))?.state === 'reviewing';
-    if (wf.settings.screenshots && (!blocking.length || task.fixRounds >= task.fixGrant)) parts.shots = await this.screenshots(p, task, policy, diff.files, extras.planPages);
     if (tooBig && !blocking.length) {
       // Nothing the factory checked blocks it, but no agent read it: a draft PR waits for a person.
       if (!(await stillReviewing())) return;
@@ -645,10 +653,45 @@ ${debateSummary(name, r.counts, note)}` };
     }
   }
 
-  /** Before/after screenshots for UI changes, when the policy asks for them. */
-  private async screenshots(p: ProjectConfig, task: Task, policy: Policy, files: string[], pages: string[]): Promise<ProofParts['shots']> {
+  private setViews(taskId: number, views: UiView[]): Promise<void> {
+    return this.d.store.setCursor(`ui_views:${taskId}`, JSON.stringify(views));
+  }
+
+  private async views(taskId: number): Promise<UiView[]> {
+    const saved = await this.d.store.getCursor(`ui_views:${taskId}`);
+    // A task built before the visual check has no list: open its plan's pages.
+    return saved ? JSON.parse(saved) : (await this.d.store.extras(taskId)).planPages.map((x) => ({ path: x, steps: [] }));
+  }
+
+  /**
+   * For UI changes, when the policy sets it up: opens the changed screens before and after the change and
+   * measures them. Never stops the task on its own: when it cannot run, the PR says so.
+   */
+  private async visualCheck(p: ProjectConfig, task: Task, policy: Policy, files: string[]): Promise<ProofParts['shots']> {
+    if (!policy.proof.screenshots || !uiTouched(files, policy.proof.screenshots.uiPaths)) return null;
+    const runId = await this.d.store.startRun({ taskId: task.id, role: 'visual', runner: 'docker', startedAt: new Date().toISOString() });
+    const r = await this.screenshots(p, task, policy, await this.views(task.id));
+    const failed = !r || 'error' in r;
+    const summary = failed ? `did not run: ${r?.error ?? 'not set up'}` : r.problems.length ? r.problems.map((x) => `${x.view}: ${problemText(x)}`).join('; ') : `${r.checked} screen${r.checked === 1 ? '' : 's'} checked, nothing new is cut off or sticks out`;
+    // Exit code 2: it could not run, which is not the same as finding a problem.
+    await this.d.store.finishRun(runId, { exitCode: failed ? 2 : r.problems.length ? 1 : 0, ok: !failed && !r.problems.length, summary: summary.slice(0, 500), usage: null, transcriptPath: null });
+    return r;
+  }
+
+  /** The visual check as the reviewer gets it: pictures mounted in its container, and what was measured. */
+  private screensFor(p: ProjectConfig, task: Task, v: ProofParts['shots']): { prompt: ReviewScreens; images: { dir: string; files: string[] } } | undefined {
+    if (!v || 'error' in v || !v.shots.length) return undefined;
+    const dir = path.join(this.dirs(p, task).base, 'shots-out');
+    const shots = v.shots.map((s) => ({ file: path.relative(dir, s.file), page: s.page, width: s.width, side: s.side }));
+    return {
+      prompt: { shots: shots.map((s) => ({ ...s, file: `${IMAGES_DIR}/${s.file}` })), problems: v.problems.map((x) => `${x.view}: ${problemText(x)}`), notes: v.notes },
+      images: { dir, files: shots.map((s) => s.file) },
+    };
+  }
+
+  private async screenshots(p: ProjectConfig, task: Task, policy: Policy, views: UiView[]): Promise<ProofParts['shots']> {
     const settings = policy.proof.screenshots;
-    if (!settings || !uiTouched(files, settings.uiPaths)) return null;
+    if (!settings) return null;
     const { base, repo } = this.dirs(p, task);
     const before = path.join(base, 'shots-before');
     const after = path.join(base, 'shots-after');
@@ -658,7 +701,7 @@ ${debateSummary(name, r.counts, note)}` };
       const { defaultBranch } = await this.d.loadPolicy(p);
       await this.d.workspace.clone({ apiUrl: p.apiUrl, repo: p.repo, branch: defaultBranch, token: (await this.tokenOrNull(p, 'read')) ?? undefined, dir: before });
       copyTree(repo, after);
-      return await takeScreenshots({ sandbox: this.d.sandbox, before, after, out, settings, installCommand: policy.pipeline.installCommand, pages });
+      return await takeScreenshots({ sandbox: this.d.sandbox, before, after, out, settings, installCommand: policy.pipeline.installCommand, views });
     } catch (e) {
       return { error: (e as Error).message.slice(0, 300) };
     } finally {
@@ -685,7 +728,10 @@ ${debateSummary(name, r.counts, note)}` };
   private async publishShots(p: ProjectConfig, task: Task, token: string, commit: string | null, s: ProofParts['shots']): Promise<Proof['screenshots']> {
     if (!s || 'error' in s) return s;
     const folder = `${task.id}/${commit ? commit.slice(0, 7) : 'untested'}`;
-    const shots: ProofShot[] = s.shots.map((x) => ({ page: x.page, width: x.width, side: x.side, path: `${folder}/${pageSlug(x.page)}-${x.width}-${x.side}.png` }));
+    const shots: ProofShot[] = s.shots.map((x) => ({ page: x.page, width: x.width, side: x.side, path: `${folder}/${x.slug}-${x.width}-${x.side}.png` }));
+    const { notes, checked } = s;
+    const problems = s.problems.map((x) => ({ view: x.view, text: problemText(x) }));
+    if (!shots.length) return { shots, problems, notes, checked };
     const local = path.join(this.d.cfg.home, 'proof', String(task.id));
     fs.rmSync(local, { recursive: true, force: true });
     fs.mkdirSync(local, { recursive: true });
@@ -696,9 +742,9 @@ ${debateSummary(name, r.counts, note)}` };
         add: Object.fromEntries(s.shots.map((x, i) => [shots[i].path, x.file])), remove: [`${task.id}/`], squash: false, message: `Proof for task ${task.id}`,
       });
     } catch (e) {
-      return { error: `could not publish them to ${PROOF_BRANCH}: ${(e as Error).message.slice(0, 200)}` };
+      return { shots: [], problems, checked, notes: [...notes, `the pictures could not be published to ${PROOF_BRANCH}: ${(e as Error).message.slice(0, 200)}`] };
     }
-    return { shots };
+    return { shots, problems, notes, checked };
   }
 
   /** Removes a finished task's images from masna/proof. */
@@ -737,7 +783,11 @@ ${debateSummary(name, r.counts, note)}` };
     const extras = await this.d.store.extras(task.id);
     // Review comments from a person on the PR are the PR-comments step; the reviewer's findings are Fix.
     const step: ModelStep = task.findings.some((f) => f.author) ? 'pr_comments' : 'fix';
-    const output = await this.agent(p, task, 'fix', fixPrompt(task, task.findings, extras.planSteps), false, undefined, step);
+    const { policy } = await this.d.loadPolicy(p);
+    const visual = Boolean(policy.proof.screenshots) && (await this.d.store.workflow(task.id)).settings.screenshots;
+    const output = await this.agent(p, task, 'fix', fixPrompt(task, task.findings, extras.planSteps, visual ? await this.views(task.id) : undefined), false, undefined, step);
+    const views = visual ? parseViews(output) : null;
+    if (views?.length) await this.setViews(task.id, views);
     const fixed = parseDeviations(output);
     if (step === 'pr_comments') {
       // The fix agent's note per comment goes into Masna's reply once the fix is pushed.

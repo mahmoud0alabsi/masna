@@ -28,6 +28,8 @@ Each step, in order:
    [act](https://github.com/nektos/act) before any agent reviews the change. A failing job goes
    straight back to be fixed. Workflow files come from the commit the task started from, so a change
    cannot make its own CI easier. Jobs that need secrets or macOS/Windows runners are left to GitHub.
+   When the change touches the UI, the [visual check](#visual-check) opens the changed screens here, so
+   the reviewer sees them too.
 6. **Review.** A reviewer agent grades each finding from P1 (nitpick) to P5 (critical) and points at
    the lines and evidence. Findings at or above the workflow's `block_at` send the change back.
    Before the reviewer runs, the change's own agent config (`.claude`, `.codex`, `.cursor`,
@@ -41,7 +43,7 @@ Each step, in order:
    **Stuck**; Retry grants as many rounds again.
 9. **Pull request.** Masna pushes a `masna/*` branch and opens a PR as its bot, ending with a
    **Proof of work**: the test receipt, the plan's steps checked one by one against the diff, and
-   optional before/after screenshots.
+   before/after screenshots of UI changes.
 10. **CI fix.** If CI fails on its PR, Masna reads the failed step's log and a fix agent makes the
     smallest change that makes CI pass, pushed to the same branch. A fix that changes nothing, blames
     something outside the code (a flaky runner, a missing secret) or touches `.github/` or the policy
@@ -83,9 +85,27 @@ code. The task's dashboard page shows the same section. Proof never changes the 
 - **Plan checklist:** each of the plan's steps marked done, changed on purpose, partly done or not
   done, with links to the changed lines and tests. Masna checks every claim against the diff; a step
   not done blocks the PR like a blocking finding.
-- **Screenshots (optional):** before and after shots of UI changes at phone and desktop width. Turn
-  them on with a `proof.screenshots` block in the policy (see [examples/policy.yml](../examples/policy.yml)).
-  The images go to a `masna/proof` branch in the same repo that is never merged.
+- **Visual check (optional):** what the check below found, with before and after screenshots at phone
+  and desktop width. The images go to a `masna/proof` branch in the same repo that is never merged.
+
+## Visual check
+
+Tests rarely notice a button that is cut off. When a task changes UI files, Masna opens the changed
+screens in a real browser, after the tests and before the review:
+
+1. The build agent lists the screens to open and how to get there, such as "open `/goals`, add a goal,
+   click Edit". Without a list, Masna opens the pages named in the plan.
+2. Masna starts the app in Docker twice, without your change and with it, and follows those steps at
+   phone (390px) and desktop (1280px) width.
+3. Plain code measures each screen for text and controls that are cut off, stick out of their box, or
+   make the page scroll sideways. Only what is new in this change counts.
+4. A new problem is a P4 finding, so the fix agent gets it like any other blocking finding.
+5. The reviewer gets the screenshots with the diff and looks for what measuring cannot see.
+
+If the check cannot run (the app does not start, a button is not found), the task goes on and the PR
+says why. To turn it on, add a `proof.screenshots` block with your start command to the policy (see
+[examples/policy.yml](../examples/policy.yml)). The app has to start without a login or secrets, and
+with whatever data it needs.
 
 ## Safety properties
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { buildPrompt, fixPrompt, parseDeviations, parsePlan, parseReview, planPrompt, reviewPrompt } from '../src/agents/prompts.ts';
+import { buildPrompt, fixPrompt, parseDeviations, parsePlan, parseReview, parseViews, planPrompt, reviewPrompt } from '../src/agents/prompts.ts';
 import type { Task } from '../src/tasks/types.ts';
 
 const task = { id: 3, title: 'Add CSV export', body: 'Users want CSV', plan: 'Plan text', reviseNotes: null } as unknown as Task;
@@ -18,6 +18,34 @@ describe('prompts', () => {
   it('tells plan and review agents to end with a JSON block', () => {
     assert.match(planPrompt(task, null), /```json/);
     assert.match(reviewPrompt(task, '', { ok: true, output: '' }), /```json/);
+  });
+});
+
+describe('visual check', () => {
+  it('asks for screens only when the check is on', () => {
+    assert.doesNotMatch(buildPrompt(task), /Visual check/);
+    assert.match(buildPrompt(task, [], true), /List the screens to open as "views"/);
+    assert.doesNotMatch(fixPrompt(task, []), /Visual check/);
+    assert.doesNotMatch(reviewPrompt(task, '', { ok: true, output: '' }), /## Screens/);
+  });
+
+  it('a fix for PR comments asks for the notes and the screens in one JSON block', () => {
+    const p = fixPrompt(task, [{ severity: 'blocking', author: 'sara', message: 'x' }], [], [{ path: '/', steps: [] }]);
+    const blocks = [...p.matchAll(/```json\n(.*)\n```/g)].map((m) => Object.keys(JSON.parse(m[1])));
+    assert.deepEqual(blocks, [['deviations', 'comments', 'views']]);
+  });
+
+  it('reads the screens an agent lists, and drops any it cannot follow', () => {
+    const views = [
+      { path: '/goals', steps: [{ fill: 'Goal name', with: 'Trip' }, { click: ' Edit ' }] },
+      { path: 'https://evil.example', steps: [] }, { path: '//evil.example', steps: [] },
+      { path: '/x', steps: [{ run: 'rm' }] }, { path: '/plain' }, null,
+    ];
+    assert.deepEqual(parseViews(fence({ deviations: [], views })), [
+      { path: '/goals', steps: [{ fill: 'Goal name', with: 'Trip' }, { click: 'Edit' }] }, { path: '/plain', steps: [] },
+    ]);
+    assert.equal(parseViews('no json'), null);
+    assert.equal(parseViews(fence({ deviations: [] })), null);
   });
 });
 

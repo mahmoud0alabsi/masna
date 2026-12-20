@@ -144,11 +144,11 @@ const rounds = (n: number) => `${n} fix round${n === 1 ? '' : 's'}`;
 export function summarySteps(s: Settings): string[] {
   if (!s.buildTasks) return [];
   const steps = ['plan', s.planApproval === 'always' ? 'you approve' : 'you approve (low-risk plans start on their own)', 'build'];
+  if (s.screenshots) steps.push('visual check');
   if (s.review !== 'off') {
     steps.push(`${s.review === 'debate' ? 'two reviewers' : 'one reviewer'}, P${s.blockAt}${s.blockAt < 5 ? ' and up' : ''} block`);
     steps.push(s.fixRounds ? `up to ${rounds(s.fixRounds)}` : 'blocking findings wait for you');
   }
-  if (s.screenshots) steps.push('screenshots');
   if (s.localCi) steps.push('your CI runs locally');
   steps.push('pull request');
   if (s.fixPrComments) steps.push('fixes review comments');

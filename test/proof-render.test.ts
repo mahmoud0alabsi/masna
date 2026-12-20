@@ -65,11 +65,21 @@ describe('proof: rendering', () => {
     assert.match(renderProof({ ...base, receipt: r }, links), /The test run changed these files, which are part of this commit: `src\/__snapshots__\/a\.snap`/);
   });
 
+  it('says what the visual check found, and that it found nothing', () => {
+    const shots = (base.screenshots as { shots: [] }).shots;
+    const bad = renderProof({ ...base, screenshots: { shots, checked: 1, notes: ['/x could not be opened: no "Edit"'], problems: [{ view: '/goals → Edit', text: 'button "Cancel" is cut off' }] } }, links);
+    assert.match(bad, /### Visual check[\s\S]*❌ `\/goals → Edit`: button "Cancel" is cut off[\s\S]*⚠️ \/x could not be opened[\s\S]*\| before \| after \|/);
+    const good = renderProof({ ...base, screenshots: { shots: [], checked: 2, notes: [], problems: [] } }, links);
+    assert.match(good, /✅ Nothing new is cut off or sticks out on 2 screens/);
+    assert.doesNotMatch(good, /before \| after/);
+    assert.match(renderProof(base, links), /### Screenshots/, 'an older record measured nothing, so it claims nothing');
+  });
+
   it('screenshots side by side from the proof branch, or the reason they are missing', () => {
     const md = renderProof(base, links);
     assert.match(md, /\| before \| after \|/);
     assert.match(md, /https:\/\/github\.com\/acme\/web\/blob\/masna\/proof\/7\/abc1234\/history-390-after\.png\?raw=true/);
-    assert.match(renderProof({ ...base, screenshots: { error: 'timed out after 300 s' } }, links), /Screenshots could not be taken: timed out after 300 s/);
+    assert.match(renderProof({ ...base, screenshots: { error: 'timed out after 300 s' } }, links), /The visual check did not run: timed out after 300 s/);
   });
 
   for (const [name, make] of BACKENDS) {

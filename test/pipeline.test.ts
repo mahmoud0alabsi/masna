@@ -26,7 +26,7 @@ const BLOCKING = fence({ summary: 'One problem.', findings: [{ severity: 'blocki
 class FakeRunner implements AgentRunner {
   /** Set to claude-code or codex to have the pipeline pick models for that agent. */
   name = 'fake';
-  calls: { role: AgentRole; prompt: string; readOnly: boolean; kind?: string; model?: string | null }[] = [];
+  calls: { role: AgentRole; prompt: string; readOnly: boolean; kind?: string; model?: string | null; images?: { dir: string; files: string[] } }[] = [];
   kind?: string;
   scripts: Partial<Record<AgentRole, (string | AgentResult)[]>> = {};
   /** Runs while an agent is "working", e.g. to cancel the task mid-run. */
@@ -44,7 +44,7 @@ async function setup(
   opts: {
     dockerUp?: boolean; testsPass?: boolean[]; noChanges?: boolean; linear?: boolean; policyError?: string;
     diffFiles?: string[]; unprotected?: boolean; allowUnprotected?: boolean; prState?: 'open' | 'merged' | 'closed'; remote?: { sha: string; ancestor: boolean };
-    screenshots?: boolean; shotsTimeout?: boolean; treeOf?: string; changedByTests?: string[]; publishFailures?: number;
+    screenshots?: boolean; shotsTimeout?: boolean; cutOff?: boolean[]; treeOf?: string; changedByTests?: string[]; publishFailures?: number;
     /** Policy marks src/** low risk (src/billing/** still has a named approver). */
     lowRisk?: boolean;
     /** Extra added lines in the diff. */
@@ -112,6 +112,8 @@ async function setup(
           if (opts.shotsTimeout) return { code: 137, stdout: '', stderr: '', timedOut: true };
           const out = o.mounts!.find((m) => m.container === '/factory/out')!.host;
           for (const n of ['history-390.png', 'history-1280.png']) fs.writeFileSync(path.join(out, n), 'png');
+          const cut = path.basename(out) === 'after' && opts.cutOff?.shift() ? [{ key: 'cut-off|Cancel', kind: 'cut-off', what: 'button "Cancel"', box: 'the window', over: 64 }] : [];
+          fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify({ views: [390, 1280].map((width) => ({ slug: 'history', width, start: [], problems: cut })) }));
           return { code: 0, stdout: '', stderr: '', timedOut: false };
         }
         const isTest = o.command.join(' ').includes('npm test');
@@ -596,11 +598,31 @@ describe('task pipeline: proof of work', () => {
     assert.ok(fs.existsSync(path.join(s.home, 'proof', String(id), 'history-390-after.png')), 'kept for the dashboard');
   });
 
+  it('a new visual problem goes back to the fix agent, and the reviewer gets the screens', async () => {
+    const s = await setup({ screenshots: true, diffFiles: ['src/app/history.tsx'], cutOff: [true, false] });
+    s.runner.scripts.plan = [STEPS_PLAN];
+    s.runner.scripts.build = [`Done.\n${fence({ deviations: [], views: [{ path: '/history', steps: [{ click: 'Edit' }] }] })}`];
+    const id = await toPr(s);
+    const roles = s.runner.calls.map((c) => c.role);
+    assert.deepEqual(roles, ['plan', 'build', 'review', 'fix', 'review']);
+    assert.match(s.runner.calls[1].prompt, /## Visual check/);
+    const review = s.runner.calls[2];
+    assert.match(review.prompt, /\/masna\/screens\/after\/history-390\.png: after, \/history → Edit, 390px wide/);
+    assert.ok(review.images!.files.includes('after/history-390.png'));
+    const fix = s.runner.calls[3];
+    assert.match(fix.prompt, /Visual check: on \/history → Edit, button "Cancel" is cut off by the window/);
+    assert.match(fix.prompt, /These are the screens it opens now:[\s\S]*"click":"Edit"/);
+    assert.equal((await s.store.get(id))!.state, 'pr_open');
+    assert.match(s.prs[0].body, /### Visual check[\s\S]*✅ Nothing new is cut off or sticks out on 1 screen,/);
+    const runs = (await s.store.runs(id)).filter((r) => r.role === 'visual').sort((a, b) => a.id - b.id);
+    assert.deepEqual(runs.map((r) => r.ok), [false, true]);
+  });
+
   it('screenshot failure still opens the PR on time', async () => {
     const s = await setup({ screenshots: true, shotsTimeout: true, diffFiles: ['src/app/history.tsx'] });
     await toPr(s);
     assert.equal(s.prs.length, 1);
-    assert.match(s.prs[0].body, /Screenshots could not be taken: timed out/);
+    assert.match(s.prs[0].body, /The visual check did not run: timed out/);
     assert.equal(s.publishes.length, 0);
   });
 
@@ -608,7 +630,7 @@ describe('task pipeline: proof of work', () => {
     const s = await setup({ screenshots: true });
     await toPr(s);
     assert.ok(!s.sandboxCalls.some((c) => c.join(' ').includes('capture.mjs')));
-    assert.doesNotMatch(s.prs[0].body, /### Screenshots/);
+    assert.doesNotMatch(s.prs[0].body, /### (Screenshots|Visual check)/);
   });
 
   it('closing the task removes its images', async () => {

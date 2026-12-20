@@ -134,9 +134,29 @@ function ProofSection({ taskId, p }: { taskId: number; p: Proof }) {
       )}
       {s && (
         <>
-          <h3 className="mt-2 text-xs font-semibold">Screenshots</h3>
+          <h3 className="mt-2 text-xs font-semibold">{'shots' in s && !s.problems ? 'Screenshots' : 'Visual check'}</h3>
+          {'shots' in s && s.problems && (
+            <div className="flex flex-col gap-1 text-sm">
+              {s.problems.length ? (
+                <ul className="list-disc pl-4 text-st-stuck">
+                  {s.problems.map((x) => (
+                    <li key={`${x.view} ${x.text}`}>
+                      <code className="code">{x.view}</code>: {x.text}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-st-done">
+                  Nothing new is cut off or sticks out on {s.checked} screen{s.checked === 1 ? '' : 's'}, at phone and desktop width.
+                </p>
+              )}
+              {s.notes?.map((n) => (
+                <p key={n} className="text-xs text-dim">{n}</p>
+              ))}
+            </div>
+          )}
           {'error' in s ? (
-            <p className="text-sm text-st-stuck">Screenshots could not be taken: {s.error}</p>
+            <p className="text-sm text-st-stuck">The visual check did not run: {s.error}</p>
           ) : (
             <div className="flex flex-wrap gap-3">
               {s.shots.map((x) => {

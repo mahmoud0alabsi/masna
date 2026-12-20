@@ -13,8 +13,8 @@ const STAGE_OF_STATE: Record<TaskState, StageId> = {
   new: 'plan', planning: 'plan', plan_review: 'plan', approved: 'build', building: 'build', reviewing: 'review', fixing: 'review',
   pr_open: 'pr', done: 'merge', cancelled: 'request', stuck: 'plan',
 };
-const STAGE_OF_ROLE: Record<AgentRole, StageId> = { plan: 'plan', build: 'build', review: 'review', challenge: 'challenge', fix: 'review', test: 'build', install: 'build', ci: 'local-ci' };
-const ROLE_WORD: Record<AgentRole, string> = { plan: 'Plan', build: 'Build', review: 'Review', challenge: 'Challenger', fix: 'Fix', test: 'Test', install: 'Install', ci: 'Local CI' };
+const STAGE_OF_ROLE: Record<AgentRole, StageId> = { plan: 'plan', build: 'build', review: 'review', challenge: 'challenge', fix: 'review', test: 'build', install: 'build', ci: 'local-ci', visual: 'build' };
+const ROLE_WORD: Record<AgentRole, string> = { plan: 'Plan', build: 'Build', review: 'Review', challenge: 'Challenger', fix: 'Fix', test: 'Test', install: 'Install', ci: 'Local CI', visual: 'Visual check' };
 const RUNNERS: Record<string, string> = { claude: 'Claude Code', 'claude-code': 'Claude Code', codex: 'Codex' };
 
 const stageOf = (s: unknown, fallback: StageId): StageId => (typeof s === 'string' && s in STAGE_OF_STATE ? STAGE_OF_STATE[s as TaskState] : fallback);
@@ -119,18 +119,20 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
 function runWords(role: AgentRole, t: string): [string, string, string] {
   if (role === 'test') return ['Tests running', `Tests passed in ${t}`, `Tests failed after ${t}`];
   if (role === 'ci') return ['Running your CI locally', `Local CI passed in ${t}`, `Local CI failed after ${t}`];
+  if (role === 'visual') return ['Opening the changed screens', `Visual check passed in ${t}`, `Visual check found something cut off or sticking out, after ${t}`];
   if (role === 'install') return ['Installing dependencies', `Dependencies installed in ${t}`, `Installing dependencies failed after ${t}`];
   const word = `${ROLE_WORD[role] ?? role} agent`;
   return [`${word} running`, `${word} finished in ${t}`, `${word} failed after ${t}`];
 }
 
 function fromRun(r: AgentRun): HistoryStep {
-  const own = r.role === 'test' || r.role === 'install' || r.role === 'ci';
+  const own = r.role === 'test' || r.role === 'install' || r.role === 'ci' || r.role === 'visual';
   const actor = r.role === 'review' ? 'Reviewer' : r.role === 'challenge' ? 'Challenger' : own ? 'Factory' : (RUNNERS[r.runner] ?? r.runner);
   const stage = STAGE_OF_ROLE[r.role] ?? 'build';
   const log = r.transcriptPath ? { logPath: r.transcriptPath } : {};
   const [running, finished, failed] = runWords(r.role, r.endedAt ? took(r.startedAt, r.endedAt) : '');
   if (!r.endedAt) return { at: r.startedAt, stage, kind: 'now', actor, text: running, links: [], ...log };
+  if (r.role === 'visual' && r.exitCode === 2) return { at: r.endedAt, stage, kind: 'info', actor, text: `Visual check ${r.summary}`, links: [] };
   return { at: r.endedAt, stage, kind: r.ok ? 'done' : 'info', actor, text: r.ok ? finished : failed, links: [], ...log };
 }
 
@@ -149,6 +151,7 @@ function current(task: Task, runs: AgentRun[]): HistoryStep | null {
       return s('build', 'now', 'Building');
     case 'reviewing':
       if (runs.some((r) => r.taskId === task.id && r.role === 'ci' && !r.endedAt)) return s('local-ci', 'now', 'Running your CI locally');
+      if (runs.some((r) => r.taskId === task.id && r.role === 'visual' && !r.endedAt)) return s('review', 'now', 'Opening the changed screens');
       return runs.some((r) => r.taskId === task.id && r.role === 'challenge' && !r.endedAt) ? s('challenge', 'now', 'Challenging the review') : s('review', 'now', 'Reviewing');
     case 'fixing':
       if (task.findings?.some((f) => f.ci)) return s('ci-fixes', 'now', 'Fixing the failing CI');

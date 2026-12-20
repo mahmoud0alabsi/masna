@@ -65,8 +65,9 @@ llm:
   enabled: false
   # model: claude-sonnet-5-5
 
-# Proof of work (factory pipeline only): before/after screenshots when a task changes the UI.
-# Uncomment to turn them on (each UI change then spends up to timeout_seconds in Docker); the test receipt and plan checklist need no setup.
+# Visual check (factory pipeline only): when a task changes the UI, opens the changed screens before the review,
+# sends anything newly cut off back to be fixed, and puts before/after screenshots in the PR.
+# Uncomment to turn it on (each UI change then spends up to timeout_seconds in Docker); the test receipt and plan checklist need no setup.
 # Images go on the masna/proof branch of this repo and are removed when the task's PR closes.
 # proof:
 #   screenshots:

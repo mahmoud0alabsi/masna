@@ -10,7 +10,7 @@ project's Workflow page or with `masna project set <id> --workflow careful --fix
   <img src="figures/workflow-presets-light.svg" alt="Which steps each preset runs. Standard: plan, approval, build, one review, 2 fix rounds, PR, 2 CI fix rounds. Careful: every step, with 3 rounds. Fast: approval only when a plan is not low risk, 1 round. Review only: two reviewers on the PRs you open">
 </picture>
 
-| Preset | Plan approval | Review | Fix rounds | Blocks at | Screenshots | Local CI | Fix PR comments | CI fix rounds |
+| Preset | Plan approval | Review | Fix rounds | Blocks at | Visual check | Local CI | Fix PR comments | CI fix rounds |
 |---|---|---|---|---|---|---|---|---|
 | **Standard** (default) | always | one reviewer | 2 | P4 | yes | no | no | 2 |
 | **Careful** | always | reviewer + challenger | 3 | P4 | yes | yes | yes | 3 |
@@ -27,7 +27,7 @@ The settings, as written in `masna.yml` under a project's `workflow:`:
 | `challenger` | `claude-code`, `codex`, empty | Empty means the other vendor from the reviewer. |
 | `fix_rounds` | 0 to 5 | Fix rounds after a blocking review. |
 | `block_at` | P3, P4, P5 | The lowest severity that blocks. Failing tests are always P5. |
-| `screenshots` | on/off | Before/after screenshots in the proof (also needs `proof.screenshots` in the policy). |
+| `screenshots` | on/off | The [visual check](how-it-works.md#visual-check): open the changed screens before the review (also needs `proof.screenshots` in the policy). |
 | `local_ci` | on/off | Run the repo's GitHub Actions locally with act before review. |
 | `fix_pr_comments` | on/off | Fix your comments on Masna's PRs (inline, reviews and the conversation), and reply to each with the commit. |
 | `ci_fix_rounds` | 0 to 5 | Rounds of fixing failing CI (and conflicts) on Masna's PRs. |

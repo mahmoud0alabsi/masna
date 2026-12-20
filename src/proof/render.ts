@@ -64,9 +64,15 @@ function checklistBlock(p: Proof, links: ProofLinks): string[] {
 function screenshotBlock(p: Proof, links: ProofLinks): string[] {
   const s = p.screenshots;
   if (!s) return [];
-  if ('error' in s) return ['### Screenshots', '', `Screenshots could not be taken: ${inline(s.error)}`];
+  if ('error' in s) return ['### Visual check', '', `The visual check did not run: ${inline(s.error)}`];
   const pages = [...new Set(s.shots.map((x) => x.page))];
-  const out = [`### Screenshots  (${pages.map((x) => `\`${inline(x, 100)}\``).join(', ')})`, '', '| | before | after |', '|---|---|---|'];
+  const names = pages.length ? `  (${pages.map((x) => `\`${inline(x, 100)}\``).join(', ')})` : '';
+  const out = s.problems ? [`### Visual check${names}`, ''] : [`### Screenshots${names}`, ''];
+  if (s.problems?.length) out.push('Cut off or sticking out, and not so before the change:', '', ...s.problems.map((x) => `- ❌ \`${inline(x.view, 100)}\`: ${inline(x.text, 300)}`), '');
+  else if (s.problems) out.push(`✅ Nothing new is cut off or sticks out on ${s.checked ?? pages.length} screen${(s.checked ?? pages.length) === 1 ? '' : 's'}, at phone and desktop width.`, '');
+  if (s.notes?.length) out.push(...s.notes.map((n) => `- ⚠️ ${inline(n, 300)}`), '');
+  if (!s.shots.length) return out;
+  out.push('| | before | after |', '|---|---|---|');
   for (const page of pages) {
     for (const width of [...new Set(s.shots.filter((x) => x.page === page).map((x) => x.width))].sort((a, b) => a - b)) {
       const img = (side: string) => {

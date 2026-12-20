@@ -117,6 +117,10 @@ export interface AgentResult {
   raw: string;
 }
 
+/** Where an agent container finds the pictures of RunOptions.images. */
+export const IMAGES_DIR = '/masna/screens';
+const imageMounts = (o: RunOptions) => (o.images ? { mounts: [{ host: o.images.dir, container: IMAGES_DIR, readOnly: true }] } : {});
+
 export interface RunOptions {
   role: AgentRole;
   prompt: string;
@@ -125,6 +129,8 @@ export interface RunOptions {
   readOnly: boolean;
   /** The model to run on; null or absent leaves the agent on its own default. */
   model?: string | null;
+  /** Pictures the agent may look at: a host folder, mounted read-only at IMAGES_DIR, and the files in it. */
+  images?: { dir: string; files: string[] };
 }
 
 /** The model that did most of a Claude Code run (by cost, then tokens), from its `modelUsage`. */
@@ -165,9 +171,10 @@ export class ClaudeCodeRunner implements AgentRunner {
   async run(o: RunOptions): Promise<AgentResult> {
     const command = ['claude', '-p', '--output-format', 'json'];
     if (o.model) command.push('--model', o.model);
+    if (o.images) command.push('--add-dir', IMAGES_DIR);
     if (o.readOnly) command.push('--permission-mode', 'dontAsk', '--allowedTools', 'Read,Grep,Glob');
     else command.push('--permission-mode', 'bypassPermissions');
-    const r = await this.sb.run({ workdir: o.workdir, command, env: credential(this.credentialEnv, this.source), timeoutMs: o.timeoutMs, network: true, input: o.prompt });
+    const r = await this.sb.run({ workdir: o.workdir, command, env: credential(this.credentialEnv, this.source), timeoutMs: o.timeoutMs, network: true, input: o.prompt, ...imageMounts(o) });
     const raw = `${r.stdout}\n--- stderr ---\n${r.stderr}`;
     let parsed: any = null;
     try {
@@ -204,8 +211,8 @@ export class CodexRunner implements AgentRunner {
 
   async run(o: RunOptions): Promise<AgentResult> {
     // The container is the sandbox; Codex's own sandbox does not work inside Docker.
-    const command = ['codex', 'exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', ...(o.model ? ['--model', o.model] : []), '-'];
-    const r = await this.sb.run({ workdir: o.workdir, command, env: credential(this.credentialEnv, this.source), timeoutMs: o.timeoutMs, network: true, input: o.prompt });
+    const command = ['codex', 'exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', ...(o.model ? ['--model', o.model] : []), ...(o.images?.files ?? []).map((f) => `--image=${IMAGES_DIR}/${f}`), '-'];
+    const r = await this.sb.run({ workdir: o.workdir, command, env: credential(this.credentialEnv, this.source), timeoutMs: o.timeoutMs, network: true, input: o.prompt, ...imageMounts(o) });
     let output = '';
     let usage: Usage | null = null;
     let error = '';

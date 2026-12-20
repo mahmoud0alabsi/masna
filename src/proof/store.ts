@@ -32,7 +32,8 @@ export interface Proof {
   checklist: ChecklistRow[] | null;
   hasSteps: boolean;
   deviations: Deviation[];
-  screenshots: { shots: ProofShot[] } | { error: string } | null;
+  /** The visual check. Records from before it measured anything have only `shots`. */
+  screenshots: { shots: ProofShot[]; problems?: { view: string; text: string }[]; notes?: string[]; checked?: number } | { error: string } | null;
   createdAt: string;
 }
 

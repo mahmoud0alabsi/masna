@@ -214,7 +214,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
       modelRow('fix', 'Fix model'),
       ...(wf.settings.review === 'debate' ? [{ label: 'Challenger', value: `${runnerName(agentFor(p, 'challenge', wf.settings.challenger).kind)}, argues with the reviewer`, edit: edit('cfg-workflow') }] : []),
       { label: 'Fix rounds', value: wf.settings.fixRounds ? `${wf.settings.fixRounds}, then it waits for you` : 'none: blocking findings wait for you', edit: edit('cfg-workflow') },
-      { label: 'Screenshots', value: !wf.settings.screenshots ? 'off' : policy?.proof.screenshots ? 'before and after, when the UI changes' : 'on, once the policy sets up proof.screenshots', edit: wf.settings.screenshots && !policy?.proof.screenshots ? POLICY : edit('cfg-workflow') },
+      { label: 'Visual check', value: !wf.settings.screenshots ? 'off' : policy?.proof.screenshots ? 'opens the changed screens before the review, when the UI changes' : 'on, once the policy sets up proof.screenshots', edit: wf.settings.screenshots && !policy?.proof.screenshots ? POLICY : edit('cfg-workflow') },
     ],
     now: tasksAt('review'),
     stats: { ...review, stuck: stuckCount('review'), label: 'reviews and fixes' },

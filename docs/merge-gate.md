@@ -38,7 +38,7 @@ Built-in tripwires always apply: changes to `.masna/**`, `CODEOWNERS`, `.github/
 **test-weakening** (`it.skip`, `.only`, `@ts-ignore`, `eslint-disable`, removing more assertions than
 you add); and **prompt injection** (text addressed to AI reviewers). Custom content tripwires match
 added lines: `content_tripwires: [{ name, added: '<regex>', paths }]`. The policy can also name
-approvers for paths (`people:` and `approvals:`) and set up screenshots (`proof.screenshots`). See
+approvers for paths (`people:` and `approvals:`) and set up the visual check (`proof.screenshots`). See
 [examples/policy.yml](../examples/policy.yml), and check a file with `masna policy check <file>`.
 
 ### Modes per project

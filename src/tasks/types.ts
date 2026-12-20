@@ -14,7 +14,7 @@ export const IN_FLIGHT_STATES: TaskState[] = ['new', 'planning', 'plan_review', 
 export const BUILD_SLOT_STATES: TaskState[] = ['building', 'reviewing', 'fixing'];
 
 /** challenge: a second reviewer, from the other vendor by default, that argues with the first (the Careful workflow). */
-export type AgentRole = 'plan' | 'build' | 'review' | 'challenge' | 'fix' | 'test' | 'install' | 'ci';
+export type AgentRole = 'plan' | 'build' | 'review' | 'challenge' | 'fix' | 'test' | 'install' | 'ci' | 'visual';
 
 export interface Task {
   id: number;
@@ -94,6 +94,14 @@ export interface ChecklistClaim {
   where: { file: string; lines: [number, number] }[];
   tests: string[];
   note?: string;
+}
+
+/** One thing to do on a page to reach a view: click something, or fill a field, by the name a person reads. */
+export type UiStep = { click: string } | { fill: string; with: string };
+/** A screen the visual check opens: a path, then the steps from there. */
+export interface UiView {
+  path: string;
+  steps: UiStep[];
 }
 
 /** Per-task proof inputs kept beside the task (a separate table: the tasks table has no migrations). */
