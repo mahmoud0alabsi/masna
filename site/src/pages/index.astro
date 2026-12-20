@@ -272,16 +272,15 @@ const rows = presets.map((p, i) => {
     <div class="narrow">
       <div class="head" data-reveal>
         <h2>Quick start</h2>
-        <p>You need Node 24, Docker, git, and a Claude subscription or API key. Setup asks only what it needs and skips what is already done.</p>
+        <p>You need Node 24 or newer, Docker, git, and a Claude subscription or API key. Setup asks only what it needs and skips what is already done.</p>
       </div>
       <div class="term" data-reveal>
         <button class="copy" id="copy" type="button">Copy</button>
-<pre id="cmds"><span class="p">$ </span>git clone https://github.com/mahmoud0alabsi/masna.git
-<span class="p">$ </span>cd masna &amp;&amp; npm install &amp;&amp; npm link
+<pre id="cmds"><span class="p">$ </span>npm i -g @masna-dev/cli
 <span class="p">$ </span>masna setup     <span class="c"># asks only what it needs</span>
 <span class="p">$ </span>masna serve     <span class="c"># dashboard at 127.0.0.1:4600</span></pre>
       </div>
-      <p class="agent-line">Or ask your coding agent to "set up Masna" with the <a href="https://github.com/mahmoud0alabsi/masna#quick-start">Masna setup skill</a>.</p>
+      <p class="agent-line">No Node? <a href="https://github.com/mahmoud0alabsi/masna#with-docker-no-node-needed">Run it with Docker</a>. Or ask your coding agent to "set up Masna" with the <a href="https://github.com/mahmoud0alabsi/masna#quick-start">Masna setup skill</a>.</p>
     </div>
   </section>
 </main>

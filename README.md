@@ -46,19 +46,19 @@ file, serves its dashboard on `localhost`, and acts on GitHub as its own bot, ne
 
 ## Quick start
 
-### With npm
+### With npm (recommended)
 
 You need **Node 24 or newer**, **Docker** (the agents run in containers), **git**, and a Claude
 subscription or API key.
 
 ```bash
-npm i -g @masna-dev/cli
+npm i -g @masna-dev/cli         # installs the `masna` command
 masna setup                     # walks you through the rest, asking only what it needs
 masna serve                     # dashboard at http://127.0.0.1:4600
 ```
 
 Your config, secrets and workspaces live in `~/.masna`. Update with `npm update -g @masna-dev/cli`;
-`masna doctor` tells you when a new version is out.
+`masna doctor` tells you when a new version is out. Next: [after you install](#after-you-install).
 
 ### With Docker (no Node needed)
 
@@ -86,15 +86,16 @@ git clone https://github.com/mahmoud0alabsi/masna.git && cd masna
 npm install
 npm run dashboard:build         # builds the dashboard (once, and after pulling dashboard changes)
 npm link                        # puts the `masna` command on your PATH
-
-masna setup                     # walks you through the rest, asking only what it needs
-masna serve                     # dashboard at http://127.0.0.1:4600
 ```
+
+Then run `masna setup` and `masna serve` as above. Without `npm link`, use `npm run masna -- setup`.
+
+### After you install
 
 `masna setup` checks your machine, creates the factory home, creates Masna's GitHub App in your
 browser, adds your repo with the task pipeline on, builds the agents' image and signs the agents in
 to Claude (`masna agent login`, or a token from `claude setup-token`; kept in `~/.masna/.env`). It is
-safe to run again: it skips what is done. Without `npm link`, use `npm run masna -- setup`.
+safe to run again: it skips what is done.
 
 Then:
 
