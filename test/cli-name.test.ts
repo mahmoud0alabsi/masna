@@ -20,7 +20,8 @@ describe('the masna command', () => {
     const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/cli.ts', '--help'], { cwd: root, encoding: 'utf8' });
     assert.equal(r.status, 0);
     assert.match(r.stdout, /^masna — /);
-    assert.match(r.stdout, /masna serve/);
+    assert.match(r.stdout, /^  serve +Start the dashboard/m);
+    assert.doesNotMatch(r.stdout, /\x1b\[/, 'no colour when piped');
     assert.doesNotMatch(r.stdout, /\bfactory (serve|doctor|init)\b/);
   });
 

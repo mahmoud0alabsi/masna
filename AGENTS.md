@@ -36,5 +36,9 @@ npm run pack:check     # the npm package: build, check what ships, test-install 
   compiled (`npm run build` to `dist/`, see docs/releasing.md), so files that `src/` reads at run
   time must sit at the same depth in `dist/` and be listed in `package.json`'s `files`.
 - Every check, hint and message names env vars, never their values.
+- Terminal looks live in `src/ui.ts` (picocolors, ✓ ! ✗ symbols, error format), `src/cli-help.ts`
+  (the one-screen help; per-command help is cut from `FULL_HELP`) and `src/setup/clack-io.ts` (the
+  guided `masna setup`). Colour and prompts are for a person at a terminal only: `--json`, pipes and
+  `--yes` must stay plain and unchanged.
 - Every name is `masna`: the command, the `.masna/` home and repo policy, `masna.yml`, `MASNA_*`,
   `masna/gate` and `masna/*` branches. Take them from `src/names.ts` instead of writing them by hand.

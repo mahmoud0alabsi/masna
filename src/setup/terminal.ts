@@ -35,9 +35,9 @@ export function terminalIO(interactive: boolean): WizardIO {
       return a ? a.startsWith('y') : fallback;
     },
     secret: (prompt) => (interactive ? readSecret(prompt) : Promise.resolve('')),
-    run: (args) =>
+    run: (args, o) =>
       new Promise((resolve) => {
-        console.log(`\n$ masna ${args.join(' ')}`);
+        if (!o?.quiet) console.log(`\n$ masna ${args.join(' ')}`);
         const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', CLI_FILE, ...args], { stdio: 'inherit' });
         child.on('close', (code) => resolve(code ?? 1));
         child.on('error', () => resolve(1));

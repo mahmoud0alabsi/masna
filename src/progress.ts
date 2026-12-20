@@ -19,6 +19,8 @@ export interface ProgressStream {
   write(s: string): unknown;
 }
 
+import { colors, colorWanted } from './ui.ts';
+
 const FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 
 export const silentProgress: Progress = {
@@ -45,7 +47,7 @@ export function progressLine(frame: number, label: string, ms: number, columns =
 
 export function terminalProgress(
   stream: ProgressStream = process.stderr,
-  o: { enabled?: boolean; now?: () => number; intervalMs?: number } = {},
+  o: { enabled?: boolean; now?: () => number; intervalMs?: number; color?: boolean } = {},
 ): Progress {
   const enabled = o.enabled ?? (Boolean(stream.isTTY) && process.env.TERM !== 'dumb');
   if (!enabled) return silentProgress;
@@ -54,7 +56,11 @@ export function terminalProgress(
   let started = 0;
   let frame = 0;
   let timer: ReturnType<typeof setInterval> | null = null;
-  const draw = () => stream.write(`\r\x1b[2K${progressLine(frame++, label, now() - started, stream.columns || 80)}`);
+  const c = colors(o.color ?? colorWanted(stream));
+  const draw = () => {
+    const line = progressLine(frame++, label, now() - started, stream.columns || 80);
+    stream.write(`\r\x1b[2K${c.cyan(line[0])}${line.slice(1)}`);
+  };
   const p: Progress = {
     step(next) {
       label = next;

@@ -16,7 +16,7 @@ describe('progress in the terminal', () => {
   it('shows the step and how long it has taken, then clears the line', async () => {
     let t = 0;
     const { out, stream } = tty();
-    const p = terminalProgress(stream, { now: () => t, intervalMs: 5 });
+    const p = terminalProgress(stream, { now: () => t, intervalMs: 5, color: false });
     p.step('Checking that Docker is running');
     assert.match(out.at(-1)!, /^\r\x1b\[2K⠋ Checking that Docker is running…$/);
     t = 4200;
@@ -27,6 +27,14 @@ describe('progress in the terminal', () => {
     const n = out.length;
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(out.length, n, 'nothing is drawn after done()');
+  });
+
+  it('colours the spinner when the terminal shows colour, and only the spinner', () => {
+    const { out, stream } = tty();
+    const p = terminalProgress(stream, { color: true });
+    p.step('Checking Docker');
+    p.done();
+    assert.match(out[0], /^\r\x1b\[2K\x1b\[36m⠋\x1b\[39m Checking Docker…$/);
   });
 
   it('track() clears the line even when the work fails', async () => {

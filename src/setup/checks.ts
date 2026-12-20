@@ -10,6 +10,7 @@
 import { agentFor, agentSettings, workflowOf, type FactoryConfig } from '../config.ts';
 import { pipelineDoctor, type DoctorCheck, type DoctorFix, type DoctorProbe } from '../cli-tasks.ts';
 import { CLI } from './cli-name.ts';
+import { plain, SYMBOL, type Colors } from '../ui.ts';
 
 export type CheckStatus = 'ok' | 'warn' | 'fix';
 
@@ -184,12 +185,48 @@ export function report(checks: SetupCheck[], cfg: Pick<FactoryConfig, 'projects'
 }
 
 /** Text for the terminal: one line per check, with the fix command under a failing one. */
-export function formatChecks(checks: SetupCheck[]): string {
-  const tag = { ok: 'ok  ', warn: 'WARN', fix: 'FIX ' } as const;
-  const lines: string[] = [];
-  for (const c of checks) {
-    lines.push(`${tag[c.status]} ${c.project === '-' ? '' : `[${c.project}] `}${c.line}`);
-    if (c.status !== 'ok' && c.fix?.command && !c.line.includes(c.fix.command)) lines.push(`       -> ${c.fix.command}`);
+/**
+ * The checks as `masna doctor` prints them: Masna's own first, then one group per project, each line
+ * marked ✓ (ok), ! (warning) or ✗ (to fix), with the command that fixes it underneath.
+ */
+export function formatChecks(checks: SetupCheck[], c: Colors = plain, width = 0): string {
+  const mark = { ok: c.green(SYMBOL.ok), warn: c.yellow(SYMBOL.warn), fix: c.red(SYMBOL.fix) } as const;
+  const groups = new Map<string, SetupCheck[]>();
+  for (const check of checks) groups.set(check.project, [...(groups.get(check.project) ?? []), check]);
+  const order = [...groups.keys()].sort((a, b) => Number(a !== '-') - Number(b !== '-'));
+  const blocks: string[] = [];
+  for (const project of order) {
+    const lines = project === '-' ? [] : [c.bold(project)];
+    for (const check of groups.get(project)!) {
+      lines.push(`  ${mark[check.status]} ${wrap(check.line, width && width - 4, 4)}`);
+      if (check.status !== 'ok' && check.fix?.command && !check.line.includes(check.fix.command)) lines.push(c.dim(`    ${SYMBOL.hint} ${check.fix.command}`));
+    }
+    blocks.push(lines.join('\n'));
   }
-  return lines.join('\n');
+  return blocks.join('\n\n');
+}
+
+/** Wraps text at word breaks to `width` columns, starting each line after the first with `indent` spaces; 0 = no wrap. */
+export function wrap(text: string, width: number, indent: number): string {
+  const len = (t: string) => t.replace(/\x1b\[[0-9;]*m/g, '').length; // colour codes take no room
+  if (!width || len(text) <= width) return text;
+  const room = Math.max(20, width);
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    if (line && len(line) + 1 + len(word) > room) {
+      lines.push(line);
+      line = word;
+    } else line = line ? `${line} ${word}` : word;
+  }
+  if (line) lines.push(line);
+  return lines.join(`\n${' '.repeat(indent)}`);
+}
+
+/** "1 to fix, 2 warnings", or "all good". */
+export function checksSummary(checks: SetupCheck[]): string {
+  const fix = checks.filter((x) => x.status === 'fix').length;
+  const warn = checks.filter((x) => x.status === 'warn').length;
+  const parts = [fix && `${fix} to fix`, warn && `${warn} warning${warn === 1 ? '' : 's'}`].filter(Boolean);
+  return parts.length ? parts.join(', ') : 'all good';
 }

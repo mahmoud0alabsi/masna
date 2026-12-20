@@ -11,15 +11,28 @@ import { formatChecks, type SetupCheck, type SetupReport } from './checks.ts';
 import { CLI } from './cli-name.ts';
 import { inContainer } from '../container.ts';
 import type { RepoGuess } from './repo-detect.ts';
+import type { Colors } from '../ui.ts';
+
+/** What a message is, so a richer terminal can mark it (plain output ignores it). */
+export type SayKind = 'info' | 'success' | 'warn' | 'step';
 
 export interface WizardIO {
   interactive: boolean;
-  say(text: string): void;
+  /** Colours for the checks list; plain when absent. */
+  colors?: Colors;
+  /** Columns to wrap the checks list to; 0 or absent: no wrapping. */
+  width?: number;
+  /** Opens and closes the session on a guided terminal; plain output says the text instead. */
+  intro?(title: string): void;
+  outro?(text: string): void;
+  say(text: string, kind?: SayKind): void;
   ask(question: string, fallback: string): Promise<string>;
   confirm(question: string, fallback: boolean): Promise<boolean>;
   secret(prompt: string): Promise<string>;
-  /** Runs `masna <args>` with this terminal; resolves to its exit code. */
-  run(args: string[]): Promise<number>;
+  /** Pick one of a list; without it the question is asked as text. */
+  choose?(question: string, options: { value: string; hint?: string }[], fallback: string): Promise<string>;
+  /** Runs `masna <args>` with this terminal; resolves to its exit code. quiet: do not echo the command. */
+  run(args: string[], o?: { quiet?: boolean }): Promise<number>;
 }
 
 export interface WizardDeps {
@@ -52,7 +65,10 @@ export function projectId(repo: string, taken: string[]): string {
 const failing = (r: SetupReport, id: string): SetupCheck[] => r.checks.filter((c) => c.id === id && c.status === 'fix');
 
 export async function runWizard(io: WizardIO, deps: WizardDeps, opts: WizardOptions = {}): Promise<SetupReport> {
-  io.say(`Masna setup. Safe to run again: it skips what is already done.${io.interactive ? '' : ' (Not asking anything: no terminal, or --yes.)'}\n`);
+  if (io.intro) {
+    io.intro('Masna setup');
+    io.say('Safe to run again: it skips what is already done.');
+  } else io.say(`Masna setup. Safe to run again: it skips what is already done.${io.interactive ? '' : ' (Not asking anything: no terminal, or --yes.)'}\n`);
 
   // 1. This machine.
   let r = await deps.checks(false);
@@ -61,19 +77,19 @@ export async function runWizard(io: WizardIO, deps: WizardDeps, opts: WizardOpti
     io.say(`${node.line}\nInstall it, then run ${CLI} setup again.`);
     return r;
   }
-  for (const c of [...failing(r, 'git'), ...failing(r, 'docker')]) io.say(`Before tasks can run: ${c.line}`);
+  for (const c of [...failing(r, 'git'), ...failing(r, 'docker')]) io.say(`Before tasks can run: ${c.line}`, 'warn');
 
   // 2. The factory home.
   if (failing(r, 'home').length) {
     deps.initHome();
-    io.say(`Created ${deps.config().home}/masna.yml for one developer.`);
+    io.say(`Created ${deps.config().home}/masna.yml for one developer.`, 'success');
   }
 
   // 3. The agents' credential.
   for (const c of failing(r, 'agent-credential')) {
     const name = c.line.split(' ')[0];
     if (!io.interactive) {
-      io.say(`To do: ${c.line}`);
+      io.say(`To do: ${c.line}`, 'warn');
       continue;
     }
     io.say(name === 'CLAUDE_CODE_OAUTH_TOKEN'
@@ -82,8 +98,8 @@ export async function runWizard(io: WizardIO, deps: WizardDeps, opts: WizardOpti
     const value = await io.secret(`Paste ${name} (hidden; Enter to skip): `);
     if (value) {
       deps.setSecret(name, value);
-      io.say(`Saved ${name} in .masna/.env (only you can read it).`);
-    } else io.say(`Skipped. Later: ${CLI} env set ${name}`);
+      io.say(`Saved ${name} in ${deps.config().home}/.env (only you can read it).`, 'success');
+    } else io.say(`Skipped. Later: ${CLI} env set ${name}`, 'warn');
   }
 
   // 4. Masna's own GitHub App.
@@ -91,28 +107,30 @@ export async function runWizard(io: WizardIO, deps: WizardDeps, opts: WizardOpti
   if (failing(r, 'github-app').length && !opts.skipGithub) {
     if (io.interactive && (await io.confirm('Create Masna\'s GitHub App now? It opens your browser; you confirm it on GitHub and pick the repos to install it on.', true))) {
       const code = await io.run(['github-app', 'create']);
-      if (code !== 0) io.say(`The GitHub App was not created. Try again with ${CLI} github-app create, or from the dashboard (Settings, Connect GitHub).`);
-    } else io.say(`To do: create Masna's GitHub App with ${CLI} github-app create, or on the dashboard (Settings, Connect GitHub).`);
+      if (code !== 0) io.say(`The GitHub App was not created. Try again with ${CLI} github-app create, or from the dashboard (Settings, Connect GitHub).`, 'warn');
+    } else io.say(`To do: create Masna's GitHub App with ${CLI} github-app create, or on the dashboard (Settings, Connect GitHub).`, 'warn');
   }
 
   // 5. A project with the task pipeline on.
   const cfg = deps.config();
   if (!cfg.projects.length) {
     const repo = (opts.repo ?? (io.interactive ? await io.ask('Which GitHub repo should Masna work on? owner/name (Enter to skip): ', '') : '')).trim();
-    if (repo && !REPO.test(repo)) io.say(`"${repo}" is not owner/name; skipped. Later: ${CLI} project add <id> --repo owner/name`);
+    if (repo && !REPO.test(repo)) io.say(`"${repo}" is not owner/name; skipped. Later: ${CLI} project add <id> --repo owner/name`, 'warn');
     else if (repo) {
       const id = projectId(repo, []);
       const guess = await deps.guess(repo).catch(() => null);
       let stack: string = opts.stack ?? guess?.stack ?? 'node';
       if (!opts.stack && io.interactive) {
-        stack = await io.ask(`Stack the agents and tests run in (${STACK_NAMES.join(', ')})${guess ? `, from ${guess.evidence.join(', ')}` : ''} [${stack}]: `, stack);
+        stack = io.choose
+          ? await io.choose(`Which stack do the agents and tests run in?${guess ? ` (guessed from ${guess.evidence.join(', ')})` : ''}`, STACK_NAMES.map((value) => ({ value, hint: value === stack && guess ? 'guessed' : undefined })), stack)
+          : await io.ask(`Stack the agents and tests run in (${STACK_NAMES.join(', ')})${guess ? `, from ${guess.evidence.join(', ')}` : ''} [${stack}]: `, stack);
       }
       if (!isStack(stack)) {
         io.say(`"${stack}" is not a stack; using node. Change it with ${CLI} project set ${id} --stack <stack>.`);
         stack = 'node';
       }
       if ((await io.run(['project', 'add', id, '--repo', repo])) === 0) await io.run(['project', 'set', id, '--pipeline', 'on', '--stack', stack as StackName]);
-    } else io.say(`To do: add a project on the dashboard (Settings, Add project) or with ${CLI} project add <id> --repo owner/name.`);
+    } else io.say(`To do: add a project on the dashboard (Settings, Add project) or with ${CLI} project add <id> --repo owner/name.`, 'warn');
   } else if (!cfg.projects.some((p) => p.pipeline)) {
     const p = cfg.projects[0];
     if (io.interactive && (await io.confirm(`Turn the task pipeline on for ${p.id} (${p.repo}), so Masna can build tasks there?`, true))) {
@@ -138,13 +156,18 @@ export async function runWizard(io: WizardIO, deps: WizardDeps, opts: WizardOpti
 
   // 8. What is left.
   const left = r.checks.filter((c) => c.status !== 'ok');
-  io.say(`\n${left.length ? `Still to do:\n${formatChecks(left)}` : 'Everything checks out.'}`);
+  io.say(`\n${left.length ? `Still to do:\n${formatChecks(left, io.colors, io.width)}` : 'Everything checks out.'}`, left.length ? 'warn' : 'success');
   if (r.checks.some((c) => c.id === 'policy-test-command' && c.status === 'fix')) {
     const p = r.checks.find((c) => c.id === 'policy-test-command' && c.status === 'fix')!.project;
     io.say(`\nYour repo needs a .masna/policy.yml that says how to install and test it. A starter, guessed from the repo:\n    ${CLI} policy suggest ${p} > .masna/policy.yml   (run inside your repo, check it, then commit it)`);
   }
-  io.say(inContainer()
-    ? `\nStart Masna with docker compose up -d (or the docker run command in the README) and open http://127.0.0.1:4600. ${CLI} doctor shows this list again at any time.`
-    : `\nStart Masna with ${CLI} serve and open http://127.0.0.1:4600. ${CLI} doctor shows this list again at any time.`);
+  const start = inContainer()
+    ? 'Start Masna with docker compose up -d (or the docker run command in the README) and open http://127.0.0.1:4600.'
+    : `Start Masna with ${CLI} serve and open http://127.0.0.1:4600.`;
+  const again = `${CLI} doctor shows this list again at any time.`;
+  if (io.outro) {
+    io.say(again);
+    io.outro(start);
+  } else io.say(`\n${start} ${again}`);
   return r;
 }

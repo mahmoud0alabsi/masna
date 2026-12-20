@@ -123,7 +123,8 @@ describe('setup checks from zero', () => {
     const image = checks.find((c) => c.id === 'agent-image')!;
     assert.deepEqual([image.project, image.status, image.fix], ['web', 'fix', { who: 'cli', command: 'masna agent build-image' }]);
     assert.equal(checks.find((c) => c.id === 'policy-test-command')!.fix!.who, 'repo');
-    assert.match(formatChecks(checks), /FIX  \[web\] Agent image/);
+    assert.match(formatChecks(checks), /^web\n(.*\n)*  ✗ Agent image/m);
+    assert.doesNotMatch(formatChecks(checks), /\x1b\[/, 'no colour unless asked');
     assert.equal(report(checks, cfg).ready, false);
   });
 
@@ -235,6 +236,26 @@ describe('masna setup', () => {
     assert.deepEqual(h.ran[0], ['github-app', 'create']);
     assert.deepEqual(h.ran[2], ['project', 'set', 'web', '--pipeline', 'on', '--stack', 'python']);
     assert.ok(!h.said.join('\n').includes('tok\n'));
+  });
+
+  it('on a guided terminal picks the stack from a list and opens and closes the session', async () => {
+    const h = harness({ interactive: true, secret: 'tok', answers: ['n', 'acme/web', 'n'], reports: [r(['agent-credential', 'github-app']), r(['github-app']), r([])] });
+    const marks: string[] = [];
+    let offered: string[] = [];
+    const io: WizardIO = {
+      ...h.io,
+      intro: (t) => marks.push(`intro:${t}`),
+      outro: (t) => marks.push(`outro:${t.trim().split(' ').slice(0, 3).join(' ')}`),
+      choose: async (_q, options, fallback) => {
+        offered = options.map((o) => o.value);
+        assert.equal(fallback, 'python', 'the guess is the default');
+        return 'go';
+      },
+    };
+    await runWizard(io, h.deps);
+    assert.ok(offered.includes('node') && offered.includes('rust'));
+    assert.deepEqual(h.ran.at(-1), ['project', 'set', 'web', '--pipeline', 'on', '--stack', 'go']);
+    assert.deepEqual(marks, ['intro:Masna setup', 'outro:Start Masna with']);
   });
 
   it('stops early when Node is too old', async () => {

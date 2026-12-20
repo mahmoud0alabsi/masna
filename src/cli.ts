@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // masna: command-line entry point for Masna, the software factory.
 
-import { formatChecks } from './setup/checks.ts';
+import { checksSummary, formatChecks } from './setup/checks.ts';
 import { CLI } from './setup/cli-name.ts';
 import { runSetupChecks } from './setup/probe.ts';
 import { buildStep, silentProgress, terminalProgress } from './progress.ts';
@@ -9,6 +9,7 @@ import { envNames, readSecret, setEnvVar, unsetEnvVar, validName } from './setup
 import { guessRepo, suggestPolicy } from './setup/repo-detect.ts';
 import { terminalIO, rootReader } from './setup/terminal.ts';
 import { runWizard } from './setup/wizard.ts';
+import { clackIO } from './setup/clack-io.ts';
 import { formatReverts } from './revert/render.ts';
 import { RevertStore } from './revert/store.ts';
 import fs from 'node:fs';
@@ -54,109 +55,21 @@ import { envFilePath, loadEnvFile } from './env-file.ts';
 import { configFile, POLICY_PATH } from './names.ts';
 import { createTaskSystem } from './tasks/wiring.ts';
 import { checkForUpdate, updateCheckWanted } from './update-check.ts';
+import { COMMANDS, commandHelp, FULL_HELP, shortHelp } from './cli-help.ts';
+import { didYouMean, errorText, out, warningText } from './ui.ts';
 import { inContainer, SETUP_PORT } from './container.ts';
 import { VERSION } from './version.ts';
 import { findToken, loginImage, runLogin, TOKEN_NAME } from './agents/login.ts';
 
-const HELP = `masna — Masna (مصنع), the software factory on your own machine
-
-  masna --version                     Which Masna this is
-
-Setup:
-  masna setup [--yes] [--repo owner/name] [--stack STACK] [--skip-github]
-        Walks you from a fresh clone to a running factory, asking only what it needs. Safe to run
-        again. --yes (or no terminal) asks nothing and prints what is left to do.
-  masna env set <NAME>                Store a secret in $MASNA_HOME/.env: typed with echo off, or piped in
-  masna env unset <NAME> | env list   Remove one / list the names set there (never the values)
-  masna init [--deployment individual|team]
-        individual: one person's machine. SQLite in $MASNA_HOME, dashboard on localhost, polling.
-        team:       shared service. Needs MASNA_DATABASE_URL (Postgres), a dashboard password
-                    and a webhook secret.
-  masna project add <id> --repo owner/name [--token-env VAR] [--api-url URL]
-                           [--policy-path .masna/policy.yml] [--local-policy FILE]
-                           [--mode observe|advisory|enforce] [--write-token-env VAR] [--advisory-channel comment|check_run]
-  masna project set <id> [same flags as add, except --repo]
-  masna project list
-  Pipeline flags for project set (phase 2):
-        --pipeline on|off --push-token-env VAR
-        [--linear-team KEY --linear-key-env VAR [--linear-label masna]]
-        [--agent claude-code|codex] [--reviewer claude-code|codex]
-        [--agent-credential-env VAR] [--reviewer-credential-env VAR] [--agent-timeout MIN]
-        [--stack node|python|go|java|rust|dotnet|ruby|php]   toolchain the agents and tests run with (default node)
-        [--base-image IMAGE:TAG]   or your own pinned Debian/Ubuntu image; the factory adds its layer on top
-  Workflow flags for project set (a preset plus your changes; refused while tasks are on their way to a PR):
-        [--workflow standard|careful|fast|review-only] [--workflow-reset]
-        [--plan-approval always|skip-low-risk] [--review off|single|debate] [--challenger claude-code|codex|none]
-        [--fix-rounds 0-5] [--block-at P3|P4|P5] [--screenshots on|off] [--local-ci on|off] [--fix-pr-comments on|off] [--ci-fix-rounds 0-5] [--fix-own-pr-ci on|off]
-        [--build-tasks on|off] [--review-own-prs on|off] [--max-review-lines N|none]
-        [--model STEP=MODEL ...]   model per agent step: default, plan, build, review, challenge, fix, pr_comments,
-                                   ci_fix or conflict, e.g. --model plan=claude-opus-5-5 (STEP=preset clears it)
-        any setting can be given as "preset" to go back to the preset's value
-  Enforce flags for project set (phase 3; needs the identity's env vars set):
-        [--enforce-style gate|reviews] [--identity app|token] [--app-id-env VAR --app-key-env VAR]
-        [--enforce-token-env VAR] [--merge-method squash|merge|rebase] [--ci-check NAME ...]
-  masna github-app create [--org ORG] [--app-name NAME] [--api-url URL]
-                                        Give the factory its own GitHub identity: creates a GitHub App in
-                                        your browser, keeps its key in the Masna home. Every read, comment,
-                                        push, PR and merge then shows as the App's bot, for every project.
-  masna github-app status             Which App the factory uses, and whether it is installed on each project's repo
-  masna agent stacks                  List the predefined stacks and which projects use each
-  masna agent build-image             Build the images the coding agents run in, one per stack in use
-  masna agent login                   Sign the agents in to Claude from their image and save the token (no Claude Code needed here)
-  masna doctor                        Check everything from scratch: Node, Docker, credentials, the GitHub App,
-                                        projects, the pipeline and enforce. --json gives each check an id and its fix
-  masna enforce <project>             Show each tier: graduated?, auto or person, drop-backs, kill switch
-  masna enforce <project> --auto low|medium [--force]   Let a graduated tier auto-merge (--force: before graduating; recorded)
-  masna enforce <project> --human low|medium            Send a tier back to needing a person
-  masna kill on|off [<project>]       Stop (or resume) all auto-merging; no project = every project
-  masna policy check <file>            Validate a policy file
-  masna policy suggest <project>       Print a starter .masna/policy.yml, with install and test commands guessed from the repo
-
-Run:
-  masna serve [--port 4600] [--host 127.0.0.1] [--poll 60]
-        Dashboard + webhook endpoint (/webhook/github) + job worker + poller.
-  masna gate <project> <pr> [<pr>...]  Evaluate PRs now and record decisions
-  masna scan <project> [--state open|merged] [--limit N]
-  masna sync <project>                 Record what actually happened to judged PRs
-  masna report [<project>]             Calibration report and graduation check
-  masna cost [<project>] [--month YYYY-MM]  Model spend this month (or that month), per project, kind and task
-  masna reverts [<project>]            Merges watched after landing: clean, re-run, reverted or reported
-  masna ledger verify                  Check the event log hash chain
-
-Tasks (phase 2: a person approves each plan before code is written):
-  masna task new <project> <title> [--body TEXT]
-  masna task list [project]
-  masna task show|approve|retry|cancel <id>
-  masna task revise <id> <notes>
-  masna check <repo-dir> <branch> [<branch>...] [--base main]
-        Judge local branches before opening a PR (not recorded; CI assumed green)
-
-Common flags:  --json   machine-readable output
-
-Environment:
-  MASNA_HOME                 Masna's folder (default ~/.masna, or ./.masna if there is one): masna.yml, ledger.db, workspaces/
-  MASNA_IN_CONTAINER         Set to 1 by the Docker image (listens on 0.0.0.0 inside it; doctor checks the home path)
-  MASNA_DEPLOYMENT           Overrides deployment in masna.yml (individual|team)
-  MASNA_DATABASE_URL         postgres://… shared team database (otherwise SQLite at MASNA_DB)
-  MASNA_DB                   SQLite file (default $MASNA_HOME/ledger.db)
-  MASNA_DASHBOARD_PASSWORD   Dashboard login (required for team, or when not on localhost)
-  MASNA_WEBHOOK_SECRET       GitHub webhook secret (required for team; webhooks off without it)
-  MASNA_PUBLIC_URL           Public dashboard URL, used for links in PR comments and secure cookies
-  <token_env>                Read-only token per project (GitHub App installation token or CI secret)
-  <write_token_env>          Advisory-mode token per project (may comment / create check runs)
-  MASNA_USER                 Email you approve plans as (default: git config user.email)
-  MASNA_NO_UPDATE_CHECK      1: never check npm for a newer Masna (serve and doctor check once a day)
-  MASNA_ANTHROPIC_API_KEY    Team API key for the optional AI classifier (MASNA_LLM_MODEL to override)
-`;
 
 function die(msg: string): never {
-  console.error(`error: ${msg}`);
+  console.error(errorText(msg));
   process.exit(1);
 }
 
 function hostFor(p: ProjectConfig): GitHubHost {
   const access = githubAccess(p);
-  if (access.via === 'tokens' && !process.env[p.tokenEnv]) console.error(`warning: ${p.tokenEnv} is not set; using unauthenticated GitHub API (public repos, low rate limit)`);
+  if (access.via === 'tokens' && !process.env[p.tokenEnv]) console.error(warningText(`${p.tokenEnv} is not set; using unauthenticated GitHub API (public repos, low rate limit)`));
   return new GitHubHost({ apiUrl: p.apiUrl, repo: p.repo, token: () => access.token('read') });
 }
 
@@ -246,14 +159,21 @@ async function main(): Promise<void> {
     console.log(`masna ${VERSION}${inContainer() ? ' (Docker image)' : ''}`);
     return;
   }
-  if (!cmd || values.help) {
-    console.log(HELP);
+  if (cmd === 'help' || (values.help && !cmd) || !cmd) {
+    const topic = cmd === 'help' ? sub : undefined;
+    if (topic === 'all') console.log(FULL_HELP);
+    else if (topic) console.log(commandHelp(topic) ?? die(`no help for "${topic}". Run masna --help`));
+    else console.log(shortHelp());
+    return;
+  }
+  if (values.help) {
+    console.log(commandHelp(cmd) ?? shortHelp());
     return;
   }
   const cfg = loadConfig();
   // Secrets kept in the factory's own .env file (exported variables win).
   const envFile = loadEnvFile(cfg.home);
-  if (envFile.warning) console.error(`note: ${envFile.warning}`);
+  if (envFile.warning) console.error(warningText(`${envFile.warning}`));
   // The App that github-app create saved: its id and key file become the env defaults every GitHub client reads.
   Object.assign(process.env, factoryAppEnv(cfg, process.env));
 
@@ -336,7 +256,7 @@ async function main(): Promise<void> {
       if (sub === 'suggest') {
         const p = getProject(cfg, rest[0] ?? die('usage: masna policy suggest <project>'));
         const guess = await guessRepo(rootReader(p.repo, p.apiUrl)).catch((e: Error) => {
-          console.error(`note: could not read ${p.repo} (${e.message.split('\n')[0].slice(0, 160)}), so the commands are left for you to fill in.`);
+          console.error(warningText(`could not read ${p.repo} (${e.message.split('\n')[0].slice(0, 160)}), so the commands are left for you to fill in.`));
           return null;
         });
         process.stdout.write(suggestPolicy(guess));
@@ -356,7 +276,8 @@ async function main(): Promise<void> {
         Object.assign(process.env, factoryAppEnv(c, process.env));
         return c;
       };
-      const r = await runWizard(terminalIO(interactive), {
+      const plainIO = terminalIO(interactive);
+      const r = await runWizard(interactive && process.stdout.isTTY ? clackIO(plainIO) : plainIO, {
         config: fresh,
         initHome: () => {
           const c = fresh();
@@ -414,23 +335,24 @@ async function main(): Promise<void> {
       await new SpendStore(ledger.db).backfill(); // agent runs from before cost tracking
       const publicUrl = process.env.MASNA_PUBLIC_URL?.replace(/\/+$/, '');
       const service = new FactoryService(cfg, ledger, { dashboardUrl: publicUrl });
-      if (appConfigured()) console.log(`  github: the factory's GitHub App${cfg.githubApp?.slug ? ` (${cfg.githubApp.slug}[bot])` : ''} for every project`);
+      if (appConfigured()) console.log(`  ${out.dim('github'.padEnd(10))}Masna's GitHub App${cfg.githubApp?.slug ? ` (${cfg.githubApp.slug}[bot])` : ''} for every project`);
       else {
         for (const p of cfg.projects) {
-          if (!process.env[p.tokenEnv]) console.error(`warning: ${p.id}: ${p.tokenEnv} is not set (unauthenticated, public repos only). Run masna github-app create to give the factory its own GitHub identity.`);
-          if (p.mode === 'advisory' && !process.env[p.writeTokenEnv!]) console.error(`warning: ${p.id}: advisory mode but ${p.writeTokenEnv} is not set; nothing will be posted`);
+          if (!process.env[p.tokenEnv]) console.error(warningText(`${p.id}: ${p.tokenEnv} is not set (unauthenticated, public repos only). Run masna github-app create to give the factory its own GitHub identity.`));
+          if (p.mode === 'advisory' && !process.env[p.writeTokenEnv!]) console.error(warningText(`${p.id}: advisory mode but ${p.writeTokenEnv} is not set; nothing will be posted`));
         }
       }
       const actor = cfg.deployment === 'individual' ? localActor() : undefined;
       const server = createServer({ ...settings, service, dbKind: db.kind, secureCookies: publicUrl?.startsWith('https://'), actor });
       server.listen(settings.port, settings.host, () => {
         const shown = settings.host === '0.0.0.0' ? 'localhost' : settings.host;
-        console.log(`Masna ${VERSION} (${cfg.deployment}, ${db.kind}) on http://${shown}:${settings.port}`);
-        console.log(`  projects: ${cfg.projects.map((p) => `${p.id}[${p.mode}]`).join(', ') || '(none)'}`);
-        console.log(`  webhooks: ${settings.webhookSecret ? `POST /webhook/github` : 'off (no MASNA_WEBHOOK_SECRET)'}   polling: ${settings.pollSeconds ? `every ${settings.pollSeconds}s` : 'off'}`);
-        console.log(`  dashboard login: ${settings.dashboardPassword ? 'password' : 'none (localhost only)'}`);
-        if (service.tasks) console.log(`  task pipeline: on for ${cfg.projects.filter((p) => p.pipeline).map((p) => p.id).join(', ')}; approving as ${actor ?? '(nobody: set MASNA_USER)'}`);
-        if (updateCheckWanted({ tty: Boolean(process.stdout.isTTY) })) void checkForUpdate(cfg.home).then((m) => m && console.log(`  ${m}`));
+        const row = (label: string, value: string) => console.log(`  ${out.dim(label.padEnd(10))}${value}`);
+        console.log(`${out.bold(`Masna ${VERSION}`)}  ${out.cyan(`http://${shown}:${settings.port}`)}  ${out.dim(`(${cfg.deployment}, ${db.kind})`)}`);
+        row('projects', cfg.projects.map((p) => `${p.id} (${p.mode})`).join(', ') || 'none yet: masna setup, or Settings on the dashboard');
+        row('polling', `${settings.pollSeconds ? `every ${settings.pollSeconds}s` : 'off'}   webhooks: ${settings.webhookSecret ? 'POST /webhook/github' : 'off (no MASNA_WEBHOOK_SECRET)'}`);
+        row('login', settings.dashboardPassword ? 'password' : 'none (localhost only)');
+        if (service.tasks) row('tasks', `on for ${cfg.projects.filter((p) => p.pipeline).map((p) => p.id).join(', ')}; approving as ${actor ?? '(nobody: set MASNA_USER)'}`);
+        if (updateCheckWanted({ tty: Boolean(process.stdout.isTTY) })) void checkForUpdate(cfg.home).then((m) => m && console.log(warningText(m, out)));
       });
       service.start({ pollSeconds: settings.pollSeconds });
       const shutdown = () => {
@@ -451,7 +373,7 @@ async function main(): Promise<void> {
       const loaded = await progress.track(`Reading the policy of ${project.repo}`, () => loadPolicy(project, host));
       const classifier = loaded.policy.llm.enabled ? classifierFromEnv(loaded.policy.llm.model) : null;
       if (loaded.policy.llm.enabled && !classifier) {
-        console.error('warning: policy enables the LLM classifier but no API key is set; running rules only');
+        console.error(warningText('policy enables the LLM classifier but no API key is set; running rules only'));
       }
       let numbers: number[];
       if (cmd === 'gate') {
@@ -691,8 +613,11 @@ async function main(): Promise<void> {
       rep.ready &&= rep.ok;
       if (values.json) console.log(JSON.stringify(rep, null, 2));
       else {
-        console.log(formatChecks(rep.checks));
-        console.log(rep.ready ? '\nReady: open the dashboard and start a task.' : rep.ok ? '\nNothing is broken; finish the warnings above to start tasks.' : `\n${rep.checks.filter((c) => c.status === 'fix').length} to fix. ${CLI} setup walks you through them.`);
+        console.log(`${out.bold('Masna doctor')}\n\n${formatChecks(rep.checks, out, process.stdout.isTTY ? Math.min(process.stdout.columns || 100, 110) : 0)}\n`);
+        const summary = checksSummary(rep.checks);
+        if (rep.ready) console.log(out.green(`Ready: open the dashboard and start a task.${summary === 'all good' ? '' : ` (${summary})`}`));
+        else if (rep.ok) console.log(out.yellow(`${summary}. Nothing is broken; finish the warnings above to start tasks.`));
+        else console.log(`${out.red(summary)}. ${CLI} setup walks you through them.`);
         if (updateCheckWanted({ tty: Boolean(process.stdout.isTTY) })) {
           const update = await progress.track('Checking for a newer Masna', () => checkForUpdate(cfg.home));
           if (update) console.log(`\n${update}`);
@@ -813,7 +738,10 @@ async function main(): Promise<void> {
     }
 
     default:
-      die(`unknown command "${cmd}". Run masna --help`);
+      {
+        const guess = didYouMean(cmd, COMMANDS);
+        die(`unknown command "${cmd}"${guess ? `. Did you mean masna ${guess}?` : ''}\nRun masna --help to see the commands.`);
+      }
   }
 }
 

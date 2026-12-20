@@ -47,8 +47,13 @@ pages run under a strict CSP.
 
 ## Command reference
 
-Run with `masna <command>` after `npm link`, or `npm run masna -- <command>`. Every command takes
-`--json`. `masna --help` prints the full list.
+Run with `masna <command>` after `npm i -g masna` (or `npm link` in a clone, or
+`npm run masna -- <command>`). Every command takes `--json`. `masna --help` lists the commands on one
+screen, `masna <command> --help` shows one command's flags, and `masna help all` prints everything.
+
+On a terminal the output uses colour, and `masna setup` asks with arrow-key choices. Piped output,
+`--json`, `--yes` and coding agents get plain text; `NO_COLOR=1` turns colour off, `FORCE_COLOR=1`
+turns it on.
 
 | Command | What it does |
 |---|---|
