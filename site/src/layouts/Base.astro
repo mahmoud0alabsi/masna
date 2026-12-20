@@ -39,6 +39,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
         try { saved = localStorage.getItem("masna-theme"); } catch {}
         const t = q === "dark" || q === "light" ? q : saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
         document.documentElement.dataset.theme = t;
+        document.documentElement.classList.add("js");
       })();
     </script>
   </head>
