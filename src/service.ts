@@ -14,7 +14,7 @@ import { RevertStore } from './revert/store.ts';
 import { RevertWatcher } from './revert/watcher.ts';
 import { Enforcer } from './enforce/enforcer.ts';
 import { EnforceState } from './enforce/state.ts';
-import { afterMerge, deleteNow, type BranchResult } from './enforce/branch-cleanup.ts';
+import { afterMerge, deleteNow, restore, type BranchResult } from './enforce/branch-cleanup.ts';
 import { enforceClientFor, type EnforceClient } from './hosts/github-enforce.ts';
 import { gateSpend, loadPolicy, runGate, type GateDecision } from './gate.ts';
 import { SpendStore } from './cost/spend.ts';
@@ -432,6 +432,13 @@ export class FactoryService {
     }
   }
   private branchNames = new Map<string, { name: string; fromFork: boolean } | null>();
+
+  /** "Restore" from the PR page: the branch Masna deleted comes back at its last commit. */
+  async restoreBranchNow(project: ProjectConfig, pr: number, by: string) {
+    const r = await restore({ client: () => this.enforceClient(project), state: this.branchState, ledger: this.ledger }, project, pr, by);
+    if (r.ok) this.note(project.id, pr, `branch ${r.result.branch} restored by ${by}`);
+    return r;
+  }
 
   /** "Delete branch" from a merged or closed PR's page. */
   async deleteBranchNow(project: ProjectConfig, pr: number, by: string): Promise<BranchResult> {

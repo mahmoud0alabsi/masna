@@ -14,7 +14,7 @@ import type { EnforceState } from './state.ts';
 export type BranchChoice = 'keep' | 'delete';
 
 export interface BranchResult {
-  status: 'deleted' | 'kept' | 'gone' | 'failed';
+  status: 'deleted' | 'kept' | 'gone' | 'failed' | 'restored';
   branch: string;
   /** The branch's last commit, so it can be put back. */
   sha?: string;
@@ -77,6 +77,19 @@ export async function deleteNow(d: CleanupDeps, p: ProjectConfig, pr: number, by
   const b = await d.client().prBranch(pr);
   if (b.state === 'open') return { status: 'failed', branch: b.head, reason: 'the PR is still open', by, at: iso(d) };
   return remove(d, p, pr, by, defaultBranch);
+}
+
+/**
+ * "Restore" on a PR whose branch Masna deleted: puts the branch back at the commit it had. Refused
+ * (and nothing recorded) when Masna did not delete it, or a branch of that name exists again.
+ */
+export async function restore(d: CleanupDeps, p: ProjectConfig, pr: number, by: string): Promise<{ ok: true; result: BranchResult } | { ok: false; why: string }> {
+  const r = await branchResult(d.state, p.id, pr);
+  if (r?.status !== 'deleted' || !r.sha) return { ok: false, why: 'Masna did not delete this branch, so it has nothing to restore' };
+  const made = await d.client().createBranch(r.branch, r.sha);
+  if (made.exists) return { ok: false, why: `a branch named ${r.branch} exists again` };
+  if (!made.created) return { ok: false, why: `GitHub refused: ${made.message}` };
+  return { ok: true, result: await save(d, p, pr, { status: 'restored', branch: r.branch, sha: r.sha }, by) };
 }
 
 async function remove(d: CleanupDeps, p: ProjectConfig, pr: number, by: string, defaultBranch: string): Promise<BranchResult> {

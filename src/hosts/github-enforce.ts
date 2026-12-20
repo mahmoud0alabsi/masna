@@ -99,6 +99,8 @@ export interface EnforceClient {
   retargetPr(pr: number, base: string): Promise<void>;
   /** Deletes a branch. gone: it was not there; otherwise refused with GitHub's message. */
   deleteBranch(branch: string): Promise<{ deleted: boolean; gone: boolean; message: string }>;
+  /** Creates a branch at a commit (Restore). exists: a branch of that name is already there. */
+  createBranch(branch: string, sha: string): Promise<{ created: boolean; exists: boolean; message: string }>;
   /** Whether the repository's own "Automatically delete head branches" setting is on. */
   autoDeletesBranches(): Promise<boolean>;
   /**
@@ -386,6 +388,15 @@ class GitHubEnforceClient implements EnforceClient {
     if (r.status === 404 || (r.status === 422 && /does not exist/i.test(message))) return { deleted: false, gone: true, message };
     if ([403, 409, 422].includes(r.status)) return { deleted: false, gone: false, message };
     throw new Error(`GitHub ${r.status} deleting branch ${branch}: ${message}`);
+  }
+
+  async createBranch(branch: string, sha: string): Promise<{ created: boolean; exists: boolean; message: string }> {
+    const r = await this.req('POST', this.r('/git/refs'), { ref: `refs/heads/${branch}`, sha });
+    if (r.status === 201) return { created: true, exists: false, message: '' };
+    const message = String(r.body?.message ?? r.text.slice(0, 200));
+    if (r.status === 422 && /already exists/i.test(message)) return { created: false, exists: true, message };
+    if ([403, 404, 409, 422].includes(r.status)) return { created: false, exists: false, message };
+    throw new Error(`GitHub ${r.status} creating branch ${branch}: ${message}`);
   }
 
   async autoDeletesBranches(): Promise<boolean> {

@@ -206,6 +206,11 @@ export class FakeEnforceClient implements EnforceClient {
     return { deleted: true, gone: false, message: '' };
   }
   async autoDeletesBranches() { return this.repoAutoDelete; }
+  async createBranch(branch: string, sha: string) {
+    if (this.branches.has(branch)) return { created: false, exists: true, message: 'Reference already exists' };
+    this.branches.set(branch, { sha, protected: false });
+    return { created: true, exists: false, message: '' };
+  }
   async comment(pr: number, body: string) { this.comments.push({ pr, body }); }
   /** "from>head" pairs whose head is a clean merge of the default branch into from. */
   baseOnly = new Set<string>();

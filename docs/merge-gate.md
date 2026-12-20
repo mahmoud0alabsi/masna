@@ -105,7 +105,8 @@ Masna works on (yours and its own). The kill switch stops it.
 - **Stacked PRs:** open PRs based on the branch are moved onto the merged PR's base first, as GitHub
   does when it deletes a branch itself.
 - **After the merge:** a kept branch, or one from a closed PR, gets a "Delete branch" button with the
-  same checks. A deleted branch can be restored from the PR on GitHub.
+  same checks. A branch Masna deleted gets "Restore", which puts it back at the PR's last commit, as
+  GitHub's own Restore branch button does.
 - GitHub's own "Automatically delete head branches" repository setting deletes every merged branch and
   cannot skip one PR. Leave it off to let Masna decide per PR; the settings page warns when it is on.
 

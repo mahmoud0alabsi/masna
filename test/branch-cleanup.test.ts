@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { FactoryConfig, ProjectConfig } from '../src/config.ts';
 import { SqliteDb } from '../src/db.ts';
-import { afterMerge, branchResult, deleteNow, deletesAfterMerge, setBranchChoice } from '../src/enforce/branch-cleanup.ts';
+import { afterMerge, branchResult, deleteNow, deletesAfterMerge, restore, setBranchChoice } from '../src/enforce/branch-cleanup.ts';
 import { EnforceState } from '../src/enforce/state.ts';
 import { Ledger } from '../src/ledger.ts';
 import { FactoryService } from '../src/service.ts';
@@ -111,6 +111,29 @@ describe('branch cleanup after merge', () => {
     assert.equal(k?.status, 'kept');
     assert.match(k!.reason!, /kill switch/);
     assert.deepEqual(killed.client.deleted, []);
+  });
+
+  it('Restore puts a deleted branch back at its last commit, and it can be deleted again', async () => {
+    const s = await unit();
+    s.client.branchPr(7, 'feature');
+    await s.run(7);
+    assert.equal(s.client.branches.has('feature'), false);
+    const r = await restore(s.d, s.p, 7, 'me@x.dev');
+    assert.ok(r.ok && r.result.status === 'restored' && r.result.by === 'me@x.dev');
+    assert.deepEqual(s.client.branches.get('feature'), { sha: 'h7', protected: false });
+    assert.equal((await restore(s.d, s.p, 7, 'me@x.dev')).ok, false, 'only after a delete');
+    assert.equal(await s.run(7), null, 'the outcome job does not delete it again');
+    assert.equal((await deleteNow(s.d, s.p, 7, 'me@x.dev', 'main')).status, 'deleted');
+    assert.deepEqual(await s.events(), ['branch.deleted:feature', 'branch.restored:feature', 'branch.deleted:feature']);
+  });
+
+  it('Restore refuses when a branch of that name exists again', async () => {
+    const s = await unit();
+    s.client.branchPr(7, 'feature');
+    await s.run(7);
+    s.client.branches.set('feature', { sha: 'someone-else', protected: false });
+    const r = await restore(s.d, s.p, 7, 'me@x.dev');
+    assert.ok(!r.ok && /exists again/.test(r.why));
   });
 
   it('Delete branch works on a kept or closed PR, never on an open one', async () => {

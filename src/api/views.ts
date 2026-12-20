@@ -140,6 +140,7 @@ export function eventText(e: LedgerEvent): string {
     'enforce.disarm_gave_up': () => `PR #${pl.pr}: gave up taking it out of auto-merge`,
     'enforce.group_checked': () => `Merge group checked (${Array.isArray(pl.prs) ? pl.prs.length : 0} PRs)`,
     'branch.deleted': () => `PR #${pl.pr}: branch ${pl.branch} deleted${pl.by && pl.by !== 'masna' ? ` by ${pl.by}` : ''}`,
+    'branch.restored': () => `PR #${pl.pr}: branch ${pl.branch} restored by ${pl.by}`,
     'branch.gone': () => `PR #${pl.pr}: branch ${pl.branch} was already deleted`,
     'branch.kept': () => `PR #${pl.pr}: branch ${pl.branch} kept (${pl.reason})`,
     'branch.failed': () => `PR #${pl.pr}: could not delete branch ${pl.branch} (${pl.reason})`,

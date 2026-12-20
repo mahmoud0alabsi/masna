@@ -81,6 +81,8 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     if (m) return answer(await actions.approveAndMerge(m[1], Number(m[2]), str(body.headSha)));
     m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)\/branch$/.exec(path);
     if (m) return answer(await actions.branchChoice(m[1], Number(m[2]), str(body.choice)));
+    m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)\/branch\/restore$/.exec(path);
+    if (m) return answer(await actions.restoreBranch(m[1], Number(m[2])));
     m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)\/branch\/delete$/.exec(path);
     if (m) return answer(await actions.deleteBranch(m[1], Number(m[2])));
     m = /^\/api\/projects\/([^/]+)\/config$/.exec(path);

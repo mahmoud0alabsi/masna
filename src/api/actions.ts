@@ -148,6 +148,23 @@ export class Actions {
     return fail(409, 'Not deleted', `Kept branch ${r.branch}: ${r.reason}.`);
   }
 
+  /** "Restore" on a PR whose branch Masna deleted: the branch comes back at its last commit. */
+  async restoreBranch(project: string, pr: number): Promise<ActionResult> {
+    const { service, actor } = this.d;
+    const p = service.project(project);
+    if (!p || !Number.isInteger(pr) || pr <= 0) return fail(404, 'Not found', 'No such project.');
+    const blocked = branchBlocked(service, actor);
+    if (blocked) return fail(403, 'Not restored', blocked);
+    let r;
+    try {
+      r = await service.restoreBranchNow(p, pr, actor!);
+    } catch (e) {
+      return fail(502, 'Not restored', `Could not reach GitHub: ${(e as Error).message}`);
+    }
+    if (!r.ok) return fail(409, 'Not restored', `${r.why.replace(/^./, (c) => c.toUpperCase())}.`);
+    return this.done(ok({ note: `Restored branch ${r.result.branch}.` }));
+  }
+
   async kill(target: string, on: boolean): Promise<ActionResult> {
     const { service } = this.d;
     const st = service.enforce?.state;

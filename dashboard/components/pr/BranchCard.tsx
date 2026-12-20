@@ -2,8 +2,8 @@
 
 // The "After merge" card under the merge box: what happens to the PR's branch once it merges. While the
 // PR is open you choose for this PR only (use the project default, keep, or delete); the project
-// default itself changes only in Settings. After the merge it shows what happened, with Restore, or
-// Delete branch for a kept branch or a closed PR.
+// default itself changes only in Settings. After the merge it shows what happened, with Restore (Masna
+// puts the branch back at its last commit), or Delete branch for a kept, restored or closed PR's branch.
 
 import { Check, GitBranch, Trash2, Undo2 } from 'lucide-react';
 import { useState } from 'react';
@@ -34,6 +34,7 @@ function stateOf(b: BranchView, open: boolean): { pill: keyof typeof PILL; title
   if (open) return b.willDelete ? { pill: 'del', title: 'Will be deleted', sub: '' } : { pill: 'keep', title: 'Will be kept', sub: '' };
   const r = b.result;
   if (r?.status === 'deleted') return { pill: 'done', title: 'Branch deleted', sub: r.retargeted?.length ? `Moved ${r.retargeted.map((n) => `#${n}`).join(', ')} onto its base first.` : 'Deleted after the merge.' };
+  if (r?.status === 'restored') return { pill: 'keep', title: 'Branch restored', sub: `Restored${r.by && r.by !== 'masna' ? ` by ${r.by}` : ''} at ${r.sha?.slice(0, 7) ?? 'its last commit'}.` };
   if (r?.status === 'gone') return { pill: 'done', title: 'Already deleted', sub: 'It was gone when Masna looked.' };
   if (r?.status === 'failed') return { pill: 'warn', title: 'Not deleted', sub: `${cap(r.reason ?? 'GitHub refused')}.` };
   if (r) return { pill: 'warn', title: 'Branch kept', sub: `${cap(r.reason ?? '')}.` };
@@ -57,16 +58,18 @@ export function BranchCard({ project, pr, open, b, gh, onDone }: { project: stri
     const r = await postAction(`/api/projects/${encodeURIComponent(project)}/prs/${pr}/${path}`, body, session.csrf);
     setBusy(false);
     // A 409 on Delete branch means Masna kept it and recorded why: the card shows the reason after the reload.
-    setError(r.ok || r.status === 409 ? null : (r.error ?? 'Masna refused.'));
+    setError(r.ok || (r.status === 409 && path === 'branch/delete') ? null : (r.error ?? 'Masna refused.'));
     onDone?.();
   };
 
   const r = b.result;
   const after =
-    r?.status === 'deleted' && gh ? (
-      <a href={gh} target="_blank" rel="noreferrer" className={SMALL} title="GitHub's PR page has a Restore branch button">
-        <Undo2 aria-hidden className="size-3.5" /> Restore
-      </a>
+    r?.status === 'deleted' && r.sha ? (
+      can ? (
+        <button type="button" disabled={busy} onClick={() => void act('branch/restore')} className={SMALL} title={`Put ${r.branch} back at ${r.sha.slice(0, 7)}`}>
+          <Undo2 aria-hidden className="size-3.5" /> {busy ? 'Restoring…' : 'Restore'}
+        </button>
+      ) : null
     ) : can && !b.fromFork && r?.status !== 'gone' && r?.status !== 'deleted' && !r?.final ? (
       <button type="button" disabled={busy} onClick={() => void act('branch/delete')} className={`${SMALL} text-st-stuck`}>
         <Trash2 aria-hidden className="size-3.5" /> Delete branch
