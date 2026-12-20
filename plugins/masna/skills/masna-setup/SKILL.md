@@ -19,7 +19,7 @@ truth for what is missing. Work in a loop: run doctor, fix one thing, run doctor
 - **Ask before anything that leaves this machine or the person's account:** creating or replacing
   the GitHub App, committing or opening a PR in their repo, changing branch protection.
 - **Do not claim it works until `masna doctor` says so.** Quote the lines that still fail.
-- `masna` is the command after `npm i -g masna` (or `npm link` in a clone); inside a clone
+- `masna` is the command after `npm i -g @masna-dev/cli` (or `npm link` in a clone); inside a clone
   `npm run masna -- <args>` works too.
 
 ## 1. Prerequisites
@@ -41,7 +41,7 @@ On macOS: `brew install node git` and Docker Desktop; the Claude Code CLI is
 If `masna --version` fails, install it from npm (the usual way):
 
 ```bash
-npm i -g masna     # puts `masna` on the PATH; update later with npm update -g masna
+npm i -g @masna-dev/cli # puts `masna` on the PATH; update later with npm update -g @masna-dev/cli
 ```
 
 To work on Masna itself, use a clone instead:

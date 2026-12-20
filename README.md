@@ -52,12 +52,12 @@ You need **Node 24 or newer**, **Docker** (the agents run in containers), **git*
 subscription or API key.
 
 ```bash
-npm i -g masna
+npm i -g @masna-dev/cli
 masna setup                     # walks you through the rest, asking only what it needs
 masna serve                     # dashboard at http://127.0.0.1:4600
 ```
 
-Your config, secrets and workspaces live in `~/.masna`. Update with `npm update -g masna`;
+Your config, secrets and workspaces live in `~/.masna`. Update with `npm update -g @masna-dev/cli`;
 `masna doctor` tells you when a new version is out.
 
 ### With Docker (no Node needed)

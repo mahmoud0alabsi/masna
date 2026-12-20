@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { defaultHome } from '../src/names.ts';
-import { compareVersions, installKind, latestVersion, updateCheckWanted, updateMessage } from '../src/update-check.ts';
+import { PACKAGE, compareVersions, installKind, latestVersion, updateCheckWanted, updateMessage } from '../src/update-check.ts';
 
 const root = path.join(import.meta.dirname, '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
@@ -13,6 +13,8 @@ const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 describe('npm package', () => {
   it('is publishable and ships only what masna needs', () => {
     assert.equal(pkg.private, undefined);
+    assert.equal(pkg.publishConfig.access, 'public', 'npm publishes scoped packages as private otherwise');
+    assert.equal(pkg.name, PACKAGE, 'the update check asks for the package that is published');
     assert.equal(pkg.bin.masna, './bin/masna');
     for (const f of ['bin/', 'dist/', 'dashboard/out/', 'examples/policy.yml', 'LICENSE']) assert.ok(pkg.files.includes(f), f);
     for (const f of pkg.files) assert.doesNotMatch(f, /^(src|test|docs|site|scripts)\b/);
@@ -34,6 +36,7 @@ describe('npm package', () => {
     const wf = fs.readFileSync(path.join(root, '.github', 'workflows', 'release.yml'), 'utf8');
     assert.match(wf, /id-token: write/);
     assert.match(wf, /npm run pack:check/);
+    assert.ok(wf.includes(`npm publish "${pkg.name.replace(/^@/, '').replace('/', '-')}-$v.tgz"`));
     assert.doesNotMatch(wf, /NPM_TOKEN/);
   });
 });
@@ -59,7 +62,7 @@ describe('update check', () => {
   });
 
   it('says how to update for each kind of install', () => {
-    assert.match(updateMessage('0.1.0', '0.2.0', 'npm')!, /Masna 0\.2\.0 is out \(you have 0\.1\.0\)\. Update: npm update -g masna/);
+    assert.match(updateMessage('0.1.0', '0.2.0', 'npm')!, /Masna 0\.2\.0 is out \(you have 0\.1\.0\)\. Update: npm update -g @masna-dev\/cli$/);
     assert.match(updateMessage('0.1.0', '0.2.0', 'docker')!, /docker compose pull/);
     assert.match(updateMessage('0.1.0', '0.2.0', 'clone')!, /git pull/);
     assert.equal(updateMessage('0.2.0', '0.2.0', 'npm'), null);
@@ -86,7 +89,7 @@ describe('update check', () => {
     let calls = 0;
     const fetch = async (url: string) => {
       calls++;
-      assert.equal(url, 'https://registry.npmjs.org/masna/latest');
+      assert.equal(url, 'https://registry.npmjs.org/@masna-dev%2Fcli/latest');
       return { ok: true, json: async () => ({ version: '0.4.0' }) };
     };
     assert.equal(await latestVersion(home, { now: 1000, fetch }), '0.4.0');

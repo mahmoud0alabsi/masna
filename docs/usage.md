@@ -47,7 +47,7 @@ pages run under a strict CSP.
 
 ## Command reference
 
-Run with `masna <command>` after `npm i -g masna` (or `npm link` in a clone, or
+Run with `masna <command>` after `npm i -g @masna-dev/cli` (or `npm link` in a clone, or
 `npm run masna -- <command>`). Every command takes `--json`. `masna --help` lists the commands on one
 screen, `masna <command> --help` shows one command's flags, and `masna help all` prints everything.
 

@@ -1,4 +1,4 @@
-// npm run pack:check [masna-X.Y.Z.tgz]
+// npm run pack:check [masna-dev-cli-X.Y.Z.tgz]
 // Checks the npm package the way a user gets it: the tarball holds what `masna` needs and nothing it
 // must not (tests, state, secrets), then a throwaway global install runs `masna --version` and
 // `masna doctor --json`. Without a tarball it runs `npm pack` first. CI runs it before publishing.
@@ -37,7 +37,7 @@ const bytes = fs.statSync(tarball).size;
 if (bytes > MAX_BYTES) fail(`${path.basename(tarball)} is ${(bytes / 1e6).toFixed(1)} MB; the limit is ${MAX_BYTES / 1e6} MB`);
 console.log(`pack:check: ${files.length} files, ${(bytes / 1e6).toFixed(2)} MB`);
 
-// A throwaway global install, as `npm i -g masna` would do it.
+// A throwaway global install, as `npm i -g @masna-dev/cli` would do it.
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'masna-pack-'));
 try {
   const prefix = path.join(tmp, 'prefix');

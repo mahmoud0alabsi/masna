@@ -2,7 +2,7 @@
 # No secrets to add: the image goes to GitHub's registry (ghcr.io/<owner>/masna) with the repo's own
 # token, and npm trusts this workflow file through trusted publishing (OIDC), so there is no npm token.
 #   push to main  -> image :edge   (newest code; only for trying main). npm gets releases only.
-#   tag vX.Y.Z    -> image :X.Y.Z :X.Y :latest, npm masna@X.Y.Z, and a GitHub Release with notes
+#   tag vX.Y.Z    -> image :X.Y.Z :X.Y :latest, npm @masna-dev/cli@X.Y.Z, and a GitHub Release with notes
 #   pull request  -> built and tested, never published
 # Tags come from `npm run release`; see CONTRIBUTING.md, "Releasing". If you rename this file,
 # change it in the package's Trusted publishing settings on npmjs.com too.
@@ -100,8 +100,8 @@ jobs:
         # Skipped when this version is already on npm (the first one is published by hand).
         run: |
           v="${GITHUB_REF_NAME#v}"
-          if [ "$(npm view "masna@$v" version 2>/dev/null)" = "$v" ]; then echo "masna@$v is already on npm"; exit 0; fi
-          npm publish "masna-$v.tgz"
+          if [ "$(npm view "@masna-dev/cli@$v" version 2>/dev/null)" = "$v" ]; then echo "@masna-dev/cli@$v is already on npm"; exit 0; fi
+          npm publish "masna-dev-cli-$v.tgz"
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -115,4 +115,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes \
-            --notes "Install it: \`npm i -g masna@${GITHUB_REF_NAME#v}\`, or run it: \`docker pull ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_REF_NAME#v}\` (or \`:latest\`). See the README."
+            --notes "Install it: \`npm i -g @masna-dev/cli@${GITHUB_REF_NAME#v}\`, or run it: \`docker pull ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_REF_NAME#v}\` (or \`:latest\`). See the README."

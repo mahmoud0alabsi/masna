@@ -6,7 +6,8 @@ import path from 'node:path';
 import { inContainer } from './container.ts';
 import { VERSION } from './version.ts';
 
-export const PACKAGE = 'masna';
+// The command is `masna`; npm refused that name for the package (too close to asn1 and hasha).
+export const PACKAGE = '@masna-dev/cli';
 const DAY = 24 * 60 * 60 * 1000;
 const CACHE = 'update-check.json';
 
@@ -43,7 +44,7 @@ export function updateMessage(current: string, latest: string | null, kind: Inst
   const how = {
     npm: `npm update -g ${PACKAGE}`,
     docker: 'docker compose pull, then docker compose up -d',
-    clone: 'git pull, then npm install',
+    clone: 'git pull, then npm install and npm run dashboard:build',
   }[kind];
   return `Masna ${latest} is out (you have ${current}). Update: ${how}`;
 }
@@ -68,7 +69,7 @@ export async function latestVersion(
   }
   let latest: string | null = null;
   try {
-    const res = await (o.fetch ?? (fetch as unknown as Fetch))(`https://registry.npmjs.org/${PACKAGE}/latest`, {
+    const res = await (o.fetch ?? (fetch as unknown as Fetch))(`https://registry.npmjs.org/${PACKAGE.replace('/', '%2F')}/latest`, {
       signal: AbortSignal.timeout(o.timeoutMs ?? 2000),
     });
     if (res.ok) {

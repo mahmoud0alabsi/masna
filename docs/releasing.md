@@ -18,7 +18,7 @@ git push --follow-tags
    registry with the repo's own token;
 3. packs the npm package, checks what it holds, installs it in a throwaway folder and runs
    `masna --version` and `masna doctor --json` (`npm run pack:check` does the same on your machine),
-   then publishes that exact tarball as `masna@X.Y.Z`;
+   then publishes that exact tarball as `@masna-dev/cli@X.Y.Z`;
 4. writes a GitHub Release with notes from the commits.
 
 Every push to main also publishes the image as `:edge`. npm only gets releases. Pull requests build
@@ -46,14 +46,13 @@ from your own machine:
 
    ```bash
    npm login
-   npm run pack:check            # builds, checks and test-installs masna-X.Y.Z.tgz
-   npm publish masna-X.Y.Z.tgz   # asks for your two-factor code
+   npm run pack:check            # builds, checks and test-installs masna-dev-cli-X.Y.Z.tgz
+   npm publish masna-dev-cli-X.Y.Z.tgz   # asks for your two-factor code
    ```
 
-   If npm refuses the name `masna` as too close to another package, rename the package (for
-   example `masna-dev`) in `package.json`, the workflow's publish step and the docs. The command
-   stays `masna`.
-3. Link the repo: on npmjs.com, open the package's **Settings**, **Trusted publishing**, choose
+   The package is `@masna-dev/cli` because npm refused `masna` as too similar to `asn1` and `hasha`,
+   and the npm organization `masna` was taken. The command is still `masna`.
+3. Link the repo: on npmjs.com, open the `@masna-dev/cli` package's **Settings**, **Trusted publishing**, choose
    GitHub Actions, and enter owner `mahmoud0alabsi`, repository `masna`, workflow file
    `release.yml`. The link expires if it sees no publish within 2 days, so set it up close to the
    next release, or set it up again.
