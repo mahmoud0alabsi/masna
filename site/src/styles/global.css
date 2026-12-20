@@ -321,3 +321,6 @@ header.scrolled { border-bottom-color: var(--line); }
 .modes.anim.drawn .m-row:nth-of-type(2) .m-line { transition-delay: .1s; }
 .modes.anim.drawn .m-row:nth-of-type(3) .m-line { transition-delay: .2s; }
 .modes.anim.drawn .m-row:nth-of-type(4) .m-line { transition-delay: .3s; }
+.policy-track { overflow-anchor: none; }
+/* while scrolling, the verdict builds up quicker */
+.policy-track.scrolly .checks li, .policy-track.scrolly .final { animation-duration: .3s; animation-delay: calc(var(--i) * 110ms); }

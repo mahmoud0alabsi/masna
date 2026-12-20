@@ -550,25 +550,38 @@ const rows = presets.map((p, i) => {
     const HEADER = 68;
     let scrolly = false, step = 0;
     const fits = () => matchMedia("(min-width: 901px)").matches && policy.offsetHeight + HEADER + 32 <= innerHeight;
+    // Keep the card one height for every pull request, so nothing below it jumps.
+    const settle = () => {
+      card.style.minHeight = "";
+      const keep = cur;
+      let tallest = 0;
+      cases.forEach((_, i) => { show(i); tallest = Math.max(tallest, card.offsetHeight); });
+      card.style.minHeight = `${tallest}px`;
+      show(keep);
+    };
     const layout = () => {
+      settle();
       scrolly = fits();
       track.classList.toggle("scrolly", scrolly);
       if (!scrolly) { track.style.height = ""; policy.style.top = ""; return; }
-      step = Math.round(innerHeight * 0.4);
+      step = Math.round(innerHeight * 0.5);
       policy.style.top = `${HEADER + Math.max(16, (innerHeight - HEADER - policy.offsetHeight) / 2)}px`;
-      track.style.height = `${policy.offsetHeight + cases.length * step}px`;
+      // one stretch per pull request, and a little more on the last so it can be read
+      track.style.height = `${policy.offsetHeight + (cases.length + 0.6) * step}px`;
       onScroll();
     };
     const scrolled = () => policy.getBoundingClientRect().top - track.getBoundingClientRect().top;
     const onScroll = () => {
       if (!scrolly) return;
-      const i = Math.min(cases.length - 1, Math.floor(scrolled() / step));
+      const i = Math.max(0, Math.min(cases.length - 1, Math.floor(scrolled() / step)));
       bar.style.width = `${Math.min(100, (scrolled() / (cases.length * step)) * 100)}%`;
       if (i !== cur) show(i);
     };
     addEventListener("scroll", onScroll, { passive: true });
-    addEventListener("resize", layout);
+    let resizing = 0;
+    addEventListener("resize", () => { clearTimeout(resizing); resizing = window.setTimeout(layout, 150); });
     layout();
+    document.fonts?.ready.then(layout);
 
     let timer = 0, playing = !calm && !scrolly;
     const SPAN = 5200;
