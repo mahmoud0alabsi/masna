@@ -9,7 +9,12 @@ export const isTestFile = (path: string): boolean => TEST_FILE.test(path);
 
 const num = (s: string | undefined) => (s ? Number(s) : 0);
 
-/** Each matcher finds summaries in the output; the last summary in the output wins. */
+/**
+ * Each matcher finds summaries in the output; the last summary in the output wins.
+ * The output is whatever a repo's tests print, so no pattern may have two ways to read the same text
+ * (that takes exponential time): lists spell out their separator, and indentation is [ \t]*, not \s*,
+ * which would run over every following blank line.
+ */
 const MATCHERS: { re: RegExp; read: (m: RegExpMatchArray) => TestCounts }[] = [
   // node:test
   { re: /ℹ pass (\d+)\s*\nℹ fail (\d+)(?:[\s\S]*?ℹ skipped (\d+))?/g, read: (m) => ({ passed: num(m[1]), failed: num(m[2]), skipped: num(m[3]) }) },
@@ -20,17 +25,17 @@ const MATCHERS: { re: RegExp; read: (m: RegExpMatchArray) => TestCounts }[] = [
   },
   // Vitest: "Tests  1 failed | 12 passed (13)"
   {
-    re: /^\s*Tests\s+((?:\d+ \w+(?: \| )?)+) \(\d+\)/gm,
+    re: /^[ \t]*Tests[ \t]+(\d+ \w+(?: \| \d+ \w+)*) \(\d+\)/gm,
     read: (m) => ({ passed: num(/(\d+) passed/.exec(m[1])?.[1]), failed: num(/(\d+) failed/.exec(m[1])?.[1]), skipped: num(/(\d+) skipped/.exec(m[1])?.[1]) }),
   },
   // pytest: "==== 5 passed, 1 failed, 2 skipped in 0.3s ===="
   {
-    re: /^=+ ((?:\d+ \w+(?:, )?)+) in [\d.]+s/gm,
+    re: /^=+ (\d+ \w+(?:, \d+ \w+)*) in [\d.]+s/gm,
     read: (m) => ({ passed: num(/(\d+) passed/.exec(m[1])?.[1]), failed: num(/(\d+) (?:failed|error)/.exec(m[1])?.[1]), skipped: num(/(\d+) skipped/.exec(m[1])?.[1]) }),
   },
   // Mocha: "12 passing" / "1 failing" / "2 pending"
   {
-    re: /^\s*(\d+) passing \([^)]*\)(?:\s*\n\s*(\d+) pending)?(?:\s*\n\s*(\d+) failing)?/gm,
+    re: /^[ \t]*(\d+) passing \([^)]*\)(?:\s*\n\s*(\d+) pending)?(?:\s*\n\s*(\d+) failing)?/gm,
     read: (m) => ({ passed: num(m[1]), failed: num(m[3]), skipped: num(m[2]) }),
   },
   // RSpec: "20 examples, 2 failures, 1 pending"
@@ -48,9 +53,9 @@ const MATCHERS: { re: RegExp; read: (m: RegExpMatchArray) => TestCounts }[] = [
 
 function goCounts(output: string): TestCounts | null {
   const count = (re: RegExp) => (output.match(re) ?? []).length;
-  const pass = count(/^\s*--- PASS:/gm);
-  const fail = count(/^\s*--- FAIL:/gm);
-  const skip = count(/^\s*--- SKIP:/gm);
+  const pass = count(/^[ \t]*--- PASS:/gm);
+  const fail = count(/^[ \t]*--- FAIL:/gm);
+  const skip = count(/^[ \t]*--- SKIP:/gm);
   if (pass + fail + skip) return { passed: pass, failed: fail, skipped: skip };
   const okPkgs = count(/^ok \s+\S+\s/gm);
   const failPkgs = count(/^FAIL\t\S+/gm);

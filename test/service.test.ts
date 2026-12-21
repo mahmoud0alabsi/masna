@@ -374,6 +374,13 @@ describe('http server', () => {
     const cookie = ok.headers.get('set-cookie')!;
     assert.match(cookie, /HttpOnly; SameSite=Strict/);
     assert.equal((await fetch(lockedBase + '/api/projects', { headers: { Cookie: cookie.split(';')[0] } })).status, 200);
+    // Signed with the fast hash of the password, as before scrypt: no longer accepted.
+    const exp = String(Date.now() + 1e6);
+    const oldKey = crypto.createHash('sha256').update('masna-session:pw').digest();
+    const old = { Cookie: `fs_session=${exp}.${crypto.createHmac('sha256', oldKey).update(`s:${exp}`).digest('base64url')}` };
+    assert.equal((await fetch(lockedBase + '/api/projects', { headers: old })).status, 401);
+    // Several sign-ins at once each get their own answer.
+    assert.deepEqual((await Promise.all(['pw', 'no', 'pw', ''].map(login))).map((r) => r.status), [200, 401, 200, 401]);
     const forged = { Cookie: `fs_session=${Date.now() + 1e6}.forged` };
     assert.equal((await fetch(lockedBase + '/api/projects', { headers: forged })).status, 401);
     const page = await fetch(lockedBase + '/', { redirect: 'manual', headers: forged });

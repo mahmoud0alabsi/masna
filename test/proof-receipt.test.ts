@@ -19,6 +19,26 @@ describe('proof: test counts', () => {
   ];
   for (const [name, out, want] of cases) it(name, () => assert.deepEqual(parseTestCounts(out), want));
 
+  it('reads several counts, separated the way each runner does', () => {
+    assert.deepEqual(parseTestCounts('      Tests  1 failed | 12 passed | 2 skipped (15)'), { passed: 12, failed: 1, skipped: 2 });
+    assert.deepEqual(parseTestCounts('=== 1 failed, 4 passed, 3 warnings in 65.30s (0:01:05) ==='), { passed: 4, failed: 1, skipped: 0 });
+  });
+
+  // Test output is whatever the repo's tests print. Each of these used to take seconds to hours, with
+  // the whole factory waiting. Small enough that the old patterns fail this test instead of hanging it.
+  for (const [name, out] of [
+    ['a near-miss Vitest line', `Tests ${'1 11'.repeat(27)}!`],
+    ['a near-miss pytest line', `= ${'1 11'.repeat(27)}!`],
+    ['many blank lines', `${'\n'.repeat(60_000)}done`],
+  ]) {
+    it(`stays fast on ${name}`, () => {
+      const start = performance.now();
+      assert.equal(parseTestCounts(out), null);
+      const ms = performance.now() - start;
+      assert.ok(ms < 500, `took ${Math.round(ms)}ms`);
+    });
+  }
+
   it('strips terminal colour and cursor codes, keeping the text', () => {
     assert.equal(stripAnsi('\x1b[1m\x1b[32m✓\x1b[39m ok \x1b[2K\x1b]8;;http://x\x07link\x1b]8;;\x07'), '✓ ok link');
     assert.equal(stripAnsi('plain'), 'plain');

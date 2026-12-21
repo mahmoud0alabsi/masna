@@ -9,6 +9,7 @@
 
 import crypto from 'node:crypto';
 import http from 'node:http';
+import { promisify } from 'node:util';
 import type { ServeSettings } from './config.ts';
 import { SpendStore } from './cost/spend.ts';
 import { buildReport } from './outcomes.ts';
@@ -46,6 +47,15 @@ export interface ServerOptions extends ServeSettings {
   appFlow?: ManifestFlow;
 }
 
+/**
+ * The session key a password gives. scrypt is slow on purpose: a stolen session cookie is signed with this
+ * key, so guessing the password from it costs this much per guess. The salt is fixed because every replica
+ * of a team deployment must reach the same key from the password alone.
+ */
+const SESSION_SALT = 'masna-session-v2';
+const SCRYPT = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+const scrypt = promisify(crypto.scrypt) as (password: string, salt: string, length: number, options: crypto.ScryptOptions) => Promise<Buffer>;
+
 export function createServer(opts: ServerOptions): http.Server {
   const { service } = opts;
   const ledger = service.ledger;
@@ -57,9 +67,7 @@ export function createServer(opts: ServerOptions): http.Server {
   const githubApp = appRoutes({ service, flow: opts.appFlow, secure: opts.secureCookies, onChange: () => void watcher.nudge() });
   // Session/CSRF key: derived from the password so every replica of a team deployment agrees;
   // random per process when there is no password (single local instance).
-  const key = opts.dashboardPassword
-    ? crypto.createHash('sha256').update(`masna-session:${opts.dashboardPassword}`).digest()
-    : crypto.randomBytes(32);
+  const key = opts.dashboardPassword ? crypto.scryptSync(opts.dashboardPassword, SESSION_SALT, 32, SCRYPT) : crypto.randomBytes(32);
   const sign = (s: string) => crypto.createHmac('sha256', key).update(s).digest('base64url');
 
   const sessionOf = (req: http.IncomingMessage): string | null => {
@@ -72,10 +80,13 @@ export function createServer(opts: ServerOptions): http.Server {
     return good.length === got.length && crypto.timingSafeEqual(good, got) ? m[1] : null;
   };
   const csrfFor = (session: string | null) => sign(`csrf:${session ?? 'anon'}`);
+  // The right password is the one that gives the session key. One check at a time: each takes 32 MB and
+  // a worker thread, so a burst of guesses must not take them all.
+  let checking: Promise<unknown> = Promise.resolve();
   const passwordOk = async (given: string): Promise<boolean> => {
-    const a = crypto.createHash('sha256').update(given).digest();
-    const b = crypto.createHash('sha256').update(opts.dashboardPassword ?? '').digest();
-    if (crypto.timingSafeEqual(a, b)) return true;
+    const derived = checking.then(() => scrypt(given, SESSION_SALT, 32, SCRYPT));
+    checking = derived.catch(() => {});
+    if (crypto.timingSafeEqual(await derived, key)) return true;
     await new Promise((r) => setTimeout(r, 700)); // slow down guessing
     return false;
   };
