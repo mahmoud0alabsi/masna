@@ -205,6 +205,28 @@ describe('branch cleanup in the service', () => {
     assert.equal(late.ok, false, 'no choice after the merge');
   });
 
+  it('the choice is locked once you approve, until the merge stops', async () => {
+    const s = await service({ deleteBranch: undefined });
+    await s.svc.judge(s.p, 7);
+    const actions = new Actions({ service: s.svc, actor: 'me@x.dev', passwordSet: false });
+    const view = async () => (await prDetail({ service: s.svc } as any, 'web', 7, 'me@x.dev'))!.branch;
+    const st = s.svc.enforce!.state;
+    const head = s.host.prs.get(7)!.headSha;
+    assert.equal((await view()).locked, false);
+
+    await st.setApproval('web', 7, { sha: head, by: 'me@x.dev', at: new Date().toISOString() });
+    assert.equal((await view()).locked, true);
+    const r = await actions.branchChoice('web', 7, 'delete');
+    assert.equal(r.status, 409);
+    assert.equal((await view()).choice, null);
+
+    await st.setRefusal('web', 7, { sha: head, message: 'no', tries: 4, retrying: false });
+    assert.equal((await view()).locked, false, 'Masna gave up: it can change again');
+    await st.setRefusal('web', 7, null);
+    await st.setApproval('web', 7, { sha: 'older', by: 'me@x.dev', at: new Date().toISOString() });
+    assert.equal((await view()).locked, false, 'an approval of an older commit does not count');
+  });
+
   it('asks GitHub for the branch of a PR judged before branch names were stored', async () => {
     const s = await service();
     delete s.host.prs.get(7)!.headRef;

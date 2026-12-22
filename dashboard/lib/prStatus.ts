@@ -54,6 +54,8 @@ export interface PrStatusInput {
 /** Whether an open PR is waiting for a person, whatever the policy would have allowed. */
 export const needsPerson = (p: { verdict: string; mergesAlone?: boolean }) => p.verdict === 'needs_human' || (p.verdict === 'would_auto_merge' && p.mergesAlone === false);
 
+/** A short name for a person: a GitHub noreply address gives the login, any other email its name part. */
+export const shortName = (by: string) => by.replace(/^\d+\+/, '').replace(/@.*$/, '');
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** Lower-case the first letter mid-sentence, unless it starts an acronym like PIN. */
 const low = (s: string) => (/^[A-Z][A-Z]/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
@@ -78,7 +80,7 @@ export function prStatus(p: PrStatusInput): PrStatus {
     return {
       tone: 'done',
       title: 'Merged',
-      lead: p.approvedBy ? `Merged after ${p.approvedBy} approved it.` : p.verdict === 'would_auto_merge' ? 'Merged on its own: low risk with green CI.' : 'Merged.',
+      lead: p.approvedBy ? `Merged after ${shortName(p.approvedBy)} approved it.` : p.verdict === 'would_auto_merge' ? 'Merged on its own: low risk with green CI.' : 'Merged.',
       checks: [],
       left: 0,
     };
@@ -98,7 +100,7 @@ export function prStatus(p: PrStatusInput): PrStatus {
       left: 0,
     };
   }
-  if (p.approvedBy) return { tone: 'working', title: 'Approved, merging', lead: `${p.approvedBy} approved it here; the factory merges it once GitHub allows.`, checks: [ci], left: 0 };
+  if (p.approvedBy) return { tone: 'working', title: 'Approved, merging', lead: `${shortName(p.approvedBy)} approved it here; the factory merges it once GitHub allows.`, checks: [ci], left: 0 };
   switch (needsPerson(p) ? 'needs_human' : p.verdict) {
     case 'needs_human': {
       const checks: Check[] = [
@@ -227,7 +229,7 @@ export function summary(p: PrStatusInput): Seg[] {
   if (state === 'merged') {
     const past = (segs: Seg[]) =>
       segs.map((x) => ({ ...x, text: x.text.replace(/^This PR changes /, 'This PR changed ').replace(/\bIt touches\b/, 'It touched').replace(/\bmakes it\b/, 'made it').replace(/\brates\b/, 'rated').replace(/\bit is\b/, 'it was').replace(/^\. It is /, '. It was ') }));
-    const by = p.approvedBy ? ` after ${p.approvedBy} approved it` : '';
+    const by = p.approvedBy ? ` after ${shortName(p.approvedBy)} approved it` : '';
     return p.verdict === 'needs_human'
       ? [...past([...what, ...because]), { text: `, so it needed a person. It was merged${by}.` }]
       : [...past(what), { text: `. It was merged${by || ' on its own'}.` }];

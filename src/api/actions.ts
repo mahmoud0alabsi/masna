@@ -12,7 +12,7 @@ import { saveConfig, workflowOf } from '../config.ts';
 import { envFilePath } from '../env-file.ts';
 import { PRESET_INFO, workflowLockReason } from '../workflow/workflow.ts';
 import { parseWorkerPatch } from './queue.ts';
-import { branchBlocked, mergeBlocked } from './merge-here.ts';
+import { branchBlocked, branchChoiceLocked, mergeBlocked } from './merge-here.ts';
 import { setBranchChoice, type BranchChoice } from '../enforce/branch-cleanup.ts';
 
 const ok = (extra: Partial<ActionResult> = {}): ActionResult => ({ ok: true, status: 200, ...extra });
@@ -125,6 +125,7 @@ export class Actions {
     if (!['keep', 'delete', 'follow'].includes(choice)) return fail(400, 'Not changed', 'Choose keep, delete or follow.');
     const outcome = (await service.ledger.outcomes(p.id)).get(`${p.id}#${pr}`);
     if (outcome && outcome.state !== 'open') return fail(409, 'Not changed', `PR #${pr} is already ${outcome.state}.`);
+    if (await branchChoiceLocked(service, p.id, pr)) return fail(409, 'Not changed', `PR #${pr} is approved and merging, so this can no longer change.`);
     const value = choice === 'follow' ? null : (choice as BranchChoice);
     await setBranchChoice(service.branchState, p.id, pr, value);
     await service.ledger.recordEvent(p.id, 'branch.choice', { pr, choice: value, by: actor });

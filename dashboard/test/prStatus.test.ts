@@ -64,6 +64,10 @@ describe('where a PR stands', () => {
     assert.equal(prStatus({ ...p, ci: 'failing' }).title, 'CI failed, deciding');
     assert.equal(said({ ...p, ci: 'passing' }), 'This PR changes package.json. CI has finished; the gate is deciding.');
   });
+  it('names the approver shortly, not by a full noreply address', () => {
+    const s = prStatus({ ...base, approvedBy: '123+sam@users.noreply.github.com' });
+    assert.match(s.lead, /^sam approved it here/);
+  });
   it('says why GitHub refused the merge, and whether Masna is still trying', () => {
     const refused = { message: 'Base branch was modified.', retrying: true };
     const again = prStatus({ ...base, approvedBy: 'me', refused });

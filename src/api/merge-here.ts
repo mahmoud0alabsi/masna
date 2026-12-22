@@ -15,6 +15,19 @@ export async function mergeBlocked(service: FactoryService, p: ProjectConfig, ac
 }
 
 /** Why this dashboard cannot change what happens to a PR's branch, or null when it can (any mode). */
+/**
+ * Once the current head is approved, what happens to the branch is settled: the merge is under way.
+ * It opens again if Masna gives up on the merge, or a new commit voids the approval.
+ */
+export async function branchChoiceLocked(service: FactoryService, project: string, pr: number): Promise<boolean> {
+  const st = service.enforce?.state;
+  const [d] = await service.ledger.decisionHistory(project, pr);
+  if (!st || !d) return false;
+  if ((await st.approval(project, pr))?.sha !== d.headSha) return false;
+  const refused = await st.refusal(project, pr);
+  return !(refused && refused.sha === d.headSha && !refused.retrying);
+}
+
 export function branchBlocked(service: FactoryService, actor: string | null): string | null {
   if (service.cfg.deployment === 'team') return 'The team dashboard cannot tell who you are yet.';
   if (!actor) return 'Set MASNA_USER to your email (or set git user.email) and restart the factory to change this here.';

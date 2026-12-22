@@ -9,6 +9,7 @@ import { Check, GitBranch, Trash2, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import type { BranchView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
+import { shortName } from '../../lib/prStatus';
 import { useSession } from '../LiveProvider';
 
 const SMALL = 'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line bg-panel px-2.5 text-xs font-medium hover:bg-raise disabled:opacity-50';
@@ -27,8 +28,6 @@ const CHOICES: { v: Choice; label: string }[] = [
 ];
 
 const cap = (s: string) => s.replace(/^./, (c) => c.toUpperCase());
-/** A short name for who did it: a GitHub noreply address gives the login, any other email its name part. */
-const who = (by: string) => by.replace(/^\d+\+/, '').replace(/@.*$/, '');
 
 /** The pill and the line under the branch name, for each state. */
 function stateOf(b: BranchView, open: boolean): { pill: keyof typeof PILL; title: string; sub: string } {
@@ -36,7 +35,7 @@ function stateOf(b: BranchView, open: boolean): { pill: keyof typeof PILL; title
   if (open) return b.willDelete ? { pill: 'del', title: 'Will be deleted', sub: '' } : { pill: 'keep', title: 'Will be kept', sub: '' };
   const r = b.result;
   if (r?.status === 'deleted') return { pill: 'done', title: 'Branch deleted', sub: r.retargeted?.length ? `Moved ${r.retargeted.map((n) => `#${n}`).join(', ')} onto its base first.` : 'Deleted after the merge.' };
-  if (r?.status === 'restored') return { pill: 'keep', title: 'Branch restored', sub: `Restored${r.by && r.by !== 'masna' ? ` by ${who(r.by)}` : ''} at ${r.sha?.slice(0, 7) ?? 'its last commit'}.` };
+  if (r?.status === 'restored') return { pill: 'keep', title: 'Branch restored', sub: `Restored${r.by && r.by !== 'masna' ? ` by ${shortName(r.by)}` : ''} at ${r.sha?.slice(0, 7) ?? 'its last commit'}.` };
   if (r?.status === 'gone') return { pill: 'done', title: 'Already deleted', sub: 'It was gone when Masna looked.' };
   if (r?.status === 'failed') return { pill: 'warn', title: 'Not deleted', sub: `${cap(r.reason ?? 'GitHub refused')}.` };
   if (r) return { pill: 'warn', title: 'Branch kept', sub: `${cap(r.reason ?? '')}.` };
@@ -106,9 +105,9 @@ export function BranchCard({ project, pr, open, b, gh, onDone }: { project: stri
                       type="button"
                       role="radio"
                       aria-checked={on}
-                      disabled={busy}
+                      disabled={busy || b.locked}
                       onClick={() => !on && void act('branch', { choice: o.v })}
-                      className={`inline-flex items-center justify-center gap-1 whitespace-nowrap px-2 py-1.5 disabled:opacity-60 ${i ? 'border-l border-line' : ''} ${on ? 'bg-raise font-semibold text-ink' : 'text-dim hover:text-ink'}`}
+                      className={`inline-flex items-center justify-center gap-1 whitespace-nowrap px-2 py-1.5 disabled:opacity-60 ${b.locked ? 'disabled:cursor-not-allowed' : ''} ${i ? 'border-l border-line' : ''} ${on ? 'bg-raise font-semibold text-ink' : `text-dim ${b.locked ? '' : 'hover:text-ink'}`}`}
                     >
                       {on && <Check aria-hidden className="size-3" />}
                       {o.label}
@@ -118,12 +117,16 @@ export function BranchCard({ project, pr, open, b, gh, onDone }: { project: stri
               </div>
             </>
           ) : null}
-          <p className="text-xs text-dim">
-            {b.choice ? `Overrides the project default (${def} branches) for this PR.` : `Project default: ${def} branches after merge.`}{' '}
-            <a href={settings} className="font-medium text-st-working underline underline-offset-2 hover:opacity-80">
-              Change the default
-            </a>
-          </p>
+          {b.locked ? (
+            <p className="text-xs text-dim">Locked: you approved this PR and it is merging.</p>
+          ) : (
+            <p className="text-xs text-dim">
+              {b.choice ? `Overrides the project default (${def} branches) for this PR.` : `Project default: ${def} branches after merge.`}{' '}
+              <a href={settings} className="font-medium text-st-working underline underline-offset-2 hover:opacity-80">
+                Change the default
+              </a>
+            </p>
+          )}
         </div>
       ) : (
         (s.sub || after) && (

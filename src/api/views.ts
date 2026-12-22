@@ -17,7 +17,7 @@ import { buildReport, type TierStats } from '../outcomes.ts';
 import { ProofStore } from '../proof/store.ts';
 import { RevertStore, type MergeWatch, type WatchStatus } from '../revert/store.ts';
 import type { MachineInfo } from '../machine.ts';
-import { branchBlocked, mergeBlocked } from './merge-here.ts';
+import { branchBlocked, mergeBlocked, branchChoiceLocked } from './merge-here.ts';
 import { branchChoice, branchResult, deletesAfterMerge } from '../enforce/branch-cleanup.ts';
 import type { PullRequestFacts } from '../types.ts';
 import type { FactoryService } from '../service.ts';
@@ -502,6 +502,7 @@ async function branchViewOf(d: ApiDeps, p: ProjectConfig, pr: number, facts: Pul
     willDelete: deletesAfterMerge(p, choice),
     result,
     canChange: branchBlocked(d.service, actor) === null,
+    locked: await branchChoiceLocked(d.service, p.id, pr),
   };
 }
 

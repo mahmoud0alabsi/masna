@@ -194,6 +194,8 @@ export interface BranchView {
   result: BranchResult | null;
   /** Whether this dashboard may change the choice or delete the branch. */
   canChange: boolean;
+  /** Approved and merging: the per-PR choice can no longer change. */
+  locked: boolean;
 }
 
 export type { WatchStatus };
