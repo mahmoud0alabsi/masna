@@ -238,12 +238,23 @@ describe('api views', () => {
 
   it('task detail reports cost only when a run was priced', async () => {
     const id = await taskIn('cost', ['planning']);
-    const r1 = await store.startRun({ taskId: id, role: 'plan', runner: 'claude', startedAt: ago(10) });
+    const r1 = await store.startRun({ taskId: id, role: 'plan', runner: 'claude-code', startedAt: ago(10) });
     await store.finishRun(r1, { exitCode: 0, ok: true, summary: '', usage: null, transcriptPath: null });
     assert.equal('costUsd' in (await taskDetail(deps, id, null))!, false);
     const r2 = await store.startRun({ taskId: id, role: 'build', runner: 'claude', startedAt: ago(5) });
     await store.finishRun(r2, { exitCode: 0, ok: true, summary: '', usage: { costUsd: 0.4 }, transcriptPath: null });
     assert.equal((await taskDetail(deps, id, null))!.costUsd, 0.4);
+  });
+
+  it('a run from before events were saved shows its whole result from the log, not the first 500 characters', async () => {
+    const id = await taskIn('old run', ['planning']);
+    const answer = `## Plan\n${'word '.repeat(300)}end`;
+    const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'log-')), '1-plan.log');
+    fs.writeFileSync(log, `the prompt\n\n===== output =====\n${JSON.stringify({ type: 'result', result: answer })}\n\n--- stderr ---\n`);
+    const run = await store.startRun({ taskId: id, role: 'plan', runner: 'claude-code', startedAt: new Date(NOW).toISOString() });
+    await store.finishRun(run, { exitCode: 0, ok: true, summary: answer.slice(0, 500), usage: null, transcriptPath: log });
+    const feed = (await runFeed(deps, id, run, 0))!;
+    assert.deepEqual([feed.recorded, feed.run.summary], [false, answer]);
   });
 
   it('a run feed gives the events since where the reader stopped, and says when nothing was recorded', async () => {

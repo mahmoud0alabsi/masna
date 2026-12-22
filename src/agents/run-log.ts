@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { RunEvent, RunEventBody } from '../api/types.ts';
+import { redactor } from './events.ts';
 
 const MAX_FIELD = 16_000;
 const MAX_FILE = 4 * 1024 * 1024;
@@ -80,4 +81,28 @@ export function readRunEvents(file: string, after: number): { events: RunEvent[]
   } finally {
     fs.closeSync(fd);
   }
+}
+
+/** The final answer in a run's log. Runs from before events were saved have only this; the ledger keeps its first 500 characters. */
+export function loggedResult(log: string): string | null {
+  let text: string;
+  try {
+    text = fs.readFileSync(log, 'utf8');
+  } catch {
+    return null;
+  }
+  const marker = '\n===== output =====\n';
+  const at = text.lastIndexOf(marker);
+  if (at < 0) return null;
+  let found: string | null = null;
+  for (const line of text.slice(at + marker.length).split('\n--- stderr ---\n')[0]!.split('\n')) {
+    try {
+      const m = JSON.parse(line);
+      if (m?.type === 'result' && typeof m.result === 'string') found = m.result;
+      else if (m?.type === 'item.completed' && m.item?.type === 'agent_message' && typeof m.item.text === 'string') found = m.item.text;
+    } catch {
+      // Not a JSON line.
+    }
+  }
+  return found === null ? null : redactor([])(found).slice(0, 20_000);
 }

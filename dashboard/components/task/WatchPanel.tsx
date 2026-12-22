@@ -3,6 +3,7 @@
 // One agent run, as it happens or afterwards: what it was asked, what it said, what it did.
 // Everything shown here is the agent's own output, so it is only ever plain text.
 
+import { Markdown } from '../Markdown';
 import {
   ArrowLeft, Check, ChevronDown, ChevronRight, Circle, FileText, Lightbulb, LoaderCircle, Maximize2, MessageSquare, Minimize2, Pencil,
   Search, SquareTerminal, Wrench, X, type LucideIcon,
@@ -198,6 +199,7 @@ export function WatchPanel({ d, runId, full, onClose, onFull, onRun }: { d: Task
   const [thinking, setThinking] = usePref('sf-watch-thinking', 'on');
   const [todoOpen, setTodoOpen] = usePref('sf-watch-todo', 'open');
   const [follow, setFollow] = useState(true);
+  const [opened, setOpened] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => setFollow(true), [runId]);
@@ -242,10 +244,21 @@ export function WatchPanel({ d, runId, full, onClose, onFull, onRun }: { d: Task
     </section>
   );
 
-  const banner = !live && (run.result?.text || meta.summary) && (
-    <p className={`shrink-0 whitespace-pre-wrap break-words rounded-lg px-3 py-2 text-[13px] ${meta.ok ? 'bg-st-done/10' : 'bg-st-stuck/10'} line-clamp-4`}>
-      {(run.result?.text || meta.summary).slice(0, 400)}
-    </p>
+  // The whole answer, as markdown. A recorded run also has its steps below, so a long one starts folded.
+  const answer = !live && (run.result?.text || meta.summary);
+  const long = recorded && typeof answer === 'string' && answer.length > 300;
+  const folded = long && opened !== runId;
+  const banner = answer && (
+    <section aria-label="Result" className={`rounded-lg px-3 py-1 ${meta.ok ? 'bg-st-done/10' : 'bg-st-stuck/10'}`}>
+      <div className={`break-words [&_.text-sm]:text-[13px] ${folded ? 'max-h-24 overflow-hidden [mask-image:linear-gradient(black_60%,transparent)]' : ''}`}>
+        <Markdown text={answer} />
+      </div>
+      {long && (
+        <button type="button" aria-expanded={!folded} onClick={() => setOpened(folded ? runId : null)} className={`rounded py-1 text-xs font-semibold text-dim hover:text-ink ${FOCUS}`}>
+          {folded ? 'Show full result' : 'Show less'}
+        </button>
+      )}
+    </section>
   );
 
   const main = (
@@ -285,7 +298,6 @@ export function WatchPanel({ d, runId, full, onClose, onFull, onRun }: { d: Task
         </nav>
       )}
       {!full && todo}
-      {banner}
       {recorded && run.rows.length > 0 && (
         <div className="flex shrink-0 items-center justify-between gap-2">
           <div role="group" aria-label="How much to show" className="inline-flex rounded-md bg-raise p-0.5">
@@ -310,10 +322,11 @@ export function WatchPanel({ d, runId, full, onClose, onFull, onRun }: { d: Task
               ? 'OpenCode runs cannot be watched yet. Its result shows here when it ends.'
               : live
                 ? 'Nothing recorded yet for this run.'
-                : 'This run has no live record (it ran before the watch view), so only its result was saved.'}
+                : 'This run ran before the watch view was added, so its steps were not recorded. Only its result is shown.'}
             {feed.run.logPath && <span className="mono mt-1 block break-all text-[11px]">{feed.run.logPath}</span>}
           </p>
         )}
+        {banner}
         <Stream key={runId} rows={run.rows} showThinking={thinking === 'on'} actionsOnly={detail === 'actions'} now={now} />
         {recorded && run.rows.length === 1 && live && <p className="px-1.5 py-1 text-[13px] text-dim">Waiting for the first message…</p>}
         {!live && recorded && !thought && run.actions > 0 && <p className="px-1.5 py-2 text-xs text-dim">The model sent no thinking summary for this run.</p>}

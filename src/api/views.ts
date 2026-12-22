@@ -3,7 +3,7 @@
 
 import path from 'node:path';
 import { AGENT_NAME } from '../agents/kinds.ts';
-import { readRunEvents, runEventsFile } from '../agents/run-log.ts';
+import { loggedResult, readRunEvents, runEventsFile } from '../agents/run-log.ts';
 import { agentSettings, projectWorkspace } from '../config.ts';
 import { editableOf } from './config-edit.ts';
 import { STACK_NAMES, STACKS } from '../agents/stacks.ts';
@@ -634,11 +634,12 @@ export async function runFeed(d: ApiDeps, taskId: number, runId: number, after: 
   const project = d.service.project(task.project);
   const file = runEventsFile(path.join(projectWorkspace(d.service.cfg, task.project), 'tasks', String(task.id), 'runs'), run.id);
   const read = readRunEvents(file, after);
+  const full = read === null && run.endedAt && run.transcriptPath ? loggedResult(run.transcriptPath) : null;
   const u = run.usage;
   const tokens = (u?.inputTokens ?? 0) + (u?.outputTokens ?? 0);
   return {
     run: {
-      id: run.id, role: run.role, runner: run.runner, startedAt: run.startedAt, endedAt: run.endedAt, ok: run.ok, summary: run.summary, logPath: run.transcriptPath,
+      id: run.id, role: run.role, runner: run.runner, startedAt: run.startedAt, endedAt: run.endedAt, ok: run.ok, summary: full ?? run.summary, logPath: run.transcriptPath,
       ...(typeof u?.costUsd === 'number' ? { costUsd: u.costUsd } : {}), ...(tokens ? { tokens } : {}), ...(u?.model ? { model: u.model } : {}),
     },
     recorded: read !== null,
