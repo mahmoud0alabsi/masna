@@ -120,7 +120,7 @@ export function TaskPage() {
   return (
     <div className="flex w-full flex-col gap-5 xl:min-h-0 xl:flex-1 xl:flex-row xl:gap-0">
       {!full && (
-      <aside aria-label="Tasks" className="hidden w-72 shrink-0 overflow-y-auto border-r border-line bg-panel xl:block">
+      <aside aria-label="Tasks" className="relative hidden w-72 shrink-0 overflow-y-auto border-r border-line bg-panel xl:block">
         <TaskList project={t.project} current={t.id} now={now} onWatch={watch} />
       </aside>
       )}
@@ -128,7 +128,7 @@ export function TaskPage() {
       {!full && (
       <>
       {/* On a narrow screen the watch view takes the page: there is no room beside it. */}
-      <div className={`min-w-0 flex-col gap-5 xl:flex xl:flex-1 xl:overflow-y-auto xl:p-6 xl:sf-dots ${watching !== null ? 'hidden' : 'flex'}`}>
+      <div className={`relative min-w-0 flex-col gap-5 xl:flex xl:flex-1 xl:overflow-y-auto xl:p-6 xl:sf-dots ${watching !== null ? 'hidden' : 'flex'}`}>
       <header className="flex flex-col gap-2">
         <h1 className="text-xl font-semibold tracking-tight">
           <span className="text-dim">#{t.id}</span> {t.title}
@@ -206,7 +206,7 @@ export function TaskPage() {
       <RightPanel id={watching !== null ? 'watch' : 'task'} label={watching !== null ? 'Agent run' : 'Where this task is'} defaultWidth={watching !== null ? 600 : 480} expand={watching ?? undefined} className="flex min-w-0 flex-col xl:border-l xl:border-line xl:bg-panel">
         {panel || (
         <>
-        <div className="flex flex-col gap-4 xl:flex-1 xl:overflow-y-auto xl:p-6">
+        <div className="relative flex flex-col gap-4 xl:flex-1 xl:overflow-y-auto xl:p-6">
           <div className="hidden flex-col gap-2 xl:flex">
             <span className={`self-start rounded-md px-2 py-0.5 text-xs font-semibold ${f.cls}`}>{f.badge}</span>
             <h2 className="text-2xl font-semibold tracking-tight">{f.title}</h2>

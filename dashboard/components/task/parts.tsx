@@ -23,7 +23,7 @@ const MARKS: Record<Mark, [LucideIcon, string, string]> = {
 export function StatusIcon({ mark, label }: { mark: Mark; label?: string }) {
   const [Icon, cls, word] = MARKS[mark];
   return (
-    <span className="grid h-5 w-[18px] shrink-0 place-items-center">
+    <span className="relative grid h-5 w-[18px] shrink-0 place-items-center">
       <Icon aria-hidden className={`size-[18px] ${cls}`} strokeWidth={1.8} />
       <span className="sr-only">{label ?? word}: </span>
     </span>

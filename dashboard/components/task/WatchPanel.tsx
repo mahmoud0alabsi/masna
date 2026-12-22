@@ -242,7 +242,7 @@ export function WatchPanel({ d, runId, full, onClose, onFull, onRun }: { d: Task
         Agent’s to-do list
         <span className="ml-auto text-xs font-normal text-dim">{run.todo.filter((t) => t.status === 'done').length} of {run.todo.length}</span>
       </button>
-      {(full || todoOpen === 'open') && <div className="max-h-40 overflow-auto"><Todo items={run.todo} /></div>}
+      {(full || todoOpen === 'open') && <div className="relative max-h-40 overflow-auto"><Todo items={run.todo} /></div>}
     </section>
   );
 
@@ -308,7 +308,7 @@ export function WatchPanel({ d, runId, full, onClose, onFull, onRun }: { d: Task
           const el = e.currentTarget;
           if (live) setFollow(el.scrollHeight - el.scrollTop - el.clientHeight < 32);
         }}
-        className="flex max-h-[70vh] flex-col gap-0.5 overflow-y-auto pb-3 [&>*]:shrink-0 xl:max-h-none xl:min-h-0 xl:flex-1"
+        className="relative flex max-h-[70vh] flex-col gap-0.5 overflow-y-auto pb-3 [&>*]:shrink-0 xl:max-h-none xl:min-h-0 xl:flex-1"
       >
         {!feed && !error && <p className="text-sm text-dim">Loading…</p>}
         {feed && !recorded && (
@@ -341,7 +341,7 @@ export function WatchPanel({ d, runId, full, onClose, onFull, onRun }: { d: Task
   return (
     <div className="flex min-w-0 flex-1 flex-col xl:min-h-0 xl:flex-row xl:bg-panel">
       {main}
-      <aside aria-label="About this run" className="flex shrink-0 flex-col gap-6 border-line p-4 text-[13px] xl:w-80 xl:overflow-y-auto xl:border-l xl:p-5">
+      <aside aria-label="About this run" className="relative flex shrink-0 flex-col gap-6 border-line p-4 text-[13px] xl:w-80 xl:overflow-y-auto xl:border-l xl:p-5">
         {todo}
         <section>
           <h3 className="font-semibold">Files changed{live ? ' so far' : ''}</h3>

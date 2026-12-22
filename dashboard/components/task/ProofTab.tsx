@@ -46,7 +46,7 @@ function Step({ c }: { c: Row }) {
   return (
     <li className="border-t border-line">
       <details open={c.status !== 'done' || unchecked > 0} className="group">
-        <summary className="flex cursor-pointer list-none gap-2.5 px-3.5 py-2.5 hover:bg-raise focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-st-working [&::-webkit-details-marker]:hidden">
+        <summary className="flex cursor-pointer list-none gap-2.5 px-3.5 py-2.5 hover:bg-raise focus-visible:outline-2 focus-visible:-outline-offset-2! focus-visible:outline-st-working [&::-webkit-details-marker]:hidden">
           {head}
           <ChevronRight aria-hidden className="mt-0.5 size-4 shrink-0 text-dim transition-transform group-open:rotate-90" />
         </summary>
@@ -101,6 +101,7 @@ function Screens({ taskId, s }: { taskId: number; s: Shots }) {
   const [width, setWidth] = useState(0);
   const [zoom, setZoom] = useState<{ src: string; alt: string } | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const [gone, setGone] = useState<string[]>([]);
   const view = views.find((v) => v.page === page) ?? views[0];
   if (!view) return null;
   const w = view.widths.includes(width) ? width : view.widths[0];
@@ -119,7 +120,9 @@ function Screens({ taskId, s }: { taskId: number; s: Shots }) {
         {sides.map(({ side, shot }) => (
           <figure key={side} className="min-w-0">
             <figcaption className="mb-1 text-xs text-dim">{side === 'before' ? 'Before' : 'After'}</figcaption>
-            {shot ? (
+            {shot && gone.includes(shot.path) ? (
+              <p className="rounded-md border border-dashed border-line px-3 py-8 text-center text-xs text-dim">This picture is no longer on this computer.</p>
+            ) : shot ? (
               <button
                 type="button"
                 aria-label={`See the ${side} picture full size`}
@@ -129,7 +132,7 @@ function Screens({ taskId, s }: { taskId: number; s: Shots }) {
                 }}
                 className="block max-h-[620px] w-full cursor-zoom-in overflow-y-auto rounded-md border border-line bg-raise focus-visible:outline-2 focus-visible:outline-st-working"
               >
-                <img src={url(shot.path)} alt={`${side} ${view.page} at ${w}px`} loading="lazy" className="block w-full" />
+                <img src={url(shot.path)} alt={`${side} ${view.page} at ${w}px`} loading="lazy" onError={() => setGone((g) => [...g, shot.path])} className="block w-full" />
               </button>
             ) : (
               <p className="rounded-md border border-dashed border-line px-3 py-8 text-center text-xs text-dim">{side === 'before' ? 'No “before”: this screen is new.' : 'No picture.'}</p>

@@ -9,7 +9,7 @@ function Tabs({ className, ...props }: React.ComponentProps<typeof TabsPrimitive
 }
 
 function TabsList({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.List>) {
-  return <TabsPrimitive.List data-slot="tabs-list" className={cn('flex items-center gap-1 overflow-x-auto border-b border-line pb-2 [scrollbar-width:none]', className)} {...props} />;
+  return <TabsPrimitive.List data-slot="tabs-list" className={cn('-mx-1 -mt-1 flex items-center gap-1 overflow-x-auto border-b border-line px-1 pt-1 pb-2 [scrollbar-width:none]', className)} {...props} />;
 }
 
 function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
