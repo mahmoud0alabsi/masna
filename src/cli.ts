@@ -113,6 +113,8 @@ async function main(): Promise<void> {
       'linear-key-env': { type: 'string' },
       'linear-label': { type: 'string' },
       'linear-project': { type: 'string' },
+      board: { type: 'string' },
+      'board-token-env': { type: 'string' },
       agent: { type: 'string' },
       reviewer: { type: 'string' },
       'agent-credential-env': { type: 'string' },
@@ -247,7 +249,7 @@ async function main(): Promise<void> {
         console.log(`deployment: ${cfg.deployment}`);
         if (!cfg.projects.length) console.log('no projects yet: masna project add <id> --repo owner/name');
         for (const p of cfg.projects) {
-          console.log(`${p.id}\t${p.repo}\t${p.mode}${p.mode === 'advisory' ? `(${p.advisoryChannel})` : ''}\tread:${p.tokenEnv}${p.writeTokenEnv ? `\twrite:${p.writeTokenEnv}` : ''}\tpolicy:${p.localPolicy ?? p.policyPath}${p.pipeline ? `\tpipeline:on(push:${p.pushTokenEnv}${p.linear ? `, linear:${p.linear.team}` : ''})` : ''}`);
+          console.log(`${p.id}\t${p.repo}\t${p.mode}${p.mode === 'advisory' ? `(${p.advisoryChannel})` : ''}\tread:${p.tokenEnv}${p.writeTokenEnv ? `\twrite:${p.writeTokenEnv}` : ''}\tpolicy:${p.localPolicy ?? p.policyPath}${p.pipeline ? `\tpipeline:on(push:${p.pushTokenEnv}${p.linear ? `, linear:${p.linear.team}` : ''}${p.board ? `, board:${p.board.url}` : ''})` : ''}`);
         }
       } else die('usage: masna project add|set|list');
       return;
@@ -523,7 +525,7 @@ async function main(): Promise<void> {
             if (t.plan) console.log(`\n--- plan${t.approvedBy ? ` (approved by ${t.approvedBy})` : ''} ---\n${t.plan}`);
             if (t.findings.length) console.log(`\n--- findings ---\n${t.findings.map((f) => `[${f.priority ? `P${f.priority} ` : ''}${f.severity}] ${f.file ?? ''}${f.lines ? `:${f.lines[0]}-${f.lines[1]}` : ''} ${f.message.split('\n')[0]}`).join('\n')}`);
           } else if (c.kind === 'approve' || c.kind === 'revise') {
-            if (cfg.deployment === 'team') die('in a team deployment, approve on the Linear issue');
+            if (cfg.deployment === 'team') die('in a team deployment, approve on the Linear issue or by moving the board card');
             const actor = localActor() ?? die('set MASNA_USER to your email (or git user.email) to approve');
             const r = c.kind === 'approve' ? await sys.pipeline.approve(t.id, { email: actor }) : await sys.pipeline.revise(t.id, (c as { notes: string }).notes, { email: actor });
             if (!r.ok) die(`${actor} cannot do that: ${r.reason}`);

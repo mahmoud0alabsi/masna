@@ -11,7 +11,7 @@ export interface Stage {
   state: StageState;
   fact: string;
 }
-export type StageInput = Pick<Task, 'state' | 'resumeState' | 'fixRounds' | 'fixGrant' | 'prNumber' | 'linearKey' | 'approvedBy'> &
+export type StageInput = Partial<Pick<Task, 'source'>> & Pick<Task, 'state' | 'resumeState' | 'fixRounds' | 'fixGrant' | 'prNumber' | 'linearKey' | 'approvedBy'> &
   Partial<Pick<Task, 'approvedVia'>> & {
     mergedBy?: 'factory' | 'person';
     watch?: { status: WatchStatus } | null;
@@ -64,7 +64,7 @@ function factOf(id: StageId, t: StageInput, state: StageState): string {
   const wf = t.workflow?.settings;
   switch (id) {
     case 'request':
-      return t.linearKey ?? 'dashboard';
+      return t.linearKey ?? (t.source === 'github' ? 'board card' : 'dashboard');
     case 'approve':
       if (state === 'needs') return 'you';
       if (state === 'done' && t.approvedVia === 'workflow') return 'low risk, started alone';

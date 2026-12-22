@@ -1,3 +1,4 @@
+import { isBoardCard } from '../tasks/types.ts';
 // Read views for the dashboard API. Each one gathers what a screen shows from the engine's
 // own stores; nothing here writes.
 
@@ -21,6 +22,7 @@ import { branchBlocked, mergeBlocked, branchChoiceLocked } from './merge-here.ts
 import { branchChoice, branchResult, deletesAfterMerge } from '../enforce/branch-cleanup.ts';
 import type { PullRequestFacts } from '../types.ts';
 import type { FactoryService } from '../service.ts';
+import { boardErrorKey } from '../board/sync.ts';
 import { linkErrorKey } from '../linear/sync.ts';
 import { TaskStore } from '../tasks/store.ts';
 import { PRESET_INFO, type PresetName, type WorkflowSettings } from '../workflow/workflow.ts';
@@ -156,8 +158,8 @@ export function eventText(e: LedgerEvent): string {
     'enforce.drop_back': () => `${pl.tier} tier dropped back after PR #${pl.pr}`,
     'task.unprotected_push': () => 'Pushed without branch protection',
     'task.adopted': () => 'Existing branch adopted',
-    'task.linked': () => 'Linked to Linear',
-    'task.synced': () => 'Synced from Linear',
+    'task.linked': () => (pl.board ? 'Added to the GitHub board' : 'Linked to Linear'),
+    'task.synced': () => (pl.from === 'github' ? 'Synced from the GitHub board' : 'Synced from Linear'),
     'task.plan_stale': () => 'Plan out of date',
     'task.pr_after_cancel': () => `PR #${pl.pr} opened after cancel`,
   };
@@ -306,6 +308,7 @@ export async function projectSummaries(d: ApiDeps): Promise<ProjectSummary[]> {
       ...(poll ? { lastPollAt: poll.at, lastPollOk: poll.ok } : {}),
       ...(d.service.pollSeconds > 0 ? { pollEverySec: d.service.pollSeconds } : {}),
       ...(p.linear?.team ? { linearTeam: p.linear.team } : {}),
+      ...(p.board ? { board: true } : {}),
       ...(kill.on && kill.at ? { killedAt: kill.at } : {}),
       id: p.id, repo: p.repo, mode: p.mode, pipeline: Boolean(p.pipeline),
       tiersOn: st ? [...(await st.tiersOn(p.id))] : [],
@@ -533,14 +536,14 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
   ]);
   const team = d.service.cfg.deployment === 'team';
   const approveNote = team
-    ? 'Approve on the Linear issue: the team dashboard cannot tell who you are yet.'
+    ? `Approve ${isBoardCard(task.linearId) ? 'by moving the board card to Approved' : 'on the Linear issue'}: the team dashboard cannot tell who you are yet.`
     : actor
       ? `You are signed in to this factory as ${actor}.`
       : 'Set MASNA_USER to your email to approve here.';
   const decision = decisions.find((x) => x.prNumber === task.prNumber) ?? null;
   const linearPending =
-    project?.linear && task.source === 'dashboard' && !task.linearId && task.state !== 'done' && task.state !== 'cancelled'
-      ? ((await store.getCursor(linkErrorKey(task.id))) ?? '')
+    (project?.linear || project?.board) && task.source === 'dashboard' && !task.linearId && task.state !== 'done' && task.state !== 'cancelled'
+      ? ((await store.getCursor((project.board ? boardErrorKey : linkErrorKey)(task.id))) ?? '')
       : undefined;
   const priced = runs.filter((r) => typeof r.usage?.costUsd === 'number');
   const watch = task.prNumber ? await revertsOf(d).get(task.project, task.prNumber) : null;
@@ -558,7 +561,7 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
     need,
     canApproveHere: !team && Boolean(actor),
     approveNote,
-    ...(linearPending !== undefined ? { linearPending } : {}),
+    ...(linearPending !== undefined ? { linearPending, ...(project?.board ? { pendingBoard: true } : {}) } : {}),
     proof,
     workflow: taskWorkflowView(wf),
   };

@@ -25,12 +25,12 @@ function taskSystem(store: TaskStore, cfg: FactoryConfig): TaskSystem {
     sandbox: { available: async () => false, run: async () => ({ code: 1, stdout: '', stderr: '', timedOut: false }) },
     workspace: {} as any,
     writerFor: () => ({}) as any,
-    linearFor: () => null,
+    trackerFor: () => null,
     loadPolicy: async () => ({ policy, defaultBranch: 'main' }),
     enqueue: async () => {},
     log: () => {},
   } as any);
-  return { store, pipeline, linearFor: () => null };
+  return { store, pipeline, trackerFor: () => null };
 }
 
 describe('dashboard JSON API', () => {

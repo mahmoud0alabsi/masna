@@ -109,3 +109,9 @@ export function enforceEventText(type: string, payload: unknown): string {
   const f = ENFORCE_TEXT[type];
   return f ? f(payload ?? {}) : type;
 }
+
+/** How a task names its counterpart outside Masna: a Linear issue, a GitHub board card, or neither (null). */
+export const externalLabel = (t: { source?: string; linearKey: string | null; linearUrl?: string | null }): string | null => {
+  if (t.source === 'github' || /^https:\/\/[^/]+\/(users|orgs)\/[^/]+\/projects\//.test(t.linearUrl ?? '')) return `GitHub ${t.linearKey ?? 'card'}`;
+  return t.linearKey ? `Linear ${t.linearKey}` : null;
+};

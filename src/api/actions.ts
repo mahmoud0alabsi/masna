@@ -224,8 +224,11 @@ export class Actions {
     if ((p.mode === 'enforce' || p.enforce) && !service.enforce) restart.push('enforce mode');
     const notes = [`Saved: ${r.changed.join(', ')}.`];
     if (restart.length) notes.push(`Restart the factory to start ${restart.join(' and ')}.`);
-    if (p.linear && r.changed.includes('linear') && service.tasks && !service.tasks.linearFor(p)) {
+    if (p.linear && r.changed.includes('linear') && service.tasks && !service.tasks.trackerFor(p)) {
       notes.push(`Linear starts once ${p.linear.apiKeyEnv} is set: add it to ${envFilePath(service.cfg.home)}, no restart needed.`);
+    }
+    if (p.board && r.changed.includes('board') && service.tasks && !service.tasks.trackerFor(p)) {
+      notes.push(`The GitHub board starts once ${p.board.tokenEnv} is set: add it to ${envFilePath(service.cfg.home)}, no restart needed.`);
     }
     if (imageBefore !== JSON.stringify([p.agent?.stack, p.agent?.baseImage, p.agent?.image])) notes.push('Build the new agent image with: masna agent build-image');
     void service.poll([p.id]).then(() => service.drain());
@@ -303,7 +306,7 @@ export class Actions {
     if (!tasks || !task) return fail(404, 'Not found', 'No such task.');
     if (action === 'approve' || action === 'revise') {
       if (service.cfg.deployment === 'team') {
-        return fail(403, 'Approve in Linear', 'The team dashboard cannot tell who you are yet, so plans are approved on the Linear issue (/approve or the Approved status).');
+        return fail(403, 'Approve where the task lives', 'The team dashboard cannot tell who you are yet, so plans are approved on the Linear issue (/approve or the Approved status) or by moving the board card to Approved.');
       }
       if (!actor) return fail(403, 'Who are you?', 'Set MASNA_USER to your email (or set git user.email) and restart the factory to approve here.');
       // Approving binds to the hash of the plan the person read.

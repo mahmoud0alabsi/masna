@@ -112,17 +112,19 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const created = tasks.filter((t) => t.createdAt >= since);
   stages.push({
     id: 'request', title: 'Request', path: 'task', actor: 'you', on: taskOn, off: pipelineOn ? taskOff : 'The task pipeline is off for this project.',
-    does: 'You describe a change, on the dashboard or as a Linear issue with the factory label. The factory turns it into a task.',
+    does: 'You describe a change, on the dashboard, as a Linear issue with the factory label, or as a card on a GitHub board. The factory turns it into a task.',
     config: [
       { label: 'Task pipeline', value: pipelineOn ? 'on' : 'off', edit: edit('cfg-pipe-on') },
       { label: 'Workflow', value: wf.customized.length ? `${wfName}, customized` : wfName, edit: edit('cfg-workflow') },
       { label: 'From Linear', value: p.linear ? `team ${p.linear.team}, label "${p.linear.label}"${p.linear.project ? `, project ${p.linear.project}` : ''}` : 'off', edit: edit('cfg-lin-on') },
+      { label: 'From a GitHub board', value: p.board ? `cards in "${p.board.states.new}"` : 'off', edit: edit('cfg-board-on') },
     ],
     now: tasksAt('request'),
     stats: { runs: created.length, ok: created.length, stuck: 0, medianMs: null, costUsd: null, label: 'tasks created' },
     breakdown: [
       { label: 'dashboard', n: created.filter((t) => t.source === 'dashboard').length },
       { label: 'Linear', n: created.filter((t) => t.source === 'linear').length },
+      { label: 'GitHub board', n: created.filter((t) => t.source === 'github').length },
     ],
     recent: created.slice(0, 6).map((t) => ({ kind: 'task', ref: t.id, title: t.title, at: t.createdAt, ok: null, note: t.source })),
   });

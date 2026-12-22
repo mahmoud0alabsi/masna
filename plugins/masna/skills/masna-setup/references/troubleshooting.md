@@ -18,6 +18,7 @@
 | `branch-protection` | Default branch not protected | human-steps.md |
 | `policy`, `policy-test-command`, `policy-install-command` | The repo's `.masna/policy.yml` is missing or incomplete | SKILL.md step 6 |
 | `linear-key`, `linear-states` | Linear is on but not ready | human-steps.md |
+| `board-token`, `board-columns` | A GitHub board is set but not ready | human-steps.md |
 | `local-ci` | Local CI is on but Docker is down | Start Docker |
 | `deployment` | A team deployment, where the task pipeline is not available yet | `masna init --deployment individual` if this is one person's machine |
 | `pipeline` | No project has the task pipeline on (informational) | See `project` |

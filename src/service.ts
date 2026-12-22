@@ -272,14 +272,14 @@ export class FactoryService {
     return Boolean(p.mode === 'enforce' || p.enforce) && enforceEnvMissing(p, this.env).length === 0;
   }
 
-  /** Posts a note on the Linear issue of the factory task that opened this PR, if any. Never throws. */
+  /** Posts a note on the Linear issue or board card of the factory task that opened this PR, if any. Never throws. */
   private async tellTask(p: ProjectConfig, pr: number, text: string): Promise<void> {
     try {
       const task = this.tasks ? (await this.tasks.store.list(p.id)).find((t) => t.prNumber === pr) : undefined;
       if (!task?.linearId) return;
-      await this.tasks!.linearFor(p)?.push(task, { comment: text });
+      await this.tasks!.trackerFor(p)?.push(task, { comment: text });
     } catch (e) {
-      this.note(p.id, pr, `Linear note failed: ${(e as Error).message}`);
+      this.note(p.id, pr, `Task note failed: ${(e as Error).message}`);
     }
   }
 
@@ -336,12 +336,13 @@ export class FactoryService {
     else if (job.kind === 'task') {
       if (!this.tasks) throw new Error('the task pipeline is not enabled');
       await this.tasks.pipeline.advance(job.prNumber);
-    } else if (job.kind === 'linear') {
-      const sync = this.tasks?.linearFor(project);
-      if (!sync) throw new Error(`Linear is not configured for ${project.id} (or its API key env var is not set)`);
+    } else if (job.kind === 'linear' || job.kind === 'board') {
+      const name = job.kind === 'linear' ? 'Linear' : 'GitHub board';
+      const sync = this.tasks?.trackerFor(project);
+      if (!sync) throw new Error(`${name} is not configured for ${project.id} (or its key's env var is not set)`);
       const r = await sync.pull();
-      for (const id of r.touched) await this.ledger.enqueue(project.id, id, 'task', 'linear: changed');
-      if (r.created || r.commands) this.note(project.id, 0, `Linear: ${r.created} new task(s), ${r.commands} command(s)`);
+      for (const id of r.touched) await this.ledger.enqueue(project.id, id, 'task', `${job.kind}: changed`);
+      if (r.created || r.commands) this.note(project.id, 0, `${name}: ${r.created} new task(s), ${r.commands} command(s)`);
     } else if (job.kind === 'revert') {
       if (!this.reverts) throw new Error('enforce mode is not set up');
       // Credentials or enforce settings removed since the watch started: end it without acting.
@@ -539,6 +540,7 @@ export class FactoryService {
         }
         if (project.pipeline && this.tasks) {
           if (project.linear) await this.ledger.enqueue(project.id, 0, 'linear', 'poll: Linear');
+          if (project.board) await this.ledger.enqueue(project.id, 0, 'board', 'poll: GitHub board');
           await this.tasks.pipeline.reconcile(project.id, await this.ledger.outcomes(project.id));
           await this.tasks.pipeline.compactProof(); // at most once a week, across projects
           // Resume tasks that were mid-step when the service stopped (the queue drops duplicates).

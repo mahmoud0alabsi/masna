@@ -84,7 +84,7 @@ describe('stack settings', () => {
 
   it('doctor names the stack, and flags an image set by hand', async () => {
     const env = { WEB_PUSH: 'x', CLAUDE_CODE_OAUTH_TOKEN: 'z', MASNA_USER: 'me@x' };
-    const probe = { testCommand: async () => 'pytest', installCommand: async () => 'pip install -r requirements.txt', dockerUp: async () => true, imagePresent: async () => false, branchProtected: async () => true, linearStates: async () => [] };
+    const probe = { testCommand: async () => 'pytest', installCommand: async () => 'pip install -r requirements.txt', dockerUp: async () => true, imagePresent: async () => false, branchProtected: async () => true, boardColumns: async () => [], linearStates: async () => [] };
     const cfg = (agent: object): FactoryConfig => ({ home: '/tmp', deployment: 'individual', projects: [project('web', { pipeline: true, pushTokenEnv: 'WEB_PUSH', agent })] });
     const r = await pipelineDoctor(cfg({ stack: 'python' }), env, probe);
     assert.ok(r.some((c) => !c.ok && /python stack \(Python 3\.13/.test(c.line) && /masna agent build-image/.test(c.line)));

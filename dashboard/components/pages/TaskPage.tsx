@@ -7,7 +7,7 @@ import { setCrumbTitle } from '../shellEvents';
 import type { TaskDetail } from '@api/types.ts';
 import { ago, durationText, usd } from '../../lib/format';
 import { stagesFor, stageTimes, stageTone, taskOutcome } from '../../lib/pipeline';
-import { safeHttp } from '../../lib/words';
+import { externalLabel, safeHttp } from '../../lib/words';
 import { defaultTaskTab, TASK_TABS, type TaskTab } from '../../lib/tasks';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { useQueryParam } from '../useQuery';
@@ -135,17 +135,19 @@ export function TaskPage() {
         </h1>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-dim">
           <StatusLight tone={tone} label={taskOutcome({ ...t, mergedBy: data.pr?.mergedBy })} pulse={tone === 'working'} className="font-medium text-ink" />
-          {t.linearKey &&
+          {externalLabel(t) &&
             (linear ? (
               <a href={linear} target="_blank" rel="noreferrer" className="hover:text-ink hover:underline underline-offset-2">
-                Linear {t.linearKey}
+                {externalLabel(t)}
               </a>
             ) : (
-              <span>Linear {t.linearKey}</span>
+              <span>{externalLabel(t)}</span>
             ))}
           {data.linearPending !== undefined && (
             <span className={data.linearPending ? 'text-st-stuck' : undefined} title={data.linearPending || undefined}>
-              {data.linearPending ? 'Not in Linear yet: creating the issue failed, trying again on the next check' : 'Not in Linear yet'}
+              {data.pendingBoard
+                ? data.linearPending ? 'Not on the board yet: adding the card failed, trying again on the next check' : 'Not on the board yet'
+                : data.linearPending ? 'Not in Linear yet: creating the issue failed, trying again on the next check' : 'Not in Linear yet'}
             </span>
           )}
           {t.prNumber && (

@@ -53,9 +53,9 @@ export interface Job {
   id: number;
   project: string;
   prNumber: number;
-  /** gate/outcome: prNumber is a PR. task: prNumber is a task id. linear: prNumber is 0.
+  /** gate/outcome: prNumber is a PR. task: prNumber is a task id. linear/board: prNumber is 0.
    *  enforce: prNumber 0 = sweep after a kill-switch/tier change; otherwise a merge-queue group (reason "group:<sha>"). */
-  kind: 'gate' | 'outcome' | 'task' | 'linear' | 'enforce' | 'revert';
+  kind: 'gate' | 'outcome' | 'task' | 'linear' | 'board' | 'enforce' | 'revert';
   reason: string;
   status: 'queued' | 'running' | 'done' | 'failed';
   attempts: number;

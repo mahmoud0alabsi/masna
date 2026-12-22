@@ -110,6 +110,7 @@ export function credentialRows(projects: ProjectConfig[], app: boolean, env: Env
       }
     }
     if (p.linear) add(p.linear.apiKeyEnv, 'Linear', p.id);
+    if (p.board) add(p.board.tokenEnv, 'GitHub board', p.id);
   }
   const teams = [...new Set(projects.flatMap((p) => (p.linear ? [p.linear.team] : [])))];
   const how = new Map<string, string>([
@@ -118,6 +119,11 @@ export function credentialRows(projects: ProjectConfig[], app: boolean, env: Env
     ['OPENCODE_API_KEY', 'Create a key in the OpenCode console (opencode.ai/auth). The same key covers the Go subscription and pay-per-token Zen models.'],
   ]);
   for (const p of projects) {
+    if (p.board)
+      how.set(
+        p.board.tokenEnv,
+        'On GitHub open Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token. Tick only the project scope: fine-grained tokens and GitHub Apps cannot reach a personal account\'s board.',
+      );
     if (p.linear)
       how.set(
         p.linear.apiKeyEnv,

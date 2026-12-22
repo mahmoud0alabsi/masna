@@ -101,6 +101,8 @@ export interface ProjectSummary {
   /** How often GitHub is polled, when polling is on. */
   pollEverySec?: number;
   linearTeam?: string;
+  /** The project takes tasks from a GitHub board. */
+  board?: boolean;
   killedAt?: string;
 }
 
@@ -287,6 +289,8 @@ export interface TaskDetail {
   proof: Proof | null;
   /** Set while a dashboard task of a Linear project has no Linear issue yet: why, or '' when it is simply waiting. */
   linearPending?: string;
+  /** With linearPending: the missing counterpart is a GitHub board card. */
+  pendingBoard?: boolean;
   /** The workflow this task runs under (not the project's current one, which may have changed since). */
   workflow: TaskWorkflowView;
 }
@@ -432,7 +436,7 @@ export interface QueueJobView {
   id: number;
   project: string;
   kind: string;
-  /** The PR number, or the task id for task jobs (0 for Linear sync). */
+  /** The PR number, or the task id for task jobs (0 for Linear and board sync). */
   ref: number;
   reason: string;
   attempts: number;

@@ -106,7 +106,7 @@ describe('masna doctor progress', () => {
       dockerUp: async () => (dockerCalls++, true),
       imagePresent: async () => true,
       branchProtected: async () => true,
-      linearStates: async () => Object.values(DEFAULT_LINEAR_STATES),
+      boardColumns: async () => [], linearStates: async () => Object.values(DEFAULT_LINEAR_STATES),
       access: () => ({ via: 'app', token: async () => 'tok', source: () => 'app', author: async () => ({ name: 'b', email: 'b@x' }) }) as never,
     };
     const t = trackedProbes(machine, doctor, rec);

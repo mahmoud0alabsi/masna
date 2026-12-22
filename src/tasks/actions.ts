@@ -1,4 +1,4 @@
-// Human decisions on a task, shared by the dashboard, the CLI and Linear so
+// Human decisions on a task, shared by the dashboard, the CLI, Linear and the GitHub board so
 // each rule is enforced in one place.
 
 import type { Policy } from '../policy.ts';
@@ -10,7 +10,7 @@ export type ApprovalResult = { ok: true; task: Task } | { ok: false; need: strin
 
 const STALE = 'the plan changed since you opened it; read the new plan first';
 
-export async function approveTask(store: TaskStore, policy: Policy, task: Task, actor: Actor, via: 'linear' | 'dashboard', planHash?: string): Promise<ApprovalResult> {
+export async function approveTask(store: TaskStore, policy: Policy, task: Task, actor: Actor, via: 'linear' | 'github' | 'dashboard', planHash?: string): Promise<ApprovalResult> {
   if (task.state !== 'plan_review') return { ok: false, need: [], reason: `the task is ${task.state.replace('_', ' ')}, not waiting for approval` };
   if (planHash !== undefined && planHash !== task.planHash) return { ok: false, need: [], reason: STALE };
   const check = checkApproval(policy, task.planFiles, actor);
@@ -28,7 +28,7 @@ export async function approveTask(store: TaskStore, policy: Policy, task: Task, 
   return t ? { ok: true, task: t } : { ok: false, need: [], reason: 'the task changed while approving; reload and try again' };
 }
 
-export async function reviseTask(store: TaskStore, policy: Policy, task: Task, notes: string, actor: Actor, via: 'linear' | 'dashboard', planHash?: string): Promise<ApprovalResult> {
+export async function reviseTask(store: TaskStore, policy: Policy, task: Task, notes: string, actor: Actor, via: 'linear' | 'github' | 'dashboard', planHash?: string): Promise<ApprovalResult> {
   if (task.state !== 'plan_review') return { ok: false, need: [], reason: `the task is ${task.state.replace('_', ' ')}, not waiting for approval` };
   if (planHash !== undefined && planHash !== task.planHash) return { ok: false, need: [], reason: STALE };
   const check = checkApproval(policy, task.planFiles, actor);

@@ -80,9 +80,9 @@ function QueueSummary() {
           <Row
             key={j!.id}
             tag={KIND_LABEL[j!.kind] ?? j!.kind}
-            text={j!.kind === 'linear' ? j!.project : `${j!.project} ${j!.kind === 'task' ? `task #${j!.ref}` : `#${j!.ref}`}`}
+            text={j!.kind === 'linear' || j!.kind === 'board' ? j!.project : `${j!.project} ${j!.kind === 'task' ? `task #${j!.ref}` : `#${j!.ref}`}`}
             time={elapsed(j!.startedAt, now)}
-            href={j!.kind === 'linear' ? undefined : `/p/${encodeURIComponent(j!.project)}/${j!.kind === 'task' ? 'tasks' : 'prs'}/${j!.ref}`}
+            href={j!.kind === 'linear' || j!.kind === 'board' ? undefined : `/p/${encodeURIComponent(j!.project)}/${j!.kind === 'task' ? 'tasks' : 'prs'}/${j!.ref}`}
           />
         ))}
       </Lane>

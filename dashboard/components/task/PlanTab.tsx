@@ -17,7 +17,7 @@ function Approved({ t }: { t: TaskDetail['task'] }) {
       <StatusIcon mark="done" label="Approved" />
       {who ? (
         <span>
-          Approved by <b className="text-ink">{who}</b> on {t.approvedVia === 'linear' ? 'the Linear issue' : 'the dashboard'}
+          Approved by <b className="text-ink">{who}</b> on {t.approvedVia === 'linear' ? 'the Linear issue' : t.approvedVia === 'github' ? 'the GitHub board' : 'the dashboard'}
         </span>
       ) : (
         <span>Low risk: the workflow started it without asking</span>

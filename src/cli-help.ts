@@ -26,6 +26,7 @@ Setup:
   Pipeline flags for project set (phase 2):
         --pipeline on|off --push-token-env VAR
         [--linear-team KEY --linear-key-env VAR [--linear-label masna]]
+        [--board PROJECT-URL|off [--board-token-env VAR]]   tasks from a GitHub Projects board instead of Linear
         [--agent claude-code|codex|opencode] [--reviewer claude-code|codex|opencode]
         [--agent-credential-env VAR] [--reviewer-credential-env VAR] [--agent-timeout MIN]
         [--stack node|python|go|java|rust|dotnet|ruby|php]   toolchain the agents and tests run with (default node)

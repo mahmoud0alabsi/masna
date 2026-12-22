@@ -68,3 +68,11 @@ In the image there is no git email, so the approver comes from `MASNA_USER` (in 
 
 Then `masna project set <id> --linear-team <KEY> --linear-key-env LINEAR_API_KEY`. Missing workflow
 statuses are added in Linear, Settings, Teams, Workflow; doctor names them.
+
+## GitHub board (`board-token`, `board-columns`), only if their tasks are on a GitHub Projects board
+
+> On GitHub, Settings, Developer settings, Personal access tokens, Tokens (classic): create one with
+> only the `project` scope, then run `masna env set MASNA_BOARD_TOKEN`.
+
+Then `masna project set <id> --board https://github.com/users/<name>/projects/<number>`. Missing
+columns are added on the board, in the Status field's settings; doctor names them.

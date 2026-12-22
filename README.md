@@ -37,7 +37,7 @@ file, serves its dashboard on `localhost`, and acts on GitHub as its own bot, ne
 
 | | |
 |---|---|
-| **Tasks to PRs** | Write a task on the dashboard, the CLI or in Linear. Masna plans it, you approve the plan, agents build, test and review it, and it opens a PR with a proof of work. |
+| **Tasks to PRs** | Write a task on the dashboard, the CLI, in Linear or on a GitHub Projects board. Masna plans it, you approve the plan, agents build, test and review it, and it opens a PR with a proof of work. |
 | **Merge gate** | Every PR (yours and its own) is judged against a policy in your repo: risk tier per path, size limits, tripwires, CI. The verdict is recorded in a tamper-evident ledger. |
 | **Keeps PRs moving** | Failing CI gets fix rounds, review comments on its PRs get fixed, and merge conflicts with main get resolved, each with a cap before it hands the PR back to you. |
 | **Earned auto-merge** | Starts in observe mode. When a tier has enough clean history, you switch it on and Masna merges that tier itself. High risk always needs you. |
@@ -193,7 +193,7 @@ The full list: [safety properties](docs/how-it-works.md#safety-properties).
 | Page | What is in it |
 |---|---|
 | [How it works](docs/how-it-works.md) | Every step of a task, proof of work, safety properties |
-| [Setup](docs/setup.md) | Tokens, projects, language stacks, Linear, running it for a team |
+| [Setup](docs/setup.md) | Tokens, projects, language stacks, Linear, GitHub boards, running it for a team |
 | [Run with Docker](docs/docker.md) | The image, what it mounts and why, setup, updates |
 | [Releasing](docs/releasing.md) | One tag publishes the npm package and the image; the one-time npm setup |
 | [Using Masna](docs/usage.md) | Daily use, the dashboard, all commands and environment variables |

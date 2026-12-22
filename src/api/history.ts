@@ -70,7 +70,14 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
     case 'task.created': {
       if (task.source === 'pr') return step('request', `Your PR #${task.prNumber ?? '?'} came in for review`, { actor: 'GitHub', links: prLink });
       const linear = task.source === 'linear' || pl.source === 'linear';
+      const board = task.source === 'github' || pl.source === 'github';
       const url = safeHttp(task.linearUrl);
+      if (board) {
+        return step('request', `Request received from the GitHub board${task.linearKey ? ` (${task.linearKey})` : ''}`, {
+          actor: 'GitHub',
+          links: url ? [{ label: task.linearKey ?? 'Card', href: url }] : [],
+        });
+      }
       return step('request', `Request received from ${linear && task.linearKey ? task.linearKey : 'the dashboard'}`, {
         actor: linear ? 'Linear' : 'Factory',
         links: linear && task.linearKey && url ? [{ label: task.linearKey, href: url }] : [],
@@ -79,9 +86,9 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
     case 'task.planning':
       return step('plan', 'Planning started', { kind: 'info', quiet: true });
     case 'task.linked':
-      return step(prev, 'Linked to Linear', { kind: 'info', quiet: true });
+      return step(prev, pl.board ? 'Added to the GitHub board' : 'Linked to Linear', { kind: 'info', quiet: true });
     case 'task.synced':
-      return step(prev, 'Synced from Linear', { kind: 'info', quiet: true });
+      return step(prev, pl.from === 'github' ? 'Synced from the GitHub board' : 'Synced from Linear', { kind: 'info', quiet: true });
     case 'task.plan_stale':
     {
       const why = String(pl.reason ?? '').trim();

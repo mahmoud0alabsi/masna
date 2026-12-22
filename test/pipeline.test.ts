@@ -1,3 +1,4 @@
+import { needsPersonKey } from '../src/board/sync.ts';
 import assert from 'node:assert/strict';
 import type { LocalCiOptions, LocalCiResult } from '../src/ci/local.ts';
 import fs from 'node:fs';
@@ -178,7 +179,7 @@ async function setup(
       ensureImage: async () => undefined,
       run: async (o) => (localCiRuns.push(o), (Array.isArray(opts.localCi) ? opts.localCi.shift() : undefined) ?? { jobs: [] }),
     },
-    linearFor: () => sync,
+    trackerFor: () => sync,
     loadPolicy: async () => {
       if (opts.policyError) throw new Error(opts.policyError);
       return { policy, defaultBranch: 'main' };
@@ -743,6 +744,14 @@ describe('task pipeline under a workflow', () => {
     assert.match(s.prs[0].body, /without waiting for approval/);
     const ev = (await s.ledger.events({ project: 'web', limit: 50 })).find((e) => e.type === 'task.approved')!;
     assert.deepEqual([(ev.payload as any).via, (ev.payload as any).workflow_hash], ['workflow', fast.hash]);
+  });
+
+  it("waits for a person on a low-risk plan for text someone else wrote", async () => {
+    const s = await setup({ lowRisk: true });
+    const t = await s.store.create({ project: 'web', source: 'github', title: 'x', body: '', linearId: 'PVTI_1', workflow: wf('fast') });
+    await s.store.setCursor(needsPersonKey(t.id), 'the issue was written by someone else');
+    await s.runUntilIdle(t.id);
+    assert.equal((await s.store.get(t.id))!.state, 'plan_review');
   });
 
   it('still waits for a person when the plan is not low risk or has named approvers', async () => {

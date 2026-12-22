@@ -5,10 +5,10 @@
 // masna.yml use. Token fields are env var names, never values. The repo policy is
 // not here: it changes through a reviewed PR to the policy file (.masna/policy.yml).
 
-import { LINEAR_LABEL } from '../names.ts';
+import { BOARD_TOKEN_ENV, LINEAR_LABEL } from '../names.ts';
 import { isStack, STACK_NAMES } from '../agents/stacks.ts';
 import { AGENT_KINDS } from '../agents/kinds.ts';
-import { DEFAULT_LINEAR_STATES, validateProject, workflowOf, type AgentKind, type ProjectConfig } from '../config.ts';
+import { DEFAULT_BOARD_STATES, DEFAULT_LINEAR_STATES, validateProject, workflowOf, type AgentKind, type ProjectConfig } from '../config.ts';
 import { checkSetting, PRESETS, SETTING_KEYS, tidyOverrides, WorkflowError, type PresetName, type WorkflowSettings } from '../workflow/workflow.ts';
 
 export interface EditableConfig {
@@ -26,6 +26,7 @@ export interface EditableConfig {
   agent: { stack: string | null; baseImage: string | null; runner: AgentKind; reviewer: AgentKind; credentialEnv: string | null; timeoutMinutes: number | null; handSetImage: string | null };
   enforce: { identity: 'app' | 'token'; tokenEnv: string | null; style: 'gate' | 'reviews' | null; mergeMethod: 'squash' | 'merge' | 'rebase' | null; ciChecks: string[]; revert: 'auto' | 'ask' | 'off' | null; revertWatchHours: number | null };
   linear: { team: string; label: string; project: string | null; apiKeyEnv: string } | null;
+  board: { url: string; tokenEnv: string } | null;
   /** The project's workflow: its preset, the settings in effect, and which of them differ from the preset. */
   workflow: { preset: PresetName; settings: WorkflowSettings; customized: (keyof WorkflowSettings)[]; hash: string };
 }
@@ -61,6 +62,7 @@ export function editableOf(p: ProjectConfig): EditableConfig {
       revertWatchHours: p.enforce?.revertWatchHours ?? null,
     },
     linear: p.linear ? { team: p.linear.team, label: p.linear.label, project: p.linear.project ?? null, apiKeyEnv: p.linear.apiKeyEnv } : null,
+    board: p.board ? { url: p.board.url, tokenEnv: p.board.tokenEnv } : null,
     workflow: workflowOf(p),
   };
 }
@@ -103,7 +105,7 @@ export function applyConfigPatch(p: ProjectConfig, patch: unknown): { next: Proj
     if (!isObj(patch)) throw new Refused('send the changed settings as an object');
     const next: ProjectConfig = structuredClone(p);
     const changed: string[] = [];
-    const known = new Set(['mode', 'advisoryChannel', 'tokenEnv', 'writeTokenEnv', 'pipeline', 'pushTokenEnv', 'allowUnprotectedBranch', 'prs', 'deleteBranch', 'agent', 'enforce', 'linear', 'workflow']);
+    const known = new Set(['mode', 'advisoryChannel', 'tokenEnv', 'writeTokenEnv', 'pipeline', 'pushTokenEnv', 'allowUnprotectedBranch', 'prs', 'deleteBranch', 'agent', 'enforce', 'linear', 'board', 'workflow']);
     for (const k of Object.keys(patch)) if (!known.has(k)) throw new Refused(`${k} cannot be changed from the dashboard`);
 
     if ('mode' in patch) next.mode = oneOf(patch.mode, ['observe', 'advisory', 'enforce'] as const, 'mode');
@@ -202,6 +204,21 @@ export function applyConfigPatch(p: ProjectConfig, patch: unknown): { next: Proj
           label: 'label' in l ? text(l.label, 'Linear label', 50) : (prev?.label ?? LINEAR_LABEL),
           states: prev?.states ?? { ...DEFAULT_LINEAR_STATES },
           ...(project ? { project } : {}),
+        };
+      }
+    }
+
+    if ('board' in patch) {
+      const b = patch.board;
+      if (b === null) delete next.board;
+      else {
+        if (!isObj(b)) throw new Refused('board must be an object or null');
+        for (const k of Object.keys(b)) if (!['url', 'tokenEnv'].includes(k)) throw new Refused(`board.${k} cannot be changed from the dashboard`);
+        const prev = next.board;
+        next.board = {
+          url: 'url' in b ? text(b.url, 'board address', 300) : (prev?.url ?? ''),
+          tokenEnv: 'tokenEnv' in b ? envName(b.tokenEnv, 'board token') : (prev?.tokenEnv ?? BOARD_TOKEN_ENV),
+          states: prev?.states ?? { ...DEFAULT_BOARD_STATES },
         };
       }
     }

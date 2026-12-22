@@ -1,6 +1,8 @@
 // Builds the real pipeline: Docker sandbox, agent CLIs, git on the host, GitHub
-// writer with the push token, and one Linear sync per project that has Linear.
+// writer with the push token, and one sync per project that takes tasks from Linear or a GitHub board.
 
+import { BoardClient } from '../board/client.ts';
+import { BoardSync } from '../board/sync.ts';
 import { ClaudeCodeRunner, CodexRunner, OpenCodeRunner, realExec, Sandbox, type AgentRunner } from '../agents/runner.ts';
 import { agentFor, agentSettings, prScope, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
 import { loadPolicy } from '../gate.ts';
@@ -17,10 +19,13 @@ import { loadEnvFile } from '../env-file.ts';
 import { hashText, TaskStore } from './store.ts';
 import type { AgentRole } from './types.ts';
 
+/** Where a project's tasks live outside Masna: Linear or a GitHub board. */
+export type Tracker = LinearSync | BoardSync;
+
 export interface TaskSystem {
   store: TaskStore;
   pipeline: Pipeline;
-  linearFor: (p: ProjectConfig) => LinearSync | null;
+  trackerFor: (p: ProjectConfig) => Tracker | null;
 }
 
 export function createTaskSystem(
@@ -29,27 +34,34 @@ export function createTaskSystem(
   opts: { hostFor: (p: ProjectConfig) => GitHost; log: (m: string) => void },
 ): TaskSystem {
   const store = new TaskStore(ledger);
-  // One sync per project, made again when Linear is switched on or off or its key changes,
+  // One sync per project, made again when its settings or its key change,
   // so settings saved on the dashboard and keys added to the home's .env work without a restart.
-  const syncs = new Map<string, { sig: string; sync: LinearSync | null }>();
+  const syncs = new Map<string, { sig: string; sync: Tracker | null }>();
   const policyOf = async (p: ProjectConfig) => {
     const host = opts.hostFor(p);
     const [loaded, defaultBranch] = await Promise.all([loadPolicy(p, host), host.getDefaultBranch()]);
     return { policy: loaded.policy, defaultBranch };
   };
-  const linearFor = (p: ProjectConfig): LinearSync | null => {
-    if (p.linear && !process.env[p.linear.apiKeyEnv]) {
+  const trackerFor = (p: ProjectConfig): Tracker | null => {
+    const env = p.board?.tokenEnv ?? p.linear?.apiKeyEnv;
+    if (!env) return null;
+    if (!process.env[env]) {
       try {
         loadEnvFile(cfg.home); // the key may have been added to .env since the factory started
       } catch {
         // no readable .env: the key is simply not there
       }
     }
-    const key = p.linear ? process.env[p.linear.apiKeyEnv] : undefined;
-    const sig = p.linear && key ? `${p.linear.apiKeyEnv}:${hashText(key)}` : '';
+    const key = process.env[env];
+    const sig = key ? `${env}:${p.board?.url ?? ''}:${hashText(key)}` : '';
     const had = syncs.get(p.id);
     if (had && had.sig === sig) return had.sync;
-    const sync = p.linear && key ? new LinearSync(p, store, new LinearClient({ apiKey: key }), async () => (await policyOf(p)).policy, opts.log) : null;
+    const policy = async () => (await policyOf(p)).policy;
+    const sync = !key
+      ? null
+      : p.board
+        ? new BoardSync(p, store, new BoardClient({ token: key, boardUrl: p.board.url, apiUrl: p.apiUrl }), policy, opts.log)
+        : new LinearSync(p, store, new LinearClient({ apiKey: key }), policy, opts.log);
     syncs.set(p.id, { sig, sync });
     return sync;
   };
@@ -88,7 +100,7 @@ export function createTaskSystem(
       const gh = new GitHubWriter({ apiUrl: p.apiUrl, repo: p.repo, token });
       return feedbackFromPeople(await gh.reviewFeedback(n), { scope: prScope(cfg, p), you: yourLogin(cfg), canWrite: (a) => gh.canWrite(a) });
     },
-    linearFor,
+    trackerFor,
     loadPolicy: policyOf,
     enqueue: async (taskId, delayMs = 0) => {
       const t = await store.get(taskId);
@@ -96,5 +108,5 @@ export function createTaskSystem(
     },
     log: opts.log,
   });
-  return { store, pipeline, linearFor };
+  return { store, pipeline, trackerFor };
 }

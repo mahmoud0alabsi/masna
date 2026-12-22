@@ -18,6 +18,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'workflow', label: 'Workflow steps' },
   { id: 'gate', label: 'Gate and auto-merge' },
   { id: 'linear', label: 'Linear' },
+  { id: 'board', label: 'GitHub board' },
   { id: 'github', label: 'GitHub' },
 ] as const;
 export type SectionId = (typeof SETTINGS_SECTIONS)[number]['id'];
@@ -302,7 +303,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
 
       <SettingsSection id="linear" title="Linear">
         <Row title="Use Linear" hint="Only issues with the label become tasks; others are left alone. Each task’s status follows in Linear, and removing the label stops the task.">
-          <Switch label="Use Linear" on={c.linear !== null} onChange={(v) => setC({ ...c, linear: v ? (base.linear ?? { team: '', label: 'masna', project: null, apiKeyEnv: 'LINEAR_API_KEY' }) : null })} />
+          <Switch label="Use Linear" on={c.linear !== null} onChange={(v) => setC({ ...c, linear: v ? (base.linear ?? { team: '', label: 'masna', project: null, apiKeyEnv: 'LINEAR_API_KEY' }) : null, ...(v ? { board: null } : {}) })} />
         </Row>
         {c.linear && (
           <Row title="Where tasks come from" hint="The team key, the label that turns an issue into a task, and optionally one Linear project.">
@@ -316,6 +317,22 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
         {c.linear && (
           <Row title="API key variable" htmlFor="cfg-lin-key" hint="The name of the environment variable that holds your Linear key, never the key.">
             <input id="cfg-lin-key" className={`${INPUT} code`} value={c.linear.apiKeyEnv} onChange={(e) => setC({ ...c, linear: { ...c.linear!, apiKeyEnv: e.target.value } })} />
+          </Row>
+        )}
+      </SettingsSection>
+
+      <SettingsSection id="board" title="GitHub board">
+        <Row title="Use a GitHub board" hint={`Cards moved to “Ready for Masna” become tasks, and each card follows its task across the board. ${c.linear ? 'Turn Linear off first: a project takes tasks from one of them.' : ''}`}>
+          <Switch label="Use a GitHub board" on={c.board !== null} onChange={(v) => setC({ ...c, board: v ? (base.board ?? { url: '', tokenEnv: 'MASNA_BOARD_TOKEN' }) : null, ...(v ? { linear: null } : {}) })} />
+        </Row>
+        {c.board && (
+          <Row title="Board address" htmlFor="cfg-board-url" hint="Open the board on GitHub and copy its address.">
+            <input id="cfg-board-url" className={`${INPUT} w-full max-w-md`} placeholder="https://github.com/users/you/projects/1" value={c.board.url} onChange={(e) => setC({ ...c, board: { ...c.board!, url: e.target.value } })} />
+          </Row>
+        )}
+        {c.board && (
+          <Row title="Token variable" htmlFor="cfg-board-key" hint="The name of the environment variable that holds a classic GitHub token with the project scope, never the token.">
+            <input id="cfg-board-key" className={`${INPUT} code`} value={c.board.tokenEnv} onChange={(e) => setC({ ...c, board: { ...c.board!, tokenEnv: e.target.value } })} />
           </Row>
         )}
       </SettingsSection>

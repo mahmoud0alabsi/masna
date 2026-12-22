@@ -25,6 +25,7 @@ export const KIND_LABEL: Record<string, string> = {
   revert: 'Watch main after merge',
   task: 'Move task on',
   linear: 'Sync Linear',
+  board: 'Sync GitHub board',
 };
 
 const KIND_PLURAL: Record<string, string> = {
@@ -34,11 +35,12 @@ const KIND_PLURAL: Record<string, string> = {
   revert: 'Watch main after merges',
   task: 'Move tasks on',
   linear: 'Sync Linear',
+  board: 'Sync GitHub board',
 };
 
 function Target({ j }: { j: QueueJobView }) {
   const base = `/p/${encodeURIComponent(j.project)}`;
-  if (j.kind === 'linear') return <span className="mono text-xs text-dim">{j.project}</span>;
+  if (j.kind === 'linear' || j.kind === 'board') return <span className="mono text-xs text-dim">{j.project}</span>;
   const href = j.kind === 'task' ? `${base}/tasks/${j.ref}` : `${base}/prs/${j.ref}`;
   return (
     <Link href={href} className={`mono text-xs ${LINK}`}>

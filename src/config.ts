@@ -5,7 +5,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import { configFile, defaultHome, GATE_CHECK, LINEAR_LABEL, POLICY_PATH } from './names.ts';
+import { parseBoardUrl } from './board/client.ts';
+import { BOARD_TOKEN_ENV, configFile, defaultHome, GATE_CHECK, LINEAR_LABEL, POLICY_PATH } from './names.ts';
 import { agentImageTag, baseImageProblem, isStack, DEFAULT_STACK, STACK_NAMES, type StackName } from './agents/stacks.ts';
 import { DEFAULT_PRICES, type Price } from './cost/spend.ts';
 import { TASK_STATES, type TaskState } from './tasks/types.ts';
@@ -70,6 +71,21 @@ export const DEFAULT_LINEAR_STATES: Record<TaskState, string> = {
   done: 'Done',
   cancelled: 'Canceled',
   stuck: 'In Progress',
+};
+
+export interface BoardSettings {
+  /** The GitHub Projects board, e.g. https://github.com/users/me/projects/3. */
+  url: string;
+  /** The env var holding a classic token with the project scope. */
+  tokenEnv: string;
+  /** Status column name for each factory state; the one for `new` is where cards are picked up. */
+  states: Record<TaskState, string>;
+}
+
+export const DEFAULT_BOARD_STATES: Record<TaskState, string> = {
+  ...DEFAULT_LINEAR_STATES,
+  new: 'Ready for Masna',
+  planning: 'Ready for Masna',
 };
 
 /** The one check the factory posts in enforce mode (see names.ts for its old name). */
@@ -247,6 +263,8 @@ export interface ProjectConfig {
   pushTokenEnv?: string;
   agent?: Partial<AgentSettings>;
   linear?: LinearSettings;
+  /** Tasks from a GitHub Projects board. A project has this or linear, not both. */
+  board?: BoardSettings;
   /** Phase 3: used when mode is enforce (and to keep posting the check while branch rules require it). */
   enforce?: Partial<EnforceSettings>;
   /** The project's workflow: a preset and the settings changed on top of it. None means Standard. */
@@ -408,6 +426,15 @@ export function saveConfig(cfg: FactoryConfig): void {
             },
           }
         : {}),
+      ...(p.board
+        ? {
+            board: {
+              url: p.board.url,
+              token_env: p.board.tokenEnv,
+              states: Object.fromEntries(Object.entries(p.board.states).filter(([k, v]) => DEFAULT_BOARD_STATES[k as TaskState] !== v)),
+            },
+          }
+        : {}),
       ...(p.linear
         ? {
             linear: {
@@ -504,6 +531,13 @@ function normalizeProject(p: any): ProjectConfig {
           timeoutMinutes: p.agent.timeout_minutes === undefined ? undefined : Number(p.agent.timeout_minutes),
         }
       : undefined,
+    board: p.board
+      ? {
+          url: String(p.board.url ?? ''),
+          tokenEnv: String(p.board.token_env ?? BOARD_TOKEN_ENV),
+          states: { ...DEFAULT_BOARD_STATES, ...(p.board.states ?? {}) },
+        }
+      : undefined,
     linear: p.linear
       ? {
           apiKeyEnv: String(p.linear.api_key_env ?? 'LINEAR_API_KEY'),
@@ -574,6 +608,12 @@ export function validateProject(p: ProjectConfig): void {
       const problem = baseImageProblem(p.agent.baseImage);
       if (problem) throw new Error(`project ${p.id}: agent.base_image ${problem}`);
     }
+  }
+  if (p.board) {
+    if (p.linear) throw new Error(`project ${p.id}: set linear or board, not both`);
+    if (!parseBoardUrl(p.board.url)) throw new Error(`project ${p.id}: board.url must be a project address, like https://github.com/users/NAME/projects/1`);
+    if (!ENV_RE.test(p.board.tokenEnv)) throw new Error(`project ${p.id}: board.token_env must be an env var name`);
+    for (const k of Object.keys(p.board.states)) if (!TASK_STATES.includes(k as TaskState)) throw new Error(`project ${p.id}: board.states has unknown state "${k}"`);
   }
   if (p.linear) {
     if (!p.linear.team) throw new Error(`project ${p.id}: linear.team is required (the Linear team key)`);

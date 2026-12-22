@@ -36,7 +36,8 @@ import { copyTree, problemText, takeScreenshots, uiTouched, visualFindings, type
 import { ProofStore, type Proof, type ProofShot, type Receipt } from '../proof/store.ts';
 import type { Workspace } from '../git/workspace.ts';
 import type { Outcome } from '../ledger.ts';
-import type { LinearSync } from '../linear/sync.ts';
+import { needsPersonKey } from '../board/sync.ts';
+import type { Tracker } from './wiring.ts';
 import type { Policy } from '../policy.ts';
 import { approveTask, cancelTask, reviseTask, type ApprovalResult } from './actions.ts';
 import { planIsLowRisk, publicName, requiredApprovers, type Actor } from './approvals.ts';
@@ -141,7 +142,7 @@ export interface PipelineDeps {
   prState?: (p: ProjectConfig, pr: number) => Promise<'open' | 'merged' | 'closed'>;
   /** Whether GitHub can merge the PR: false when it conflicts with its base, null while unknown. */
   prMergeable?: (p: ProjectConfig, pr: number) => Promise<boolean | null>;
-  linearFor: (p: ProjectConfig) => LinearSync | null;
+  trackerFor: (p: ProjectConfig) => Tracker | null;
   loadPolicy: (p: ProjectConfig) => Promise<{ policy: Policy; defaultBranch: string }>;
   enqueue: (taskId: number, delayMs?: number) => Promise<void>;
   log: (m: string) => void;
@@ -231,12 +232,12 @@ export class Pipeline {
     return { base, repo: path.join(base, 'repo'), runs: path.join(base, 'runs') };
   }
 
-  /** Writes the task's new state to Linear; Linear trouble never stops the pipeline. */
+  /** Writes the task's new state to Linear or the board; their trouble never stops the pipeline. */
   private async tellLinear(p: ProjectConfig, task: Task, opts: { plan?: boolean; comment?: string } = {}): Promise<void> {
     try {
-      await this.d.linearFor(p)?.push(task, opts);
+      await this.d.trackerFor(p)?.push(task, opts);
     } catch (e) {
-      this.d.log(`[${p.id}] task ${task.id}: Linear update failed: ${(e as Error).message}`);
+      this.d.log(`[${p.id}] task ${task.id}: tracker update failed: ${(e as Error).message}`);
     }
   }
 
@@ -282,9 +283,9 @@ export class Pipeline {
         let t = task;
         if (t.source === 'dashboard' && !t.linearId) {
           try {
-            t = (await this.d.linearFor(p)?.createFor(t)) ?? t;
+            t = (await this.d.trackerFor(p)?.createFor(t)) ?? t;
           } catch (e) {
-            this.d.log(`[${p.id}] task ${t.id}: could not create the Linear issue: ${(e as Error).message}`);
+            this.d.log(`[${p.id}] task ${t.id}: could not create the Linear issue or board card: ${(e as Error).message}`);
           }
         }
         await this.moved(p, await s.transition(t.id, ['new'], 'planning', { attempts: 0 }, { type: 'task.planning' }));
@@ -421,6 +422,11 @@ export class Pipeline {
   private async maybeStartWithoutApproval(p: ProjectConfig, task: Task): Promise<void> {
     const wf = await this.d.store.workflow(task.id);
     if (wf.settings.planApproval !== 'skip-low-risk') return;
+    const person = await this.d.store.getCursor(needsPersonKey(task.id));
+    if (person) {
+      this.d.log(`[${p.id}] task ${task.id}: the plan waits for approval (${person})`);
+      return;
+    }
     const { policy } = await this.d.loadPolicy(p);
     const risk = planIsLowRisk(policy, task.planFiles);
     if (!risk.ok) {

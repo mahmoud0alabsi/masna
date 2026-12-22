@@ -57,6 +57,7 @@ const FIELDS: Field[] = [
   { label: 'When main breaks', get: (c) => c.enforce.revert ?? 'auto', show: w },
   { label: 'Watch time', get: (c) => c.enforce.revertWatchHours, show: (v) => `${v ?? 24} h` },
   { label: 'Linear', get: (c) => c.linear },
+  { label: 'GitHub board', get: (c) => c.board },
 ];
 
 /** One line per changed field, such as "Time limit 20 min → 30 min". */
@@ -89,5 +90,6 @@ export function configPatch(base: Config, c: Config): Record<string, unknown> {
     };
   }
   if (!same(base.linear, c.linear)) p.linear = c.linear;
+  if (!same(base.board, c.board)) p.board = c.board;
   return p;
 }

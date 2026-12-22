@@ -12,6 +12,8 @@ export const BRANCH_PREFIX = 'masna/';
 export const PROOF_BRANCH = 'masna/proof';
 export const POLICY_PATH = '.masna/policy.yml';
 export const LINEAR_LABEL = 'masna';
+/** The env var that holds the token for a GitHub board, unless the project names another. */
+export const BOARD_TOKEN_ENV = 'MASNA_BOARD_TOKEN';
 
 type Env = Record<string, string | undefined>;
 

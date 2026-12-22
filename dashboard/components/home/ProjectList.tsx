@@ -49,7 +49,7 @@ export function ProjectList({ projects, nowMs }: { projects: ProjectSummary[]; n
                   {p.repo}
                 </span>
                 <span className={`text-xs ${p.lastPollOk === false ? 'text-st-stuck' : 'text-dim'}`}>
-                  {p.linearTeam ? `Linear ${p.linearTeam} · ` : ''}
+                  {p.linearTeam ? `Linear ${p.linearTeam} · ` : p.board ? 'GitHub board · ' : ''}
                   {liveText(p.lastPollAt, nowMs, p.lastPollOk !== false)}
                 </span>
               </div>

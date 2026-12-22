@@ -11,7 +11,8 @@
 
 Each step, in order:
 
-1. **Request.** A task comes from the dashboard (Tasks, New task), `masna task new`, or a Linear
+1. **Request.** A task comes from the dashboard (Tasks, New task), `masna task new`, a card on a
+   [GitHub Projects board](setup.md#github-projects-board-optional), or a Linear
    issue with the `masna` label. Dashboard tasks get a Linear issue too, and the issue's status
    follows the task.
 2. **Plan.** An agent reads the repository and writes a plan with numbered steps and the files it will

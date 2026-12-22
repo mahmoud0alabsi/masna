@@ -8,7 +8,7 @@ import { ago } from '../../lib/format';
 import { matchesFilter, stagesFor, stageTone, taskOutcome, type TaskFilter } from '../../lib/pipeline';
 import type { Tone } from '../../lib/projects';
 import { nextStep } from '../../lib/tasks';
-import { safeHttp } from '../../lib/words';
+import { externalLabel, safeHttp } from '../../lib/words';
 import { readTasksView, TASKS_VIEW_KEY, type TasksView } from '../../lib/viewPref';
 import { useProjects } from '../LiveProvider';
 import { WorkflowDots } from '../WorkflowDots';
@@ -55,13 +55,13 @@ function Row({ t, showProject, now }: { t: TaskRow; showProject: boolean; now: n
         </Link>
         <span className="flex flex-wrap gap-x-2 text-xs text-dim">
           {showProject && <span>{t.project}</span>}
-          {t.linearKey ? (
+          {externalLabel(t) ? (
             linear ? (
               <a href={linear} target="_blank" rel="noreferrer" className={INNER}>
-                Linear {t.linearKey}
+                {externalLabel(t)}
               </a>
             ) : (
-              <span>Linear {t.linearKey}</span>
+              <span>{externalLabel(t)}</span>
             )
           ) : (
             <span>Dashboard</span>
@@ -126,13 +126,13 @@ function Card({ t, showProject, now, tone }: { t: TaskRow; showProject: boolean;
       </span>
       <span className={`text-xs ${t.state === 'stuck' ? 'text-st-stuck' : 'text-dim'}`}>{taskOutcome(t)}</span>
       <span className="flex flex-wrap gap-x-2 text-xs text-dim">
-        {t.linearKey ? (
+        {externalLabel(t) ? (
           linear ? (
             <a href={linear} target="_blank" rel="noreferrer" className={`mono ${INNER}`}>
-              {t.linearKey}
+              {t.linearKey ?? externalLabel(t)}
             </a>
           ) : (
-            <span className="mono">{t.linearKey}</span>
+            <span className="mono">{t.linearKey ?? externalLabel(t)}</span>
           )
         ) : (
           <span>From the dashboard</span>
@@ -323,7 +323,7 @@ export function TaskBoard() {
       </div>
 
       {data.length === 0 ? (
-        <State kind="empty" text={canCreate ? 'No tasks yet. Write one with New task, or label a Linear issue for the factory.' : 'No tasks yet. Turn the pipeline on for a project to start writing tasks.'} />
+        <State kind="empty" text={canCreate ? 'No tasks yet. Write one with New task, or label a Linear issue or move a board card to Ready for Masna.' : 'No tasks yet. Turn the pipeline on for a project to start writing tasks.'} />
       ) : view === 'board' ? (
         <BoardView data={data} project={project} now={now} />
       ) : (

@@ -2,10 +2,10 @@
 // `masna project set`, and `masna doctor`, which checks that a pipeline
 // project has everything it needs. Secrets are reported by env var name only.
 
-import { LINEAR_LABEL } from './names.ts';
+import { BOARD_TOKEN_ENV, LINEAR_LABEL } from './names.ts';
 import { CLI } from './setup/cli-name.ts';
 import { execFileSync } from 'node:child_process';
-import { agentSettings, DEFAULT_LINEAR_STATES, type AgentKind, type FactoryConfig, type ProjectConfig } from './config.ts';
+import { agentSettings, DEFAULT_BOARD_STATES, DEFAULT_LINEAR_STATES, type AgentKind, type FactoryConfig, type ProjectConfig } from './config.ts';
 import type { TaskState } from './tasks/types.ts';
 import { applyConfigPatch } from './api/config-edit.ts';
 import { projectCredentials } from './config.ts';
@@ -79,6 +79,8 @@ export interface PipelineFlags {
   'linear-key-env'?: string;
   'linear-label'?: string;
   'linear-project'?: string;
+  board?: string;
+  'board-token-env'?: string;
   agent?: string;
   reviewer?: string;
   'agent-credential-env'?: string;
@@ -107,6 +109,12 @@ export function applyPipelineFlags(p: ProjectConfig, f: PipelineFlags): ProjectC
     if (v !== 'on' && v !== 'off') throw new Error('--delete-branch must be on or off');
     if (v === 'on') out.deleteBranch = true;
     else delete out.deleteBranch;
+  }
+  if (f.board === 'off') delete out.board;
+  else if (f.board || f['board-token-env']) {
+    const url = f.board ?? p.board?.url;
+    if (!url) throw new Error('A GitHub board needs --board (its address, like https://github.com/users/NAME/projects/1)');
+    out.board = { url, tokenEnv: f['board-token-env'] ?? p.board?.tokenEnv ?? BOARD_TOKEN_ENV, states: p.board?.states ?? { ...DEFAULT_BOARD_STATES } };
   }
   if (f['linear-team'] || f['linear-key-env'] || f['linear-label'] || f['linear-project']) {
     const prev = p.linear;
@@ -157,6 +165,8 @@ export interface DoctorProbe {
   imagePresent(image: string): Promise<boolean>;
   branchProtected(p: ProjectConfig, token: string): Promise<boolean>;
   linearStates(p: ProjectConfig, apiKey: string): Promise<string[]>;
+  /** The Status column names of the project's GitHub board. */
+  boardColumns(p: ProjectConfig, token: string): Promise<string[]>;
   /** The repo policy's pipeline.test_command, or null when it has none. */
   testCommand(p: ProjectConfig): Promise<string | null>;
   /** The repo policy's pipeline.install_command, or null when it has none. */
@@ -245,6 +255,24 @@ export async function pipelineDoctor(
       }
     }
     else add(p.id, false, `The policy of ${p.repo} has no pipeline.test_command, so the factory runs no tests and the reviewer cannot see results. Add one, e.g. pipeline: { test_command: "npm test" }.`, 'policy-test-command', { who: 'repo' });
+    if (p.board) {
+      const url = p.board.url;
+      const other = cfg.projects.find((x) => x.id !== p.id && x.pipeline && x.board?.url === url);
+      if (other) add(p.id, false, `Projects ${p.id} and ${other.id} use the same GitHub board, so a draft card could go to either. Give each project its own board.`, 'board-columns', you());
+      const token = env[p.board.tokenEnv];
+      add(p.id, Boolean(token), token ? `${p.board.tokenEnv} is set (GitHub board).` : `${p.board.tokenEnv} is not set: the GitHub board is off for ${p.id}. It takes a classic token with the project scope.`, 'board-token', you(`${CLI} env set ${p.board.tokenEnv}`));
+      if (token) {
+        const columns = await safe(() => probe.boardColumns(p, token));
+        if (columns instanceof Error) add(p.id, false, `Could not read the GitHub board: ${columns.message.slice(0, 200)}`, 'board-columns', you());
+        else {
+          const has = new Set(columns.map((c) => c.toLowerCase()));
+          const missing = [...new Set(Object.values(p.board.states))].filter((s) => !has.has(s.toLowerCase()));
+          add(p.id, !missing.length, missing.length
+            ? `The GitHub board has no Status column named ${missing.join(', ')}. Add them on the board (Status field settings), or cards stay where they are.`
+            : 'The GitHub board has every column the factory uses.', 'board-columns', you());
+        }
+      }
+    }
     if (p.linear) {
       const key = env[p.linear.apiKeyEnv];
       add(p.id, Boolean(key), key ? `${p.linear.apiKeyEnv} is set (Linear).` : `${p.linear.apiKeyEnv} is not set: Linear sync is off for ${p.id}.`, 'linear-key', you(`${CLI} env set ${p.linear.apiKeyEnv}`));

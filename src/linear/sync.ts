@@ -11,7 +11,7 @@ import type { Policy } from '../policy.ts';
 import { approveTask, cancelTask, closeTaskDone, reviseTask } from '../tasks/actions.ts';
 import { publicName, requiredApprovers } from '../tasks/approvals.ts';
 import { hashText, type TaskStore } from '../tasks/store.ts';
-import type { Task, TaskState } from '../tasks/types.ts';
+import { isBoardCard, type Task, type TaskState } from '../tasks/types.ts';
 import type { LinearApi, LinearIssue } from './client.ts';
 
 export const TASK_MARKER = '<!-- masna:task -->';
@@ -109,7 +109,7 @@ export class LinearSync {
     await this.checkLabels(touch);
 
     // Commands are read for every task waiting on a person, even if its issue did not show as updated.
-    for (const task of (await this.store.list(this.p.id)).filter((t) => t.state === 'plan_review' && t.linearId)) {
+    for (const task of (await this.store.list(this.p.id)).filter((t) => t.state === 'plan_review' && t.linearId && !isBoardCard(t.linearId))) {
       const pending = await this.store.getCursor(this.planPendingKey(task.id));
       if (pending && pending === (task.planHash ?? 'plan')) await this.push(task, { plan: true });
       out.commands += await this.readCommands(task, touch);
@@ -224,7 +224,7 @@ export class LinearSync {
    * started with counts, so renaming the label in the settings never stops running tasks.
    */
   private async checkLabels(touch: (id: number) => void): Promise<void> {
-    const open = (await this.store.list(this.p.id)).filter((t) => t.linearId && !CLOSED.includes(t.state));
+    const open = (await this.store.list(this.p.id)).filter((t) => t.linearId && !isBoardCard(t.linearId) && !CLOSED.includes(t.state));
     if (!open.length) return;
     const found = new Map((await this.api.issuesById(open.map((t) => t.linearId!))).map((i) => [i.id, i]));
     for (const task of open) {
@@ -316,7 +316,8 @@ export class LinearSync {
 
   /** Writes the task's state (and optionally its plan or a note) to its Linear issue. */
   async push(task: Task, opts: { plan?: boolean; comment?: string; force?: boolean } = {}): Promise<void> {
-    if (!task.linearId) return;
+    // A task from before the project switched to Linear has a board card instead.
+    if (!task.linearId || isBoardCard(task.linearId)) return;
     const watermark = `linear:comments:${task.id}`;
     // A new plan is coming: commands written now must not approve it.
     if (task.state === 'planning' || task.state === 'new') await this.store.setCursor(watermark, '');

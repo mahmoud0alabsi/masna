@@ -45,6 +45,7 @@ const FIELD: Record<string, string> = {
   agent: 'the agent settings',
   enforce: 'the auto-merge settings',
   linear: 'the Linear settings',
+  board: 'the GitHub board settings',
 };
 const fieldList = (f: unknown): string => {
   const names = Array.isArray(f) ? f.map((x) => FIELD[String(x)] ?? String(x)) : [];
@@ -100,7 +101,7 @@ function describe(e: LedgerEvent, base: string, me: string | null): Omit<Activit
     case 'revert.clean':
       return { who: 'factory', kind: 'prs', parts: ['Main stayed green after ', { b: `PR #${p.pr}` }, ' merged'], link: pr(p.pr), good: true };
     case 'task.created':
-      return { who: p.source === 'dashboard' ? 'you' : 'source', kind: 'tasks', parts: [{ b: `Task #${t}${p.title ? ` “${p.title}”` : ''}` }, ` created${p.source && p.source !== 'dashboard' ? ` from ${p.source === 'linear' ? 'Linear' : p.source === 'pr' ? 'your pull request' : p.source}${p.linear ? ` (${p.linear})` : ''}` : ''}`], link: task(t) };
+      return { who: p.source === 'dashboard' ? 'you' : 'source', kind: 'tasks', parts: [{ b: `Task #${t}${p.title ? ` “${p.title}”` : ''}` }, ` created${p.source && p.source !== 'dashboard' ? ` from ${p.source === 'linear' ? 'Linear' : p.source === 'github' ? 'the GitHub board' : p.source === 'pr' ? 'your pull request' : p.source}${p.linear ? ` (${p.linear})` : ''}` : ''}`], link: task(t) };
     case 'task.planned':
       return { who: 'agent', kind: 'tasks', parts: ['The plan agent wrote a plan for ', { b: `task #${t}` }, p.files ? ` touching ${plural(p.files, 'file')}` : ''], link: task(t) };
     case 'task.approved':

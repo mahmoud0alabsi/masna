@@ -1,3 +1,4 @@
+import type { Board, BoardApi, BoardItem } from '../src/board/client.ts';
 import type { LinearApi, LinearComment, LinearIssue } from '../src/linear/client.ts';
 
 /** In-memory Linear team for tests. */
@@ -282,5 +283,52 @@ export class FakeEnforceClient implements EnforceClient {
     this.closed.push(pr);
     const p = this.pulls.get(pr);
     if (p) p.state = 'closed';
+  }
+}
+
+/** In-memory GitHub Projects board for tests. */
+export class FakeBoard implements BoardApi {
+  cards = new Map<string, BoardItem>();
+  columns = ['Todo', 'Ready for Masna', 'Plan review', 'Approved', 'In Progress', 'In Review', 'Done', 'Canceled'];
+  login = 'dev';
+  private seq = 0;
+
+  add(over: Partial<BoardItem> = {}): BoardItem {
+    const n = ++this.seq;
+    const kind = over.kind ?? 'draft';
+    const card: BoardItem = {
+      id: `PVTI_${n}`, kind, title: `Card ${n}`, body: 'Do the thing', status: 'Ready for Masna', archived: false,
+      url: `https://github.com/users/dev/projects/1?pane=item&itemId=${n}`, ...(kind === 'draft' ? { draftId: `DI_${n}` } : {}), ...over,
+    };
+    this.cards.set(card.id, card);
+    return card;
+  }
+
+  /** A person drags the card to a column. */
+  move(id: string, status: string): void {
+    this.cards.get(id)!.status = status;
+  }
+
+  async viewer(): Promise<string> {
+    return this.login;
+  }
+  async board(): Promise<Board> {
+    return { id: 'PVT_1', title: 'Work', statusFieldId: 'F_1', columns: this.columns.map((name) => ({ id: `opt:${name}`, name })) };
+  }
+  async items(): Promise<BoardItem[]> {
+    return [...this.cards.values()].map((c) => ({ ...c }));
+  }
+  async item(id: string): Promise<BoardItem | null> {
+    const c = this.cards.get(id);
+    return c ? { ...c } : null;
+  }
+  async setStatus(_board: string, itemId: string, _field: string, columnId: string): Promise<void> {
+    this.cards.get(itemId)!.status = columnId.slice(4);
+  }
+  async addDraft(_board: string, title: string, body: string): Promise<BoardItem> {
+    return { ...this.add({ title, body, status: null }) };
+  }
+  async editDraft(draftId: string, body: string): Promise<void> {
+    [...this.cards.values()].find((c) => c.draftId === draftId)!.body = body;
   }
 }

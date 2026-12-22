@@ -20,7 +20,11 @@ export interface Task {
   id: number;
   project: string;
   /** pr: a review of a pull request a person wrote (the Review only workflow); nothing is built. */
-  source: 'linear' | 'dashboard' | 'pr';
+  source: 'linear' | 'github' | 'dashboard' | 'pr';
+  /**
+   * The task's counterpart outside Masna: a Linear issue, or a GitHub board card (see isBoardCard).
+   * The columns are named for Linear, which came first.
+   */
   linearId: string | null;
   linearKey: string | null;
   linearUrl: string | null;
@@ -38,7 +42,7 @@ export interface Task {
   planBodyHash: string | null;
   approvedBy: string | null;
   /** 'workflow' when the project's workflow started a low-risk plan without waiting for a person. */
-  approvedVia: 'linear' | 'dashboard' | 'workflow' | null;
+  approvedVia: 'linear' | 'github' | 'dashboard' | 'workflow' | null;
   reviseNotes: string | null;
   fixRounds: number;
   /** Fix rounds allowed; starts at the workflow's fix rounds and grows by as many with each human Retry after the cap. */
@@ -51,6 +55,9 @@ export interface Task {
   createdAt: string;
   updatedAt: string;
 }
+
+/** Whether a task's outside counterpart is a GitHub board card (their ids start with PVTI_) rather than a Linear issue. */
+export const isBoardCard = (externalId: string | null | undefined): boolean => Boolean(externalId?.startsWith('PVTI_'));
 
 export interface Finding {
   /** Whether it stops the PR, from its priority and the workflow's "blocks at" line. */

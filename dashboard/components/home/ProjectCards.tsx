@@ -36,7 +36,7 @@ export function ProjectCards({ projects, nowMs }: { projects: ProjectSummary[]; 
               </div>
               <span className={`text-xs ${p.lastPollOk === false ? 'text-st-stuck' : 'text-dim'}`}>
                 {liveText(p.lastPollAt, nowMs, p.lastPollOk !== false)}
-                {p.linearTeam ? ` · Linear ${p.linearTeam}` : ''}
+                {p.linearTeam ? ` · Linear ${p.linearTeam}` : p.board ? ' · GitHub board' : ''}
               </span>
             </Link>
           </li>

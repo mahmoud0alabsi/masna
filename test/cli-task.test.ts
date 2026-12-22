@@ -87,6 +87,7 @@ describe('masna doctor', () => {
     dockerUp: async () => o.docker ?? true,
     imagePresent: async () => o.image ?? true,
     branchProtected: async () => o.protectedBranch ?? true,
+    boardColumns: async () => [],
     linearStates: async () => o.states ?? ['Todo', 'Plan review', 'Approved', 'In Progress', 'In Review', 'Done', 'Canceled'],
   });
 

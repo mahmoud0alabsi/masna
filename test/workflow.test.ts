@@ -167,7 +167,7 @@ describe('workflows', () => {
     const store = new TaskStore(ledger);
     const p = project('web', { pipeline: true, workflow: { preset: 'review-only', overrides: {} } });
     const service = new FactoryService({ home: h, deployment: 'individual', projects: [p] }, ledger, {
-      hostFor: () => new FakeHost(), log: () => {}, tasks: { store, pipeline: {} as any, linearFor: () => null },
+      hostFor: () => new FakeHost(), log: () => {}, tasks: { store, pipeline: {} as any, trackerFor: () => null },
     });
     const actions = new Actions({ service, actor: 'me@x', passwordSet: false });
     const r = await actions.createTask('web', 'Add CSV', '');
@@ -184,7 +184,7 @@ describe('workflows', () => {
     const ledger = await Ledger.open(new SqliteDb(':memory:'));
     const store = new TaskStore(ledger);
     const service = new FactoryService({ home: h, deployment: 'individual', projects: [project('web', { pipeline: true })] }, ledger, {
-      hostFor: () => new FakeHost(), log: () => {}, tasks: { store, pipeline: {} as any, linearFor: () => null },
+      hostFor: () => new FakeHost(), log: () => {}, tasks: { store, pipeline: {} as any, trackerFor: () => null },
     });
     const actions = new Actions({ service, actor: 'me@x', passwordSet: false });
     const t = await store.create({ project: 'web', source: 'dashboard', title: 'Add CSV', body: '' });

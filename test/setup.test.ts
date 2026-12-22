@@ -31,6 +31,7 @@ const doctorProbe = {
   imagePresent: async () => true,
   branchProtected: async () => true,
   linearStates: async () => Object.values(DEFAULT_LINEAR_STATES),
+  boardColumns: async () => [],
 };
 const fixes = (checks: { id: string; status: string }[]) => checks.filter((c) => c.status === 'fix').map((c) => c.id);
 

@@ -67,7 +67,7 @@ describe('the factory as its own GitHub identity', () => {
   });
 
   it('doctor reports the App instead of a push token, and asks for it when neither is there', async () => {
-    const probe = { testCommand: async () => 'npm test', installCommand: async () => 'npm ci', dockerUp: async () => true, imagePresent: async () => true, branchProtected: async () => true, linearStates: async () => [] };
+    const probe = { testCommand: async () => 'npm test', installCommand: async () => 'npm ci', dockerUp: async () => true, imagePresent: async () => true, branchProtected: async () => true, linearStates: async () => [], boardColumns: async () => [] };
     const cfg: FactoryConfig = { home: '/tmp', deployment: 'individual', projects: [project('web', { repo: 'acme/web', pipeline: true })] };
     const env = { ...appEnv, CLAUDE_CODE_OAUTH_TOKEN: 'z', MASNA_USER: 'me@x' };
     const withApp = await pipelineDoctor(cfg, env, { ...probe, access: (p) => githubAccess(p, env, fakeGitHub()) });

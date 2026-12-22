@@ -12,6 +12,7 @@ import { CLI } from './cli-name.ts';
 import { loadPolicy } from '../gate.ts';
 import { GitHubHost, GitHubWriter } from '../hosts/github.ts';
 import { appConfigured, githubAccess, type GitHubAccess } from '../hosts/identity.ts';
+import { BoardClient } from '../board/client.ts';
 import { LinearClient } from '../linear/client.ts';
 import { envFilePath } from '../env-file.ts';
 import { silentProgress, type Progress } from '../progress.ts';
@@ -70,6 +71,7 @@ export function realDoctorProbe(exec: Exec = realExec): DoctorProbe {
     testCommand: async (p) => (await loadPolicy(p, readHost(p))).policy.pipeline.testCommand ?? null,
     installCommand: async (p) => (await loadPolicy(p, readHost(p))).policy.pipeline.installCommand ?? null,
     linearStates: async (p, key) => (await new LinearClient({ apiKey: key }).teamStates(p.linear!.team)).map((s) => s.name),
+    boardColumns: async (p, token) => (await new BoardClient({ token, boardUrl: p.board!.url, apiUrl: p.apiUrl }).board()).columns.map((c) => c.name),
   };
 }
 
@@ -108,6 +110,7 @@ export function trackedProbes(machine: MachineProbe, doctor: DoctorProbe, progre
       testCommand: (p) => progress.track(`Reading the policy of ${p.repo}`, () => doctor.testCommand(p)),
       installCommand: (p) => progress.track(`Reading the policy of ${p.repo}`, () => doctor.installCommand(p)),
       linearStates: (p, key) => progress.track(`Reading Linear team ${p.linear?.team ?? ''}`, () => doctor.linearStates(p, key)),
+      boardColumns: (p, token) => progress.track('Reading the GitHub board', () => doctor.boardColumns(p, token)),
       access: (p): GitHubAccess => {
         const a = access(p);
         return {

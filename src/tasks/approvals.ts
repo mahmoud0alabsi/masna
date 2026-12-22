@@ -8,6 +8,8 @@ import type { PullRequestFacts } from '../types.ts';
 
 export interface Actor {
   linearEmail?: string;
+  /** A GitHub login: whoever moved a card on the GitHub board. */
+  github?: string;
   email?: string;
 }
 
@@ -21,10 +23,11 @@ export function requiredApprovers(policy: Policy, files: string[]): string[] | n
   return out.length ? out : null;
 }
 
-/** The policy's person key for this actor, matched by Linear email or plain email. */
+/** The policy's person key for this actor, matched by GitHub login, Linear email or plain email. */
 export function resolveActor(policy: Policy, actor: Actor): string | null {
   const emails = [actor.linearEmail, actor.email].filter(Boolean).map((e) => e!.toLowerCase());
   for (const [key, p] of Object.entries(policy.people)) if (p.linear && emails.includes(p.linear.toLowerCase())) return key;
+  if (actor.github) for (const [key, p] of Object.entries(policy.people)) if (p.github?.toLowerCase() === actor.github.toLowerCase()) return key;
   return null;
 }
 
@@ -42,7 +45,7 @@ export function checkApproval(policy: Policy, files: string[], actor: Actor): { 
   const need = requiredApprovers(policy, files);
   const who = resolveActor(policy, actor);
   if (need === null) {
-    const id = who ?? actor.linearEmail ?? actor.email;
+    const id = who ?? actor.linearEmail ?? actor.email ?? actor.github;
     return id ? { ok: true, who: id } : { ok: false, need: [] };
   }
   return who && need.includes(who) ? { ok: true, who } : { ok: false, need };

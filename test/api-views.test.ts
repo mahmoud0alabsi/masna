@@ -55,7 +55,7 @@ describe('api views', () => {
     store = new TaskStore(ledger);
     reverts = new RevertStore(ledger.db);
     const cfg: FactoryConfig = { home: fs.mkdtempSync(path.join(os.tmpdir(), 'views-')), deployment: 'individual', projects: [project('web', { pipeline: true }), project('api')] };
-    const service = new FactoryService(cfg, ledger, { log: () => {}, tasks: { store, pipeline: { approversFor: async () => null } as any, linearFor: () => null } });
+    const service = new FactoryService(cfg, ledger, { log: () => {}, tasks: { store, pipeline: { approversFor: async () => null } as any, trackerFor: () => null } });
     deps = { service, spend: new SpendStore(ledger.db), now: () => NOW };
   });
 
@@ -418,7 +418,7 @@ describe('api views', () => {
     assert.match(solo.approveNote, /MASNA_USER/);
     assert.equal((await taskDetail(deps, t, 'me@example.com'))!.canApproveHere, true);
     const teamCfg: FactoryConfig = { ...deps.service.cfg, deployment: 'team' };
-    const team = new FactoryService(teamCfg, ledger, { log: () => {}, tasks: { store, pipeline: { approversFor: async () => null } as any, linearFor: () => null } });
+    const team = new FactoryService(teamCfg, ledger, { log: () => {}, tasks: { store, pipeline: { approversFor: async () => null } as any, trackerFor: () => null } });
     const d = (await taskDetail({ ...deps, service: team }, t, 'me@example.com'))!;
     assert.equal(d.canApproveHere, false);
     assert.match(d.approveNote, /Linear/);
@@ -538,7 +538,7 @@ describe('api views', () => {
     const host = new FakeHost();
     host.files.set('main:.masna/policy.yml', examplePolicyText);
     const cfg: FactoryConfig = { home: fs.mkdtempSync(path.join(os.tmpdir(), 'views-')), deployment: 'individual', projects: [project('web', { pipeline: true }), project('api')] };
-    const service = new FactoryService(cfg, ledger, { hostFor: () => host, classifier: () => null, log: () => {}, tasks: { store, pipeline: {} as any, linearFor: () => null } });
+    const service = new FactoryService(cfg, ledger, { hostFor: () => host, classifier: () => null, log: () => {}, tasks: { store, pipeline: {} as any, trackerFor: () => null } });
     const d: ApiDeps = { service, spend: new SpendStore(ledger.db) };
     await taskIn('needs approval', ['planning', 'plan_review'], { plan: 'p', planHash: 'h' });
     await taskIn('stuck building', ['planning', 'plan_review', 'approved', 'building', 'stuck'], { resumeState: 'building', stuckReason: 'tests fail' });

@@ -26,6 +26,7 @@ The secrets a solo setup uses in `.masna/.env`:
 | `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code agents | `masna agent login`, or `claude setup-token` then `masna env set CLAUDE_CODE_OAUTH_TOKEN` (uses your subscription). Or point a project at an API key with `--agent-credential-env ANTHROPIC_API_KEY`. |
 | `OPENAI_API_KEY` | Only if a project uses Codex as builder, reviewer or challenger | OpenAI dashboard |
 | `OPENCODE_API_KEY` | Only if a project uses OpenCode ([details](workflows.md#opencode)) | opencode.ai/auth |
+| `MASNA_BOARD_TOKEN` | Only if your tasks are on a GitHub Projects board | GitHub, Settings, Developer settings, Personal access tokens, Tokens (classic). Tick only `project`. |
 | `LINEAR_API_KEY` | Only if you use Linear | Linear, Settings, Security & access, Personal API keys. Give it Read and Write (no Admin), for the project's team only. |
 | `MASNA_USER` | Optional: who you approve plans as | Defaults to `git config user.email` |
 
@@ -118,6 +119,34 @@ masna project set web --linear-team ENG --linear-key-env LINEAR_API_KEY [--linea
 Issues labelled `masna` (`--linear-label` changes it) become tasks, dashboard tasks become issues, the plan is posted as a
 comment, and the issue's status follows the task. The team needs the statuses Todo, Plan review,
 Approved, In Progress, In Review, Done and Canceled; `masna doctor` names any that are missing.
+
+## GitHub Projects board (optional)
+
+Instead of Linear, a project can take its tasks from a GitHub Projects board:
+
+```bash
+masna env set MASNA_BOARD_TOKEN
+masna project set web --board https://github.com/users/you/projects/1
+```
+
+The token is a **classic** personal access token with only the `project` scope. A board on a personal
+account is out of reach of GitHub Apps and of fine-grained tokens, so this one job uses your own
+token: card moves show under your name, while branches, pull requests and checks stay with the App.
+
+Add these columns to the board's Status field: **Ready for Masna**, **Plan review**, **Approved**,
+**In Progress**, **In Review**, **Done** and, to stop tasks from the board, **Canceled**.
+`masna doctor` names any that are missing.
+
+- Move a card to **Ready for Masna** and it becomes a task. Tasks you write on the dashboard become
+  draft cards.
+- Read the plan in Masna, then approve it there or move the card to **Approved**. GitHub does not say
+  reliably who moved a card, so a move counts as yours: anyone who can edit the board can approve.
+- The card follows the task. Move it to **Canceled** or archive it to stop the task.
+- A draft card shows the task's status and pull request at the end of its text.
+- Issue cards work too, for issues of the project's own repository. In a private repository a token
+  with only `project` cannot read them: use draft cards there. A plan for an issue somebody else wrote
+  always waits for you.
+- A board holds the tasks of one project. There is no `/approve` comment on boards yet.
 
 ## Running it for a team
 
