@@ -259,6 +259,8 @@ export interface TaskPr {
   checksLive: boolean;
   combined: ChecksState;
   gate: { tier: string; verdict: string } | null;
+  /** Who the open PR waits on; null when it is closed or not judged yet. */
+  waiting: 'needs_you' | 'approved' | 'auto_merging' | 'ci_failing' | 'pending' | null;
   files: { path: string; additions: number; deletions: number }[];
 }
 

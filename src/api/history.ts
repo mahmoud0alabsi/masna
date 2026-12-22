@@ -188,12 +188,15 @@ function fromRun(r: AgentRun): HistoryStep {
   const own = role === 'test' || role === 'install' || role === 'ci' || role === 'visual';
   const actor = role === 'review' ? 'Reviewer' : role === 'challenge' ? 'Challenger' : own ? 'Factory' : (RUNNERS[r.runner] ?? r.runner);
   const stage = STAGE_OF_ROLE[role] ?? 'build';
+  const name = role === 'test' ? 'Tests' : (ROLE_WORD[role] ?? role);
   const log = { ...(r.transcriptPath ? { logPath: r.transcriptPath } : {}), ...(r.runner in AGENT_NAME ? { runId: r.id } : {}) };
   const chip = CHIP[role] ? { chip: CHIP[role] } : {};
   const [running, finished, failed] = runWords(role, r.endedAt ? took(r.startedAt, r.endedAt) : '');
   if (!r.endedAt) return { at: r.startedAt, stage, kind: 'now', actor, text: running, links: [], ...chip, ...log };
   const durationMs = Math.max(0, Date.parse(r.endedAt) - Date.parse(r.startedAt));
   const base = { at: r.endedAt, stage, actor, links: [], durationMs, ...chip, ...log };
+  // Cut off: how long it took is not known, so none is shown.
+  if (r.stopped) return { at: r.startedAt, stage, actor, links: [], ...chip, ...log, kind: 'info', icon: 'warn', text: `${name} stopped before it finished` };
   if (role === 'visual' && r.exitCode === 2) return { ...base, kind: 'info', icon: 'warn', text: `Visual check ${r.summary}` };
   // Local CI that could not start still exits 0: it says so in its summary, and must not read as passed.
   const notRun = role === 'ci' && /^Local CI: not run/i.test(String(r.summary ?? '').trim());

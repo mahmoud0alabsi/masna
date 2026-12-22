@@ -35,3 +35,12 @@ export function Markdown({ text }: { text: string }) {
     </div>
   );
 }
+
+/** One line of agent-written markdown (code, bold) inside other text. */
+export function InlineMarkdown({ text }: { text: string }) {
+  return (
+    <ReactMarkdown {...markdownOptions} components={{ ...C, ...safeComponents, p: ({ node: _n, ...p }) => <span {...p} /> }} allowedElements={['p', 'code', 'strong', 'em', 'a', 'del']} unwrapDisallowed>
+      {text}
+    </ReactMarkdown>
+  );
+}

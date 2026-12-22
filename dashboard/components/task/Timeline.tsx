@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
-  ArrowUpDown, Check, ChevronDown, ChevronRight, Clock, Dot, Eye, GitBranch, GitMerge, GitPullRequest, LoaderCircle,
+  ArrowUpDown, Check, ChevronDown, ChevronRight, CircleCheck, Clock, Dot, Eye, GitBranch, GitMerge, GitPullRequest, LoaderCircle,
   MessageSquare, Pencil, RotateCcw, TriangleAlert, User, X, type LucideIcon,
 } from 'lucide-react';
 import type { HistoryIcon, HistoryStep } from '@api/types.ts';
@@ -30,12 +30,14 @@ export interface TimelineHead {
   outcome: string;
   finished: boolean;
   tookMs: number;
+  /** Set while an open PR waits and nothing runs: what for, and whether it is you. */
+  waitingOn?: { title: string; you: boolean };
 }
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const clockSec = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
 
-type Look = { icon: LucideIcon; node: string; text?: string };
+type Look = { icon: LucideIcon; node: string; text?: string; big?: boolean };
 const SOLID = 'border-transparent text-panel';
 /** A step's circle on the rail: its kind first, then what it is about. Shape and colour, never colour alone. */
 function look(s: HistoryStep): Look {
@@ -55,7 +57,7 @@ function look(s: HistoryStep): Look {
     merge: { icon: GitMerge, node: `${SOLID} bg-st-done` },
   };
   if (s.icon && byIcon[s.icon]) return byIcon[s.icon]!;
-  if (s.kind === 'done') return { icon: Check, node: `${SOLID} bg-st-done` };
+  if (s.kind === 'done') return { icon: CircleCheck, node: 'border-transparent bg-panel text-st-done', big: true };
   return { icon: Dot, node: 'border-line bg-panel text-dim' };
 }
 
@@ -99,7 +101,7 @@ function Row({ row, now, history, onWatch }: { row: TimelineRow; now: number; hi
         {clock(s.at)}
       </time>
       <span aria-hidden className={`relative z-10 grid size-[22px] place-items-center rounded-full border-[1.5px] ${l.node}`}>
-        <Icon className={`size-3 ${running ? 'animate-spin motion-reduce:animate-none' : ''}`} strokeWidth={2.4} />
+        <Icon className={`${l.big ? 'size-[21px]' : 'size-3'} ${running ? 'animate-spin motion-reduce:animate-none' : ''}`} strokeWidth={l.big ? 1.8 : 2.4} />
       </span>
       <div className="min-w-0">
         <p className="flex items-start justify-between gap-2 text-sm leading-5">
@@ -258,6 +260,14 @@ function NowCard({ head, current, history, groups, now, actions, live, onWatch }
     return (
       <Card tone="needs" icon={TriangleAlert} label="Your turn" title={current.stage === 'approve' ? 'Approve the plan' : current.text} actions={actions}>
         Waiting <b className="mono text-ink">{timer(now - Date.parse(current.at))}</b>
+      </Card>
+    );
+  }
+  if (head.waitingOn && !history.some((s) => !s.current && s.kind === 'now')) {
+    const opened = history.find((s) => !s.current && s.icon === 'pr')?.at;
+    return (
+      <Card tone={head.waitingOn.you ? 'needs' : 'now'} icon={GitPullRequest} label={[where?.startsWith('Round') ? where.split(' · ')[0] : null, 'PR'].filter(Boolean).join(' · ')} title={head.waitingOn.title} actions={actions}>
+        {opened ? `Opened ${clock(opened)} · took ${durationText(head.tookMs)} from the start` : `Running for ${durationText(head.tookMs)}`}
       </Card>
     );
   }

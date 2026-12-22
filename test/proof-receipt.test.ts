@@ -68,7 +68,27 @@ describe('proof: changed tests', () => {
       '@@ -1,1 +1,2 @@',
       "+  it('not a test file', () => {});",
     ].join('\n');
-    assert.deepEqual(changedTests(patch), { files: ['test/export.test.ts', 'tests/test_csv.py'], names: ['export', 'exports savings history as CSV', 'test_escapes_commas'] });
+    const found = changedTests(patch);
+    assert.deepEqual(found.files, ['test/export.test.ts', 'tests/test_csv.py']);
+    assert.deepEqual(found.names, ['export', 'exports savings history as CSV', 'test_escapes_commas']);
+    assert.deepEqual(found.byFile, [
+      { file: 'test/export.test.ts', groups: [{ suite: 'export', names: ['exports savings history as CSV'] }] },
+      { file: 'tests/test_csv.py', groups: [{ suite: null, names: ['test_escapes_commas'] }] },
+    ]);
+  });
+
+  it('takes the suite from a describe line that was there already, but not across hunks', () => {
+    const patch = [
+      'diff --git a/test/a.test.ts b/test/a.test.ts',
+      '--- a/test/a.test.ts',
+      '+++ b/test/a.test.ts',
+      '@@ -1,2 +1,3 @@',
+      " describe('adds', () => {",
+      "+  it('two numbers', () => {});",
+      '@@ -40,1 +41,2 @@',
+      "+  it('elsewhere', () => {});",
+    ].join('\n');
+    assert.deepEqual(changedTests(patch).byFile, [{ file: 'test/a.test.ts', groups: [{ suite: 'adds', names: ['two numbers'] }, { suite: null, names: ['elsewhere'] }] }]);
   });
 
   it('knows test files', () => {

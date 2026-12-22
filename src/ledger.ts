@@ -462,7 +462,7 @@ export class Ledger {
 
   /** Agent runs that have not ended (a container is building or reviewing a task). */
   async openAgentRuns(): Promise<{ id: number; taskId: number; role: string; runner: string; startedAt: string }[]> {
-    const rows = await this.db.query('SELECT id, task_id, role, runner, started_at FROM agent_runs WHERE ended_at IS NULL ORDER BY started_at');
+    const rows = await this.db.query('SELECT id, task_id, role, runner, started_at FROM agent_runs r WHERE ended_at IS NULL AND NOT EXISTS (SELECT 1 FROM agent_runs l WHERE l.task_id = r.task_id AND l.id > r.id) ORDER BY started_at');
     return rows.map((r: any) => ({ id: Number(r.id), taskId: Number(r.task_id), role: r.role, runner: r.runner, startedAt: r.started_at }));
   }
 

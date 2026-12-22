@@ -25,6 +25,7 @@ import { linkErrorKey } from '../linear/sync.ts';
 import { TaskStore } from '../tasks/store.ts';
 import { PRESET_INFO, type PresetName, type WorkflowSettings } from '../workflow/workflow.ts';
 import { buildHistory } from './history.ts';
+import { settleRuns } from '../tasks/runs.ts';
 import { parseReasons } from './reasons.ts';
 import type { Task, TaskState } from '../tasks/types.ts';
 import type {
@@ -523,7 +524,7 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
   const ledger = d.service.ledger;
   const project = d.service.project(task.project);
   const [runs, events, need, decisions, proof, wf] = await Promise.all([
-    store.runs(task.id),
+    store.runs(task.id).then(settleRuns),
     ledger.taskEvents(task.project, task.id),
     task.state === 'plan_review' && d.service.tasks ? d.service.tasks.pipeline.approversFor(task) : Promise.resolve(null),
     task.prNumber ? ledger.latestDecisions(task.project) : Promise.resolve([] as StoredDecision[]),
@@ -602,6 +603,15 @@ async function taskPr(d: ApiDeps, task: Task, decision: StoredDecision | null): 
   const merges = await mergesOf(d, task.project);
   const state: TaskPr['state'] = merges.merged(task.prNumber) ? 'merged' : outcome?.state === 'closed' ? 'closed' : 'open';
   const by = merges.by({ ...task, state: 'done' });
+  const p = d.service.project(task.project);
+  let waiting: TaskPr['waiting'] = null;
+  if (state === 'open' && decision && p) {
+    const ctx = await autoMergeContext(d, p);
+    waiting = prBucket(decision, ctx);
+    // Approved here: the factory merges it next. Held by the posted check: it is yours after all.
+    if ((await approvedBy(d, p.id, task.prNumber, decision.headSha)) && !(await refusedMerge(d, p.id, task.prNumber, decision.headSha))) waiting = 'approved';
+    else if (waiting === 'auto_merging' && !mergesAlone(decision, ctx, await ledger.getReport(p.id, task.prNumber, 'enforce'))) waiting = 'needs_you';
+  }
   return {
     number: task.prNumber,
     url: task.prUrl && /^https?:\/\//i.test(task.prUrl) ? task.prUrl : null,
@@ -611,6 +621,7 @@ async function taskPr(d: ApiDeps, task: Task, decision: StoredDecision | null): 
     checksLive: live !== null,
     combined: facts?.checks ?? 'none',
     gate: decision ? { tier: decision.finalTier, verdict: decision.verdict } : null,
+    waiting,
     files: (facts?.files ?? []).map((f) => ({ path: f.path, additions: f.additions, deletions: f.deletions })),
   };
 }

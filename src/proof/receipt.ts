@@ -87,20 +87,44 @@ export function testNames(text: string): string[] {
 }
 
 /** Test files this patch touches, and the test names on its added lines in those files. */
-export function changedTests(patch: string): { files: string[]; names: string[] } {
+export interface TestFileNames {
+  file: string;
+  /** Names under the describe block they were written in; `suite` is null when the patch does not show it. */
+  groups: { suite: string | null; names: string[] }[];
+}
+
+const SUITE_RE = /\bdescribe(?:\.\w+)?\(\s*(['"`])((?:\\.|(?!\1).)+)\1/;
+
+export function changedTests(patch: string): { files: string[]; names: string[]; byFile: TestFileNames[] } {
   const files: string[] = [];
   const names: string[] = [];
+  const byFile: TestFileNames[] = [];
   let current: string | null = null;
+  let suite: string | null = null;
   for (const line of patch.split('\n')) {
     const head = /^\+\+\+ b\/(.+)$/.exec(line);
     if (head) {
       current = isTestFile(head[1]) ? head[1] : null;
       if (current && !files.includes(current)) files.push(current);
+      suite = null;
       continue;
     }
     if (line.startsWith('diff --git ')) current = null;
-    if (!current || !line.startsWith('+') || line.startsWith('+++')) continue;
-    names.push(...testNames(line));
+    // A new hunk is somewhere else in the file: the suite seen before says nothing about it.
+    if (line.startsWith('@@')) suite = null;
+    if (!current || line.startsWith('-')) continue;
+    const opened = SUITE_RE.exec(line.slice(1))?.[2];
+    if (opened) suite = opened;
+    if (!line.startsWith('+')) continue;
+    for (const name of testNames(line)) {
+      names.push(name);
+      if (name === opened) continue;
+      let entry = byFile.find((f) => f.file === current);
+      if (!entry) byFile.push((entry = { file: current, groups: [] }));
+      let group = entry.groups.find((g) => g.suite === suite);
+      if (!group) entry.groups.push((group = { suite, names: [] }));
+      if (!group.names.includes(name)) group.names.push(name);
+    }
   }
-  return { files, names: [...new Set(names)] };
+  return { files, names: [...new Set(names)], byFile };
 }

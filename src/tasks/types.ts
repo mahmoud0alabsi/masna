@@ -133,6 +133,8 @@ export interface AgentRun {
   summary: string;
   usage: Usage | null;
   transcriptPath: string | null;
+  /** It never ended, and a later run of the task started: the factory was stopped in the middle of it. */
+  stopped?: boolean;
 }
 
 /** A person's comment on a factory PR: an inline comment, the text of a submitted review, or a conversation comment. */

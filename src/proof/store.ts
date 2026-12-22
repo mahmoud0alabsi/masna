@@ -2,7 +2,7 @@
 import type { Db } from '../db.ts';
 import type { Deviation } from '../tasks/types.ts';
 import type { ChecklistRow } from './checklist.ts';
-import type { TestCounts } from './receipt.ts';
+import type { TestCounts, TestFileNames } from './receipt.ts';
 
 export interface Receipt {
   command: string | null;
@@ -10,7 +10,8 @@ export interface Receipt {
   exitCode: number;
   seconds: number;
   counts: TestCounts | null;
-  changedTests: { files: string[]; names: string[] };
+  /** `byFile` is missing on records from before it was kept. */
+  changedTests: { files: string[]; names: string[]; byFile?: TestFileNames[] };
   tail: string;
   testedTree: string;
   changedByTests: string[];

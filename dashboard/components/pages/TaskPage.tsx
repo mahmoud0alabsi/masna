@@ -11,7 +11,6 @@ import { safeHttp } from '../../lib/words';
 import { defaultTaskTab, TASK_TABS, type TaskTab } from '../../lib/tasks';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { useQueryParam } from '../useQuery';
-import { Markdown } from '../Markdown';
 import { State } from '../State';
 import { StatusLight } from '../StatusLight';
 import { NextForYou, SidePanel } from '../task/SidePanel';
@@ -24,247 +23,16 @@ import { Activity, Eye } from 'lucide-react';
 import { WorkflowDots } from '../WorkflowDots';
 import { Timeline } from '../task/Timeline';
 import { TaskActions } from '../TaskActions';
+import { PlanTab } from '../task/PlanTab';
+import { ProofTab } from '../task/ProofTab';
+import { RequestTab } from '../task/RequestTab';
+import { RunsTab } from '../task/RunsTab';
+import { prHeading } from '../../lib/prHeading';
 import { useApi } from '../useApi';
 import { useNow } from '../useNow';
 import { useRoute } from '../useRoute';
 
-type Proof = NonNullable<TaskDetail['proof']>;
-type Row = NonNullable<Proof['checklist']>[number];
-
 const CARD = 'flex flex-col gap-2 rounded-lg border border-line bg-panel p-4';
-const H2 = 'text-sm font-semibold';
-const ROLE: Record<string, string> = { plan: 'Plan', build: 'Build', test: 'Test', review: 'Review', fix: 'Fix', install: 'Install' };
-const STEP: Record<Row['status'], [string, string]> = {
-  done: ['text-st-done', 'Done'],
-  changed: ['text-st-needs', 'Changed on purpose'],
-  partial: ['text-st-needs', 'Partly done'],
-  not_done: ['text-st-stuck', 'Not done'],
-  missing: ['text-st-stuck', 'Not mentioned by the reviewer'],
-  unverified: ['text-st-needs', 'Claimed done, not verified'],
-};
-function duration(startedAt: string, endedAt: string | null, now: number): string {
-  const ms = (endedAt ? Date.parse(endedAt) : now) - Date.parse(startedAt);
-  if (!Number.isFinite(ms) || ms < 0) return '—';
-  const s = Math.round(ms / 1000);
-  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
-}
-
-const Unverified = ({ check }: { check: { ok: boolean; reason?: string } }) => (check.ok ? null : <span className="text-st-stuck"> not verified: {check.reason}</span>);
-
-function ProofSection({ taskId, p }: { taskId: number; p: Proof }) {
-  const r = p.receipt;
-  const s = p.screenshots;
-  return (
-    <section aria-labelledby="proof-h" className={CARD}>
-      <h2 id="proof-h" className={H2}>
-        Proof of work{' '}
-        {p.commit ? <span className="code text-xs font-normal text-dim">for commit {p.commit.slice(0, 7)}</span> : <span className="text-xs font-normal text-st-stuck">the tests did not run on the pushed commit</span>}
-      </h2>
-      {!r || !r.command ? (
-        <p className="text-sm text-dim">No test_command in the policy, so no tests ran.</p>
-      ) : (
-        <div className="flex flex-col gap-1 text-sm">
-          <p>
-            <strong className={r.ok ? 'text-st-done' : 'text-st-stuck'}>{r.ok ? 'Tests passed' : 'Tests failed'}</strong>:{' '}
-            {r.counts ? `${r.counts.passed} passed, ${r.counts.failed} failed${r.counts.skipped ? `, ${r.counts.skipped} skipped` : ''}` : 'counts not recognised'}{' '}
-            <span className="text-xs text-dim">
-              (<code className="code">{r.command}</code>, {Math.round(r.seconds)}s, exit {r.exitCode})
-            </span>
-          </p>
-          {r.changedTests.names.length > 0 && <p className="text-xs text-dim">New or changed tests: {r.changedTests.names.map((n) => `“${n}”`).join(', ')}</p>}
-          {r.changedByTests.length > 0 && <p className="text-xs text-st-stuck">The test run changed: {r.changedByTests.join(', ')}</p>}
-        </div>
-      )}
-      <h3 className="mt-2 text-xs font-semibold">Plan checklist</h3>
-      {!p.hasSteps ? (
-        <p className="text-sm text-dim">This task’s plan has no step list.</p>
-      ) : !p.checklist ? (
-        <p className="text-sm text-st-stuck">Checklist missing: the reviewer did not give a usable checklist.</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[560px] text-sm">
-            <thead className="text-left text-xs text-dim">
-              <tr>
-                <th scope="col" className="py-1 font-medium">Step</th>
-                <th scope="col" className="py-1 font-medium">Status</th>
-                <th scope="col" className="py-1 font-medium">Where</th>
-                <th scope="col" className="py-1 font-medium">Shown by</th>
-              </tr>
-            </thead>
-            <tbody>
-              {p.checklist.map((c) => (
-                <tr key={c.step} className="border-t border-line align-top">
-                  <td className="py-1.5 pr-3">
-                    {c.step}. {c.text}
-                    {c.reason && <span className="block text-xs text-dim">{c.reason}</span>}
-                  </td>
-                  <td className={`whitespace-nowrap py-1.5 pr-3 text-xs ${STEP[c.status][0]}`}>{STEP[c.status][1]}</td>
-                  <td className="py-1.5 pr-3 mono text-xs">
-                    {c.where.length
-                      ? c.where.map((w, i) => (
-                          <span key={i} className="block">
-                            {w.file}:{w.lines[0]}-{w.lines[1]}
-                            <Unverified check={w.check} />
-                          </span>
-                        ))
-                      : '—'}
-                  </td>
-                  <td className="py-1.5 text-xs">
-                    {c.tests.length
-                      ? c.tests.map((t, i) => (
-                          <span key={i} className="block">
-                            “{t.name}”
-                            <Unverified check={t.check} />
-                          </span>
-                        ))
-                      : '—'}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {p.deviations.length > 0 && (
-        <>
-          <h3 className="mt-2 text-xs font-semibold">Changed from the plan on purpose</h3>
-          <ul className="list-disc pl-4 text-sm">
-            {p.deviations.map((d) => (
-              <li key={d.step}>
-                Step {d.step}: {d.reason}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      {s && (
-        <>
-          <h3 className="mt-2 text-xs font-semibold">{'shots' in s && !s.problems ? 'Screenshots' : 'Visual check'}</h3>
-          {'shots' in s && s.problems && (
-            <div className="flex flex-col gap-1 text-sm">
-              {s.problems.length ? (
-                <ul className="list-disc pl-4 text-st-stuck">
-                  {s.problems.map((x) => (
-                    <li key={`${x.view} ${x.text}`}>
-                      <code className="code">{x.view}</code>: {x.text}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-st-done">
-                  Nothing new is cut off or sticks out on {s.checked} screen{s.checked === 1 ? '' : 's'}, at phone and desktop width.
-                </p>
-              )}
-              {s.notes?.map((n) => (
-                <p key={n} className="text-xs text-dim">{n}</p>
-              ))}
-            </div>
-          )}
-          {'error' in s ? (
-            <p className="text-sm text-st-stuck">The visual check did not run: {s.error}</p>
-          ) : (
-            <div className="flex flex-wrap gap-3">
-              {s.shots.map((x) => {
-                const file = x.path.split('/').pop() ?? '';
-                return (
-                  <figure key={x.path} className="flex flex-col gap-1">
-                    <img
-                      src={`/api/tasks/${taskId}/proof/${encodeURIComponent(file)}`}
-                      alt={`${x.side} ${x.page} at ${x.width}px`}
-                      loading="lazy"
-                      width={x.width > 600 ? 320 : 160}
-                      className="rounded border border-line"
-                    />
-                    <figcaption className="text-xs text-dim">
-                      {x.side} <code className="code">{x.page}</code> {x.width}px
-                    </figcaption>
-                  </figure>
-                );
-              })}
-            </div>
-          )}
-        </>
-      )}
-    </section>
-  );
-}
-
-function PlanSection({ t }: { t: TaskDetail['task'] }) {
-  if (!t.plan)
-    return (
-      <p className="text-sm text-dim">{t.state === 'planning' || t.state === 'new' ? 'Writing the plan. This page updates on its own.' : 'This task has no plan.'}</p>
-    );
-  const stale = t.planBodyHash && t.planBodyHash !== t.bodyHash;
-  return (
-    <section id="plan" aria-labelledby="plan-h" className={`${CARD} scroll-mt-20`}>
-      <h2 id="plan-h" className={H2}>
-        Plan
-      </h2>
-      {t.approvedBy && (
-        <p className="text-xs text-dim">
-          Plan approved by {t.approvedBy} on the {t.approvedVia ?? ''}
-          {t.approvedVia === 'linear' ? ' issue' : ''}.
-        </p>
-      )}
-      {stale && <p className="text-xs text-st-needs">The request changed after this plan was written. The factory writes a new plan before building.</p>}
-      {t.planFiles.length > 0 && (
-        <p className="text-xs text-dim">
-          Files it expects to touch: <span className="code">{t.planFiles.join(', ')}</span>
-        </p>
-      )}
-      <div className="mt-1 border-t border-line pt-3">
-        <Markdown text={t.plan} />
-      </div>
-    </section>
-  );
-}
-
-function Runs({ d, now }: { d: TaskDetail; now: number }) {
-  return (
-    <section aria-labelledby="runs-h" className={CARD}>
-      <h2 id="runs-h" className={H2}>
-        Agent runs <span className="mono text-xs font-normal text-dim">{d.runs.length}</span>
-      </h2>
-      <div className="mt-2 overflow-x-auto">
-        <table className="w-full min-w-[560px] text-sm">
-          <thead className="text-left text-xs text-dim">
-            <tr>
-              <th scope="col" className="py-1 font-medium">Step</th>
-              <th scope="col" className="py-1 font-medium">Ran with</th>
-              <th scope="col" className="py-1 font-medium">Started</th>
-              <th scope="col" className="py-1 font-medium">Took</th>
-              <th scope="col" className="py-1 font-medium">Result</th>
-              <th scope="col" className="py-1 text-right font-medium">Cost</th>
-            </tr>
-          </thead>
-          <tbody>
-            {d.runs.map((r) => (
-              <tr key={r.id} className="border-t border-line align-top">
-                <td className="py-1.5">{ROLE[r.role] ?? r.role}</td>
-                <td className="py-1.5 text-xs text-dim">{r.runner}</td>
-                <td className="py-1.5 text-xs text-dim">{ago(r.startedAt, now)}</td>
-                <td className="mono py-1.5 text-xs">{duration(r.startedAt, r.endedAt, now)}</td>
-                <td className="py-1.5 text-xs">
-                  {!r.endedAt ? (
-                    <span className="text-st-working">Running</span>
-                  ) : r.ok ? (
-                    <span className="text-st-done">OK</span>
-                  ) : (
-                    <>
-                      <span className="text-st-stuck">Failed</span> <span className="text-dim">{r.summary.slice(0, 140)}</span>
-                    </>
-                  )}
-                </td>
-                <td className="mono py-1.5 text-right text-xs">{r.usage?.costUsd !== undefined ? usd(r.usage.costUsd) : <span className="text-dim">—</span>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  );
-}
-
 const FINISHED = new Set(['done', 'cancelled']);
 /** Steps that only run when something happens (PR comments, failing CI) or after the merge: not "up next". */
 const ON_DEMAND_STAGES = new Set(['pr-fixes', 'ci-fixes', 'watch']);
@@ -332,7 +100,9 @@ export function TaskPage() {
   const tabs = TASK_TABS.filter((k) => (k === 'proof' ? Boolean(data.proof) : k === 'runs' ? data.runs.length > 0 : true));
   const activeTab: TaskTab = (tabs as readonly string[]).includes(tab) ? (tab as TaskTab) : defaultTaskTab(t.state);
 
-  const f = focus(t, current, taskOutcome({ ...t, mergedBy: data.pr?.mergedBy }));
+  // An open PR with nothing running is waiting on someone: the heading says who.
+  const pr = prHeading(data);
+  const f = pr ?? focus(t, current, taskOutcome({ ...t, mergedBy: data.pr?.mergedBy }));
   // While the plan waits or the task is stuck, the timeline's card on top holds the buttons, so the box below steps aside.
   const watching = /^\d+$/.test(watchParam) ? Number(watchParam) : null;
   const full = watching !== null && fullParam === '1';
@@ -441,6 +211,18 @@ export function TaskPage() {
             <span className={`self-start rounded-md px-2 py-0.5 text-xs font-semibold ${f.cls}`}>{f.badge}</span>
             <h2 className="text-2xl font-semibold tracking-tight">{f.title}</h2>
             <p className="text-sm text-dim">{f.text}</p>
+            {pr && t.prNumber && (
+              <div className="flex flex-wrap gap-2">
+                <Link href={`/p/${p}/prs/${t.prNumber}`} className="rounded-md bg-ink px-3 py-1.5 text-xs font-semibold text-panel hover:opacity-90 focus-visible:outline-2 focus-visible:outline-st-working">
+                  {pr.action} #{t.prNumber}
+                </Link>
+                {prLink && (
+                  <a href={prLink} target="_blank" rel="noreferrer" className="rounded-md border border-line px-3 py-1.5 text-xs hover:bg-raise focus-visible:outline-2 focus-visible:outline-st-working">
+                    Open on GitHub
+                  </a>
+                )}
+              </div>
+            )}
           </div>
             <Tabs value={activeTab} onValueChange={(v) => setTab(v)} className="min-w-0 lg:order-1">
               <TabsList aria-label="Task sections">
@@ -457,7 +239,7 @@ export function TaskPage() {
                   <Timeline
                     history={data.history}
                     now={now}
-                    head={{ state: t.state, stuckReason: t.stuckReason, outcome: taskOutcome({ ...t, mergedBy: data.pr?.mergedBy }), finished, tookMs: took }}
+                    head={{ waitingOn: pr && t.prNumber ? { title: pr.card, you: pr.you } : undefined, state: t.state, stuckReason: t.stuckReason, outcome: taskOutcome({ ...t, mergedBy: data.pr?.mergedBy }), finished, tookMs: took }}
                     upNext={stages.filter((s) => s.state === 'todo' && !ON_DEMAND_STAGES.has(s.id)).map((s) => s.title)}
                     actions={actionsInTimeline ? <TaskActions detail={data} /> : undefined}
                     onWatch={watch}
@@ -466,25 +248,19 @@ export function TaskPage() {
                 </section>
               </TabsContent>
               <TabsContent value="plan">
-                <PlanSection t={t} />
+                <PlanTab t={t} checklist={data.proof?.checklist ?? null} />
               </TabsContent>
               <TabsContent value="request">
-                <section aria-labelledby="req-h" className={CARD}>
-                  <h2 id="req-h" className={H2}>
-                    Request
-                  </h2>
-                  <p className="whitespace-pre-wrap text-sm">{t.body.trim() || '(no description)'}</p>
-                  {t.reviseNotes && t.state !== 'plan_review' && <p className="text-xs text-dim">Last change request: {t.reviseNotes}</p>}
-                </section>
+                <RequestTab t={t} now={now} />
               </TabsContent>
               {data.proof && (
                 <TabsContent value="proof">
-                  <ProofSection taskId={t.id} p={data.proof} />
+                  <ProofTab taskId={t.id} p={data.proof} findings={t.findings} open={!finished} />
                 </TabsContent>
               )}
               {data.runs.length > 0 && (
                 <TabsContent value="runs">
-                  <Runs d={data} now={now} />
+                  <RunsTab d={data} now={now} onWatch={watch} />
                 </TabsContent>
               )}
             </Tabs>
