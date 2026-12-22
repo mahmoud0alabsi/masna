@@ -59,7 +59,7 @@ function standing(r: PrRow): { tone: Tone; label: string } {
     case 'needs_human':
       return { tone: 'needs', label: 'Needs you' };
     case 'would_auto_merge':
-      return { tone: 'done', label: 'Auto-merging' };
+      return r.mergesAlone ? { tone: 'done', label: 'Auto-merging' } : { tone: 'needs', label: 'Needs you' };
     case 'blocked':
       return { tone: 'stuck', label: 'CI failing' };
     case 'pending':

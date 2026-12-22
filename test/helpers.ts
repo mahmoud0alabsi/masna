@@ -44,6 +44,11 @@ export class FakeHost implements GitHost {
   files = new Map<string, string>(); // `${ref}:${path}` -> content
   diffs = new Map<number, string>();
   defaultBranch = 'main';
+  checks = new Map<string, { name: string; state: 'success' | 'failure' | 'pending' | 'neutral' }[]>();
+
+  async listChecks(sha: string) {
+    return this.checks.get(sha) ?? [];
+  }
 
   async getDefaultBranch() {
     return this.defaultBranch;

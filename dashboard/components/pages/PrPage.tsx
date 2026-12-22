@@ -24,7 +24,7 @@ import { GateFlow } from '../pr/GateFlow';
 import { MergeBox } from '../pr/MergeBox';
 import { BranchCard } from '../pr/BranchCard';
 import { PrWhy } from '../pr/PrWhy';
-import { flaggedFiles, prStatus, reasonRows, summary } from '../../lib/prStatus';
+import { flaggedFiles, prStatus, reasonRows, summary, needsPerson } from '../../lib/prStatus';
 
 const H2 = 'text-sm font-semibold';
 const CARD = 'flex flex-col gap-2 rounded-xl border border-line bg-panel p-5';
@@ -97,6 +97,7 @@ export function PrPage() {
     files: data.files,
     failing: data.failing,
     refused: data.refused,
+    mergesAlone: data.mergesAlone,
     approveHere: canMerge,
   };
   const status = prStatus(input);
@@ -111,7 +112,7 @@ export function PrPage() {
       >
         Approve and merge
       </button>
-    ) : gh && open && d.verdict === 'needs_human' && !data.approvedBy ? (
+    ) : gh && open && needsPerson(input) && !data.approvedBy ? (
       <a href={`${gh}/files`} target="_blank" rel="noreferrer" className="flex h-9 w-full items-center justify-center rounded-md bg-amber text-sm font-semibold text-on-accent hover:opacity-90">
         Review on GitHub
       </a>
@@ -183,7 +184,7 @@ export function PrPage() {
                   On GitHub: <span className="text-ink">{outcomeText(data.outcome, true)}</span>
                 </span>
                 <span>{posted}</span>
-                {mode === 'enforce' && open && d.verdict === 'needs_human' && !data.approvedBy && (
+                {mode === 'enforce' && open && needsPerson(input) && !data.approvedBy && (
                   <span className="mt-1 text-ink">
                     On GitHub the <code className="code">masna/gate</code> check spins until you approve here. It is waiting for you, not stuck.
                   </span>

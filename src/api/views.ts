@@ -393,6 +393,17 @@ export function prBucket(dec: Pick<StoredDecision, 'verdict' | 'finalTier'>, ctx
   return null;
 }
 
+/**
+ * Whether an open PR will merge with no person: the tier is switched on, and the posted check is not
+ * holding it for someone (a path owner's approval, a change request, broken branch rules).
+ */
+export function mergesAlone(dec: Pick<StoredDecision, 'verdict' | 'finalTier' | 'headSha'>, ctx: AutoMergeContext, report: { headSha: string; verdict: string } | null): boolean {
+  if (prBucket(dec, ctx) !== 'auto_merging') return false;
+  if (!report || report.headSha !== dec.headSha) return true;
+  const [state, , title] = report.verdict.split('|');
+  return state !== 'pending' || title.startsWith('waiting for CI');
+}
+
 export async function autoMergeContext(d: ApiDeps, p: ProjectConfig): Promise<AutoMergeContext> {
   const st = d.service.enforce?.state;
   return { mode: p.mode, tiersOn: st ? await st.tiersOn(p.id) : new Set<string>(), killed: st ? (await st.killed(p.id)).on : false };
@@ -437,7 +448,8 @@ export async function prList(d: ApiDeps, project: string, filter: string, actor:
       const outcome = outcomeOf(dec);
       const readLive = isOpen(outcome) && live++ < LIVE_CI_ROWS;
       const runs = readLive ? await d.service.checkRunsFor(p.id, dec.headSha) : null;
-      return { decision: dec, outcome, reasons: parseReasons(dec, policy), taskId: taskOfPr.get(dec.prNumber) ?? null, ...ciFrom(runs, dec.verdict) };
+      const alone = mergesAlone(dec, await autoMergeContext(d, p), await d.service.ledger.getReport(p.id, dec.prNumber, 'enforce'));
+      return { decision: dec, outcome, reasons: parseReasons(dec, policy), taskId: taskOfPr.get(dec.prNumber) ?? null, mergesAlone: alone, ...ciFrom(runs, dec.verdict) };
     }),
   );
   return { project: p.id, filter: f, counts, rows, report: buildReport(p.id, decisions, outcomes), health: await healthOf(d, p), mergeBlocked: await mergeBlocked(d.service, p, actor) };
@@ -471,6 +483,7 @@ export async function prDetail(d: ApiDeps, project: string, pr: number, actor: s
     approvedBy: await approvedBy(d, p.id, pr, history[0].headSha),
     failing,
     refused: await refusedMerge(d, p.id, pr, history[0].headSha),
+    mergesAlone: mergesAlone(history[0], await autoMergeContext(d, p), await ledger.getReport(p.id, pr, 'enforce')),
     branch: await branchViewOf(d, p, pr, facts, actor),
   };
 }

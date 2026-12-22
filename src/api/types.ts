@@ -136,6 +136,8 @@ export interface PrRow {
   /** Read live from GitHub for open PRs; otherwise from the recorded verdict, or null when unknown. */
   ci: CiState;
   ciLive: boolean;
+  /** It will merge with no person once CI is green. */
+  mergesAlone: boolean;
 }
 
 export interface PrListView {
@@ -170,6 +172,8 @@ export interface PrDetail {
   failing: FailingCheck[] | null;
   /** GitHub refused to merge the current head: why, and whether Masna will try again. */
   refused: { message: string; retrying: boolean } | null;
+  /** It will merge with no person once CI is green. */
+  mergesAlone: boolean;
   /** What happens to the PR's branch after it merges, and what did happen. */
   branch: BranchView;
 }

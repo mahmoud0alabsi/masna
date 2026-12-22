@@ -47,13 +47,14 @@ export function whyItWaits(row: {
   outcome: { state: string } | null;
   ci?: 'passing' | 'failing' | 'running' | null;
   ciLive?: boolean;
+  mergesAlone?: boolean;
 }): string {
   if (row.outcome && row.outcome.state !== 'open') return '—';
   const v = row.decision.verdict;
   if ((v === 'blocked' || v === 'pending') && row.ciLive && row.ci === 'passing') return 'CI passes now; waiting for the gate to check again';
   if (v === 'blocked') return 'CI is failing';
   if (v === 'pending') return 'Waiting for CI';
-  if (v === 'would_auto_merge') return 'Not waiting: low risk';
+  if (v === 'would_auto_merge') return row.mergesAlone === false ? 'Automatic merging is not on' : 'Not waiting: low risk';
   if (v === 'not_ready') {
     const r = row.reasons.find((x) => x.id === 'draft' || x.id === 'closed');
     return r ? reasonText(r) : 'Draft or not ready';

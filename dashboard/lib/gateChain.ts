@@ -53,12 +53,14 @@ export function gateChain(data: PrDetail): GateStep[] {
         sub: d.tripwires.length ? 'tripwire already decided' : d.deterministicTier === 'high' ? 'rules already said high' : 'off or no API key',
         tone: 'off',
       };
+  // The policy allows it, but automatic merging is not on for this PR: a person merges it.
+  const held = d.verdict === 'would_auto_merge' && data.mergesAlone === false && (!data.outcome || data.outcome.state === 'open');
   const verdict: GateStep = {
     kind: 'verdict',
     label: 'Verdict',
-    title: d.verdict === 'needs_human' ? (data.outcome && data.outcome.state !== 'open' ? 'Needed a person' : 'Needs you') : (VERDICT_LABELS[d.verdict as keyof typeof VERDICT_LABELS] ?? d.verdict),
+    title: held ? 'Needs you' : d.verdict === 'needs_human' ? (data.outcome && data.outcome.state !== 'open' ? 'Needed a person' : 'Needs you') : (VERDICT_LABELS[d.verdict as keyof typeof VERDICT_LABELS] ?? d.verdict),
     sub: `${d.finalTier} risk`,
-    tone: data.outcome && data.outcome.state !== 'open' ? 'plain' : (VERDICT_TONE[d.verdict] ?? 'plain'),
+    tone: data.outcome && data.outcome.state !== 'open' ? 'plain' : held ? 'needs' : (VERDICT_TONE[d.verdict] ?? 'plain'),
   };
   // Which step set the verdict: CI or a draft when the gate is holding it, else whichever step set the risk.
   if (d.verdict === 'blocked' || d.verdict === 'pending' || d.verdict === 'not_ready') verdict.decided = true;

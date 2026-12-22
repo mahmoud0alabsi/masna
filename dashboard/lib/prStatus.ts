@@ -47,7 +47,12 @@ export interface PrStatusInput {
   approveHere?: boolean;
   /** GitHub refused to merge the current head. */
   refused?: { message: string; retrying: boolean } | null;
+  /** False when the policy would let it merge on its own but a person has to approve. */
+  mergesAlone?: boolean;
 }
+
+/** Whether an open PR is waiting for a person, whatever the policy would have allowed. */
+export const needsPerson = (p: { verdict: string; mergesAlone?: boolean }) => p.verdict === 'needs_human' || (p.verdict === 'would_auto_merge' && p.mergesAlone === false);
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** Lower-case the first letter mid-sentence, unless it starts an acronym like PIN. */
@@ -94,10 +99,10 @@ export function prStatus(p: PrStatusInput): PrStatus {
     };
   }
   if (p.approvedBy) return { tone: 'working', title: 'Approved, merging', lead: `${p.approvedBy} approved it here; the factory merges it once GitHub allows.`, checks: [ci], left: 0 };
-  switch (p.verdict) {
+  switch (needsPerson(p) ? 'needs_human' : p.verdict) {
     case 'needs_human': {
       const checks: Check[] = [
-        { label: 'Gate decision', mark: 'ok', text: `${cap(p.tier)} risk: a person merges it` },
+        { label: 'Gate decision', mark: 'ok', text: `${cap(p.tier)} risk: a person merges it${p.verdict === 'would_auto_merge' ? ' (automatic merging is not on for this PR)' : ''}` },
         ci,
         {
           label: 'Your approval',
@@ -116,6 +121,7 @@ export function prStatus(p: PrStatusInput): PrStatus {
       return { tone: 'stuck', title: 'Blocked by CI', lead: 'The gate checks it again when CI turns green.', checks, left: done(checks) };
     }
     case 'pending':
+      if (p.ci === 'passing' || p.ci === 'failing') return { tone: 'working', title: `CI ${p.ci === 'passing' ? 'passed' : 'failed'}, deciding`, lead: 'The gate is deciding now.', checks: [ci], left: done([ci]) };
       return { tone: 'working', title: 'Waiting for CI', lead: 'The gate decides once CI finishes.', checks: [ci], left: done([ci]) };
     case 'would_auto_merge':
       return { tone: 'working', title: 'Merging on its own', lead: `${cap(p.tier)} risk with green CI: no person needed.`, checks: [ci], left: done([ci]) };
@@ -239,11 +245,12 @@ export function summary(p: PrStatusInput): Seg[] {
     case 'needs_human':
       return [...what, ...because, { text: p.approvedBy ? '; it is approved and merging' : ', so the factory won’t merge it without you' }, ...ci];
     case 'would_auto_merge':
+      if (needsPerson(p)) return [...what, ...because, { text: p.approvedBy ? '; it is approved and merging' : '. Automatic merging is not on for this PR, so it waits for you' }, ...(p.ci === 'passing' ? [{ text: '. ' }, { text: 'CI is passing', tone: 'ok' as const }, { text: '.' }] : ci)];
       return [...what, ...because, { text: ', so the factory merges it on its own once CI is green' }, ...ci];
     case 'blocked':
       return [...what, { text: '. The gate holds it because ' }, { text: 'CI is failing', tone: 'bad' }, { text: '.' }];
     case 'pending':
-      return [...what, { text: '. The gate decides once CI finishes.' }];
+      return [...what, { text: p.ci === 'passing' || p.ci === 'failing' ? '. CI has finished; the gate is deciding.' : '. The gate decides once CI finishes.' }];
     case 'not_ready':
       return [...what, { text: '. It is still a draft, so the gate waits.' }];
     default:

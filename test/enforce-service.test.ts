@@ -74,6 +74,40 @@ describe('service: enforce mode', () => {
     assert.deepEqual(t.client.posted, [], 'nothing posted once the rule is gone');
   });
 
+  const gates = async (s: Awaited<ReturnType<typeof setup>>) => (await s.ledger.recentJobs(100)).filter((j) => j.kind === 'gate' && j.status === 'queued');
+  const dueNow = (j: { runAfter: string }) => Date.parse(j.runAfter) <= Date.now();
+
+  it('decides as soon as CI finishes, not at the next recheck', async () => {
+    const s = await setup();
+    await s.svc.enforce!.state.setTier('web', 'low', true, 'me', { graduates: true });
+    s.addPr(7, 'abc');
+    s.host.prs.get(7)!.checks = 'pending';
+    s.host.checks.set('abc', [{ name: 'test', state: 'pending' }]);
+    assert.equal((await s.svc.judge(s.p, 7))!.verdict, 'pending');
+    await s.svc.watchCi();
+    assert.ok(!(await gates(s)).some(dueNow), 'still running: nothing to do');
+    s.host.checks.set('abc', [{ name: 'test', state: 'success' }]);
+    await s.svc.watchCi();
+    const [job] = await gates(s);
+    assert.ok(dueNow(job), 'the delayed recheck runs now');
+    await s.ledger.completeJob(job.id);
+    await s.svc.watchCi();
+    assert.deepEqual(await gates(s), [], 'asked once for the same result');
+  });
+
+  it('decides as soon as the listed CI check reports', async () => {
+    const s = await setup();
+    await s.svc.enforce!.state.setTier('web', 'low', true, 'me', { graduates: true });
+    s.addPr(7, 'abc');
+    s.client.runs.set('abc', []);
+    await s.svc.judge(s.p, 7);
+    await s.svc.watchCi();
+    assert.ok(!(await gates(s)).some(dueNow));
+    s.client.runs.set('abc', [{ name: 'test', status: 'completed', conclusion: 'success', id: 1 }]);
+    await s.svc.watchCi();
+    assert.ok((await gates(s)).some(dueNow));
+  });
+
   it('records a merge right away, without waiting for the next poll', async () => {
     const s = await setup();
     await s.svc.enforce!.state.setTier('web', 'low', true, 'me', { graduates: true });

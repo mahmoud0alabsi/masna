@@ -55,6 +55,8 @@ const AUTO_MERGED_WATCH_MS = 7 * 24 * 3600_000;
 const AUTO_MERGED_WATCH_EVERY_MS = 15 * 60_000;
 /** When CI is still running, check again after this long (webhooks usually arrive first). */
 export const PENDING_RECHECK_MS = 2 * 60_000;
+/** How often the checks of a PR that waits for CI are read, so it is judged as soon as they finish. */
+export const CI_WATCH_MS = 20_000;
 
 export class FactoryService {
   readonly cfg: FactoryConfig;
@@ -189,6 +191,8 @@ export class FactoryService {
     const spent = gateSpend(d);
     if (spent) await new SpendStore(this.ledger.db).tryRecord(spent, pricesOf(this.cfg), this.deps.log);
     const recorded = await this.ledger.recordDecision(d);
+    // The dashboard must not show checks older than the ones this decision was made on.
+    this.checkCache.delete(`${project.id}:${d.headSha}`);
     this.note(project.id, pr, `${recorded ? 'judged' : 'unchanged'}: ${d.verdict} (${d.finalTier}) @ ${d.headSha.slice(0, 8)}`);
 
     if (project.mode === 'advisory') {
@@ -575,6 +579,43 @@ export class FactoryService {
     }
   }
 
+  /** Waits already ended, by project#pr@head: one CI result asks for one new decision. */
+  private ciDone = new Set<string>();
+
+  /**
+   * A PR judged while CI ran is re-checked every 2 minutes. In between, this reads only its checks
+   * (no diff, no AI) and judges it as soon as they finish.
+   */
+  async watchCi(): Promise<void> {
+    for (const project of this.cfg.projects) {
+      try {
+        const outcomes = await this.ledger.outcomes(project.id);
+        for (const d of await this.ledger.latestDecisions(project.id)) {
+          const state = outcomes.get(`${project.id}#${d.prNumber}`)?.state;
+          if (state === 'merged' || state === 'closed') continue;
+          // In enforce mode the check can also wait for a listed check that has not reported yet.
+          const report = this.enforce && project.mode === 'enforce' ? await this.ledger.getReport(project.id, d.prNumber, 'enforce') : null;
+          const listed = report?.headSha === d.headSha && report.verdict.startsWith('pending||waiting for CI');
+          if (d.verdict !== 'pending' && !listed) continue;
+          const host = this.deps.hostFor(project);
+          let done = listed && (await this.enforce!.enforcer.ciNow(project, d.headSha, await host.getDefaultBranch())).state !== 'pending';
+          if (!done && d.verdict === 'pending' && host.listChecks) {
+            const runs = await host.listChecks(d.headSha);
+            done = runs.length > 0 && !runs.some((r) => r.state === 'pending');
+          }
+          const key = `${project.id}#${d.prNumber}@${d.headSha}`;
+          if (!done) this.ciDone.delete(key);
+          else if (!this.ciDone.has(key)) {
+            this.ciDone.add(key);
+            await this.ledger.enqueue(project.id, d.prNumber, 'gate', 'CI finished', 0, { sooner: true });
+          }
+        }
+      } catch (e) {
+        this.note(project.id, 0, `could not check CI: ${(e as Error).message}`);
+      }
+    }
+  }
+
   /** Phase 3 polling: kill-switch/tier changes, stale checks, and merge-queue groups. */
   private async pollEnforce(project: ProjectConfig, host: GitHost, openPrs: PullRequestSummary[]): Promise<void> {
     const { state, enforcer } = this.enforce!;
@@ -693,6 +734,7 @@ export class FactoryService {
       const doPoll = () => void this.poll().then(tick);
       doPoll();
       this.timers.push(setInterval(doPoll, opts.pollSeconds * 1000));
+      this.timers.push(setInterval(() => void this.watchCi().then(tick), CI_WATCH_MS));
     }
   }
 

@@ -48,6 +48,22 @@ describe('where a PR stands', () => {
     assert.equal(prStatus({ ...base, approvedBy: 'me' }).title, 'Approved, merging');
     assert.equal(prStatus({ ...base, state: 'closed' }).title, 'Closed without merging');
   });
+  it('does not promise a merge on its own when a person has to approve', () => {
+    const p = { ...base, verdict: 'would_auto_merge', tier: 'medium', ci: 'passing' as const, approveHere: true, mergesAlone: false };
+    const s = prStatus(p);
+    assert.deepEqual([s.title, s.tone], ['Waiting for you', 'needs']);
+    assert.deepEqual(s.checks.map((c) => [c.label, c.mark]), [['Gate decision', 'ok'], ['CI', 'ok'], ['Your approval', 'wait']]);
+    assert.match(s.checks[0].text, /^Medium risk: a person merges it/);
+    assert.match(said(p), /waits for you\. CI is passing\.$/);
+    assert.equal(prStatus({ ...p, mergesAlone: true }).title, 'Merging on its own');
+  });
+  it('says CI has finished while the gate is still deciding', () => {
+    const p = { ...base, verdict: 'pending' };
+    assert.equal(prStatus({ ...p, ci: 'running' }).title, 'Waiting for CI');
+    assert.equal(prStatus({ ...p, ci: 'passing' }).title, 'CI passed, deciding');
+    assert.equal(prStatus({ ...p, ci: 'failing' }).title, 'CI failed, deciding');
+    assert.equal(said({ ...p, ci: 'passing' }), 'This PR changes package.json. CI has finished; the gate is deciding.');
+  });
   it('says why GitHub refused the merge, and whether Masna is still trying', () => {
     const refused = { message: 'Base branch was modified.', retrying: true };
     const again = prStatus({ ...base, approvedBy: 'me', refused });
