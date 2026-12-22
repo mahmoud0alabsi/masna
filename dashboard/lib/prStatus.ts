@@ -45,6 +45,8 @@ export interface PrStatusInput {
   failing?: FailingCheck[] | null;
   /** The person can approve and merge right here in the dashboard. */
   approveHere?: boolean;
+  /** GitHub refused to merge the current head. */
+  refused?: { message: string; retrying: boolean } | null;
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -79,6 +81,18 @@ export function prStatus(p: PrStatusInput): PrStatus {
   if (state === 'closed') return { tone: 'idle', title: 'Closed without merging', lead: 'Nothing more happens to this pull request.', checks: [], left: 0 };
 
   const ci = ciCheck(p.ci, p.failing);
+  if (p.refused) {
+    const why = `GitHub refused the merge: ${p.refused.message.replace(/\.?$/, '.')}`;
+    const approved = p.approvedBy ? 'Approved, ' : '';
+    const title = p.refused.retrying ? `${approved}retrying` : `${approved}not merged`;
+    return {
+      tone: p.refused.retrying ? 'working' : 'stuck',
+      title: cap(title),
+      lead: p.refused.retrying ? `${why} Masna tries again shortly.` : `${why} Masna stopped retrying. Fix the cause, then press “Check again”.`,
+      checks: [ci],
+      left: 0,
+    };
+  }
   if (p.approvedBy) return { tone: 'working', title: 'Approved, merging', lead: `${p.approvedBy} approved it here; the factory merges it once GitHub allows.`, checks: [ci], left: 0 };
   switch (p.verdict) {
     case 'needs_human': {

@@ -168,6 +168,8 @@ export interface PrDetail {
   approvedBy: string | null;
   /** Why CI is failing, when it is and GitHub let us read it. */
   failing: FailingCheck[] | null;
+  /** GitHub refused to merge the current head: why, and whether Masna will try again. */
+  refused: { message: string; retrying: boolean } | null;
   /** What happens to the PR's branch after it merges, and what did happen. */
   branch: BranchView;
 }

@@ -393,13 +393,18 @@ export class Ledger {
   // Job queue (durable; survives restarts; safe with several workers on Postgres)
 
   /** Queues a job unless the same (project, PR, kind) is already queued. Returns the job id or null. */
-  async enqueue(project: string, pr: number, kind: Job['kind'], reason: string, delayMs = 0): Promise<number | null> {
+  async enqueue(project: string, pr: number, kind: Job['kind'], reason: string, delayMs = 0, opts: { sooner?: boolean } = {}): Promise<number | null> {
     return this.db.transaction(async (tx) => {
       const dup = await tx.query(
         "SELECT id FROM jobs WHERE project = $1 AND pr = $2 AND kind = $3 AND status = 'queued'",
         [project, pr, kind],
       );
-      if (dup.length) return null;
+      if (dup.length) {
+        // A person asked: a job waiting for later (a retry, a recheck) runs now instead.
+        const due = new Date(Date.now() + delayMs).toISOString();
+        if (opts.sooner) await tx.query('UPDATE jobs SET run_after = $1, reason = $2 WHERE id = $3 AND run_after > $1', [due, reason, dup[0].id]);
+        return null;
+      }
       const t = now();
       const rows = await tx.query<{ id: number }>(
         `INSERT INTO jobs (project, pr, kind, reason, status, attempts, run_after, created_at, updated_at)

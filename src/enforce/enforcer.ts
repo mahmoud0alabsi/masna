@@ -18,6 +18,9 @@ export const CHECK_REFRESH_MS = 7 * 24 * 3600_000;
 /** A disarm GitHub keeps refusing is given up after this many tries (the PR was usually merged or closed). */
 const DISARM_TRIES = 5;
 
+/** How long to wait before each new try after GitHub refuses a merge; then it stays with the person. */
+export const MERGE_RETRY_MS = [5_000, 20_000, 60_000];
+
 /** CI checks the branch rules pin to one app: only runs from that app count. */
 const pinsOf = (rules: BranchRules): Record<string, number> =>
   Object.fromEntries(rules.requiredChecks.filter((c) => c.appId != null && c.context !== GATE_CHECK).map((c) => [c.context, c.appId as number]));
@@ -150,9 +153,16 @@ export class Enforcer {
     const mayAct = acting && !problems.length && !kill.on && result.state === 'success';
     const keepArmed = mayAct && (s.style === 'gate' || result.auto);
     if (armed && !keepArmed) await this.disarm(p, client, d.prNumber, armed, 'the check no longer passes on its own');
-    if (!mayAct) return result;
+    if (!mayAct) {
+      await this.o.state.setRefusal(p.id, d.prNumber, null); // whatever GitHub said, the check is what holds it now
+      return result;
+    }
 
     const m = await client.mergeable(d.prNumber);
+    if (m.closed) {
+      await this.o.state.setRefusal(p.id, d.prNumber, null);
+      return result;
+    }
     if (m.headSha !== d.headSha) return result; // a newer commit is coming; it gets judged on its own
     const base = { pr: d.prNumber, sha: d.headSha, policy_hash: d.policyHash, auto: result.auto, ...(dashboard && !result.auto ? { approved_by: dashboard.by } : {}) };
     if (s.style === 'reviews') {
@@ -181,16 +191,33 @@ export class Enforcer {
       }
       return result;
     }
-    if (m.mergeable === false) return result;
+    if (m.mergeable === false) {
+      await this.refused(p, d, 'it has conflicts with the base branch', base);
+      return result;
+    }
     const merged = await client.merge(d.prNumber, d.headSha, s.mergeMethod);
     if (merged.merged) {
       if (countsAuto) await this.o.state.markAuto(p.id, d.prNumber, 'merged');
       await this.event(p, 'merged', { ...base, method: s.mergeMethod });
+      await this.o.state.setRefusal(p.id, d.prNumber, null);
+      // Record it now: without webhooks the next poll could be a minute away.
+      await this.o.ledger.enqueue(p.id, d.prNumber, 'outcome', 'merged by Masna');
       this.o.log(`[${p.id} #${d.prNumber}] merged at ${d.headSha.slice(0, 8)} (${result.title})`);
     } else {
-      await this.event(p, 'merge_refused', { ...base, message: merged.message });
+      await this.refused(p, d, merged.message, base);
     }
     return result;
+  }
+
+  /** Keeps why the merge did not happen and, a few times, queues the PR to be judged and merged again. */
+  private async refused(p: ProjectConfig, d: GateDecision, message: string, base: Record<string, unknown>): Promise<void> {
+    const last = await this.o.state.refusal(p.id, d.prNumber);
+    const tries = (last?.sha === d.headSha ? last.tries : 0) + 1;
+    const wait = MERGE_RETRY_MS[tries - 1];
+    await this.o.state.setRefusal(p.id, d.prNumber, { sha: d.headSha, message, tries, retrying: wait !== undefined });
+    if (wait !== undefined) await this.o.ledger.enqueue(p.id, d.prNumber, 'gate', 'retry: merge refused', wait, { sooner: true });
+    // Recorded after the reason is stored: the event is what makes an open PR page read it.
+    await this.event(p, 'merge_refused', { ...base, message });
   }
 
   /** CI for one commit, as the check judges it (listed checks, app pins). */

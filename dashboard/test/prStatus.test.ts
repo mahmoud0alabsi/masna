@@ -48,4 +48,15 @@ describe('where a PR stands', () => {
     assert.equal(prStatus({ ...base, approvedBy: 'me' }).title, 'Approved, merging');
     assert.equal(prStatus({ ...base, state: 'closed' }).title, 'Closed without merging');
   });
+  it('says why GitHub refused the merge, and whether Masna is still trying', () => {
+    const refused = { message: 'Base branch was modified.', retrying: true };
+    const again = prStatus({ ...base, approvedBy: 'me', refused });
+    assert.deepEqual([again.title, again.tone], ['Approved, retrying', 'working']);
+    assert.equal(again.lead, 'GitHub refused the merge: Base branch was modified. Masna tries again shortly.');
+    const stopped = prStatus({ ...base, approvedBy: 'me', refused: { ...refused, retrying: false } });
+    assert.deepEqual([stopped.title, stopped.tone], ['Approved, not merged', 'stuck']);
+    assert.equal(stopped.lead, 'GitHub refused the merge: Base branch was modified. Masna stopped retrying. Fix the cause, then press “Check again”.');
+    assert.equal(prStatus({ ...base, verdict: 'would_auto_merge', refused: { ...refused, retrying: false } }).title, 'Not merged');
+    assert.equal(prStatus({ ...base, state: 'merged', refused }).title, 'Merged');
+  });
 });

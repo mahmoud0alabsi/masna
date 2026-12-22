@@ -14,6 +14,14 @@ export interface DashboardApproval {
   at: string;
 }
 
+/** A merge GitHub refused: at which head, why, how often, and whether another try is queued. */
+export interface MergeRefusal {
+  sha: string;
+  message: string;
+  tries: number;
+  retrying: boolean;
+}
+
 export type AutoAction = 'merged' | 'enqueued' | 'auto_merge_enabled';
 
 export interface KillState {
@@ -71,6 +79,16 @@ export class EnforceState {
 
   async setApproval(project: string, pr: number, a: DashboardApproval | null): Promise<void> {
     await this.setCursor(`enforce:approved:${project}:${pr}`, a ? JSON.stringify(a) : null);
+  }
+
+  /** GitHub's last refusal to merge this PR, until it merges or someone asks again. */
+  async refusal(project: string, pr: number): Promise<MergeRefusal | null> {
+    const raw = await this.cursor(`enforce:refused:${project}:${pr}`);
+    return raw ? (JSON.parse(raw) as MergeRefusal) : null;
+  }
+
+  async setRefusal(project: string, pr: number, r: MergeRefusal | null): Promise<void> {
+    await this.setCursor(`enforce:refused:${project}:${pr}`, r ? JSON.stringify(r) : null);
   }
 
   async tiersOn(project: string): Promise<Set<AutoTier>> {

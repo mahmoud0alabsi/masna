@@ -73,7 +73,8 @@ export class Actions {
     const { service } = this.d;
     const p = service.project(project);
     if (!p || !Number.isInteger(pr) || pr <= 0) return fail(404, 'Not found', 'No such project.');
-    await service.ledger.enqueue(p.id, pr, 'gate', 'dashboard: re-check');
+    await service.enforce?.state.setRefusal(p.id, pr, null);
+    await service.ledger.enqueue(p.id, pr, 'gate', 'dashboard: re-check', 0, { sooner: true });
     void service.drain();
     return this.done(ok());
   }
@@ -105,7 +106,8 @@ export class Actions {
     }
     await enforce.state.setApproval(p.id, pr, { sha: headSha, by: actor!, at: new Date().toISOString() });
     await service.ledger.recordEvent(p.id, 'enforce.approved', { pr, sha: headSha, by: actor });
-    await service.ledger.enqueue(p.id, pr, 'gate', `dashboard: approved by ${actor}`);
+    await enforce.state.setRefusal(p.id, pr, null);
+    await service.ledger.enqueue(p.id, pr, 'gate', `dashboard: approved by ${actor}`, 0, { sooner: true });
     void service.drain();
     return this.done(ok({ note: `Approved #${pr}. The factory merges it in a moment.` }));
   }

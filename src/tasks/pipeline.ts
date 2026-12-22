@@ -1508,12 +1508,21 @@ ${debateSummary(name, r.counts, note)}` };
         if (p && t.state === 'pr_open') await this.pickUpFeedback(p, t);
         continue;
       }
-      const to: TaskState = state === 'merged' ? 'done' : 'cancelled';
-      const moved = await this.d.store.transition(t.id, ['pr_open', 'stuck'], to, {}, { type: `task.${to}`, payload: { by: 'github', pr: t.prNumber } });
-      if (moved && p) {
-        await this.tellLinear(p, moved);
-        await this.dropShots(p, t.id);
-      }
+      await this.settle(p, t, state === 'merged' ? 'done' : 'cancelled');
+    }
+  }
+
+  /** A PR just merged: its task is done now, not at the next poll. */
+  async merged(projectId: string, pr: number): Promise<void> {
+    const p = this.d.cfg.projects.find((x) => x.id === projectId);
+    for (const t of (await this.d.store.list(projectId)).filter((x) => x.prNumber === pr && (x.state === 'pr_open' || x.state === 'stuck'))) await this.settle(p, t, 'done');
+  }
+
+  private async settle(p: ProjectConfig | undefined, t: Task, to: 'done' | 'cancelled'): Promise<void> {
+    const moved = await this.d.store.transition(t.id, ['pr_open', 'stuck'], to, {}, { type: `task.${to}`, payload: { by: 'github', pr: t.prNumber } });
+    if (moved && p) {
+      await this.tellLinear(p, moved);
+      await this.dropShots(p, t.id);
     }
   }
 }

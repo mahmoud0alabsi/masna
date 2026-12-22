@@ -115,6 +115,8 @@ export class FakeEnforceClient implements EnforceClient {
   posted: { sha: string; result: CheckResult; detailsUrl?: string }[] = [];
   merges: { pr: number; sha: string; method: string }[] = [];
   updates: number[] = [];
+  /** Messages GitHub refuses the next merges with, one per attempt. */
+  refuseMerge: string[] = [];
   enqueued: string[] = [];
   dequeued: string[] = [];
   armed: { nodeId: string; method: string; oid: string }[] = [];
@@ -151,6 +153,8 @@ export class FakeEnforceClient implements EnforceClient {
   async merge(pr: number, sha: string, method: string) {
     const p = this.prs.get(pr)!;
     if (p.headSha !== sha) return { merged: false, message: 'Head branch was modified. Review and try the merge again.' };
+    const refused = this.refuseMerge.shift();
+    if (refused) return { merged: false, message: refused };
     this.merges.push({ pr, sha, method });
     return { merged: true, message: 'merged' };
   }

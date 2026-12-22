@@ -470,6 +470,7 @@ export async function prDetail(d: ApiDeps, project: string, pr: number, actor: s
     mergeBlocked: await mergeBlocked(d.service, p, actor),
     approvedBy: await approvedBy(d, p.id, pr, history[0].headSha),
     failing,
+    refused: await refusedMerge(d, p.id, pr, history[0].headSha),
     branch: await branchViewOf(d, p, pr, facts, actor),
   };
 }
@@ -489,6 +490,11 @@ async function branchViewOf(d: ApiDeps, p: ProjectConfig, pr: number, facts: Pul
     result,
     canChange: branchBlocked(d.service, actor) === null,
   };
+}
+
+async function refusedMerge(d: ApiDeps, project: string, pr: number, head: string): Promise<{ message: string; retrying: boolean } | null> {
+  const r = await d.service.enforce?.state.refusal(project, pr);
+  return r && r.sha === head ? { message: r.message, retrying: r.retrying } : null;
 }
 
 async function approvedBy(d: ApiDeps, project: string, pr: number, head: string): Promise<string | null> {

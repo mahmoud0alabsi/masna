@@ -74,6 +74,74 @@ describe('service: enforce mode', () => {
     assert.deepEqual(t.client.posted, [], 'nothing posted once the rule is gone');
   });
 
+  it('records a merge right away, without waiting for the next poll', async () => {
+    const s = await setup();
+    await s.svc.enforce!.state.setTier('web', 'low', true, 'me', { graduates: true });
+    s.addPr(7, 'abc');
+    await s.svc.judge(s.p, 7);
+    assert.deepEqual((await s.jobs()).filter((j) => j.startsWith('outcome')), ['outcome:7:merged by Masna']);
+    // GitHub already shows this PR merged; its list of merged PRs has not caught up.
+    Object.assign(s.host.prs.get(7)!, { state: 'merged', mergedAt: '2026-12-11T01:00:00Z' });
+    await s.runQueued();
+    const o = (await s.ledger.outcomes('web')).get('web#7')!;
+    assert.equal(o.state, 'merged');
+    assert.equal(o.mergedAt, '2026-12-11T01:00:00Z');
+  });
+
+  it('retries a refused merge a few times, then stops and keeps the reason', async () => {
+    const s = await setup();
+    const st = s.svc.enforce!.state;
+    await st.setTier('web', 'low', true, 'me', { graduates: true });
+    s.addPr(7, 'abc');
+    s.client.refuseMerge = Array(10).fill('Base branch was modified.');
+    const retries = async () => (await s.ledger.recentJobs(100)).filter((j) => j.status === 'queued' && j.reason === 'retry: merge refused');
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await s.svc.judge(s.p, 7);
+      const [job] = await retries();
+      assert.ok(Date.parse(job.runAfter) > Date.now(), 'waits before trying again');
+      assert.deepEqual(await st.refusal('web', 7), { sha: 'abc', message: 'Base branch was modified.', tries: attempt, retrying: true });
+      await s.ledger.completeJob(job.id);
+    }
+    await s.svc.judge(s.p, 7);
+    assert.deepEqual(await retries(), []);
+    assert.equal((await st.refusal('web', 7))!.retrying, false);
+    assert.equal((await st.autoMerged('web')).size, 0);
+  });
+
+  it('a retry that merges clears the reason', async () => {
+    const s = await setup();
+    const st = s.svc.enforce!.state;
+    await st.setTier('web', 'low', true, 'me', { graduates: true });
+    s.addPr(7, 'abc');
+    s.client.refuseMerge = ['Base branch was modified.'];
+    await s.svc.judge(s.p, 7);
+    await s.svc.judge(s.p, 7);
+    assert.deepEqual(s.client.merges.map((m) => m.pr), [7]);
+    assert.equal(await st.refusal('web', 7), null);
+  });
+
+  it('drops the reason once the check itself holds the PR', async () => {
+    const s = await setup();
+    const st = s.svc.enforce!.state;
+    await st.setTier('web', 'low', true, 'me', { graduates: true });
+    s.addPr(7, 'abc');
+    s.client.refuseMerge = ['Base branch was modified.'];
+    await s.svc.judge(s.p, 7);
+    await st.setKill('web', true, 'me');
+    await s.svc.judge(s.p, 7);
+    assert.equal(await st.refusal('web', 7), null);
+  });
+
+  it('does not try to merge a PR that is already closed on GitHub', async () => {
+    const s = await setup();
+    await s.svc.enforce!.state.setTier('web', 'low', true, 'me', { graduates: true });
+    s.addPr(7, 'abc');
+    s.client.prs.get(7)!.closed = true;
+    await s.svc.judge(s.p, 7);
+    assert.deepEqual(s.client.merges, []);
+    assert.equal(await s.svc.enforce!.state.refusal('web', 7), null);
+  });
+
   it('a kill switch flip queues one sweep and re-judges open PRs', async () => {
     const s = await setup();
     s.addPr(7, 'abc');

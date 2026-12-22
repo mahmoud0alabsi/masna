@@ -96,6 +96,7 @@ export function PrPage() {
     approvedBy: data.approvedBy,
     files: data.files,
     failing: data.failing,
+    refused: data.refused,
     approveHere: canMerge,
   };
   const status = prStatus(input);

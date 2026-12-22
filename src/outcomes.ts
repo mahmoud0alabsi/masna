@@ -28,13 +28,15 @@ export async function syncOne(
   const reviews = await host.getReviews(pr.number);
   const m = merged.find((x) => x.number === pr.number);
   let state: Outcome['state'] = m ? 'merged' : 'open';
-  if (!m) state = (await host.getPullRequest(pr.number)).state;
+  // GitHub's list of merged PRs can trail the PR itself by a few seconds.
+  const own = m ? null : await host.getPullRequest(pr.number);
+  if (own) state = own.state;
   const revertPr = state === 'merged' ? findRevert(pr, merged) : undefined;
   const outcome: Outcome = {
     project,
     prNumber: pr.number,
     state,
-    mergedAt: m?.mergedAt,
+    mergedAt: m?.mergedAt ?? own?.mergedAt,
     approvals: reviews.filter((r) => r.state === 'APPROVED').length,
     changesRequested: reviews.filter((r) => r.state === 'CHANGES_REQUESTED').length,
     reverted: revertPr !== undefined,

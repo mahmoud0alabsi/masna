@@ -15,6 +15,8 @@ export interface PrMergeState {
   nodeId: string;
   fromFork: boolean;
   headSha: string;
+  /** Merged or closed already: there is nothing left to merge. */
+  closed?: boolean;
 }
 
 /** A pull request as the post-merge watch needs it. */
@@ -277,6 +279,7 @@ class GitHubEnforceClient implements EnforceClient {
       nodeId: b.node_id,
       fromFork: (b.head?.repo?.full_name ?? '').toLowerCase() !== this.o.repo.toLowerCase(),
       headSha: b.head?.sha,
+      ...(b.state === 'closed' ? { closed: true } : {}),
     };
   }
 

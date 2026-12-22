@@ -465,6 +465,14 @@ describe('review fixes', () => {
     assert.equal(s.pushExpect.at(-1), 'human1', 'the push is leased on the commit it built on');
   });
 
+  it('a PR Masna just merged closes its task without waiting for the next poll', async () => {
+    const s = await setup();
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'a', body: '' });
+    await s.store.transition(t.id, ['new'], 'pr_open', { prNumber: 41 }, { type: 't' });
+    await s.pipe.merged('web', 41);
+    assert.equal((await s.store.get(t.id))!.state, 'done');
+  });
+
   it('cancels the task when its PR is closed without merging, even with no outcome recorded', async () => {
     const s = await setup({ prState: 'closed' });
     const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'a', body: '' });

@@ -168,6 +168,21 @@ describe('actions: approve and merge', () => {
     assert.equal(s.drained(), 1);
   });
 
+  it('approving or checking again does not wait behind a queued retry, and starts the tries over', async () => {
+    const s = await setup();
+    s.client.pr(7, head);
+    const st = s.service.enforce!.state;
+    for (const act of [() => s.me.approveAndMerge('web', 7, head), () => s.me.recheck('web', 7)]) {
+      await st.setRefusal('web', 7, { sha: head, message: 'Base branch was modified.', tries: 3, retrying: true });
+      await s.ledger.enqueue('web', 7, 'gate', 'retry: merge refused', 60_000);
+      assert.equal((await act()).ok, true);
+      const job = (await s.ledger.claimNext())!;
+      assert.equal(job?.prNumber, 7, 'runs now');
+      await s.ledger.completeJob(job.id);
+      assert.equal(await st.refusal('web', 7), null);
+    }
+  });
+
   it('refuses a stale head, red or pending CI, the kill switch, a team dashboard and an unknown person', async () => {
     const s = await setup();
     s.client.pr(7, head);

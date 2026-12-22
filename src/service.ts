@@ -374,6 +374,7 @@ export class FactoryService {
       const merged = await host.listPullRequests('merged', 100);
       const o = await syncOne(project.id, host, this.ledger, { number: job.prNumber, title: facts.title }, merged);
       await this.watchAutoMerged(project, host, o);
+      if (o.state === 'merged') await this.tasks?.pipeline.merged(project.id, job.prNumber);
       if (o.state === 'merged' && this.watchable(project)) {
         const defaultBranch = await host.getDefaultBranch();
         if (facts.baseRef === defaultBranch && (await this.reverts!.start(project, job.prNumber, defaultBranch))) {
