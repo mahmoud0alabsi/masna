@@ -661,13 +661,17 @@ describe('task pipeline: proof of work', () => {
     assert.doesNotMatch(s.prs[0].body, /### (Screenshots|Visual check)/);
   });
 
-  it('closing the task removes its images', async () => {
-    const s = await setup({ prState: 'merged' });
-    const id = await toPr(s);
-    await s.pipe.reconcile('web', new Map());
-    assert.equal((await s.store.get(id))!.state, 'done');
-    assert.deepEqual(s.publishes.at(-1), { add: {}, remove: [`${id}/`], squash: false });
-  });
+  for (const [prState, end] of [['merged', 'done'], ['closed', 'cancelled']] as const) {
+    it(`a ${prState} PR keeps its images, which its description still shows`, async () => {
+      const s = await setup({ screenshots: true, diffFiles: ['src/app/history.tsx'], prState });
+      s.runner.scripts.plan = [STEPS_PLAN];
+      const id = await toPr(s);
+      await s.pipe.reconcile('web', new Map());
+      assert.equal((await s.store.get(id))!.state, end);
+      assert.ok(!s.publishes.some((x) => !x.squash && !Object.keys(x.add).length), 'nothing was removed from masna/proof');
+      assert.ok(fs.existsSync(path.join(s.home, 'proof', String(id), 'history-390-after.png')), 'the dashboard keeps its copy');
+    });
+  }
 
   it('compacts the proof branch at most once a week', async () => {
     const s = await setup();
@@ -694,9 +698,18 @@ describe('task pipeline: proof of work', () => {
     assert.doesNotMatch(s.prs[0].body, /could not publish/);
   });
 
-  it('cancelling a task from the dashboard removes its images', async () => {
+  it('cancelling a task from the dashboard keeps the images once it has a PR', async () => {
     const s = await setup();
     const id = await toPr(s);
+    const before = s.publishes.length;
+    await s.pipe.cancel(id);
+    assert.equal(s.publishes.length, before);
+  });
+
+  it('cancelling a task without a PR removes its images', async () => {
+    const s = await setup();
+    const id = await toPr(s);
+    await s.store.db.query('UPDATE tasks SET pr_number = NULL WHERE id = $1', [id]);
     await s.pipe.cancel(id);
     assert.deepEqual(s.publishes.at(-1), { add: {}, remove: [`${id}/`], squash: false });
   });

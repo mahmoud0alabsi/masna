@@ -120,6 +120,8 @@ code. The task's dashboard page shows the same section. Proof never changes the 
   not done blocks the PR like a blocking finding.
 - **Visual check (optional):** what the check below found, with before and after screenshots at phone
   and desktop width. The images go to a `masna/proof` branch in the same repo that is never merged.
+  They stay there after the PR is merged or closed, so its description keeps showing them. Deleting
+  that branch breaks the images in every PR.
 
 ## Visual check
 

@@ -758,8 +758,13 @@ ${debateSummary(name, r.counts, note)}` };
     return { shots, problems, notes, checked };
   }
 
-  /** Removes a finished task's images from masna/proof. */
-  private async dropShots(p: ProjectConfig, taskId: number): Promise<void> {
+  /**
+   * Removes the images of a task that ended without a PR. A PR's description links them by path on
+   * masna/proof, merged or closed, so once a task has a PR they stay.
+   */
+  private async dropShots(p: ProjectConfig, task: Task): Promise<void> {
+    if (task.prNumber) return;
+    const taskId = task.id;
     const token = await this.tokenOrNull(p, 'push');
     if (!token) return;
     try {
@@ -770,7 +775,7 @@ ${debateSummary(name, r.counts, note)}` };
     fs.rmSync(path.join(this.d.cfg.home, 'proof', String(taskId)), { recursive: true, force: true });
   }
 
-  /** Once a week, rewrites masna/proof as one commit so removed images leave its history. */
+  /** Once a week, rewrites masna/proof as one commit so replaced and removed images leave its history. */
   async compactProof(now = Date.now()): Promise<void> {
     const last = Date.parse((await this.d.store.getCursor('proof_compacted_at')) ?? '');
     if (Number.isFinite(last) && now - last < PROOF_COMPACT_MS) return;
@@ -1021,7 +1026,7 @@ ${debateSummary(name, r.counts, note)}` };
     const p = this.d.cfg.projects.find((x) => x.id === task.project);
     if (t && p) {
       await this.tellLinear(p, t);
-      await this.dropShots(p, t.id);
+      await this.dropShots(p, t);
     }
     return t;
   }
@@ -1522,7 +1527,7 @@ ${debateSummary(name, r.counts, note)}` };
     const moved = await this.d.store.transition(t.id, ['pr_open', 'stuck'], to, {}, { type: `task.${to}`, payload: { by: 'github', pr: t.prNumber } });
     if (moved && p) {
       await this.tellLinear(p, moved);
-      await this.dropShots(p, t.id);
+      await this.dropShots(p, t);
     }
   }
 }
