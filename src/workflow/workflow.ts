@@ -104,6 +104,18 @@ export function modelAgent(model: string): AgentKind {
   return /^claude-/i.test(model) || CLAUDE_ALIAS_RE.test(model) ? 'claude-code' : 'codex';
 }
 
+/** Whether these settings ever run this step. */
+export function stepRuns(s: WorkflowSettings, step: ModelStep): boolean {
+  const task = s.buildTasks;
+  const review = s.review !== 'off';
+  if (step === 'plan' || step === 'build' || step === 'conflict') return task;
+  if (step === 'review') return review && (task || s.reviewOwnPrs);
+  if (step === 'challenge') return s.review === 'debate' && (task || s.reviewOwnPrs);
+  if (step === 'fix') return task && review && s.fixRounds > 0;
+  if (step === 'pr_comments') return task && s.fixPrComments;
+  return s.ciFixRounds > 0 && (task || s.fixOwnPrCi);
+}
+
 /**
  * The model a step runs on with this agent: the step's own pick, else `default`, as long as the agent
  * understands it. Null means no flag, so the agent uses its own default.

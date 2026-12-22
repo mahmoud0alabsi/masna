@@ -6,6 +6,7 @@
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import os from 'node:os';
+import { isFreeOpenCodeModel } from './kinds.ts';
 import type { AgentRole, Usage } from '../tasks/types.ts';
 
 export interface ExecOpts {
@@ -242,9 +243,6 @@ export class CodexRunner implements AgentRunner {
   }
 }
 
-/** Free models on OpenCode's own service, where a reported cost of 0 is the real price. */
-const FREE_OPENCODE_MODEL = /^opencode\/(.+-free|big-pickle)$/;
-
 /**
  * What a read-only OpenCode run may do. On its own OpenCode runs commands and edits files without
  * asking, so everything but reading is denied (and the working copy is mounted read-only too).
@@ -312,7 +310,7 @@ export class OpenCodeRunner implements AgentRunner {
       }
       if (ev.type === 'error') error = String(ev.error?.data?.message ?? ev.error?.message ?? ev.error?.name ?? 'OpenCode failed');
     }
-    const priced = cost > 0 || FREE_OPENCODE_MODEL.test(o.model);
+    const priced = cost > 0 || isFreeOpenCodeModel(o.model);
     const usage: Usage | null = steps ? { ...(priced ? { costUsd: Math.round(cost * 1e9) / 1e9 } : {}), inputTokens: input, outputTokens: out, model: o.model } : null;
     const output = texts.join('\n');
     const ok = r.code === 0 && !r.timedOut && !error && output !== '';

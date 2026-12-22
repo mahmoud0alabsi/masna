@@ -210,7 +210,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
           </p>
           {(c.agent.runner === 'opencode' || c.agent.reviewer === 'opencode') && (
             <p className="text-xs text-dim">
-              OpenCode needs <code className="code">masna env set OPENCODE_API_KEY</code> and a model chosen for its steps on the Workflow page.
+              Choose OpenCode’s models on the Workflow page. Paid models also need <code className="code">masna env set OPENCODE_API_KEY</code>.
             </p>
           )}
           {c.agent.handSetImage && <p className="text-xs text-st-needs">This project runs the hand-set image {c.agent.handSetImage}. Saving a toolchain here replaces it with one the factory builds.</p>}

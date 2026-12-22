@@ -7,8 +7,8 @@
 // stable id and, when it fails, says who can fix it: you (a browser, a sign-in or a secret), a
 // command, or a change to the project's repo. Secret values are never read into the output.
 
-import { agentFor, agentOfStep, agentSettings, workflowOf, type FactoryConfig, type ProjectConfig } from '../config.ts';
-import { MODEL_STEP_NAMES, MODEL_STEPS, modelFor, type ModelStep, type WorkflowSettings } from '../workflow/workflow.ts';
+import { agentFor, agentOfStep, agentSettings, runsOnFreeModelsOnly, workflowOf, type FactoryConfig, type ProjectConfig } from '../config.ts';
+import { MODEL_STEP_NAMES, MODEL_STEPS, modelFor, stepRuns, type ModelStep } from '../workflow/workflow.ts';
 import { pipelineDoctor, type DoctorCheck, type DoctorFix, type DoctorProbe } from '../cli-tasks.ts';
 import { CLI } from './cli-name.ts';
 import { plain, SYMBOL, type Colors } from '../ui.ts';
@@ -93,18 +93,6 @@ export function commentedOut(envFileText: string | null, name: string): boolean 
   return !active && lines.some((l) => new RegExp(`^\\s*#+\\s*(export\\s+)?${name}\\s*=`).test(l));
 }
 
-/** Whether the workflow ever runs this step, so a missing model would stop a task. */
-function stepRuns(s: WorkflowSettings, step: ModelStep): boolean {
-  const task = s.buildTasks;
-  const review = s.review !== 'off';
-  if (step === 'plan' || step === 'build' || step === 'conflict') return task;
-  if (step === 'review') return review && (task || s.reviewOwnPrs);
-  if (step === 'challenge') return s.review === 'debate' && (task || s.reviewOwnPrs);
-  if (step === 'fix') return task && review && s.fixRounds > 0;
-  if (step === 'pr_comments') return task && s.fixPrComments;
-  return s.ciFixRounds > 0 && (task || s.fixOwnPrCi);
-}
-
 /** The steps OpenCode is on that have no model: it never picks one for itself here. */
 function stepsWithoutModel(p: ProjectConfig): ModelStep[] {
   const s = workflowOf(p).settings;
@@ -141,6 +129,10 @@ export async function machineChecks(cfg: FactoryConfig, env: Record<string, stri
   for (const name of agentCredentials(cfg)) {
     if (env[name]) {
       add('agent-credential', 'ok', `${name} is set (the agents sign in with it).`);
+      continue;
+    }
+    if (runsOnFreeModelsOnly(cfg.projects, name)) {
+      add('agent-credential', 'ok', `${name} is not set, which is fine: OpenCode runs only free models here.`);
       continue;
     }
     const how = name === 'CLAUDE_CODE_OAUTH_TOKEN'

@@ -17,7 +17,7 @@ import path from 'node:path';
 import { IMAGES_DIR, type AgentRunner, type ExecResult, type SandboxRun } from '../agents/runner.ts';
 import { buildPrompt, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseDeviations, parseFinalCall, parsePlan, parseReview, parseViews, planPrompt, reviewPrompt, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
 import { debateSummary, mergeDebate } from './debate.ts';
-import { AGENT_NAME } from '../agents/kinds.ts';
+import { AGENT_NAME, isFreeOpenCodeModel } from '../agents/kinds.ts';
 import { agentFor, agentSettings, enforceSettings, projectWorkspace, workflowOf, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
 
 import { blobUrl, commitUrl, proofImageUrl, type GitHubWriter } from '../hosts/github.ts';
@@ -569,7 +569,8 @@ export class Pipeline {
     const reviewer = agentFor(p, 'review');
     let who = agentFor(p, 'challenge', preferred);
     let note = '';
-    if (!env[who.credentialEnv] && who.kind !== reviewer.kind) {
+    const free = who.kind === 'opencode' && isFreeOpenCodeModel(modelFor((await this.d.store.workflow(task.id)).settings.models, 'challenge', who.kind) ?? '');
+    if (!env[who.credentialEnv] && who.kind !== reviewer.kind && !free) {
       note = `${AGENT_NAME[who.kind]} could not run (${who.credentialEnv} is not set), so a second ${AGENT_NAME[reviewer.kind]} session challenged instead.`;
       who = reviewer;
     }

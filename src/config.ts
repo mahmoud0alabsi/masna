@@ -9,8 +9,8 @@ import { configFile, defaultHome, GATE_CHECK, LINEAR_LABEL, POLICY_PATH } from '
 import { agentImageTag, baseImageProblem, isStack, DEFAULT_STACK, STACK_NAMES, type StackName } from './agents/stacks.ts';
 import { DEFAULT_PRICES, type Price } from './cost/spend.ts';
 import { TASK_STATES, type TaskState } from './tasks/types.ts';
-import { AGENT_KINDS, AGENT_NAME, DEFAULT_CREDENTIAL, isAgentKind, type AgentKind } from './agents/kinds.ts';
-import { MODEL_STEPS, modelAgent, parseWorkflow, resolveWorkflow, serializeWorkflow, validateWorkflow, WorkflowError, type ModelStep, type ResolvedWorkflow, type WorkflowConfig } from './workflow/workflow.ts';
+import { AGENT_KINDS, AGENT_NAME, DEFAULT_CREDENTIAL, isAgentKind, isFreeOpenCodeModel, type AgentKind } from './agents/kinds.ts';
+import { MODEL_STEPS, modelAgent, modelFor, stepRuns, parseWorkflow, resolveWorkflow, serializeWorkflow, validateWorkflow, WorkflowError, type ModelStep, type ResolvedWorkflow, type WorkflowConfig } from './workflow/workflow.ts';
 
 /**
  * observe:  judge and record only; nothing is written to the git host.
@@ -151,6 +151,26 @@ export function modelMismatches(p: Pick<ProjectConfig, 'agent' | 'workflow'>): s
     if (modelAgent(m) !== agent) out.push(`workflow models.${step} is ${m}, which ${AGENT_NAME[agent]} (the agent on that step) cannot run`);
   }
   return out;
+}
+
+/**
+ * True when everything that signs in with this env var is OpenCode on a free model, which needs no key.
+ */
+export function runsOnFreeModelsOnly(projects: Pick<ProjectConfig, 'agent' | 'workflow' | 'pipeline'>[], credentialEnv: string): boolean {
+  let used = false;
+  for (const p of projects) {
+    if (!p.pipeline) continue;
+    const s = resolveWorkflow(p.workflow).settings;
+    for (const step of MODEL_STEPS) {
+      const role = step === 'review' || step === 'challenge' ? step : 'build';
+      const who = agentFor(p, role, s.challenger);
+      if (!stepRuns(s, step) || who.credentialEnv !== credentialEnv) continue;
+      const model = modelFor(s.models, step, who.kind);
+      if (who.kind !== 'opencode' || !model || !isFreeOpenCodeModel(model)) return false;
+      used = true;
+    }
+  }
+  return used;
 }
 
 /** The project's agent settings with defaults filled in. */

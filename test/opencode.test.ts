@@ -5,6 +5,7 @@ import { agentDockerfile } from '../src/agents/stacks.ts';
 import { applyConfigPatch } from '../src/api/config-edit.ts';
 import { agentFor, agentSettings, modelMismatches, validateProject, type FactoryConfig } from '../src/config.ts';
 import { BUILTIN_TRIPWIRES } from '../src/policy.ts';
+import { credentialRows } from '../src/api/factory-settings.ts';
 import { agentCredentials, machineChecks, type MachineProbe } from '../src/setup/checks.ts';
 import { AGENT_CONFIG_PATHS, modelAgent, modelFor, parseWorkflow } from '../src/workflow/workflow.ts';
 import { project } from './helpers.ts';
@@ -162,5 +163,24 @@ describe('OpenCode setup checks', () => {
     assert.equal(missing.status, 'fix');
     assert.match(missing.line, /web.*Plan, Build, Review/);
     assert.equal(await find(cfg({ preset: 'standard', overrides: { models: { default: 'opencode-go/kimi-k3' } } })), undefined);
+  });
+
+  const withModels = (m: Record<string, string>) => cfg({ preset: 'standard', overrides: { models: m } });
+  const key = async (c: FactoryConfig) => (await machineChecks(c, {}, probe)).find((x) => x.id === 'agent-credential')!;
+
+  it('needs no key when every step OpenCode runs has a free model', async () => {
+    for (const m of ['opencode/big-pickle', 'opencode/deepseek-v4.1-flash-free']) {
+      const c = withModels({ default: m });
+      assert.equal((await key(c)).status, 'ok', m);
+      assert.match((await key(c)).line, /free models/);
+      assert.equal(credentialRows(c.projects, true, {}).find((r) => r.name === 'OPENCODE_API_KEY')!.needed, false);
+    }
+  });
+
+  it('still needs the key when any step has a paid model, or none yet', async () => {
+    for (const c of [withModels({ default: 'opencode/big-pickle', review: 'opencode-go/kimi-k3' }), withModels({ default: 'opencode-go/glm-5.3-free' }), cfg()]) {
+      assert.equal((await key(c)).status, 'fix');
+      assert.equal(credentialRows(c.projects, true, {}).find((r) => r.name === 'OPENCODE_API_KEY')!.needed, true);
+    }
   });
 });

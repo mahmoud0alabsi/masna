@@ -78,6 +78,8 @@ masna agent build-image
 | `opencode/<model>` | [Zen](https://opencode.ai/docs/zen), per token. |
 | `opencode/<model>-free`, `opencode/big-pickle` | Free for a limited time, with a daily limit. |
 
+- **Free models need no key.** When every step OpenCode runs has a free model, `OPENCODE_API_KEY` can be
+  left unset.
 - **A model must be chosen** for every step OpenCode runs: Masna never leaves the choice to OpenCode.
 - **Free models and your code:** some providers may train on what a free model reads, and OpenCode's
   terms let it use content from unpaid accounts. Check the [model's note](https://opencode.ai/docs/zen)

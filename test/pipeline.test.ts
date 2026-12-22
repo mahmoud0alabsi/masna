@@ -925,6 +925,17 @@ describe('task pipeline under a workflow', () => {
     assert.match(s.prs[0].body, /Codex could not run \(OPENAI_API_KEY is not set\)/);
   });
 
+  it('a free OpenCode model challenges without a key', async () => {
+    const s = await setup();
+    s.runner.scripts.challenge = [fence({ verdicts: [], added: [] })];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('careful', { challenger: 'opencode', models: { challenge: 'opencode/big-pickle' } }) });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'd@x' });
+    await s.runUntilIdle(t.id);
+    assert.equal(s.runner.calls.find((c) => c.role === 'challenge')!.kind, 'opencode');
+    assert.doesNotMatch(s.prs[0].body, /could not run/);
+  });
+
   it('a challenger that fails leaves the reviewer\'s findings as they were', async () => {
     const s = await setup({ openai: true });
     s.runner.scripts.review = [BLOCKING, CLEAN];

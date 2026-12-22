@@ -6,7 +6,7 @@ import { AGENT_NAME, DEFAULT_CREDENTIAL } from '../agents/kinds.ts';
 import { configFile, POLICY_PATH } from '../names.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { projectWorkspace, saveConfig, validateProject, type GitHubAppConfig, type ProjectConfig } from '../config.ts';
+import { projectWorkspace, runsOnFreeModelsOnly, saveConfig, validateProject, type GitHubAppConfig, type ProjectConfig } from '../config.ts';
 import { AppTokens, readPem } from '../hosts/github-app.ts';
 import type { FetchFn } from '../hosts/github.ts';
 import { APP_ID_ENV, APP_KEY_ENV, appConfigured, appTokens, factoryAppEnv } from '../hosts/identity.ts';
@@ -100,9 +100,10 @@ export function credentialRows(projects: ProjectConfig[], app: boolean, env: Env
     if (p.enforce?.identity === 'token') add(p.enforce.tokenEnv, 'merge in enforce mode (enforce.identity: token)', p.id, p.mode === 'enforce');
     if (p.pipeline) {
       const runner = p.agent?.runner ?? 'claude-code';
-      add(p.agent?.credentialEnv ?? DEFAULT_CREDENTIAL[runner], `the ${AGENT_NAME[runner]} agent`, p.id);
+      const runnerKey = p.agent?.credentialEnv ?? DEFAULT_CREDENTIAL[runner];
+      add(runnerKey, `the ${AGENT_NAME[runner]} agent`, p.id, !runsOnFreeModelsOnly(projects, runnerKey));
       const reviewer = p.agent?.reviewer ?? runner;
-      if (reviewer !== runner) add(DEFAULT_CREDENTIAL[reviewer], `the ${AGENT_NAME[reviewer]} reviewer`, p.id);
+      if (reviewer !== runner) add(DEFAULT_CREDENTIAL[reviewer], `the ${AGENT_NAME[reviewer]} reviewer`, p.id, !runsOnFreeModelsOnly(projects, DEFAULT_CREDENTIAL[reviewer]));
     }
     if (p.linear) add(p.linear.apiKeyEnv, 'Linear', p.id);
   }

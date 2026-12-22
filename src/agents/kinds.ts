@@ -8,6 +8,12 @@ export const AGENT_NAME: Record<AgentKind, string> = { 'claude-code': 'Claude Co
 /** The env var an agent signs in with unless the project names another. */
 export const DEFAULT_CREDENTIAL: Record<AgentKind, string> = { 'claude-code': 'CLAUDE_CODE_OAUTH_TOKEN', codex: 'OPENAI_API_KEY', opencode: 'OPENCODE_API_KEY' };
 
+/**
+ * Free models on OpenCode's own service. They need no key (with none set, OpenCode offers only these),
+ * and a reported cost of 0 is their real price.
+ */
+export const isFreeOpenCodeModel = (model: string): boolean => /^opencode\/(.+-free|big-pickle)$/.test(model);
+
 export function isAgentKind(v: unknown): v is AgentKind {
   return typeof v === 'string' && (AGENT_KINDS as readonly string[]).includes(v);
 }
