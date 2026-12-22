@@ -100,7 +100,7 @@ const CLAUDE_ALIAS_RE = /^(default|best|opus|sonnet|haiku|fable|opusplan)(\[[a-z
 
 /** Which agent understands a model name: OpenCode takes provider/model, Claude Code claude-* names and its aliases, Codex the rest. */
 export function modelAgent(model: string): AgentKind {
-  if (model.includes('/')) return 'opencode';
+  if (model.includes('/') || model === 'opencode') return 'opencode';
   return /^claude-/i.test(model) || CLAUDE_ALIAS_RE.test(model) ? 'claude-code' : 'codex';
 }
 
@@ -121,7 +121,7 @@ export function stepRuns(s: WorkflowSettings, step: ModelStep): boolean {
  * understands it. Null means no flag, so the agent uses its own default.
  */
 export function modelFor(models: StepModels | undefined, step: ModelStep, agent: AgentKind): string | null {
-  for (const m of [models?.[step], models?.default]) if (m && modelAgent(m) === agent) return m;
+  for (const m of [models?.[step], models?.default]) if (m && !isAgentKind(m) && modelAgent(m) === agent) return m;
   return null;
 }
 

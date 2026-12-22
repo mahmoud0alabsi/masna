@@ -41,15 +41,15 @@ passes merges, high-risk paths and paths with approvers need a person, and merge
 
 ## Models per step
 
-Every agent step can run on its own model. Unset steps use the agent's own default. Set them on the
-Workflow page (Edit workflow, Models), in `masna.yml`, or with
-`masna project set <id> --model plan=claude-opus-5-5 --model ci_fix=preset`:
+Every agent step can run on its own provider (Claude Code, Codex or OpenCode) and model. Set them on the
+Workflow page (Edit workflow, Models), where you pick the provider and then the model, in `masna.yml`,
+or with `masna project set <id> --model plan=claude-opus-5-5 --model ci_fix=preset`:
 
 ```yaml
 workflow:
   preset: careful
   models:
-    default: claude-sonnet-5-5   # every Claude Code step left unset
+    default: claude-sonnet-5-5   # every step left unset
     plan: claude-opus-5-5
     review: claude-opus-5-5
     ci_fix: claude-haiku-5-5
@@ -57,10 +57,15 @@ workflow:
 ```
 
 The steps are `plan`, `build`, `review`, `challenge`, `fix`, `pr_comments`, `ci_fix` and `conflict`.
-Names with a `/` (`provider/model`) go to OpenCode, names starting with `claude-` and Claude Code's
-aliases (`opus`, `sonnet`, `haiku`) to Claude Code, and anything else to Codex. A model the step's
-agent cannot run is refused. Each run records the model it used, and Spend shows cost by step and by
-model.
+The model picks the agent: names with a `/` (`provider/model`) run on OpenCode, names starting with
+`claude-` and Claude Code's aliases (`opus`, `sonnet`, `haiku`) on Claude Code, and anything else on
+Codex. An agent's name (`claude-code`, `codex`, `opencode`) picks it with its own default model. Steps
+left unset follow `default`, except a `reviewer` that `masna.yml` names apart from the builder, and the
+challenger, which stays a different agent from the reviewer. With neither, the project's `agent:`
+settings decide. Each run records the model it used, and Spend shows cost by step and by model.
+
+The Workflow page lists a provider once its key or token is set; OpenCode is always listed, because its
+free models need none.
 
 ## OpenCode
 
@@ -68,7 +73,7 @@ OpenCode can build, review or challenge, with the models of its own service or o
 
 ```bash
 masna env set OPENCODE_API_KEY                       # from opencode.ai/auth
-masna project set web --agent opencode --model default=opencode-go/kimi-k3
+masna project set web --model default=opencode-go/kimi-k3
 masna agent build-image
 ```
 
@@ -88,4 +93,5 @@ masna agent build-image
   read-only.
 - Signing OpenCode in with a ChatGPT or GitHub Copilot plan is not supported yet.
 - Another provider works when its key is all it needs: name the variable with
-  `--agent-credential-env OPENROUTER_API_KEY` and pick a model such as `openrouter/<vendor>/<model>`.
+  `--agent opencode --agent-credential-env OPENROUTER_API_KEY` and pick a model such as
+  `openrouter/<vendor>/<model>`.

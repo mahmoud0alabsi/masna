@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { OpenCodeRunner, Sandbox, type Exec, type ExecOpts, type RunOptions } from '../src/agents/runner.ts';
 import { agentDockerfile } from '../src/agents/stacks.ts';
 import { applyConfigPatch } from '../src/api/config-edit.ts';
-import { agentFor, agentSettings, modelMismatches, validateProject, type FactoryConfig } from '../src/config.ts';
+import { agentFor, agentSettings, validateProject, type FactoryConfig } from '../src/config.ts';
 import { BUILTIN_TRIPWIRES } from '../src/policy.ts';
 import { credentialRows } from '../src/api/factory-settings.ts';
 import { agentCredentials, machineChecks, type MachineProbe } from '../src/setup/checks.ts';
@@ -124,7 +124,6 @@ describe('OpenCode in the settings', () => {
     for (const m of ['opencode/claude-sonnet-5-5', 'opencode-go/kimi-k3', 'openrouter/qwen/qwen3']) assert.equal(modelAgent(m), 'opencode', m);
     assert.equal(modelFor({ default: 'claude-sonnet-5-5', build: 'opencode-go/kimi-k3' }, 'build', 'opencode'), 'opencode-go/kimi-k3');
     assert.equal(modelFor({ default: 'opencode-go/kimi-k3' }, 'plan', 'claude-code'), null);
-    assert.deepEqual(modelMismatches(oc({ runner: 'opencode' }, models({ build: 'gpt-5-codex' }))), ['workflow models.build is gpt-5-codex, which OpenCode (the agent on that step) cannot run']);
   });
 
   it('is chosen from the dashboard', () => {

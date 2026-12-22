@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { applyConfigPatch } from '../src/api/config-edit.ts';
 import { applyWorkflowFlags } from '../src/cli-tasks.ts';
-import { modelMismatches, validateProject } from '../src/config.ts';
 import { mainModel } from '../src/agents/runner.ts';
 import { modelAgent, modelFor, parseWorkflow, resolveWorkflow, serializeWorkflow } from '../src/workflow/workflow.ts';
 import { project } from './helpers.ts';
@@ -43,14 +42,6 @@ describe('models per agent step', () => {
     assert.equal(resolveWorkflow(undefined).hash, resolveWorkflow({ preset: 'standard', overrides: { models: {} } }).hash);
   });
 
-  it('refuses a model the step\'s agent cannot run', () => {
-    const p = project('web', { workflow: { preset: 'careful', overrides: { models: { plan: 'gpt-5-codex', challenge: 'gpt-5-codex', default: 'claude-opus-5-5' } } } });
-    assert.deepEqual(modelMismatches(p), ['workflow models.plan is gpt-5-codex, which Claude Code (the agent on that step) cannot run']);
-    assert.throws(() => validateProject(p), /models\.plan is gpt-5-codex/);
-    const codexReviewer = project('web', { agent: { reviewer: 'codex' } as any, workflow: { preset: 'standard', overrides: { models: { review: 'gpt-5-codex' } } } });
-    assert.deepEqual(modelMismatches(codexReviewer), []);
-  });
-
   it('sets, changes and clears models from the dashboard', () => {
     const p = project('web');
     const a = applyConfigPatch(p, { workflow: { preset: 'standard', settings: { models: { plan: 'claude-opus-5-5' } } } });
@@ -59,8 +50,6 @@ describe('models per agent step', () => {
     const b = applyConfigPatch(a.next, { workflow: { settings: { models: null } } });
     assert.ok(!('error' in b));
     assert.equal(b.next.workflow, undefined, 'back to plain Standard');
-    const bad = applyConfigPatch(p, { workflow: { settings: { models: { plan: 'gpt-5-codex' } } } });
-    assert.match((bad as { error: string }).error, /cannot run/);
   });
 
   it('sets models from the command line, one step at a time', () => {

@@ -7,8 +7,9 @@
 // stable id and, when it fails, says who can fix it: you (a browser, a sign-in or a secret), a
 // command, or a change to the project's repo. Secret values are never read into the output.
 
-import { agentFor, agentOfStep, agentSettings, runsOnFreeModelsOnly, workflowOf, type FactoryConfig, type ProjectConfig } from '../config.ts';
-import { MODEL_STEP_NAMES, MODEL_STEPS, modelFor, stepRuns, type ModelStep } from '../workflow/workflow.ts';
+import { projectCredentials, runsOnFreeModelsOnly, stepSetup, workflowOf, type FactoryConfig, type ProjectConfig } from '../config.ts';
+import { MODEL_STEP_NAMES, MODEL_STEPS, stepRuns, type ModelStep } from '../workflow/workflow.ts';
+import { isFreeOpenCodeModel } from '../agents/kinds.ts';
 import { pipelineDoctor, type DoctorCheck, type DoctorFix, type DoctorProbe } from '../cli-tasks.ts';
 import { CLI } from './cli-name.ts';
 import { plain, SYMBOL, type Colors } from '../ui.ts';
@@ -61,9 +62,7 @@ const MIN_NODE = 24;
 export function agentCredentials(cfg: FactoryConfig): string[] {
   const names = new Set<string>();
   for (const p of cfg.projects) {
-    const a = agentSettings(p);
-    names.add(a.credentialEnv);
-    names.add(a.reviewerCredentialEnv);
+    for (const name of projectCredentials(p)) names.add(name);
   }
   if (!names.size) names.add('CLAUDE_CODE_OAUTH_TOKEN');
   return [...names];
@@ -79,8 +78,9 @@ export function challengerCredentials(cfg: FactoryConfig): { name: string; chose
   for (const p of cfg.projects) {
     const { review, challenger } = workflowOf(p).settings;
     if (!p.pipeline || review !== 'debate') continue;
-    const name = agentFor(p, 'challenge', challenger ?? null).credentialEnv;
-    if (!required.has(name)) out.set(name, (out.get(name) ?? false) || Boolean(challenger));
+    const who = stepSetup(p, workflowOf(p).settings, 'challenge');
+    if (who.model && who.kind === 'opencode' && isFreeOpenCodeModel(who.model)) continue;
+    if (!required.has(who.credentialEnv)) out.set(who.credentialEnv, (out.get(who.credentialEnv) ?? false) || Boolean(challenger ?? workflowOf(p).settings.models.challenge));
   }
   return [...out].map(([name, chosen]) => ({ name, chosen }));
 }
@@ -96,7 +96,10 @@ export function commentedOut(envFileText: string | null, name: string): boolean 
 /** The steps OpenCode is on that have no model: it never picks one for itself here. */
 function stepsWithoutModel(p: ProjectConfig): ModelStep[] {
   const s = workflowOf(p).settings;
-  return MODEL_STEPS.filter((step) => stepRuns(s, step) && agentOfStep(p, step) === 'opencode' && !modelFor(s.models, step, 'opencode'));
+  return MODEL_STEPS.filter((step) => {
+    const who = stepSetup(p, s, step);
+    return stepRuns(s, step) && who.kind === 'opencode' && !who.model;
+  });
 }
 
 /** The factory-level checks: everything that does not depend on a project. */

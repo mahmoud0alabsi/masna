@@ -9,8 +9,8 @@ import { configFile, defaultHome, GATE_CHECK, LINEAR_LABEL, POLICY_PATH } from '
 import { agentImageTag, baseImageProblem, isStack, DEFAULT_STACK, STACK_NAMES, type StackName } from './agents/stacks.ts';
 import { DEFAULT_PRICES, type Price } from './cost/spend.ts';
 import { TASK_STATES, type TaskState } from './tasks/types.ts';
-import { AGENT_KINDS, AGENT_NAME, DEFAULT_CREDENTIAL, isAgentKind, isFreeOpenCodeModel, type AgentKind } from './agents/kinds.ts';
-import { MODEL_STEPS, modelAgent, modelFor, stepRuns, parseWorkflow, resolveWorkflow, serializeWorkflow, validateWorkflow, WorkflowError, type ModelStep, type ResolvedWorkflow, type WorkflowConfig } from './workflow/workflow.ts';
+import { AGENT_KINDS, DEFAULT_CREDENTIAL, isAgentKind, isFreeOpenCodeModel, type AgentKind } from './agents/kinds.ts';
+import { MODEL_STEPS, modelAgent, modelFor, stepRuns, parseWorkflow, resolveWorkflow, serializeWorkflow, validateWorkflow, WorkflowError, type ModelStep, type ResolvedWorkflow, type WorkflowConfig, type WorkflowSettings } from './workflow/workflow.ts';
 
 /**
  * observe:  judge and record only; nothing is written to the git host.
@@ -120,37 +120,57 @@ export function enforceEnvMissing(p: Pick<ProjectConfig, 'enforce'>, env: Record
   return need.filter((n) => !env[n]);
 }
 
-/**
- * The agent and credential env var for a role. The challenger is `challenger` when given, else the
- * other vendor from the reviewer; it shares a credential with the builder or reviewer when it is the same agent.
- */
-export function agentFor(p: Pick<ProjectConfig, 'agent'>, role: string, challenger: AgentKind | null = null): { kind: AgentKind; credentialEnv: string } {
+/** The env var an agent signs in with here: the project's own for the agent it named it for, else the usual one. */
+function credentialOf(p: Pick<ProjectConfig, 'agent'>, role: string, kind: AgentKind): string {
   const a = agentSettings(p);
-  if (role === 'review') return { kind: a.reviewer, credentialEnv: a.reviewerCredentialEnv };
-  if (role !== 'challenge') return { kind: a.runner, credentialEnv: a.credentialEnv };
-  const kind: AgentKind = challenger ?? (a.reviewer === 'claude-code' ? 'codex' : 'claude-code');
-  const credentialEnv = kind === a.reviewer ? a.reviewerCredentialEnv : kind === a.runner ? a.credentialEnv : DEFAULT_CREDENTIAL[kind];
-  return { kind, credentialEnv };
+  const builder: [AgentKind, string] = [a.runner, a.credentialEnv];
+  const reviewer: [AgentKind, string] = [a.reviewer, a.reviewerCredentialEnv];
+  const order = role === 'review' || role === 'challenge' ? [reviewer, builder] : [builder, reviewer];
+  return order.find(([k]) => k === kind)?.[1] ?? DEFAULT_CREDENTIAL[kind];
 }
 
-/** The agent that runs a model step in this project (the challenger as configured, before any fallback). */
-export function agentOfStep(p: Pick<ProjectConfig, 'agent' | 'workflow'>, step: ModelStep): AgentKind {
-  if (step === 'review') return agentFor(p, 'review').kind;
-  if (step === 'challenge') return agentFor(p, 'challenge', resolveWorkflow(p.workflow).settings.challenger).kind;
-  return agentFor(p, 'build').kind;
+const otherThan = (reviewer: AgentKind): AgentKind => (reviewer === 'claude-code' ? 'codex' : 'claude-code');
+
+/** An agent for a role and the env var it signs in with. Without `kind`, the project's own agent for that role. */
+export function agentFor(p: Pick<ProjectConfig, 'agent'>, role: string, kind: AgentKind | null = null): { kind: AgentKind; credentialEnv: string } {
+  const a = agentSettings(p);
+  const k = kind ?? (role === 'review' ? a.reviewer : role === 'challenge' ? otherThan(a.reviewer) : a.runner);
+  return { kind: k, credentialEnv: credentialOf(p, role, k) };
 }
 
-/** Step models the step's agent cannot run, e.g. a Claude model on a Codex step. `default` may fit only some steps. */
-export function modelMismatches(p: Pick<ProjectConfig, 'agent' | 'workflow'>): string[] {
-  const models = resolveWorkflow(p.workflow).settings.models;
-  const out: string[] = [];
-  for (const step of MODEL_STEPS) {
-    const m = models[step];
-    if (!m) continue;
-    const agent = agentOfStep(p, step);
-    if (modelAgent(m) !== agent) out.push(`workflow models.${step} is ${m}, which ${AGENT_NAME[agent]} (the agent on that step) cannot run`);
-  }
-  return out;
+export interface StepSetup {
+  kind: AgentKind;
+  /** Null: the agent's own default. */
+  model: string | null;
+  credentialEnv: string;
+}
+
+/**
+ * Which agent and model run a step. A model picked for the step picks its agent (an agent's name picks
+ * it with its own default). A step left alone follows the default model, except a reviewer that
+ * masna.yml names apart from the builder, and the challenger, which stays a second opinion. With
+ * neither, the project's agent for that role runs it.
+ */
+export function stepSetup(p: Pick<ProjectConfig, 'agent'>, s: WorkflowSettings, step: ModelStep): StepSetup {
+  const a = agentSettings(p);
+  const own = s.models?.[step];
+  const def = s.models?.default;
+  let kind: AgentKind;
+  if (own) kind = modelAgent(own);
+  else if (step === 'challenge') kind = s.challenger ?? otherThan(stepSetup(p, s, 'review').kind);
+  else if (step === 'review' && a.reviewer !== a.runner) kind = a.reviewer;
+  else if (def) kind = modelAgent(def);
+  else kind = step === 'review' ? a.reviewer : a.runner;
+  const model = own ? (isAgentKind(own) ? null : own) : modelFor(s.models, step, kind);
+  return { kind, model, credentialEnv: credentialOf(p, step === 'review' || step === 'challenge' ? step : 'build', kind) };
+}
+
+/** The env vars a project's agents sign in with, the challenger aside (it has a stand-in). */
+export function projectCredentials(p: Pick<ProjectConfig, 'agent' | 'workflow' | 'pipeline'>): string[] {
+  const a = agentSettings(p);
+  if (!p.pipeline) return [...new Set([a.credentialEnv, a.reviewerCredentialEnv])];
+  const s = resolveWorkflow(p.workflow).settings;
+  return [...new Set(MODEL_STEPS.filter((step) => step !== 'challenge' && stepRuns(s, step)).map((step) => stepSetup(p, s, step).credentialEnv))];
 }
 
 /**
@@ -162,11 +182,9 @@ export function runsOnFreeModelsOnly(projects: Pick<ProjectConfig, 'agent' | 'wo
     if (!p.pipeline) continue;
     const s = resolveWorkflow(p.workflow).settings;
     for (const step of MODEL_STEPS) {
-      const role = step === 'review' || step === 'challenge' ? step : 'build';
-      const who = agentFor(p, role, s.challenger);
+      const who = stepSetup(p, s, step);
       if (!stepRuns(s, step) || who.credentialEnv !== credentialEnv) continue;
-      const model = modelFor(s.models, step, who.kind);
-      if (who.kind !== 'opencode' || !model || !isFreeOpenCodeModel(model)) return false;
+      if (who.kind !== 'opencode' || !who.model || !isFreeOpenCodeModel(who.model)) return false;
       used = true;
     }
   }
@@ -568,8 +586,6 @@ export function validateProject(p: ProjectConfig): void {
     if (e instanceof WorkflowError) throw new Error(`project ${p.id}: ${e.message}`);
     throw e;
   }
-  const mismatch = modelMismatches(p);
-  if (mismatch.length) throw new Error(`project ${p.id}: ${mismatch.join('; ')}`);
   // Advisory mode writes with the factory's GitHub App, or with write_token_env when there is
   // no App. Which one is there is checked at run time (doctor, the dashboard's warnings).
 }

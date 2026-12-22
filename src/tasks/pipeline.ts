@@ -18,7 +18,7 @@ import { IMAGES_DIR, type AgentRunner, type ExecResult, type SandboxRun } from '
 import { buildPrompt, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseDeviations, parseFinalCall, parsePlan, parseReview, parseViews, planPrompt, reviewPrompt, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
 import { debateSummary, mergeDebate } from './debate.ts';
 import { AGENT_NAME, isFreeOpenCodeModel } from '../agents/kinds.ts';
-import { agentFor, agentSettings, enforceSettings, projectWorkspace, workflowOf, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
+import { agentSettings, enforceSettings, projectWorkspace, stepSetup, workflowOf, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
 
 import { blobUrl, commitUrl, proofImageUrl, type GitHubWriter } from '../hosts/github.ts';
 import { doneReply, isAcknowledgement, pickedUpReply, threadId } from './pr-feedback.ts';
@@ -318,11 +318,14 @@ export class Pipeline {
 
   /** Runs one agent, records the run, returns its output, throws StepError when it fails. */
   private async agent(p: ProjectConfig, task: Task, role: AgentRole, prompt: string, readOnly: boolean, kind?: AgentKind, step?: ModelStep, images?: { dir: string; files: string[] }): Promise<string> {
-    const runner = this.d.runnerFor(p, role, kind);
     const { repo, runs } = this.dirs(p, task);
-    // The model comes from the workflow the task started with, for the agent that actually runs.
+    // Agent and model come from the workflow the task started with.
     const modelStep: ModelStep = step ?? (role === 'plan' || role === 'build' || role === 'review' || role === 'challenge' ? role : 'fix');
-    const model = modelFor((await this.d.store.workflow(task.id)).settings.models, modelStep, runner.name as AgentKind);
+    const { settings } = await this.d.store.workflow(task.id);
+    const setup = stepSetup(p, settings, modelStep);
+    const runner = this.d.runnerFor(p, role, kind ?? setup.kind);
+    // A stand-in (the challenger without its key) gets the step's model only if it can run it.
+    const model = !kind || kind === setup.kind ? setup.model : modelFor(settings.models, modelStep, kind);
     const runId = await this.d.store.startRun({ taskId: task.id, role, runner: runner.name, startedAt: new Date().toISOString() });
     const r = await runner.run({ role, prompt, workdir: repo, timeoutMs: this.timeoutMs(p), readOnly, model, ...(images ? { images } : {}) });
     const usage = r.usage || model || modelStep !== role ? { ...(r.usage ?? {}), ...(model && !r.usage?.model ? { model } : {}), ...(modelStep !== role ? { step: modelStep } : {}) } : null;
@@ -566,10 +569,12 @@ export class Pipeline {
     tests: { ok: boolean; output: string },
   ): Promise<ReturnType<typeof parseReview>> {
     const env = this.d.env ?? process.env;
-    const reviewer = agentFor(p, 'review');
-    let who = agentFor(p, 'challenge', preferred);
+    const { settings } = await this.d.store.workflow(task.id);
+    const reviewer = stepSetup(p, settings, 'review');
+    // The workflow read here is the task's own, so `preferred` is already in it.
+    let who = stepSetup(p, preferred ? { ...settings, challenger: preferred } : settings, 'challenge');
     let note = '';
-    const free = who.kind === 'opencode' && isFreeOpenCodeModel(modelFor((await this.d.store.workflow(task.id)).settings.models, 'challenge', who.kind) ?? '');
+    const free = who.kind === 'opencode' && who.model !== null && isFreeOpenCodeModel(who.model);
     if (!env[who.credentialEnv] && who.kind !== reviewer.kind && !free) {
       note = `${AGENT_NAME[who.kind]} could not run (${who.credentialEnv} is not set), so a second ${AGENT_NAME[reviewer.kind]} session challenged instead.`;
       who = reviewer;

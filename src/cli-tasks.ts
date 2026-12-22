@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { agentSettings, DEFAULT_LINEAR_STATES, type AgentKind, type FactoryConfig, type ProjectConfig } from './config.ts';
 import type { TaskState } from './tasks/types.ts';
 import { applyConfigPatch } from './api/config-edit.ts';
+import { projectCredentials } from './config.ts';
 import { resolveWorkflow, type WorkflowSettings } from './workflow/workflow.ts';
 import { describeSource, isStack, STACK_NAMES } from './agents/stacks.ts';
 import { githubAccess, type GitHubAccess } from './hosts/identity.ts';
@@ -216,7 +217,7 @@ export async function pipelineDoctor(
     if (p.agent?.image) {
       add(p.id, false, `agent.image is set by hand, so the factory cannot build or vouch for it: pick one with --stack ${STACK_NAMES.join('|')}, or --base-image <pinned image>.`, 'agent-image', you(`${CLI} project set ${p.id} --stack node`));
     }
-    for (const name of new Set([a.credentialEnv, a.reviewerCredentialEnv])) {
+    for (const name of projectCredentials(p)) {
       add(p.id, Boolean(env[name]), env[name] ? `${name} is set (agent credential).` : `${name} is not set: the agents cannot sign in.`, 'agent-credential', you(`${CLI} env set ${name}`));
     }
     const access = probe.access ? probe.access(p) : githubAccess(p, env);

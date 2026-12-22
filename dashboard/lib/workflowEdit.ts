@@ -33,19 +33,31 @@ export const MODEL_STEPS: { id: ModelStep; name: string; hint: string }[] = [
 
 const CLAUDE_ALIAS = /^(default|best|opus|sonnet|haiku|fable|opusplan)(\[[a-z0-9]+\])?$/i;
 /** Which agent runs a model name: provider/model is OpenCode's, claude-* and Claude Code's aliases Claude's, the rest Codex's. */
-export const modelAgent = (m: string): Agent => (m.includes('/') ? 'opencode' : /^claude-/i.test(m) || CLAUDE_ALIAS.test(m) ? 'claude-code' : 'codex');
+export const modelAgent = (m: string): Agent => (m.includes('/') || m === 'opencode' ? 'opencode' : m === 'claude-code' || /^claude-/i.test(m) || CLAUDE_ALIAS.test(m) ? 'claude-code' : 'codex');
 
-/** The agent on each step under these settings (the challenger as set, or the other one from the reviewer). */
-export function stepAgent(v: Pick<WorkflowView, 'agents'>, s: Settings, step: ModelStep): Agent {
-  if (step === 'review') return v.agents.reviewer;
-  if (step === 'challenge') return s.challenger ?? (v.agents.reviewer === 'claude-code' ? 'codex' : 'claude-code');
-  return v.agents.runner;
+/** A stored value that names a provider and no model: the step runs that agent on its own default. */
+export const isProvider = (m: string): m is Agent => m === 'claude-code' || m === 'codex' || m === 'opencode';
+
+type ViewAgents = Pick<WorkflowView, 'agents'>;
+
+/** The agent on each step under these settings. The engine's rules (stepSetup in src/config.ts), in the browser. */
+export function stepAgent(v: ViewAgents, s: Settings, step: ModelStep): Agent {
+  const own = s.models?.[step];
+  const def = s.models?.default;
+  const { runner, reviewer } = v.agents;
+  if (own) return modelAgent(own);
+  if (step === 'challenge') return s.challenger ?? (stepAgent(v, s, 'review') === 'claude-code' ? 'codex' : 'claude-code');
+  if (step === 'review' && reviewer !== runner) return reviewer;
+  if (def) return modelAgent(def);
+  return step === 'review' ? reviewer : runner;
 }
 
 /** The model a step runs on: its own pick, else the default, if its agent can run it; null is the agent's default. */
 export function stepModel(s: Settings, step: ModelStep, agent: Agent): string | null {
-  for (const m of [s.models?.[step], s.models?.default]) if (m && modelAgent(m) === agent) return m;
-  return null;
+  const own = s.models?.[step];
+  if (own) return isProvider(own) ? null : own;
+  const def = s.models?.default;
+  return def && !isProvider(def) && modelAgent(def) === agent ? def : null;
 }
 
 /** Sets one step's model (or the default); null or empty goes back to inheriting. */
@@ -71,10 +83,47 @@ export function activeSteps(s: Settings): ModelStep[] {
   });
 }
 
-/** The models offered as the default: those of every agent on a step that is on. */
-export function defaultChoices(v: Pick<WorkflowView, 'agents' | 'modelChoices'>, s: Settings): { id: string; name: string }[] {
-  const agents = new Set(activeSteps(s).map((step) => stepAgent(v, s, step)));
-  return [...agents].flatMap((a) => v.modelChoices[a]);
+const AGENTS: Agent[] = ['claude-code', 'codex', 'opencode'];
+
+/** The providers a row offers: those with a saved sign-in, OpenCode (its free models need none), and any already picked. */
+export function listedProviders(v: Pick<WorkflowView, 'agents' | 'providers'>, s: Settings): Agent[] {
+  const picked = new Set<Agent>([...Object.values(s.models ?? {}).map((m) => modelAgent(m!)), ...activeSteps(s).map((step) => stepAgent(v, s, step))]);
+  return AGENTS.filter((a) => a === 'opencode' || v.providers[a].ready || picked.has(a));
+}
+
+export interface ModelGroup {
+  /** Null: no heading. */
+  label: string | null;
+  /** True when these need a sign-in that is not saved. */
+  locked: boolean;
+  models: { id: string; name: string }[];
+}
+
+const FREE_OPENCODE = /^opencode\/(.+-free|big-pickle)$/;
+
+/** A provider's models. OpenCode's are grouped by what they cost. */
+export function modelGroups(v: Pick<WorkflowView, 'modelChoices' | 'providers'>, agent: Agent): ModelGroup[] {
+  const all = v.modelChoices[agent];
+  if (agent !== 'opencode') return [{ label: null, locked: false, models: all }];
+  const { ready, env } = v.providers.opencode;
+  const paid = (label: string, models: ModelGroup['models']): ModelGroup => ({ label: ready ? label : `${label}, needs ${env}`, locked: !ready, models });
+  return [
+    { label: 'Free, no key needed', locked: false, models: all.filter((m) => FREE_OPENCODE.test(m.id)) },
+    paid('Go subscription', all.filter((m) => m.id.startsWith('opencode-go/'))),
+    paid('Zen, pay per token', all.filter((m) => m.id.startsWith('opencode/') && !FREE_OPENCODE.test(m.id))),
+  ].filter((g) => g.models.length > 0);
+}
+
+/** What to store when a row's provider changes; null leaves the row on what it inherits. */
+export function pickProvider(v: ViewAgents, row: ModelStep | 'default', provider: Agent | null): string | null {
+  return row === 'default' && provider === v.agents.runner ? null : provider;
+}
+
+/** Why a typed model name cannot go on a row with this provider, or null. */
+export function typedModelProblem(provider: Agent, model: string): string | null {
+  if (modelAgent(model) === provider) return null;
+  if (provider === 'opencode') return 'OpenCode models look like provider/model.';
+  return `That is ${modelAgent(model) === 'opencode' ? 'an' : 'a'} ${AGENT_NAME[modelAgent(model)]} model. Change the provider to use it.`;
 }
 
 /** Equal settings values, the models mapping included. */
@@ -123,15 +172,12 @@ export function workflowPatch(v: WorkflowView, d: Draft): { workflow: { preset: 
 
 export const AGENT_NAME: Record<Agent, string> = { 'claude-code': 'Claude Code', codex: 'Codex', opencode: 'OpenCode' };
 
-/** Problems the engine would refuse, so the Save button can say why before trying. Pass the view to check models too. */
-export function problems(s: Settings, v?: Pick<WorkflowView, 'agents'>): string[] {
+/** Why Save would fail or the first task would, so the button can say it before trying. Pass the view to check models too. */
+export function problems(s: Settings, v?: ViewAgents): string[] {
   const out: string[] = [];
   if (v) {
-    for (const st of MODEL_STEPS) {
-      const m = s.models?.[st.id];
-      const agent = stepAgent(v, s, st.id);
-      if (m && modelAgent(m) !== agent) out.push(`${st.name} runs on ${AGENT_NAME[agent]}, which cannot run ${m}.`);
-    }
+    const missing = activeSteps(s).filter((step) => stepAgent(v, s, step) === 'opencode' && !stepModel(s, step, 'opencode'));
+    if (missing.length) out.push(`Choose an OpenCode model for ${MODEL_STEPS.filter((x) => missing.includes(x.id)).map((x) => x.name).join(', ')}.`);
   }
   if (!s.buildTasks && !s.reviewOwnPrs && !s.fixOwnPrCi) out.push('This workflow does nothing: turn on building tasks or reviewing your own PRs.');
   if (s.reviewOwnPrs && s.review === 'off') out.push('Reviewing your own PRs needs review on.');

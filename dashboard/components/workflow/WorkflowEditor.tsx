@@ -9,8 +9,9 @@ import Link from 'next/link';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { WorkflowView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
-import { AGENT_NAME, defaultChoices,
-  activeSteps, customized, dirty, draftOf, LATER, MODEL_STEPS, pickPreset, presetSettings, problems, same, setModel, setSetting, stepAgent, stepModel, summarySteps, workflowPatch,
+import {
+  AGENT_NAME, activeSteps, customized, dirty, draftOf, LATER, MODEL_STEPS, pickPreset, presetSettings, problems, same, setModel, setSetting, stepAgent, stepModel, summarySteps, workflowPatch,
+  isProvider, listedProviders, modelAgent, modelGroups, pickProvider, typedModelProblem,
   type Agent, type Draft, type ModelStep, type SettingKey, type Settings,
 } from '../../lib/workflowEdit';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -84,48 +85,99 @@ function Setting({ k, hint, children, changed, from, inline, reset }: { k: Setti
 const OTHER = '__other';
 
 /**
- * A model picker: the inherited choice, the models offered for this agent, or a name typed in.
- * `inherit` is what an empty choice means here (the default model, or the agent's own default).
+ * One row's provider and model. A step can inherit both (`inherit`); the default row cannot.
+ * The stored value is a model name, or the provider's name when no model was picked for it.
  */
-function ModelPicker({ id, value, choices, inherit, set, disabled, label }: {
-  id: string; value: string | null; choices: { id: string; name: string }[]; inherit: string; set: (m: string | null) => void; disabled: boolean; label: string;
+function ProviderModel({ row, view, settings, inherit, set, disabled, label }: {
+  row: ModelStep | 'default'; view: WorkflowView; settings: Settings; inherit: { provider: string; model: string } | null; set: (m: string | null) => void; disabled: boolean; label: string;
 }) {
-  const listed = value === null || choices.some((c) => c.id === value);
+  const own = settings.models?.[row] ?? null;
+  const provider: Agent | null = own ? modelAgent(own) : row === 'default' ? view.agents.runner : null;
+  const model = own && !isProvider(own) ? own : null;
+  const groups = provider ? modelGroups(view, provider) : [];
+  const listed = model === null || groups.some((g) => g.models.some((m) => m.id === model));
   const [typing, setTyping] = useState(!listed);
-  useEffect(() => setTyping(!listed), [listed]);
+  const [wrong, setWrong] = useState<string | null>(null);
+  useEffect(() => {
+    setTyping(!listed);
+    setWrong(null);
+  }, [listed, provider]);
+  const type = (text: string) => {
+    const m = text.trim();
+    if (!m || !provider) return;
+    const problem = typedModelProblem(provider, m);
+    setWrong(problem);
+    if (!problem) set(m);
+  };
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <select
-        id={id}
-        aria-label={label}
-        className={`${INPUT} w-full`}
-        value={typing ? OTHER : (value ?? '')}
-        disabled={disabled}
-        onChange={(e) => {
-          if (e.target.value === OTHER) return setTyping(true);
-          setTyping(false);
-          set(e.target.value || null);
-        }}
-      >
-        <option value="">{inherit}</option>
-        {choices.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.name}
-          </option>
-        ))}
-        <option value={OTHER}>Another model…</option>
-      </select>
-      {typing && (
-        <input
-          aria-label={`${label}: model name`}
-          className={`${INPUT} mono w-full`}
-          placeholder={choices.length ? 'model name, e.g. claude-opus-5-5' : 'model name'}
-          defaultValue={listed ? '' : (value ?? '')}
+      <div className="grid grid-cols-[8rem_minmax(0,1fr)] gap-2">
+        <select
+          id={`wf-provider-${row}`}
+          aria-label={`${label} provider`}
+          className={`${INPUT} w-full`}
+          value={provider ?? ''}
           disabled={disabled}
-          onBlur={(e) => set(e.target.value.trim() || null)}
-          onKeyDown={(e) => e.key === 'Enter' && set((e.target as HTMLInputElement).value.trim() || null)}
+          onChange={(e) => set(pickProvider(view, row, (e.target.value || null) as Agent | null))}
+        >
+          {inherit && <option value="">{inherit.provider}</option>}
+          {listedProviders(view, settings).map((a) => (
+            <option key={a} value={a}>
+              {AGENT_NAME[a]}
+              {a !== 'opencode' && !view.providers[a].ready ? ' (no key)' : ''}
+            </option>
+          ))}
+        </select>
+        {provider ? (
+          <select
+            id={`wf-model-${row}`}
+            aria-label={`${label} model`}
+            className={`${INPUT} w-full`}
+            value={typing ? OTHER : (model ?? '')}
+            disabled={disabled}
+            onChange={(e) => {
+              if (e.target.value === OTHER) return setTyping(true);
+              setTyping(false);
+              set(e.target.value || pickProvider(view, row, provider));
+            }}
+          >
+            <option value="">{provider === 'opencode' ? 'Choose a model…' : `${AGENT_NAME[provider]}’s default`}</option>
+            {groups.map((g) => {
+              const options = g.models.map((m) => (
+                <option key={m.id} value={m.id} disabled={g.locked}>
+                  {m.name}
+                </option>
+              ));
+              return g.label ? (
+                <optgroup key={g.label} label={g.label}>
+                  {options}
+                </optgroup>
+              ) : (
+                options
+              );
+            })}
+            <option value={OTHER}>Another model…</option>
+          </select>
+        ) : (
+          <select id={`wf-model-${row}`} aria-label={`${label} model`} className={`${INPUT} w-full !text-xs`} disabled value="">
+            <option value="">{inherit?.model}</option>
+          </select>
+        )}
+      </div>
+      {typing && provider && (
+        <input
+          key={provider}
+          aria-label={`${label}: model name`}
+          aria-invalid={wrong ? true : undefined}
+          className={`${INPUT} mono w-full`}
+          placeholder={provider === 'opencode' ? 'provider/model' : 'model name'}
+          defaultValue={listed ? '' : (model ?? '')}
+          disabled={disabled}
+          onBlur={(e) => type(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && type((e.target as HTMLInputElement).value)}
         />
       )}
+      {wrong && <p className="text-xs text-st-needs">{wrong}</p>}
     </div>
   );
 }
@@ -342,16 +394,6 @@ export function WorkflowEditor({
                 <option value="off">Off</option>
               </select>
             </Setting>
-            {s.review === 'debate' && (
-              <Setting k="challenger" reset={back('challenger')} hint="The agent that argues with the reviewer." changed={ch('challenger')} from={presetName}>
-                <select id="wf-challenger" className={`${INPUT} w-full`} value={s.challenger ?? ''} onChange={(e) => set('challenger', (e.target.value || null) as Settings['challenger'])}>
-                  <option value="">The other one from the reviewer</option>
-                  <option value="claude-code">Claude Code</option>
-                  <option value="codex">Codex</option>
-                  <option value="opencode">OpenCode</option>
-                </select>
-              </Setting>
-            )}
             {s.review !== 'off' && (
               <>
                 <Setting k="blockAt" reset={back('blockAt')} hint="P5 is critical, P1 a nitpick. Findings at or above this block the PR." changed={ch('blockAt')} from={presetName}>
@@ -425,32 +467,24 @@ export function WorkflowEditor({
             <div className="flex flex-col gap-2 px-4 py-3">
               <div className="flex flex-col gap-0.5">
                 <label htmlFor="wf-model-default" className="text-sm font-medium">
-                  Default model
+                  Default
                 </label>
-                <span className="text-xs text-dim">Every step left on Default uses it, if its agent can run it. OpenCode steps need a model chosen here or below.</span>
+                <span className="text-xs text-dim">Every step left on “Default” uses this.</span>
               </div>
-              <ModelPicker
-                id="wf-model-default"
-                label="Default model"
-                value={s.models?.default ?? null}
-                choices={defaultChoices(view, s)}
-                inherit="Each agent’s own default"
-                set={(m) => setD(setModel(d, 'default', m))}
-                disabled={off}
-              />
+              <ProviderModel row="default" label="Default" view={view} settings={s} inherit={null} set={(m) => setD(setModel(d, 'default', m))} disabled={off} />
             </div>
             {activeSteps(s).map((step: ModelStep) => {
               const info = MODEL_STEPS.find((x) => x.id === step)!;
-              const agent = stepAgent(view, s, step);
-              const inherited = stepModel({ ...s, models: { default: s.models?.default } }, step, agent);
-              const none = agent === 'opencode' ? 'none yet, choose one' : `${AGENT_NAME[agent]}’s own`;
-              const inheritName = inherited ? (view.modelChoices[agent].find((c) => c.id === inherited)?.name ?? inherited) : none;
-              const own = s.models?.[step] ?? null;
-              const changedHere = !same(own ?? undefined, base.models?.[step]);
+              const left = { ...s, models: { default: s.models?.default } };
+              const agent = stepAgent(view, left, step);
+              const inherited = stepModel(left, step, agent);
+              const name = inherited ? (view.modelChoices[agent].find((c) => c.id === inherited)?.name ?? inherited) : agent === 'opencode' ? 'no model yet' : 'default';
+              const provider = step === 'challenge' ? 'Automatic' : step === 'review' && view.agents.reviewer !== view.agents.runner ? 'Project’s own' : 'Default';
+              const changedHere = !same(s.models?.[step], base.models?.[step]);
               return (
                 <div key={step} className="flex flex-col gap-2 px-4 py-3">
                   <div className="flex min-w-0 flex-col gap-0.5">
-                    <label htmlFor={`wf-model-${step}`} className="flex flex-wrap items-center gap-x-2 text-sm font-medium">
+                    <label htmlFor={`wf-provider-${step}`} className="flex flex-wrap items-center gap-x-2 text-sm font-medium">
                       {info.name}
                       {changedHere && (
                         <span className="inline-flex items-center gap-1 text-xs font-normal text-st-needs">
@@ -459,22 +493,31 @@ export function WorkflowEditor({
                         </span>
                       )}
                     </label>
-                    <span className="text-xs text-dim">
-                      {AGENT_NAME[agent]} · {info.hint}
-                    </span>
+                    <span className="text-xs text-dim">{info.hint}</span>
                   </div>
-                  <ModelPicker
-                    id={`wf-model-${step}`}
-                    label={`${info.name} model`}
-                    value={own}
-                    choices={view.modelChoices[agent]}
-                    inherit={`Default (${inheritName})`}
-                    set={(m) => setD(setModel(d, step, m))}
+                  <ProviderModel
+                    row={step}
+                    label={info.name}
+                    view={view}
+                    settings={s}
+                    inherit={{ provider, model: `${AGENT_NAME[agent]}, ${name}` }}
+                    set={(m) => {
+                      const next = setModel(d, step, m);
+                      // "Automatic" also drops a challenger the workflow names.
+                      setD(step === 'challenge' && !m ? setSetting(next, 'challenger', null) : next);
+                    }}
                     disabled={off}
                   />
                 </div>
               );
             })}
+            {(['claude-code', 'codex'] as const)
+              .filter((a) => !listedProviders(view, s).includes(a))
+              .map((a) => (
+                <p key={a} className="px-4 py-3 text-xs text-dim">
+                  {AGENT_NAME[a]} is not listed because {view.providers[a].env} is not set. To add it, run <code className="code">masna env set {view.providers[a].env}</code> and restart Masna.
+                </p>
+              ))}
             <p className="px-4 py-3 text-xs text-dim">Tasks keep the models they started with. A model your sign-in cannot use makes that step fail with the agent’s message.</p>
           </Group>
         </fieldset>

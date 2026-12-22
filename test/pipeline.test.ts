@@ -376,12 +376,11 @@ describe('models per step', () => {
     await s.runUntilIdle(t.id);
     assert.deepEqual(
       s.runner.calls.map((c) => [c.role, c.model]),
-      [['plan', 'claude-opus-5-5'], ['build', 'claude-sonnet-5-5'], ['review', 'claude-sonnet-5-5']],
-      'a Codex model on a Claude Code step falls back to the default',
+      [['plan', 'claude-opus-5-5'], ['build', 'gpt-5-codex'], ['review', 'claude-sonnet-5-5']],
     );
-    assert.deepEqual((await s.store.runs(t.id)).filter((r) => r.role !== 'install' && r.role !== 'test').map((r) => r.usage?.model), ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5-5']);
+    assert.deepEqual((await s.store.runs(t.id)).filter((r) => r.role !== 'install' && r.role !== 'test').map((r) => r.usage?.model), ['claude-opus-5-5', 'gpt-5-codex', 'claude-sonnet-5-5']);
     const spend = await s.ledger.db.query<any>('SELECT source, model FROM spend ORDER BY id');
-    assert.deepEqual(spend.map((r) => [r.source, r.model]), [['plan', 'claude-opus-5-5'], ['build', 'claude-sonnet-5-5'], ['review', 'claude-sonnet-5-5']]);
+    assert.deepEqual(spend.map((r) => [r.source, r.model]), [['plan', 'claude-opus-5-5'], ['build', 'gpt-5-codex'], ['review', 'claude-sonnet-5-5']]);
   });
 
   it('leaves the agent on its own default when the workflow names no model', async () => {

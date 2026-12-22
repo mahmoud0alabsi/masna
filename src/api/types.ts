@@ -512,8 +512,10 @@ export interface WorkflowView {
   lockReason: string | null;
   /** False on a team deployment, which changes settings in masna.yml. */
   editable: boolean;
-  /** The project's builder and reviewer agents, so the editor offers each step only models its agent can run. */
+  /** The project's own builder and reviewer, which run a step nothing was picked for. */
   agents: { runner: 'claude-code' | 'codex' | 'opencode'; reviewer: 'claude-code' | 'codex' | 'opencode' };
+  /** Whether each agent's sign-in is saved, and under which env var (never its value). */
+  providers: Record<'claude-code' | 'codex' | 'opencode', { ready: boolean; env: string }>;
   /** Models offered per agent; others can be typed in. */
   modelChoices: Record<'claude-code' | 'codex' | 'opencode', { id: string; name: string }[]>;
 }

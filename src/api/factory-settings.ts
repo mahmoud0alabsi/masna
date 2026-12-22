@@ -2,11 +2,12 @@
 // it reads (names and whether they are set, never values), who approves plans, the global
 // kill switch, and its projects. Changes here are individual-deployment only.
 
-import { AGENT_NAME, DEFAULT_CREDENTIAL } from '../agents/kinds.ts';
+import { MODEL_STEPS, stepRuns } from '../workflow/workflow.ts';
+import { AGENT_NAME } from '../agents/kinds.ts';
 import { configFile, POLICY_PATH } from '../names.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { projectWorkspace, runsOnFreeModelsOnly, saveConfig, validateProject, type GitHubAppConfig, type ProjectConfig } from '../config.ts';
+import { projectWorkspace, runsOnFreeModelsOnly, saveConfig, stepSetup, workflowOf, validateProject, type GitHubAppConfig, type ProjectConfig } from '../config.ts';
 import { AppTokens, readPem } from '../hosts/github-app.ts';
 import type { FetchFn } from '../hosts/github.ts';
 import { APP_ID_ENV, APP_KEY_ENV, appConfigured, appTokens, factoryAppEnv } from '../hosts/identity.ts';
@@ -99,11 +100,14 @@ export function credentialRows(projects: ProjectConfig[], app: boolean, env: Env
     if (p.pushTokenEnv) add(p.pushTokenEnv, `push branches and open PRs${ghNote}`, p.id, !app && Boolean(p.pipeline));
     if (p.enforce?.identity === 'token') add(p.enforce.tokenEnv, 'merge in enforce mode (enforce.identity: token)', p.id, p.mode === 'enforce');
     if (p.pipeline) {
-      const runner = p.agent?.runner ?? 'claude-code';
-      const runnerKey = p.agent?.credentialEnv ?? DEFAULT_CREDENTIAL[runner];
-      add(runnerKey, `the ${AGENT_NAME[runner]} agent`, p.id, !runsOnFreeModelsOnly(projects, runnerKey));
-      const reviewer = p.agent?.reviewer ?? runner;
-      if (reviewer !== runner) add(DEFAULT_CREDENTIAL[reviewer], `the ${AGENT_NAME[reviewer]} reviewer`, p.id, !runsOnFreeModelsOnly(projects, DEFAULT_CREDENTIAL[reviewer]));
+      const { settings } = workflowOf(p);
+      const steps = MODEL_STEPS.filter((step) => step !== 'challenge' && stepRuns(settings, step));
+      const builders = new Set(steps.filter((step) => step !== 'review').map((step) => stepSetup(p, settings, step).kind));
+      for (const step of steps) {
+        const who = stepSetup(p, settings, step);
+        const as = step === 'review' && !builders.has(who.kind) ? 'reviewer' : 'agent';
+        add(who.credentialEnv, `the ${AGENT_NAME[who.kind]} ${as}`, p.id, !runsOnFreeModelsOnly(projects, who.credentialEnv));
+      }
     }
     if (p.linear) add(p.linear.apiKeyEnv, 'Linear', p.id);
   }

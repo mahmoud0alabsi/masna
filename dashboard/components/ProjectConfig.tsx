@@ -4,6 +4,7 @@
 // the workflow. Edits collect in one form and save together from the bar at the bottom. The engine
 // checks every field again.
 
+import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { SavedNote, SaveLabel } from './Saving';
 import type { SettingsView } from '@api/types.ts';
@@ -164,7 +165,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
         <Row title="Task pipeline" hint="The factory plans, builds and opens PRs for tasks from the dashboard or Linear. You approve each plan before any code is written.">
           <Switch label="Task pipeline" on={c.pipeline} onChange={(v) => setC({ ...c, pipeline: v })} />
         </Row>
-        <Row title="Build" htmlFor="cfg-stack" hint="The toolchain the agents and tests run with, who builds, and how long one run may take.">
+        <Row title="Build" htmlFor="cfg-stack" hint="The toolchain the agents and tests run with, and how long one run may take.">
           <div className="flex flex-wrap items-center gap-2">
             <select
               id="cfg-stack"
@@ -179,11 +180,6 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
                 </option>
               ))}
               <option value="__custom">Your own base image…</option>
-            </select>
-            <select aria-label="Builder" className={INPUT} value={c.agent.runner} onChange={(e) => agent({ runner: e.target.value as Config['agent']['runner'] })}>
-              <option value="claude-code">Claude Code builds</option>
-              <option value="codex">Codex builds</option>
-              <option value="opencode">OpenCode builds</option>
             </select>
             <span className="flex items-center gap-1.5 text-sm text-dim">
               <input
@@ -208,19 +204,14 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
               : `${data.stacks.find((s) => s.name === (c.agent.stack ?? 'node'))?.tools ?? ''}.`}{' '}
             After a toolchain change, run <code className="code">masna agent build-image</code>.
           </p>
-          {(c.agent.runner === 'opencode' || c.agent.reviewer === 'opencode') && (
-            <p className="text-xs text-dim">
-              Choose OpenCode’s models on the Workflow page. Paid models also need <code className="code">masna env set OPENCODE_API_KEY</code>.
-            </p>
-          )}
+          <p className="text-xs text-dim">
+            Who plans, builds and reviews, and with which model, is chosen on the{' '}
+            <Link href={`/p/${encodeURIComponent(data.project)}/pipeline`} className="underline underline-offset-2 hover:text-ink">
+              Workflow page
+            </Link>
+            .
+          </p>
           {c.agent.handSetImage && <p className="text-xs text-st-needs">This project runs the hand-set image {c.agent.handSetImage}. Saving a toolchain here replaces it with one the factory builds.</p>}
-        </Row>
-        <Row title="Review" htmlFor="cfg-reviewer" hint="A second agent reviews each build. Blocking findings go back to the builder.">
-          <select id="cfg-reviewer" className={INPUT} value={c.agent.reviewer} onChange={(e) => agent({ reviewer: e.target.value as Config['agent']['reviewer'] })}>
-            <option value="claude-code">Claude Code reviews</option>
-            <option value="codex">Codex reviews</option>
-            <option value="opencode">OpenCode reviews</option>
-          </select>
         </Row>
         <Row title="Watch main" hint="After a merge, the factory watches the default branch’s CI. If it breaks, the factory can revert its own clear-cut merges, or hand you a revert PR.">
           <div className="flex flex-wrap items-center gap-2">
