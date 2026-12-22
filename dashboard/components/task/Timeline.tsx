@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
-  ArrowUpDown, Check, ChevronDown, ChevronRight, Clock, Dot, FileText, GitBranch, GitMerge, GitPullRequest, LoaderCircle,
+  ArrowUpDown, Check, ChevronDown, ChevronRight, Clock, Dot, Eye, GitBranch, GitMerge, GitPullRequest, LoaderCircle,
   MessageSquare, Pencil, RotateCcw, TriangleAlert, User, X, type LucideIcon,
 } from 'lucide-react';
 import type { HistoryIcon, HistoryStep } from '@api/types.ts';
@@ -15,6 +15,12 @@ import { lastDuration, stepDuration, timelineGroups, timer, waitText, type Timel
 const LINK = 'text-xs text-st-working underline underline-offset-2';
 const ORDER_KEY = 'sf-timeline-order';
 const DETAIL_KEY = 'sf-timeline-detail';
+
+/** The agent working right now: its run and the latest thing it is doing. */
+export interface LiveAgent {
+  runId: number;
+  text: string;
+}
 
 /** How the task stands, for the card on top. */
 export interface TimelineHead {
@@ -63,35 +69,23 @@ function StepLink({ label, href }: { label: string; href: string }) {
   );
 }
 
-/** Copies the agent log's path (no endpoint serves the log itself); the path shows on hover. */
-function LogButton({ path }: { path: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(path);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      setCopied(false);
-    }
-  };
+/** Opens what the agent behind a step did, live or afterwards. */
+function WatchButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button
       type="button"
-      onClick={copy}
-      title={`Agent log on the factory machine: ${path}`}
-      aria-label={copied ? 'Log path copied' : 'Copy the agent log path'}
+      onClick={onClick}
       className="inline-flex h-5 items-center gap-1 rounded border border-line px-1.5 text-[11px] text-dim hover:bg-raise hover:text-ink focus-visible:outline-2 focus-visible:outline-st-working"
     >
-      {copied ? <Check aria-hidden className="size-3" /> : <FileText aria-hidden className="size-3" />}
-      {copied ? 'Copied' : 'Log'}
+      <Eye aria-hidden className="size-3" />
+      {label}
     </button>
   );
 }
 
 const KIND_WORD: Record<HistoryStep['kind'], string> = { done: 'Done', now: 'Now', needs: 'Needs you', stuck: 'Stuck', info: 'Note' };
 
-function Row({ row, now, history }: { row: TimelineRow; now: number; history: HistoryStep[] }) {
+function Row({ row, now, history, onWatch }: { row: TimelineRow; now: number; history: HistoryStep[]; onWatch?: (run: number) => void }) {
   const s = row.step;
   const l = look(s);
   const Icon = l.icon;
@@ -124,7 +118,7 @@ function Row({ row, now, history }: { row: TimelineRow; now: number; history: Hi
             Same {row.repeats.length === 1 ? 'once' : `${row.repeats.length} times`} before, at {row.repeats.map(clock).join(', ')}
           </p>
         )}
-        {(actor || s.durationMs !== undefined || running || s.links.length > 0 || s.logPath) && (
+        {(actor || s.durationMs !== undefined || running || s.links.length > 0 || s.runId) && (
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-dim">
             {actor && <span className={`font-medium ${actor === 'You' ? 'text-violet' : 'text-ink'}`}>{actor}</span>}
             {running ? (
@@ -144,7 +138,7 @@ function Row({ row, now, history }: { row: TimelineRow; now: number; history: Hi
             {s.links.map((x) => (
               <StepLink key={x.href + x.label} {...x} />
             ))}
-            {s.logPath && <LogButton path={s.logPath} />}
+            {s.runId && onWatch && <WatchButton label={running ? 'Watch' : 'Replay'} onClick={() => onWatch(s.runId!)} />}
           </p>
         )}
       </div>
@@ -178,13 +172,13 @@ function spanText(g: TimelineGroup, now: number): string {
   return `${day}${clock(g.startAt)}${took >= 60_000 ? ` – ${clock(g.endAt)} · ${stepDuration(took)}` : ''}`;
 }
 
-function Group({ g, open, onToggle, newestFirst, now, history }: { g: TimelineGroup; open: boolean; onToggle: () => void; newestFirst: boolean; now: number; history: HistoryStep[] }) {
+function Group({ g, open, onToggle, newestFirst, now, history, onWatch }: { g: TimelineGroup; open: boolean; onToggle: () => void; newestFirst: boolean; now: number; history: HistoryStep[]; onWatch?: (run: number) => void }) {
   const items: ReactNode[] = [];
   g.rows.forEach((r, i) => {
     const before = g.rows[i - 1];
     const wait = before ? waitText(before.step.at, r.step.at, r.step, before.step) : null;
     if (wait) items.push(<Wait key={`w${i}`} text={wait} inside />);
-    items.push(<Row key={`${r.step.at}-${i}`} row={r} now={now} history={history} />);
+    items.push(<Row key={`${r.step.at}-${i}`} row={r} now={now} history={history} onWatch={onWatch} />);
   });
   if (newestFirst) items.reverse();
   const Chev = open ? ChevronDown : ChevronRight;
@@ -231,7 +225,7 @@ function Card({ tone, icon: Icon, spin, label, title, children, actions }: { ton
 }
 
 /** The card on top: what the task is doing now, what it needs from you, or how it ended. */
-function NowCard({ head, current, history, groups, now, actions }: { head: TimelineHead; current?: HistoryStep; history: HistoryStep[]; groups: TimelineGroup[]; now: number; actions?: ReactNode }) {
+function NowCard({ head, current, history, groups, now, actions, live, onWatch }: { head: TimelineHead; current?: HistoryStep; history: HistoryStep[]; groups: TimelineGroup[]; now: number; actions?: ReactNode; live?: LiveAgent; onWatch?: (run: number) => void }) {
   const where = groups[groups.length - 1]?.title;
   if (head.finished) {
     const rounds = groups.filter((g) => g.title.startsWith('Round')).length;
@@ -273,7 +267,18 @@ function NowCard({ head, current, history, groups, now, actions }: { head: Timel
   const prior = run !== current ? lastDuration(history, run) : undefined;
   const round = where?.startsWith('Round') ? where.split(' · ')[0] : null;
   return (
-    <Card tone="now" icon={LoaderCircle} spin label={['Now', round, label].filter(Boolean).join(' · ')} title={run.text}>
+    <Card
+      tone="now" icon={LoaderCircle} spin label={['Now', round, label].filter(Boolean).join(' · ')} title={run.text}
+      actions={live && onWatch ? (
+        <div className="flex flex-col items-start gap-2">
+          <p className="w-full truncate rounded-md border border-line bg-panel px-2.5 py-1.5 text-[13px]">{live.text}</p>
+          <button type="button" onClick={() => onWatch(live.runId)} className="inline-flex items-center gap-1.5 rounded-md bg-st-working px-3 py-1.5 text-xs font-semibold text-on-accent focus-visible:outline-2 focus-visible:outline-ink">
+            <Eye aria-hidden className="size-3.5" />
+            Watch the agent
+          </button>
+        </div>
+      ) : undefined}
+    >
       Started {clockSec(run.at)} · <b className="mono text-ink">{timer(now - Date.parse(run.at))}</b> so far
       {prior !== undefined && ` · last time ${stepDuration(prior)}`}
     </Card>
@@ -306,7 +311,7 @@ function usePref(key: string, initial: string): [string, (v: string) => void] {
  * conflict, failing CI or PR comments. The current round is open; older ones fold to one line.
  * A card on top says what is happening now, what the task needs from you, or how it ended.
  */
-export function Timeline({ history, now: pageNow, head, upNext = [], actions }: { history: HistoryStep[]; now: number; head: TimelineHead; upNext?: string[]; actions?: ReactNode }) {
+export function Timeline({ history, now: pageNow, head, upNext = [], actions, live, onWatch }: { history: HistoryStep[]; now: number; head: TimelineHead; upNext?: string[]; actions?: ReactNode; live?: LiveAgent; onWatch?: (run: number) => void }) {
   // Live timers tick every second; the page itself re-reads the time less often.
   const tick = useNow(head.finished ? 60_000 : 1_000);
   const now = Math.max(pageNow, tick);
@@ -341,11 +346,12 @@ export function Timeline({ history, now: pageNow, head, upNext = [], actions }: 
         newestFirst={newestFirst}
         now={now}
         history={history}
+        onWatch={onWatch}
       />,
     );
   });
   if (newestFirst) blocks.reverse();
-  const card = <NowCard head={head} current={current} history={history} groups={groups} now={now} actions={actions} />;
+  const card = <NowCard head={head} current={current} history={history} groups={groups} now={now} actions={actions} live={live} onWatch={onWatch} />;
 
   const seg = (on: boolean) => `inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs ${on ? 'bg-panel font-semibold text-ink shadow-[0_0_0_1px_var(--line)]' : 'text-dim hover:text-ink'}`;
   return (

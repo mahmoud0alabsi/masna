@@ -17,6 +17,10 @@ import { StatusLight } from '../StatusLight';
 import { NextForYou, SidePanel } from '../task/SidePanel';
 import { RunGraph } from '../task/RunGraph';
 import { TaskList } from '../task/TaskList';
+import { isAgentRun, WatchPanel } from '../task/WatchPanel';
+import { useRunFeed } from '../task/useRunFeed';
+import { doing } from '../../lib/watch';
+import { Activity, Eye } from 'lucide-react';
 import { WorkflowDots } from '../WorkflowDots';
 import { Timeline } from '../task/Timeline';
 import { TaskActions } from '../TaskActions';
@@ -281,6 +285,12 @@ export function TaskPage() {
   const now = useNow(5_000);
   const { data, error } = useApi<TaskDetail>(id ? `/api/tasks/${id}` : null, { task: id ?? undefined, runs: true });
   const [tab, setTab] = useQueryParam('tab', '');
+  const [watchParam, setWatch] = useQueryParam('run', '');
+  const [fullParam, setFull] = useQueryParam('full', '');
+  // The agent run going on now, if any: its latest step shows on the Now card and the workflow.
+  const liveRun = data?.runs.filter((r) => isAgentRun(r) && !r.endedAt && r.runner !== 'opencode').at(-1) ?? null;
+  const live = useRunFeed(id, liveRun?.id ?? null);
+  const liveText = liveRun ? doing(live.run) : null;
   const taskTitle = data?.task.title;
   const taskProject = route?.kind === 'task' ? route.project : null;
   useEffect(() => {
@@ -324,14 +334,31 @@ export function TaskPage() {
 
   const f = focus(t, current, taskOutcome({ ...t, mergedBy: data.pr?.mergedBy }));
   // While the plan waits or the task is stuck, the timeline's card on top holds the buttons, so the box below steps aside.
+  const watching = /^\d+$/.test(watchParam) ? Number(watchParam) : null;
+  const full = watching !== null && fullParam === '1';
+  const watch = (run: number) => setWatch(String(run));
+  const stopWatching = () => {
+    setWatch('');
+    setFull('');
+  };
+  const panel = watching !== null && (
+    <WatchPanel d={data} runId={watching} full={full} onClose={stopWatching} onFull={(f) => setFull(f ? '1' : '')} onRun={watch} />
+  );
+  const running = liveRun && stages.find((s) => s.state === 'now');
   const actionsInTimeline = activeTab === 'timeline' && (t.state === 'plan_review' || t.state === 'stuck');
 
   return (
     <div className="flex w-full flex-col gap-5 xl:min-h-0 xl:flex-1 xl:flex-row xl:gap-0">
+      {!full && (
       <aside aria-label="Tasks" className="hidden w-72 shrink-0 overflow-y-auto border-r border-line bg-panel xl:block">
-        <TaskList project={t.project} current={t.id} now={now} />
+        <TaskList project={t.project} current={t.id} now={now} onWatch={watch} />
       </aside>
-      <div className="flex min-w-0 flex-col gap-5 xl:flex-1 xl:overflow-y-auto xl:p-6 xl:sf-dots">
+      )}
+      {full && panel}
+      {!full && (
+      <>
+      {/* On a narrow screen the watch view takes the page: there is no room beside it. */}
+      <div className={`min-w-0 flex-col gap-5 xl:flex xl:flex-1 xl:overflow-y-auto xl:p-6 xl:sf-dots ${watching !== null ? 'hidden' : 'flex'}`}>
       <header className="flex flex-col gap-2">
         <h1 className="text-xl font-semibold tracking-tight">
           <span className="text-dim">#{t.id}</span> {t.title}
@@ -387,11 +414,28 @@ export function TaskPage() {
           </div>
         )}
         <div className="hidden py-2 xl:block">
-          <RunGraph stages={stages} times={stageTimes(stages, data.history, now)} />
+          <RunGraph
+            stages={stages}
+            times={stageTimes(stages, data.history, now)}
+            extra={running && liveRun ? {
+              [running.id]: (
+                <div className="flex w-full items-center gap-2 border-t border-line pt-2">
+                  <Activity aria-hidden className="size-3 shrink-0 text-dim" />
+                  <span className="min-w-0 flex-1 truncate text-xs text-dim">{liveText}</span>
+                  <button type="button" onClick={() => watch(liveRun.id)} className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-st-working px-2.5 py-1 text-xs font-semibold text-st-working hover:bg-st-working/10">
+                    <Eye aria-hidden className="size-3" />
+                    Watch
+                  </button>
+                </div>
+              ),
+            } : undefined}
+          />
         </div>
         <SidePanel d={data} />
       </div>
-      <RightPanel id="task" label="Where this task is" defaultWidth={480} className="flex min-w-0 flex-col xl:border-l xl:border-line xl:bg-panel">
+      <RightPanel id={watching !== null ? 'watch' : 'task'} label={watching !== null ? 'Agent run' : 'Where this task is'} defaultWidth={watching !== null ? 600 : 480} expand={watching ?? undefined} className="flex min-w-0 flex-col xl:border-l xl:border-line xl:bg-panel">
+        {panel || (
+        <>
         <div className="flex flex-col gap-4 xl:flex-1 xl:overflow-y-auto xl:p-6">
           <div className="hidden flex-col gap-2 xl:flex">
             <span className={`self-start rounded-md px-2 py-0.5 text-xs font-semibold ${f.cls}`}>{f.badge}</span>
@@ -416,6 +460,8 @@ export function TaskPage() {
                     head={{ state: t.state, stuckReason: t.stuckReason, outcome: taskOutcome({ ...t, mergedBy: data.pr?.mergedBy }), finished, tookMs: took }}
                     upNext={stages.filter((s) => s.state === 'todo' && !ON_DEMAND_STAGES.has(s.id)).map((s) => s.title)}
                     actions={actionsInTimeline ? <TaskActions detail={data} /> : undefined}
+                    onWatch={watch}
+                    live={liveRun ? { runId: liveRun.id, text: liveText! } : undefined}
                   />
                 </section>
               </TabsContent>
@@ -448,7 +494,11 @@ export function TaskPage() {
             <NextForYou d={data} />
           </div>
         )}
+        </>
+        )}
       </RightPanel>
+      </>
+      )}
     </div>
   );
 }

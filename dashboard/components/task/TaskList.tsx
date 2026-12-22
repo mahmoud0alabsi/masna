@@ -10,6 +10,9 @@ import type { TaskRow } from '@api/types.ts';
 import { ago } from '../../lib/format';
 import { stagesFor, taskOutcome, type StageState } from '../../lib/pipeline';
 import { useApi } from '../useApi';
+import { doing } from '../../lib/watch';
+import { useRunFeed } from './useRunFeed';
+import { Eye } from 'lucide-react';
 
 const SEG: Record<StageState, string> = { done: 'bg-st-done', now: 'bg-st-working', needs: 'bg-amber', stuck: 'bg-st-stuck', skipped: 'bg-line', todo: 'bg-line' };
 const GROUPS: { title: string; has(t: TaskRow): boolean }[] = [
@@ -20,7 +23,27 @@ const GROUPS: { title: string; has(t: TaskRow): boolean }[] = [
   { title: 'Cancelled', has: (t) => t.state === 'cancelled' },
 ];
 
-export function TaskList({ project, current, now }: { project: string; current: number; now: number }) {
+/** What a running task's agent is doing, and the way to watch it. */
+function LiveLine({ project, task, run, onWatch }: { project: string; task: number; run: number; onWatch?: () => void }) {
+  const feed = useRunFeed(task, run);
+  return (
+    <Link
+      href={`/p/${encodeURIComponent(project)}/tasks/${task}?run=${run}`}
+      onClick={(e) => {
+        if (!onWatch) return;
+        e.preventDefault();
+        onWatch();
+      }}
+      title="Watch the agent"
+      className="flex items-center gap-1.5 text-xs text-st-working hover:underline"
+    >
+      <Eye aria-hidden className="size-3 shrink-0" />
+      <span className="truncate">{doing(feed.run)}</span>
+    </Link>
+  );
+}
+
+export function TaskList({ project, current, now, onWatch }: { project: string; current: number; now: number; onWatch?: (run: number) => void }) {
   const { data } = useApi<TaskRow[]>(`/api/projects/${encodeURIComponent(project)}/tasks`, { project, runs: true });
   const [q, setQ] = useState('');
   if (!data) return <div role="status"><span className="sr-only">Loading tasks</span><SkeletonRows rows={4} bare /></div>;
@@ -49,7 +72,7 @@ export function TaskList({ project, current, now }: { project: string; current: 
               {items.map((t) => {
                 const here = t.id === current;
                 return (
-                  <li key={t.id}>
+                  <li key={t.id} className={t.liveRun ? `border-b border-line [&>a:first-child]:border-b-0 ${here ? 'bg-raise' : ''}` : undefined}>
                     <Link
                       href={`/p/${encodeURIComponent(project)}/tasks/${t.id}`}
                       aria-current={here ? 'page' : undefined}
@@ -65,6 +88,11 @@ export function TaskList({ project, current, now }: { project: string; current: 
                         ))}
                       </span>
                     </Link>
+                    {t.liveRun !== undefined && (
+                      <div className="px-4 pb-3 pl-5">
+                        <LiveLine project={project} task={t.id} run={t.liveRun} onWatch={here && onWatch ? () => onWatch(t.liveRun!) : undefined} />
+                      </div>
+                    )}
                   </li>
                 );
               })}

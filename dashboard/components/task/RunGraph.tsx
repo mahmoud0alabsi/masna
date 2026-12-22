@@ -4,6 +4,7 @@
 // and the steps still ahead, faded.
 
 import { Check, Loader, X } from 'lucide-react';
+import type { ReactNode } from 'react';
 import type { StageId } from '@api/types.ts';
 import { durationText } from '../../lib/format';
 import type { Stage, StageState } from '../../lib/pipeline';
@@ -38,7 +39,7 @@ function Icon({ state }: { state: StageState }) {
   );
 }
 
-export function RunGraph({ stages, times = {} }: { stages: Stage[]; times?: Partial<Record<StageId, number>> }) {
+export function RunGraph({ stages, times = {}, extra = {} }: { stages: Stage[]; times?: Partial<Record<StageId, number>>; /** A line under a step's card, e.g. what its agent is doing now. */ extra?: Partial<Record<StageId, ReactNode>> }) {
   return (
     <ol aria-label="Workflow run" className="mx-auto flex w-full max-w-sm flex-col items-stretch">
       {stages.map((s, i) => {
@@ -46,7 +47,7 @@ export function RunGraph({ stages, times = {} }: { stages: Stage[]; times?: Part
         const nextDone = stages[i + 1] && stages[i + 1].state !== 'todo' && stages[i + 1].state !== 'skipped';
         return (
           <li key={s.id} aria-current={current ? 'step' : undefined} className="flex flex-col items-center">
-            <div className={`flex w-full items-center gap-3 rounded-xl border px-4 py-2.5 shadow-[0_1px_2px_rgb(0_0_0/0.05)] ${CARD[s.state]}`}>
+            <div className={`flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-4 py-2.5 shadow-[0_1px_2px_rgb(0_0_0/0.05)] ${CARD[s.state]}`}>
               <Icon state={s.state} />
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className="font-semibold text-ink">{s.title}</span>
@@ -58,6 +59,7 @@ export function RunGraph({ stages, times = {} }: { stages: Stage[]; times?: Part
                   {durationText(times[s.id]!)}
                 </span>
               )}
+              {extra[s.id]}
             </div>
             {i < stages.length - 1 && <span aria-hidden className={`h-4 w-0.5 ${nextDone ? 'bg-st-done' : 'border-l-2 border-dashed border-st-idle'}`} />}
           </li>

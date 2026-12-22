@@ -70,6 +70,18 @@ Each step, in order:
 
 Every agent step can run on its own model: see [Models per step](workflows.md#models-per-step).
 
+## Watching an agent
+
+While a plan, build, review, challenge or fix agent runs, its task shows what it is doing, with a
+**Watch** button: what it was asked, what it says, the files it reads and changes, the commands it
+runs, its to-do list, and summaries of its thinking. After the run, **Replay** shows the same.
+
+- The raw thinking is never available. Only a summary is, and some models send none.
+- A command's output appears when the command finishes.
+- Each run is saved as `runs/<run>.events.jsonl` in the task's workspace, with the agent's
+  credential and anything shaped like a token blanked. The log stops at 4 MB.
+- OpenCode runs cannot be watched yet, and neither can install, test and local CI steps.
+
 ## The PR description
 
 Masna writes every PR description in the same order, most important first, so a long change still
