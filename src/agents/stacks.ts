@@ -41,6 +41,9 @@ export const STACKS: Record<StackName, StackDef> = {
 
 export const DEFAULT_STACK: StackName = 'node';
 
+/** OpenCode releases every few days, so the image names one that was tried. */
+const OPENCODE_PACKAGE = '@opencode/cli@2.6.7';
+
 /** Where the agent CLIs come from. Node is copied into /opt/sf so any base can run them. */
 const TOOLS_IMAGE = 'node:24-bookworm-slim';
 const BASE_APT = ['git', 'ca-certificates', 'make', 'g++', 'python3'];
@@ -88,7 +91,10 @@ export function agentDockerfile(src: ImageSource): string {
     ' && cp -r /usr/local/lib/node_modules/npm /opt/sf/lib/node_modules/npm \\',
     ' && ln -s ../lib/node_modules/npm/bin/npm-cli.js /opt/sf/bin/npm \\',
     ' && ln -s ../lib/node_modules/npm/bin/npx-cli.js /opt/sf/bin/npx \\',
-    ' && PATH=/opt/sf/bin:$PATH npm install -g --prefix /opt/sf @anthropic-ai/claude-code @openai/codex \\',
+    ' && PATH=/opt/sf/bin:$PATH npm install -g --prefix /opt/sf @anthropic-ai/claude-code @openai/codex ' + OPENCODE_PACKAGE + ' \\',
+    // npm fetches every Linux build of OpenCode (about 260 MB each); its install script has already copied the right one.
+    ' && rm -rf /opt/sf/lib/node_modules/@opencode/cli/node_modules/@opencode/cli-* /opt/sf/lib/node_modules/@opencode/cli-* \\',
+    ' && PATH=/opt/sf/bin:$PATH opencode --version \\',
     ' && npm cache clean --force',
     '',
     `FROM ${base}`,

@@ -25,6 +25,7 @@ The secrets a solo setup uses in `.masna/.env`:
 |---|---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code agents | `masna agent login`, or `claude setup-token` then `masna env set CLAUDE_CODE_OAUTH_TOKEN` (uses your subscription). Or point a project at an API key with `--agent-credential-env ANTHROPIC_API_KEY`. |
 | `OPENAI_API_KEY` | Only if a project uses Codex as builder, reviewer or challenger | OpenAI dashboard |
+| `OPENCODE_API_KEY` | Only if a project uses OpenCode ([details](workflows.md#opencode)) | opencode.ai/auth |
 | `LINEAR_API_KEY` | Only if you use Linear | Linear, Settings, Security & access, Personal API keys. Give it Read and Write (no Admin), for the project's team only. |
 | `MASNA_USER` | Optional: who you approve plans as | Defaults to `git config user.email` |
 
@@ -91,7 +92,7 @@ such push is recorded.
 ## Stacks: the toolchain agents and tests run in
 
 Masna builds each project's agent image itself: a base image with the language toolchain, plus its own
-layer (git, build tools, the Claude Code and Codex CLIs, a writable `HOME`).
+layer (git, build tools, the Claude Code, Codex and OpenCode CLIs, a writable `HOME`).
 
 | `--stack` | Toolchain | Base image |
 |---|---|---|

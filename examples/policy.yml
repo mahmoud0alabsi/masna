@@ -29,7 +29,7 @@ rules:
 
 # Tripwires: any hit means a human must review, whatever the tier.
 # Built-ins always apply too: .masna/**, CODEOWNERS, .github/workflows/**,
-# AGENTS.md, CLAUDE.md, .claude/**, .cursor/**, .codex/**.
+# AGENTS.md, CLAUDE.md, .claude/**, .cursor/**, .codex/**, .opencode/**, opencode.json(c).
 tripwires:
   - name: database
     paths: ["**/migrations/**", "prisma/**", "**/*.sql", "drizzle/**"]

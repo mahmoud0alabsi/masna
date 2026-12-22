@@ -7,6 +7,7 @@
 
 import { LINEAR_LABEL } from '../names.ts';
 import { isStack, STACK_NAMES } from '../agents/stacks.ts';
+import { AGENT_KINDS } from '../agents/kinds.ts';
 import { DEFAULT_LINEAR_STATES, validateProject, workflowOf, type AgentKind, type ProjectConfig } from '../config.ts';
 import { checkSetting, PRESETS, SETTING_KEYS, tidyOverrides, WorkflowError, type PresetName, type WorkflowSettings } from '../workflow/workflow.ts';
 
@@ -141,8 +142,8 @@ export function applyConfigPatch(p: ProjectConfig, patch: unknown): { next: Proj
         if (stack !== undefined) agent.stack = stack;
         if (base !== undefined) agent.baseImage = base;
       }
-      if ('runner' in a) agent.runner = oneOf(a.runner, ['claude-code', 'codex'] as const, 'agent');
-      if ('reviewer' in a) agent.reviewer = oneOf(a.reviewer, ['claude-code', 'codex'] as const, 'reviewer');
+      if ('runner' in a) agent.runner = oneOf(a.runner, AGENT_KINDS, 'agent');
+      if ('reviewer' in a) agent.reviewer = oneOf(a.reviewer, AGENT_KINDS, 'reviewer');
       if ('credentialEnv' in a) {
         const v = optEnv(a.credentialEnv, 'agent credential');
         if (v) agent.credentialEnv = v;

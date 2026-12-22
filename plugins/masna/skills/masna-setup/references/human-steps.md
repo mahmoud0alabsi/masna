@@ -14,6 +14,13 @@ Give one step at a time, with the exact command or link, then re-run `masna doct
 With an API key instead: `masna env set ANTHROPIC_API_KEY`, then
 `masna project set <id> --agent-credential-env ANTHROPIC_API_KEY`.
 Codex as builder or reviewer needs `masna env set OPENAI_API_KEY`.
+OpenCode needs `masna env set OPENCODE_API_KEY` (a key from opencode.ai/auth).
+
+## A model for OpenCode (`agent-model`)
+
+> Choose which model OpenCode runs: on the project's Workflow page (Edit workflow, Models), or with
+> `masna project set <id> --model default=<provider/model>`, for example `opencode-go/kimi-k3`.
+> Free models end in `-free`; some may train on your code.
 
 If doctor says the name is commented out in `.masna/.env`, `masna env set` fixes that too.
 

@@ -89,7 +89,7 @@ export const BUILTIN_TRIPWIRES: Tripwire[] = [
   },
   {
     name: 'agent-instructions',
-    paths: ['**/AGENTS.md', '**/CLAUDE.md', '.claude/**', '.cursor/**', '.codex/**'],
+    paths: ['**/AGENTS.md', '**/CLAUDE.md', '.claude/**', '.cursor/**', '.codex/**', '.opencode/**', '**/opencode.json', '**/opencode.jsonc'],
     reason: 'agent instruction files steer future agents and reviewers',
   },
 ];

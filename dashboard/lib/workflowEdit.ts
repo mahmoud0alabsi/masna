@@ -15,7 +15,7 @@ export interface Draft {
 
 const KEYS: SettingKey[] = ['buildTasks', 'planApproval', 'review', 'challenger', 'fixRounds', 'blockAt', 'screenshots', 'localCi', 'fixPrComments', 'ciFixRounds', 'fixOwnPrCi', 'reviewOwnPrs', 'maxReviewLines', 'models'];
 
-export type Agent = 'claude-code' | 'codex';
+export type Agent = 'claude-code' | 'codex' | 'opencode';
 export type Models = Settings['models'];
 export type ModelStep = Exclude<keyof Models, 'default'>;
 
@@ -32,13 +32,13 @@ export const MODEL_STEPS: { id: ModelStep; name: string; hint: string }[] = [
 ];
 
 const CLAUDE_ALIAS = /^(default|best|opus|sonnet|haiku|fable|opusplan)(\[[a-z0-9]+\])?$/i;
-/** Which agent runs a model name: claude-* and Claude Code's aliases are Claude's, the rest Codex's. */
-export const modelAgent = (m: string): Agent => (/^claude-/i.test(m) || CLAUDE_ALIAS.test(m) ? 'claude-code' : 'codex');
+/** Which agent runs a model name: provider/model is OpenCode's, claude-* and Claude Code's aliases Claude's, the rest Codex's. */
+export const modelAgent = (m: string): Agent => (m.includes('/') ? 'opencode' : /^claude-/i.test(m) || CLAUDE_ALIAS.test(m) ? 'claude-code' : 'codex');
 
 /** The agent on each step under these settings (the challenger as set, or the other one from the reviewer). */
 export function stepAgent(v: Pick<WorkflowView, 'agents'>, s: Settings, step: ModelStep): Agent {
   if (step === 'review') return v.agents.reviewer;
-  if (step === 'challenge') return s.challenger ?? (v.agents.reviewer === 'codex' ? 'claude-code' : 'codex');
+  if (step === 'challenge') return s.challenger ?? (v.agents.reviewer === 'claude-code' ? 'codex' : 'claude-code');
   return v.agents.runner;
 }
 
@@ -69,6 +69,12 @@ export function activeSteps(s: Settings): ModelStep[] {
     if (id === 'pr_comments') return task && s.fixPrComments;
     return s.ciFixRounds > 0 && (task || s.fixOwnPrCi);
   });
+}
+
+/** The models offered as the default: those of every agent on a step that is on. */
+export function defaultChoices(v: Pick<WorkflowView, 'agents' | 'modelChoices'>, s: Settings): { id: string; name: string }[] {
+  const agents = new Set(activeSteps(s).map((step) => stepAgent(v, s, step)));
+  return [...agents].flatMap((a) => v.modelChoices[a]);
 }
 
 /** Equal settings values, the models mapping included. */
@@ -115,7 +121,7 @@ export function workflowPatch(v: WorkflowView, d: Draft): { workflow: { preset: 
   return { workflow: { preset: d.preset, reset: true, ...(Object.keys(settings).length ? { settings } : {}) } };
 }
 
-const AGENT_NAME: Record<Agent, string> = { 'claude-code': 'Claude Code', codex: 'Codex' };
+export const AGENT_NAME: Record<Agent, string> = { 'claude-code': 'Claude Code', codex: 'Codex', opencode: 'OpenCode' };
 
 /** Problems the engine would refuse, so the Save button can say why before trying. Pass the view to check models too. */
 export function problems(s: Settings, v?: Pick<WorkflowView, 'agents'>): string[] {

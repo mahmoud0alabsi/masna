@@ -9,7 +9,7 @@
 // own PRs (ci_fix_rounds), and every project without a `workflow:` entry gets it.
 
 import crypto from 'node:crypto';
-import type { AgentKind } from '../config.ts';
+import { isAgentKind, type AgentKind } from '../agents/kinds.ts';
 
 export const PRESETS = ['standard', 'careful', 'fast', 'review-only'] as const;
 export type PresetName = (typeof PRESETS)[number];
@@ -70,6 +70,7 @@ export const MODEL_STEP_NAMES: Record<ModelStep, string> = {
 /**
  * Models the dashboard offers per agent. Any other name the agent understands can still be typed in
  * (Codex models are always typed: its list changes too often to ship).
+ * OpenCode's are a few starting points: `opencode-go/` is the Go subscription, `opencode/` pay per token or free.
  */
 export const MODEL_CHOICES: Record<AgentKind, { id: string; name: string }[]> = {
   'claude-code': [
@@ -79,6 +80,16 @@ export const MODEL_CHOICES: Record<AgentKind, { id: string; name: string }[]> = 
     { id: 'claude-fable-5-2', name: 'Fable 5.2' },
   ],
   codex: [],
+  opencode: [
+    { id: 'opencode-go/kimi-k3', name: 'Kimi K3 (Go)' },
+    { id: 'opencode-go/glm-5.3', name: 'GLM 5.3 (Go)' },
+    { id: 'opencode-go/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash (Go)' },
+    { id: 'opencode/claude-sonnet-5-5', name: 'Sonnet 5.5 (Zen)' },
+    { id: 'opencode/gpt-6.1-sol', name: 'GPT 6.1 Sol (Zen)' },
+    { id: 'opencode/deepseek-v4.1-flash-free', name: 'DeepSeek V4.1 Flash (free, no training)' },
+    { id: 'opencode/mimo-v2.6-flash-free', name: 'MiMo V2.6 Flash (free)' },
+    { id: 'opencode/big-pickle', name: 'Big Pickle (free, may train on your code)' },
+  ],
 };
 
 /** `default` plus a model per step; every value is a model name the step's agent understands. */
@@ -87,8 +98,9 @@ export type StepModels = Partial<Record<ModelStep | 'default', string>>;
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:\/\[\]-]{0,79}$/;
 const CLAUDE_ALIAS_RE = /^(default|best|opus|sonnet|haiku|fable|opusplan)(\[[a-z0-9]+\])?$/i;
 
-/** Which agent understands a model name: Claude Code takes claude-* names and its aliases, Codex the rest. */
+/** Which agent understands a model name: OpenCode takes provider/model, Claude Code claude-* names and its aliases, Codex the rest. */
 export function modelAgent(model: string): AgentKind {
+  if (model.includes('/')) return 'opencode';
   return /^claude-/i.test(model) || CLAUDE_ALIAS_RE.test(model) ? 'claude-code' : 'codex';
 }
 
@@ -221,7 +233,7 @@ export function checkSetting<K extends keyof WorkflowSettings>(key: K, v: unknow
       if (v !== 'off' && v !== 'single' && v !== 'debate') bad('off, single or debate');
       return v as WorkflowSettings[K];
     case 'challenger':
-      if (v !== null && v !== 'claude-code' && v !== 'codex') bad('claude-code or codex (or empty for the other one from the reviewer)');
+      if (v !== null && !isAgentKind(v)) bad('claude-code, codex or opencode (or empty for the default: a different one from the reviewer)');
       return v as WorkflowSettings[K];
     case 'fixRounds':
     case 'ciFixRounds': {
@@ -416,4 +428,4 @@ export function classifyFindings<F extends { severity: 'blocking' | 'minor'; pri
 export const priorityOfOld = (severity: string): Severity => (severity === 'blocking' ? 4 : 2);
 
 /** Files and folders that steer coding agents. The reviewer runs without them, so a change cannot steer its own review. */
-export const AGENT_CONFIG_PATHS = ['.claude', '.codex', '.cursor', '.mcp.json', '.gemini', '.opencode'];
+export const AGENT_CONFIG_PATHS = ['.claude', '.codex', '.cursor', '.mcp.json', '.gemini', '.opencode', 'opencode.json', 'opencode.jsonc'];

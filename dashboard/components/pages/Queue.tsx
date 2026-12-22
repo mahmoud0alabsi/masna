@@ -140,7 +140,7 @@ export function Queue() {
                     {a.title}
                   </Link>
                   <span className="text-xs text-dim">
-                    {a.project} · {a.role} agent · {a.runner === 'codex' ? 'Codex' : 'Claude Code'}
+                    {a.project} · {a.role} agent · {a.runner === 'codex' ? 'Codex' : a.runner === 'opencode' ? 'OpenCode' : 'Claude Code'}
                   </span>
                 </span>
                 <span className="mono text-xs text-dim">{elapsed(a.startedAt, now)}</span>

@@ -34,7 +34,8 @@ pipeline:
 ```
 
 Built-in tripwires always apply: changes to `.masna/**`, `CODEOWNERS`, `.github/workflows/**`,
-`.github/actions/**`, `AGENTS.md`, `CLAUDE.md`, `.claude/**`, `.cursor/**`, `.codex/**`;
+`.github/actions/**`, `AGENTS.md`, `CLAUDE.md`, `.claude/**`, `.cursor/**`, `.codex/**`,
+`.opencode/**`, `opencode.json(c)`;
 **test-weakening** (`it.skip`, `.only`, `@ts-ignore`, `eslint-disable`, removing more assertions than
 you add); and **prompt injection** (text addressed to AI reviewers). Custom content tripwires match
 added lines: `content_tripwires: [{ name, added: '<regex>', paths }]`. The policy can also name

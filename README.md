@@ -13,7 +13,7 @@
 
 **Masna** (مصنع, Arabic for "factory") is a software factory that runs on your own machine. It turns a
 written request into a reviewed pull request. It plans the change, waits for you to
-approve the plan, builds it with Claude Code or Codex in a Docker sandbox, runs your tests and your
+approve the plan, builds it with Claude Code, Codex or OpenCode in a Docker sandbox, runs your tests and your
 CI, has agents review the result, fixes what they find, and opens a PR. After that it keeps going:
 it fixes failing CI, answers review comments, resolves merge conflicts, and, once the record shows a
 risk tier is safe, merges low-risk work on its own and watches main after every merge.
@@ -162,7 +162,7 @@ comment needs `advisory` [mode](docs/merge-gate.md#modes-per-project).</sub>
 |---|---|---|
 | **Engine and CLI** | The `masna` command, the job worker, the API and the task pipeline | `src/` |
 | **Dashboard** | Tasks, pull requests, workflow, spend and settings, on `localhost` | `dashboard/` |
-| **Agents** | Claude Code or Codex, one Docker container per run, with no GitHub or Linear token inside | `src/agents/` |
+| **Agents** | Claude Code, Codex or OpenCode, one Docker container per run, with no GitHub or Linear token inside | `src/agents/` |
 | **Merge gate** | Judges each PR against the policy in your repo, without an AI making the decision | `src/gate.ts`, `src/policy.ts` |
 | **Ledger** | One SQLite file with every decision, run and cost, in a tamper-evident log | `src/ledger.ts` |
 | **GitHub App** | Masna's own bot identity, so nothing is done in your name | [docs/github-app.md](docs/github-app.md) |

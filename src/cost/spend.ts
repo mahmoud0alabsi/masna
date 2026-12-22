@@ -26,7 +26,7 @@ export interface SpendRow {
   prNumber?: number | null;
   /** Agent step (plan, build, review, challenge, fix, pr_comments, ci_fix, conflict) or `risk_check`. */
   source: string;
-  /** `claude`, `codex`, `anthropic-api`. */
+  /** `claude`, `codex`, `opencode`, `anthropic-api`. */
   runner: string;
   model?: string | null;
   inputTokens?: number | null;

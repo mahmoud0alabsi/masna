@@ -3,6 +3,7 @@
 // everything after the first round of PR comments goes on Fix PR comments. An agent run and the event it produced
 // (the build and "Built, changing 5 files") are one step. Pure, so it is tested without a database.
 
+import { AGENT_NAME } from '../agents/kinds.ts';
 import type { LedgerEvent } from '../ledger.ts';
 import type { AgentRole, AgentRun, Task, TaskState } from '../tasks/types.ts';
 import type { HistoryStep, StageId } from './types.ts';
@@ -16,7 +17,7 @@ const STAGE_OF_STATE: Record<TaskState, StageId> = {
 };
 const STAGE_OF_ROLE: Record<AgentRole, StageId> = { plan: 'plan', build: 'build', review: 'review', challenge: 'challenge', fix: 'review', test: 'build', install: 'build', ci: 'local-ci', visual: 'build' };
 const ROLE_WORD: Record<AgentRole, string> = { plan: 'Plan', build: 'Build', review: 'Review', challenge: 'Challenger', fix: 'Fix', test: 'Test', install: 'Install', ci: 'Local CI', visual: 'Visual check' };
-const RUNNERS: Record<string, string> = { claude: 'Claude Code', 'claude-code': 'Claude Code', codex: 'Codex' };
+const RUNNERS: Record<string, string> = { claude: 'Claude Code', ...AGENT_NAME };
 
 const stageOf = (s: unknown, fallback: StageId): StageId => (typeof s === 'string' && s in STAGE_OF_STATE ? STAGE_OF_STATE[s as TaskState] : fallback);
 const safeHttp = (u: string | null) => (u && /^https?:\/\//i.test(u) ? u : null);

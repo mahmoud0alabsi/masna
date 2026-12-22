@@ -183,6 +183,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
             <select aria-label="Builder" className={INPUT} value={c.agent.runner} onChange={(e) => agent({ runner: e.target.value as Config['agent']['runner'] })}>
               <option value="claude-code">Claude Code builds</option>
               <option value="codex">Codex builds</option>
+              <option value="opencode">OpenCode builds</option>
             </select>
             <span className="flex items-center gap-1.5 text-sm text-dim">
               <input
@@ -207,12 +208,18 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
               : `${data.stacks.find((s) => s.name === (c.agent.stack ?? 'node'))?.tools ?? ''}.`}{' '}
             After a toolchain change, run <code className="code">masna agent build-image</code>.
           </p>
+          {(c.agent.runner === 'opencode' || c.agent.reviewer === 'opencode') && (
+            <p className="text-xs text-dim">
+              OpenCode needs <code className="code">masna env set OPENCODE_API_KEY</code> and a model chosen for its steps on the Workflow page.
+            </p>
+          )}
           {c.agent.handSetImage && <p className="text-xs text-st-needs">This project runs the hand-set image {c.agent.handSetImage}. Saving a toolchain here replaces it with one the factory builds.</p>}
         </Row>
         <Row title="Review" htmlFor="cfg-reviewer" hint="A second agent reviews each build. Blocking findings go back to the builder.">
           <select id="cfg-reviewer" className={INPUT} value={c.agent.reviewer} onChange={(e) => agent({ reviewer: e.target.value as Config['agent']['reviewer'] })}>
             <option value="claude-code">Claude Code reviews</option>
             <option value="codex">Codex reviews</option>
+            <option value="opencode">OpenCode reviews</option>
           </select>
         </Row>
         <Row title="Watch main" hint="After a merge, the factory watches the default branch’s CI. If it breaks, the factory can revert its own clear-cut merges, or hand you a revert PR.">

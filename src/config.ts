@@ -9,6 +9,7 @@ import { configFile, defaultHome, GATE_CHECK, LINEAR_LABEL, POLICY_PATH } from '
 import { agentImageTag, baseImageProblem, isStack, DEFAULT_STACK, STACK_NAMES, type StackName } from './agents/stacks.ts';
 import { DEFAULT_PRICES, type Price } from './cost/spend.ts';
 import { TASK_STATES, type TaskState } from './tasks/types.ts';
+import { AGENT_KINDS, AGENT_NAME, DEFAULT_CREDENTIAL, isAgentKind, type AgentKind } from './agents/kinds.ts';
 import { MODEL_STEPS, modelAgent, parseWorkflow, resolveWorkflow, serializeWorkflow, validateWorkflow, WorkflowError, type ModelStep, type ResolvedWorkflow, type WorkflowConfig } from './workflow/workflow.ts';
 
 /**
@@ -26,7 +27,7 @@ export type Deployment = 'individual' | 'team';
 
 export type AdvisoryChannel = 'comment' | 'check_run';
 
-export type AgentKind = 'claude-code' | 'codex';
+export type { AgentKind };
 
 /** Phase 2: which coding agents a project's pipeline uses. Credentials are env var names only. */
 export interface AgentSettings {
@@ -127,8 +128,8 @@ export function agentFor(p: Pick<ProjectConfig, 'agent'>, role: string, challeng
   const a = agentSettings(p);
   if (role === 'review') return { kind: a.reviewer, credentialEnv: a.reviewerCredentialEnv };
   if (role !== 'challenge') return { kind: a.runner, credentialEnv: a.credentialEnv };
-  const kind: AgentKind = challenger ?? (a.reviewer === 'codex' ? 'claude-code' : 'codex');
-  const credentialEnv = kind === a.reviewer ? a.reviewerCredentialEnv : kind === a.runner ? a.credentialEnv : kind === 'codex' ? 'OPENAI_API_KEY' : 'CLAUDE_CODE_OAUTH_TOKEN';
+  const kind: AgentKind = challenger ?? (a.reviewer === 'claude-code' ? 'codex' : 'claude-code');
+  const credentialEnv = kind === a.reviewer ? a.reviewerCredentialEnv : kind === a.runner ? a.credentialEnv : DEFAULT_CREDENTIAL[kind];
   return { kind, credentialEnv };
 }
 
@@ -147,7 +148,7 @@ export function modelMismatches(p: Pick<ProjectConfig, 'agent' | 'workflow'>): s
     const m = models[step];
     if (!m) continue;
     const agent = agentOfStep(p, step);
-    if (modelAgent(m) !== agent) out.push(`workflow models.${step} is ${m}, which ${agent === 'codex' ? 'Codex' : 'Claude Code'} (the agent on that step) cannot run`);
+    if (modelAgent(m) !== agent) out.push(`workflow models.${step} is ${m}, which ${AGENT_NAME[agent]} (the agent on that step) cannot run`);
   }
   return out;
 }
@@ -156,13 +157,13 @@ export function modelMismatches(p: Pick<ProjectConfig, 'agent' | 'workflow'>): s
 export function agentSettings(p: Pick<ProjectConfig, 'agent'>): AgentSettings {
   const a = p.agent ?? {};
   const runner = a.runner ?? 'claude-code';
-  const credentialEnv = a.credentialEnv ?? (runner === 'codex' ? 'OPENAI_API_KEY' : 'CLAUDE_CODE_OAUTH_TOKEN');
+  const credentialEnv = a.credentialEnv ?? DEFAULT_CREDENTIAL[runner];
   const reviewer = a.reviewer ?? 'claude-code';
   return {
     runner,
     reviewer,
     credentialEnv,
-    reviewerCredentialEnv: a.reviewerCredentialEnv ?? (reviewer === runner ? credentialEnv : reviewer === 'codex' ? 'OPENAI_API_KEY' : 'CLAUDE_CODE_OAUTH_TOKEN'),
+    reviewerCredentialEnv: a.reviewerCredentialEnv ?? (reviewer === runner ? credentialEnv : DEFAULT_CREDENTIAL[reviewer]),
     ...(a.baseImage ? { baseImage: a.baseImage } : { stack: a.stack ?? DEFAULT_STACK }),
     image: a.image ?? agentImageTag(a.baseImage ? { baseImage: a.baseImage } : { stack: a.stack ?? DEFAULT_STACK }),
     timeoutMinutes: a.timeoutMinutes ?? 20,
@@ -522,7 +523,7 @@ export function validateProject(p: ProjectConfig): void {
   if (p.agent) {
     for (const k of ['runner', 'reviewer'] as const) {
       const v = p.agent[k];
-      if (v && v !== 'claude-code' && v !== 'codex') throw new Error(`project ${p.id}: agent.${k} must be claude-code|codex`);
+      if (v && !isAgentKind(v)) throw new Error(`project ${p.id}: agent.${k} must be ${AGENT_KINDS.join('|')}`);
     }
     for (const k of ['credentialEnv', 'reviewerCredentialEnv'] as const) {
       const v = p.agent[k];

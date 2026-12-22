@@ -7,6 +7,7 @@
 | `home` | No `.masna/masna.yml` | `masna setup --yes` |
 | `home-path` | Docker image only: Docker does not see the Masna folder at the same path | human-steps.md (Docker image) |
 | `agent-credential` | The agents cannot sign in | human-steps.md; restart serve afterwards |
+| `agent-model` | OpenCode is on a step with no model | human-steps.md (the person picks) |
 | `github-app` | No GitHub App yet | human-steps.md |
 | `github-access` | The App cannot reach the repo | Install the App on that repo (human-steps.md) |
 | `approver` | No email to approve plans as | human-steps.md |

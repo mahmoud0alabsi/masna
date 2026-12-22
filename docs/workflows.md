@@ -24,7 +24,7 @@ The settings, as written in `masna.yml` under a project's `workflow:`:
 | `build_tasks` | on/off | Run the task path at all (off in Review only). |
 | `plan_approval` | `always`, `skip-low-risk` | Whether low-risk plans wait for you. |
 | `review` | `off`, `single`, `debate` | One reviewer, or a reviewer and a challenger. |
-| `challenger` | `claude-code`, `codex`, empty | Empty means the other vendor from the reviewer. |
+| `challenger` | `claude-code`, `codex`, `opencode`, empty | Empty means Codex when Claude Code reviews, and Claude Code otherwise. |
 | `fix_rounds` | 0 to 5 | Fix rounds after a blocking review. |
 | `block_at` | P3, P4, P5 | The lowest severity that blocks. Failing tests are always P5. |
 | `screenshots` | on/off | The [visual check](how-it-works.md#visual-check): open the changed screens before the review (also needs `proof.screenshots` in the policy). |
@@ -57,6 +57,33 @@ workflow:
 ```
 
 The steps are `plan`, `build`, `review`, `challenge`, `fix`, `pr_comments`, `ci_fix` and `conflict`.
-Names starting with `claude-` and Claude Code's aliases (`opus`, `sonnet`, `haiku`) go to Claude Code;
-anything else goes to Codex. A model the step's agent cannot run is refused. Each run records the
-model it used, and Spend shows cost by step and by model.
+Names with a `/` (`provider/model`) go to OpenCode, names starting with `claude-` and Claude Code's
+aliases (`opus`, `sonnet`, `haiku`) to Claude Code, and anything else to Codex. A model the step's
+agent cannot run is refused. Each run records the model it used, and Spend shows cost by step and by
+model.
+
+## OpenCode
+
+OpenCode can build, review or challenge, with the models of its own service or of another provider.
+
+```bash
+masna env set OPENCODE_API_KEY                       # from opencode.ai/auth
+masna project set web --agent opencode --model default=opencode-go/kimi-k3
+masna agent build-image
+```
+
+| Model name | Paid how |
+|---|---|
+| `opencode-go/<model>` | The [Go](https://opencode.ai/go) subscription, within its 5-hour, weekly and monthly limits. |
+| `opencode/<model>` | [Zen](https://opencode.ai/docs/zen), per token. |
+| `opencode/<model>-free`, `opencode/big-pickle` | Free for a limited time, with a daily limit. |
+
+- **A model must be chosen** for every step OpenCode runs: Masna never leaves the choice to OpenCode.
+- **Free models and your code:** some providers may train on what a free model reads, and OpenCode's
+  terms let it use content from unpaid accounts. Check the [model's note](https://opencode.ai/docs/zen)
+  before using one on private code.
+- **Review and plan steps cannot write:** OpenCode is allowed to read only, and the code is mounted
+  read-only.
+- Signing OpenCode in with a ChatGPT or GitHub Copilot plan is not supported yet.
+- Another provider works when its key is all it needs: name the variable with
+  `--agent-credential-env OPENROUTER_API_KEY` and pick a model such as `openrouter/<vendor>/<model>`.

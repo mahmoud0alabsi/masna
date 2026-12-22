@@ -20,7 +20,7 @@ Each step, in order:
    (move the issue to Approved or comment `/approve`; `/revise <notes>` asks for a new plan). The
    Fast workflow lets plans that touch only low-risk files start on their own. Paths your policy
    gives approvers always wait for them.
-4. **Build.** The builder agent (Claude Code by default, or Codex) makes the change in its own Docker
+4. **Build.** The builder agent (Claude Code by default, or Codex or OpenCode) makes the change in its own Docker
    container, which sees only that task's working copy and the one credential it needs. GitHub and
    Linear tokens never enter a container. Masna then runs your `install_command` and `test_command`
    itself; failing tests are a blocking finding.
@@ -33,7 +33,7 @@ Each step, in order:
 6. **Review.** A reviewer agent grades each finding from P1 (nitpick) to P5 (critical) and points at
    the lines and evidence. Findings at or above the workflow's `block_at` send the change back.
    Before the reviewer runs, the change's own agent config (`.claude`, `.codex`, `.cursor`,
-   `.mcp.json`, ...) is moved aside, so a change cannot set its reviewer's instructions.
+   `.mcp.json`, `opencode.json`, ...) is moved aside, so a change cannot set its reviewer's instructions.
 7. **Challenge** (Careful, Review only). A second reviewer, from the other vendor by default,
    confirms, refutes (quoting the code) or downgrades each finding, and may add P4/P5 findings it can
    prove. The reviewer makes the final call; the PR shows each finding as agreed, downgraded,

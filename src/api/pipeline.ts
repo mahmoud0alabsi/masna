@@ -1,6 +1,7 @@
 // The Pipeline tab: the stages a project's work goes through, each with what it does, this
 // project's settings for it, what sits there now, and the last 30 days.
 
+import { AGENT_NAME, isAgentKind } from '../agents/kinds.ts';
 import { agentFor, agentOfStep, agentSettings, enforceSettings, prScope, workerSettings, workflowOf, yourLogin, type ProjectConfig } from '../config.ts';
 import { MODEL_CHOICES, modelFor, PRESET_INFO, PRESET_SETTINGS, PRESETS, stagesOf, workflowLockReason, type ModelStep } from '../workflow/workflow.ts';
 import { IN_FLIGHT_STATES } from '../tasks/types.ts';
@@ -19,7 +20,7 @@ const median = (xs: number[]): number | null => {
   const s = [...xs].sort((a, b) => a - b);
   return s[Math.floor(s.length / 2)];
 };
-const runnerName = (r: string) => (r === 'codex' ? 'Codex' : 'Claude Code');
+const runnerName = (r: string) => (isAgentKind(r) ? AGENT_NAME[r] : AGENT_NAME['claude-code']);
 
 /** The stage a task's state sits on (a stuck task sits where it will resume). */
 const STAGE_OF: Partial<Record<TaskState, PipelineStageId>> = {

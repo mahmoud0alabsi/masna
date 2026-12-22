@@ -1,7 +1,7 @@
 // Builds the real pipeline: Docker sandbox, agent CLIs, git on the host, GitHub
 // writer with the push token, and one Linear sync per project that has Linear.
 
-import { ClaudeCodeRunner, CodexRunner, realExec, Sandbox, type AgentRunner } from '../agents/runner.ts';
+import { ClaudeCodeRunner, CodexRunner, OpenCodeRunner, realExec, Sandbox, type AgentRunner } from '../agents/runner.ts';
 import { agentFor, agentSettings, prScope, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
 import { loadPolicy } from '../gate.ts';
 import { GitHubWriter } from '../hosts/github.ts';
@@ -56,7 +56,8 @@ export function createTaskSystem(
   const runnerFor = (p: ProjectConfig, role: AgentRole, kind?: AgentKind): AgentRunner => {
     const sb = new Sandbox(realExec, agentSettings(p).image);
     const who = agentFor(p, role, kind ?? null);
-    return who.kind === 'codex' ? new CodexRunner(sb, who.credentialEnv) : new ClaudeCodeRunner(sb, who.credentialEnv);
+    const Runner = { 'claude-code': ClaudeCodeRunner, codex: CodexRunner, opencode: OpenCodeRunner }[who.kind];
+    return new Runner(sb, who.credentialEnv);
   };
   const pipeline = new Pipeline({
     store,

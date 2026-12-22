@@ -26,13 +26,13 @@ Setup:
   Pipeline flags for project set (phase 2):
         --pipeline on|off --push-token-env VAR
         [--linear-team KEY --linear-key-env VAR [--linear-label masna]]
-        [--agent claude-code|codex] [--reviewer claude-code|codex]
+        [--agent claude-code|codex|opencode] [--reviewer claude-code|codex|opencode]
         [--agent-credential-env VAR] [--reviewer-credential-env VAR] [--agent-timeout MIN]
         [--stack node|python|go|java|rust|dotnet|ruby|php]   toolchain the agents and tests run with (default node)
         [--base-image IMAGE:TAG]   or your own pinned Debian/Ubuntu image; the factory adds its layer on top
   Workflow flags for project set (a preset plus your changes; refused while tasks are on their way to a PR):
         [--workflow standard|careful|fast|review-only] [--workflow-reset]
-        [--plan-approval always|skip-low-risk] [--review off|single|debate] [--challenger claude-code|codex|none]
+        [--plan-approval always|skip-low-risk] [--review off|single|debate] [--challenger claude-code|codex|opencode|none]
         [--fix-rounds 0-5] [--block-at P3|P4|P5] [--screenshots on|off] [--local-ci on|off] [--fix-pr-comments on|off] [--ci-fix-rounds 0-5] [--fix-own-pr-ci on|off]
         [--build-tasks on|off] [--review-own-prs on|off] [--max-review-lines N|none]
         [--model STEP=MODEL ...]   model per agent step: default, plan, build, review, challenge, fix, pr_comments,

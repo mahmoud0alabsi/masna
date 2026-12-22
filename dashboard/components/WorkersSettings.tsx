@@ -18,7 +18,7 @@ const INPUT = 'h-9 w-24 rounded-md border border-line bg-raise px-2.5 text-sm fo
 
 const FIELDS: { key: keyof WorkerSettingsView; label: string; hint: string; step: number; min: number; max: number; unit?: string; suggest?: 'jobs' | 'agents' }[] = [
   { key: 'jobs', label: 'Jobs at once', hint: 'Judging, merging, outcome checks, Linear sync. Quick, and mostly waiting on GitHub.', suggest: 'jobs', step: 1, min: 1, max: 32 },
-  { key: 'agents', label: 'Agents at once', hint: 'Claude Code or Codex containers building and reviewing tasks. Minutes each, and they use your machine and your AI plan.', suggest: 'agents', step: 1, min: 1, max: 16 },
+  { key: 'agents', label: 'Agents at once', hint: 'Agent containers building and reviewing tasks. Minutes each, and they use your machine and your AI plan.', suggest: 'agents', step: 1, min: 1, max: 16 },
   { key: 'containerCpus', label: 'CPUs per agent', hint: 'Docker --cpus for each agent container.', step: 0.5, min: 0.5, max: 64 },
   { key: 'containerMemoryGb', label: 'Memory per agent', hint: 'Docker --memory for each agent container.', step: 1, min: 1, max: 256, unit: 'GB' },
 ];

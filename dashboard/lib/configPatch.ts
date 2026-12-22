@@ -18,6 +18,7 @@ const WORDS: Record<string, string> = {
   check_run: 'a check run',
   'claude-code': 'Claude Code',
   codex: 'Codex',
+  opencode: 'OpenCode',
   app: 'the factory’s bot',
   token: 'a token',
   gate: 'Gate',

@@ -2,6 +2,7 @@
 // it reads (names and whether they are set, never values), who approves plans, the global
 // kill switch, and its projects. Changes here are individual-deployment only.
 
+import { AGENT_NAME, DEFAULT_CREDENTIAL } from '../agents/kinds.ts';
 import { configFile, POLICY_PATH } from '../names.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -99,9 +100,9 @@ export function credentialRows(projects: ProjectConfig[], app: boolean, env: Env
     if (p.enforce?.identity === 'token') add(p.enforce.tokenEnv, 'merge in enforce mode (enforce.identity: token)', p.id, p.mode === 'enforce');
     if (p.pipeline) {
       const runner = p.agent?.runner ?? 'claude-code';
-      add(p.agent?.credentialEnv ?? (runner === 'codex' ? 'OPENAI_API_KEY' : 'CLAUDE_CODE_OAUTH_TOKEN'), `the ${runner === 'codex' ? 'Codex' : 'Claude Code'} agent`, p.id);
+      add(p.agent?.credentialEnv ?? DEFAULT_CREDENTIAL[runner], `the ${AGENT_NAME[runner]} agent`, p.id);
       const reviewer = p.agent?.reviewer ?? runner;
-      if (reviewer !== runner) add(reviewer === 'codex' ? 'OPENAI_API_KEY' : 'CLAUDE_CODE_OAUTH_TOKEN', `the ${reviewer === 'codex' ? 'Codex' : 'Claude Code'} reviewer`, p.id);
+      if (reviewer !== runner) add(DEFAULT_CREDENTIAL[reviewer], `the ${AGENT_NAME[reviewer]} reviewer`, p.id);
     }
     if (p.linear) add(p.linear.apiKeyEnv, 'Linear', p.id);
   }
@@ -109,6 +110,7 @@ export function credentialRows(projects: ProjectConfig[], app: boolean, env: Env
   const how = new Map<string, string>([
     ['CLAUDE_CODE_OAUTH_TOKEN', 'Run `masna agent login` in a terminal (it saves the token itself), or run `claude setup-token` and paste the token it prints.'],
     ['OPENAI_API_KEY', 'Create a project key at platform.openai.com/api-keys; the agent needs only model access.'],
+    ['OPENCODE_API_KEY', 'Create a key in the OpenCode console (opencode.ai/auth). The same key covers the Go subscription and pay-per-token Zen models.'],
   ]);
   for (const p of projects) {
     if (p.linear)

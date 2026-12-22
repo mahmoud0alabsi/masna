@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { WorkflowView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
-import {
+import { AGENT_NAME, defaultChoices,
   activeSteps, customized, dirty, draftOf, LATER, MODEL_STEPS, pickPreset, presetSettings, problems, same, setModel, setSetting, stepAgent, stepModel, summarySteps, workflowPatch,
   type Agent, type Draft, type ModelStep, type SettingKey, type Settings,
 } from '../../lib/workflowEdit';
@@ -81,7 +81,6 @@ function Setting({ k, hint, children, changed, from, inline, reset }: { k: Setti
   );
 }
 
-const AGENT_NAME: Record<Agent, string> = { 'claude-code': 'Claude Code', codex: 'Codex' };
 const OTHER = '__other';
 
 /**
@@ -349,6 +348,7 @@ export function WorkflowEditor({
                   <option value="">The other one from the reviewer</option>
                   <option value="claude-code">Claude Code</option>
                   <option value="codex">Codex</option>
+                  <option value="opencode">OpenCode</option>
                 </select>
               </Setting>
             )}
@@ -427,13 +427,13 @@ export function WorkflowEditor({
                 <label htmlFor="wf-model-default" className="text-sm font-medium">
                   Default model
                 </label>
-                <span className="text-xs text-dim">Every Claude Code step left on Default uses it. Pick a model per step below to change one.</span>
+                <span className="text-xs text-dim">Every step left on Default uses it, if its agent can run it. OpenCode steps need a model chosen here or below.</span>
               </div>
               <ModelPicker
                 id="wf-model-default"
                 label="Default model"
                 value={s.models?.default ?? null}
-                choices={view.modelChoices['claude-code']}
+                choices={defaultChoices(view, s)}
                 inherit="Each agent’s own default"
                 set={(m) => setD(setModel(d, 'default', m))}
                 disabled={off}
@@ -443,7 +443,8 @@ export function WorkflowEditor({
               const info = MODEL_STEPS.find((x) => x.id === step)!;
               const agent = stepAgent(view, s, step);
               const inherited = stepModel({ ...s, models: { default: s.models?.default } }, step, agent);
-              const inheritName = inherited ? (view.modelChoices[agent].find((c) => c.id === inherited)?.name ?? inherited) : `${AGENT_NAME[agent]}’s own`;
+              const none = agent === 'opencode' ? 'none yet, choose one' : `${AGENT_NAME[agent]}’s own`;
+              const inheritName = inherited ? (view.modelChoices[agent].find((c) => c.id === inherited)?.name ?? inherited) : none;
               const own = s.models?.[step] ?? null;
               const changedHere = !same(own ?? undefined, base.models?.[step]);
               return (

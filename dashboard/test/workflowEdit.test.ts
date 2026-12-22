@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { WorkflowView } from '@api/types.ts';
-import { activeSteps, customized, dirty, draftOf, pickPreset, problems, setModel, setSetting, stepAgent, stepModel, summaryLine, summarySteps, workflowPatch } from '../lib/workflowEdit.ts';
+import { activeSteps, customized, dirty, draftOf, pickPreset, problems, setModel, setSetting, stepAgent, stepModel, summaryLine, summarySteps, workflowPatch, defaultChoices, modelAgent } from '../lib/workflowEdit.ts';
 
 const STD = { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, localCi: false, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, models: {} } as const;
 const view: WorkflowView = {
   preset: 'standard', name: 'Standard', summary: '', customized: [], hash: 'h', settings: { ...STD },
   stages: [], lockedBy: [], lockReason: null, editable: true,
   agents: { runner: 'claude-code', reviewer: 'claude-code' },
-  modelChoices: { 'claude-code': [{ id: 'claude-opus-5-5', name: 'Opus 5.5' }], codex: [] },
+  modelChoices: { 'claude-code': [{ id: 'claude-opus-5-5', name: 'Opus 5.5' }], codex: [], opencode: [] },
   presets: [
     { id: 'standard', name: 'Standard', summary: '', settings: { ...STD } },
     { id: 'careful', name: 'Careful', summary: '', settings: { ...STD, review: 'debate', fixRounds: 3, fixPrComments: true, ciFixRounds: 3, localCi: true } },
@@ -82,5 +82,22 @@ describe('workflow editor', () => {
     assert.deepEqual(problems(view.settings), []);
     assert.match(problems({ ...view.settings, review: 'off' })[0], /Fix rounds need review/);
     assert.match(problems({ ...view.settings, buildTasks: false })[0], /does nothing/);
+  });
+});
+
+describe('workflow editor: OpenCode', () => {
+  const oc = { ...view, agents: { runner: 'opencode', reviewer: 'claude-code' }, modelChoices: { 'claude-code': [{ id: 'claude-opus-5-5', name: 'Opus 5.5' }], codex: [], opencode: [{ id: 'opencode-go/kimi-k3', name: 'Kimi K3 (Go)' }] } } as typeof view;
+  const s = { ...STD, models: {} } as Parameters<typeof defaultChoices>[1];
+
+  it('gives OpenCode every provider/model name, and the challenger a different agent from the reviewer', () => {
+    assert.equal(modelAgent('opencode/claude-sonnet-5-5'), 'opencode');
+    assert.equal(stepAgent(oc, s, 'build'), 'opencode');
+    assert.equal(stepAgent({ agents: { runner: 'claude-code', reviewer: 'opencode' } } as typeof view, s, 'challenge'), 'claude-code');
+    assert.deepEqual(problems({ ...s, models: { build: 'gpt-5-codex' } }, oc), ['Build runs on OpenCode, which cannot run gpt-5-codex.']);
+  });
+
+  it('offers a default model from every agent the workflow uses', () => {
+    assert.deepEqual(defaultChoices(oc, s).map((c) => c.id), ['opencode-go/kimi-k3', 'claude-opus-5-5']);
+    assert.deepEqual(defaultChoices(view, s).map((c) => c.id), ['claude-opus-5-5']);
   });
 });
