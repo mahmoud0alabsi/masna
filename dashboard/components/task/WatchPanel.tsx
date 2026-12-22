@@ -61,6 +61,9 @@ const Counts = ({ added, removed }: { added?: number; removed?: number }) => (
 
 const PRE = 'mt-1 max-h-72 overflow-auto rounded-md border border-line bg-bg px-2.5 py-2 font-mono text-[11.5px] leading-[1.6]';
 
+// Markdown a size down, for what is folded away under a row.
+const SMALL = '[&_.text-sm]:text-[13px]';
+
 function Diff({ text }: { text: string }) {
   return (
     <pre className={PRE}>
@@ -154,17 +157,17 @@ function Stream({ rows, showThinking, actionsOnly, now }: { rows: WatchRow[]; sh
           );
         if (r.kind === 'cut') return <p key={key} className="px-1.5 py-2 text-xs text-dim">The log reached its size limit. The rest of this run is not shown.</p>;
         if (actionsOnly) return null;
-        if (r.kind === 'say') return <p key={key} className="whitespace-pre-wrap break-words py-1.5 pl-7 text-sm">{r.text}</p>;
+        if (r.kind === 'say') return <div key={key} className="break-words py-1 pl-7"><Markdown text={r.text} /></div>;
         if (r.kind === 'prompt')
           return (
             <Fold key={key} icon={MessageSquare} verb="Masna asked" target={r.text.split('\n')[0]} open={open} onToggle={onToggle}>
-              <pre className={`${PRE} whitespace-pre-wrap`}>{r.text}</pre>
+              <div className={`break-words py-1 ${SMALL}`}><Markdown text={r.text} /></div>
             </Fold>
           );
         if (!showThinking) return null;
         return (
           <Fold key={key} icon={Lightbulb} verb="Thinking" tone="text-violet" target={r.text.split('\n')[0]} open={open} onToggle={onToggle}>
-            <p className="whitespace-pre-wrap text-[13px] text-dim">{r.text}</p>
+            <div className={`break-words [&_.text-sm]:text-dim ${SMALL}`}><Markdown text={r.text} /></div>
             <p className="mt-1 text-[11px] text-dim">A summary written by the model. The raw thinking is not available.</p>
           </Fold>
         );
@@ -199,7 +202,6 @@ export function WatchPanel({ d, runId, full, onClose, onFull, onRun }: { d: Task
   const [thinking, setThinking] = usePref('sf-watch-thinking', 'on');
   const [todoOpen, setTodoOpen] = usePref('sf-watch-todo', 'open');
   const [follow, setFollow] = useState(true);
-  const [opened, setOpened] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => setFollow(true), [runId]);
@@ -244,20 +246,13 @@ export function WatchPanel({ d, runId, full, onClose, onFull, onRun }: { d: Task
     </section>
   );
 
-  // The whole answer, as markdown. A recorded run also has its steps below, so a long one starts folded.
+  // The answer is normally the last message in the stream. It gets its own block only when no message
+  // shown there is it: a run with no recorded steps, or with the messages filtered out.
   const answer = !live && (run.result?.text || meta.summary);
-  const long = recorded && typeof answer === 'string' && answer.length > 300;
-  const folded = long && opened !== runId;
-  const banner = answer && (
-    <section aria-label="Result" className={`rounded-lg px-3 py-1 ${meta.ok ? 'bg-st-done/10' : 'bg-st-stuck/10'}`}>
-      <div className={`break-words [&_.text-sm]:text-[13px] ${folded ? 'max-h-24 overflow-hidden [mask-image:linear-gradient(black_60%,transparent)]' : ''}`}>
-        <Markdown text={answer} />
-      </div>
-      {long && (
-        <button type="button" aria-expanded={!folded} onClick={() => setOpened(folded ? runId : null)} className={`rounded py-1 text-xs font-semibold text-dim hover:text-ink ${FOCUS}`}>
-          {folded ? 'Show full result' : 'Show less'}
-        </button>
-      )}
+  const said = detail !== 'actions' && run.rows.some((r) => r.kind === 'say' && r.text.trim() === String(answer).trim());
+  const banner = answer && !said && (
+    <section aria-label="Result" className={`break-words rounded-lg px-3 py-1 ${SMALL} ${meta.ok ? 'bg-st-done/10' : 'bg-st-stuck/10'}`}>
+      <Markdown text={answer} />
     </section>
   );
 
@@ -326,9 +321,9 @@ export function WatchPanel({ d, runId, full, onClose, onFull, onRun }: { d: Task
             {feed.run.logPath && <span className="mono mt-1 block break-all text-[11px]">{feed.run.logPath}</span>}
           </p>
         )}
-        {banner}
         <Stream key={runId} rows={run.rows} showThinking={thinking === 'on'} actionsOnly={detail === 'actions'} now={now} />
         {recorded && run.rows.length === 1 && live && <p className="px-1.5 py-1 text-[13px] text-dim">Waiting for the first message…</p>}
+        {banner}
         {!live && recorded && !thought && run.actions > 0 && <p className="px-1.5 py-2 text-xs text-dim">The model sent no thinking summary for this run.</p>}
       </div>
       {error && <p className="shrink-0 text-xs text-st-stuck">{error} Trying again.</p>}
