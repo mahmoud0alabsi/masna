@@ -6,6 +6,8 @@
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import os from 'node:os';
+import type { RunEventBody } from '../api/types.ts';
+import { claudeEvents, codexEvents, lineSplitter, redactor, type Translate } from './events.ts';
 import { isFreeOpenCodeModel } from './kinds.ts';
 import type { AgentRole, Usage } from '../tasks/types.ts';
 
@@ -16,6 +18,8 @@ export interface ExecOpts {
   input?: string;
   /** Called with each chunk of stdout and stderr as it arrives (for progress); the result still has all of it. */
   onOutput?: (chunk: string) => void;
+  /** Stdout alone, as it arrives, however long it gets. */
+  onStdout?: (chunk: string) => void;
 }
 export interface ExecResult {
   code: number;
@@ -42,9 +46,13 @@ export const realExec: Exec = (cmd, args, opts = {}) =>
           child.kill('SIGKILL');
         }, opts.timeoutMs)
       : null;
+    // Decoded by the stream, so a character split between two chunks stays whole.
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
     child.stdout.on('data', (d) => {
       if (stdout.length < MAX_OUTPUT) stdout += d;
       opts.onOutput?.(String(d));
+      opts.onStdout?.(String(d));
     });
     child.stderr.on('data', (d) => {
       if (stderr.length < MAX_OUTPUT) stderr += d;
@@ -71,6 +79,7 @@ export interface SandboxRun {
   timeoutMs: number;
   network: boolean;
   input?: string;
+  onStdout?: (chunk: string) => void;
   /** Another image for this run only (default: the sandbox's image). */
   image?: string;
   mounts?: { host: string; container: string; readOnly: boolean }[];
@@ -112,7 +121,7 @@ export class Sandbox {
     for (const m of o.mounts ?? []) args.push('-v', `${m.host}:${m.container}${m.readOnly ? ':ro' : ''}`);
     for (const k of Object.keys(o.env)) args.push('-e', k);
     args.push(o.image ?? this.image, ...o.command);
-    const r = await this.exec('docker', args, { env: o.env, timeoutMs: o.timeoutMs, input: o.input });
+    const r = await this.exec('docker', args, { env: o.env, timeoutMs: o.timeoutMs, input: o.input, onStdout: o.onStdout });
     if (r.timedOut) await this.exec('docker', ['kill', name], { timeoutMs: 15_000 });
     return r;
   }
@@ -142,6 +151,8 @@ export interface RunOptions {
   model?: string | null;
   /** Pictures the agent may look at: a host folder, mounted read-only at IMAGES_DIR, and the files in it. */
   images?: { dir: string; files: string[] };
+  /** Told what the agent is doing while it works (secrets already blanked). */
+  onEvent?: (event: RunEventBody) => void;
 }
 
 /** The model that did most of a Claude Code run (by cost, then tokens), from its `modelUsage`. */
@@ -166,7 +177,33 @@ function credential(name: string, source: NodeJS.ProcessEnv | Record<string, str
   return v ? { [name]: v } : {};
 }
 
-/** Claude Code headless (`claude -p`), prompt on stdin, JSON result on stdout. */
+/** Passes each stdout line on as events while the agent runs; `done` handles output that never streamed. */
+function follow(o: RunOptions, translate: Translate, hide: (t: string) => string, onLine: (line: string) => void) {
+  let streamed = false;
+  const lines = lineSplitter((line) => {
+    onLine(line);
+    if (!o.onEvent) return;
+    try {
+      for (const event of translate(line)) {
+        o.onEvent(Object.fromEntries(Object.entries(event).map(([k, v]) => [k, typeof v === 'string' ? hide(v) : Array.isArray(v) ? JSON.parse(hide(JSON.stringify(v))) : v])) as RunEventBody);
+      }
+    } catch {
+      // showing the run must never break it
+    }
+  });
+  return {
+    onStdout: (chunk: string) => {
+      streamed = true;
+      lines.push(chunk);
+    },
+    done: (stdout: string) => {
+      if (!streamed) lines.push(stdout);
+      lines.flush();
+    },
+  };
+}
+
+/** Claude Code headless (`claude -p`), prompt on stdin, one JSON line per message on stdout. */
 export class ClaudeCodeRunner implements AgentRunner {
   readonly name = 'claude-code';
   private sb: Sandbox;
@@ -180,18 +217,42 @@ export class ClaudeCodeRunner implements AgentRunner {
   }
 
   async run(o: RunOptions): Promise<AgentResult> {
-    const command = ['claude', '-p', '--output-format', 'json'];
-    if (o.model) command.push('--model', o.model);
-    if (o.images) command.push('--add-dir', IMAGES_DIR);
-    if (o.readOnly) command.push('--permission-mode', 'dontAsk', '--allowedTools', 'Read,Grep,Glob');
-    else command.push('--permission-mode', 'bypassPermissions');
-    const r = await this.sb.run({ workdir: o.workdir, command, env: credential(this.credentialEnv, this.source), timeoutMs: o.timeoutMs, network: true, input: o.prompt, ...imageMounts(o) });
-    const raw = `${r.stdout}\n--- stderr ---\n${r.stderr}`;
+    const env = credential(this.credentialEnv, this.source);
+    const hide = redactor(Object.values(env));
+    // The last `result` line, kept as it streams past: a long run can outgrow the captured output.
     let parsed: any = null;
-    try {
-      parsed = JSON.parse(r.stdout.trim().split('\n').pop() ?? '');
-    } catch {
-      /* not JSON: treated as failure below */
+    const once = async (thinking: boolean) => {
+      const command = ['claude', '-p', '--output-format', 'stream-json', '--verbose'];
+      // Without this the newest models send their thinking blocks empty.
+      if (thinking) command.push('--thinking-display', 'summarized');
+      if (o.model) command.push('--model', o.model);
+      if (o.images) command.push('--add-dir', IMAGES_DIR);
+      if (o.readOnly) command.push('--permission-mode', 'dontAsk', '--allowedTools', 'Read,Grep,Glob');
+      else command.push('--permission-mode', 'bypassPermissions');
+      const feed = follow(o, claudeEvents(), hide, (line) => {
+        if (!line.includes('"result"')) return;
+        try {
+          const v = JSON.parse(line);
+          if (v?.type === 'result') parsed = v;
+        } catch {
+          /* not JSON */
+        }
+      });
+      const r = await this.sb.run({ workdir: o.workdir, command, env, timeoutMs: o.timeoutMs, network: true, input: o.prompt, onStdout: feed.onStdout, ...imageMounts(o) });
+      feed.done(r.stdout);
+      return r;
+    };
+    let r = await once(true);
+    // An agent image built before the flag existed.
+    if (r.code !== 0 && r.stderr.includes("unknown option '--thinking-display'")) r = await once(false);
+    const raw = hide(`${r.stdout}\n--- stderr ---\n${r.stderr}`);
+    // Output that is not a stream (nothing typed `result`): its last line, as before.
+    if (!parsed) {
+      try {
+        parsed = JSON.parse(r.stdout.trim().split('\n').pop() ?? '');
+      } catch {
+        /* not JSON: treated as failure below */
+      }
     }
     const usage: Usage | null = parsed
       ? {
@@ -202,7 +263,7 @@ export class ClaudeCodeRunner implements AgentRunner {
         }
       : null;
     const ok = r.code === 0 && !r.timedOut && parsed !== null && !parsed.is_error;
-    const output = parsed?.result ?? (r.stderr.trim() || r.stdout.trim()).slice(0, 2000);
+    const output = typeof parsed?.result === 'string' ? hide(parsed.result) : hide((r.stderr.trim() || r.stdout.trim()).slice(0, 2000));
     return { ok, exitCode: r.code, output: String(output), usage, timedOut: r.timedOut, raw };
   }
 }
@@ -223,23 +284,26 @@ export class CodexRunner implements AgentRunner {
   async run(o: RunOptions): Promise<AgentResult> {
     // The container is the sandbox; Codex's own sandbox does not work inside Docker.
     const command = ['codex', 'exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', ...(o.model ? ['--model', o.model] : []), ...(o.images?.files ?? []).map((f) => `--image=${IMAGES_DIR}/${f}`), '-'];
-    const r = await this.sb.run({ workdir: o.workdir, command, env: credential(this.credentialEnv, this.source), timeoutMs: o.timeoutMs, network: true, input: o.prompt, ...imageMounts(o) });
+    const env = credential(this.credentialEnv, this.source);
+    const hide = redactor(Object.values(env));
     let output = '';
     let usage: Usage | null = null;
     let error = '';
-    for (const line of r.stdout.split('\n')) {
+    const feed = follow(o, codexEvents(), hide, (line) => {
       let ev: any;
       try {
         ev = JSON.parse(line);
       } catch {
-        continue;
+        return;
       }
       if (ev.type === 'item.completed' && ev.item?.type === 'agent_message') output = String(ev.item.text ?? '');
       if (ev.type === 'turn.completed' && ev.usage) usage = { inputTokens: ev.usage.input_tokens, outputTokens: ev.usage.output_tokens, ...(o.model ? { model: o.model } : {}) };
       if (ev.type === 'error' || ev.type === 'turn.failed') error = String(ev.message ?? ev.error?.message ?? 'Codex failed');
-    }
+    });
+    const r = await this.sb.run({ workdir: o.workdir, command, env, timeoutMs: o.timeoutMs, network: true, input: o.prompt, onStdout: feed.onStdout, ...imageMounts(o) });
+    feed.done(r.stdout);
     const ok = r.code === 0 && !r.timedOut && !error && output !== '';
-    return { ok, exitCode: r.code, output: output || error || r.stderr.slice(0, 2000), usage, timedOut: r.timedOut, raw: `${r.stdout}\n--- stderr ---\n${r.stderr}` };
+    return { ok, exitCode: r.code, output: output || error || hide(r.stderr.slice(0, 2000)), usage, timedOut: r.timedOut, raw: hide(`${r.stdout}\n--- stderr ---\n${r.stderr}`) };
   }
 }
 

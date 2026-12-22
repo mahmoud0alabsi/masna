@@ -1,6 +1,10 @@
 // Read views for the dashboard API. Each one gathers what a screen shows from the engine's
 // own stores; nothing here writes.
 
+import path from 'node:path';
+import { AGENT_NAME } from '../agents/kinds.ts';
+import { readRunEvents, runEventsFile } from '../agents/run-log.ts';
+import { agentSettings, projectWorkspace } from '../config.ts';
 import { editableOf } from './config-edit.ts';
 import { STACK_NAMES, STACKS } from '../agents/stacks.ts';
 import { appConfigured, appTokens } from '../hosts/identity.ts';
@@ -24,6 +28,7 @@ import { buildHistory } from './history.ts';
 import { parseReasons } from './reasons.ts';
 import type { Task, TaskState } from '../tasks/types.ts';
 import type {
+  RunFeed,
   NowKind, CiState, PrFilter, PrRow, BranchView,
   AgentNow, CanvasEdge, CanvasItem, EnforceViewJson, FeedEntry, LedgerView, OrchestrationView, PrDetail, PrListView,
   ProjectHealthView, ProjectSummary, SettingsView, GitHubIdentityView, Signal, SpendView, Stage, TaskDetail, TaskPr, TaskRow, TaskWorkflowView,
@@ -605,6 +610,7 @@ export async function taskRows(d: ApiDeps, project?: string): Promise<TaskRow[]>
     const by = byProject.get(t.project)!(t);
     const w = by && t.prNumber ? await reverts.get(t.project, t.prNumber) : null;
     const wf = await store.workflow(t.id);
+    const last = (await store.runs(t.id)).at(-1);
     out.push({
       ...t,
       ...(by ? { mergedBy: by } : {}),
@@ -612,9 +618,34 @@ export async function taskRows(d: ApiDeps, project?: string): Promise<TaskRow[]>
       elapsedMs: elapsedOf(t, now),
       watch: w ? { status: w.status } : null,
       workflow: taskWorkflowView(wf),
+      ...(last && !last.endedAt && last.runner in AGENT_NAME ? { liveRun: last.id } : {}),
     });
   }
   return out;
+}
+
+/** One agent run and what it has done since byte `after` of its log. */
+export async function runFeed(d: ApiDeps, taskId: number, runId: number, after: number): Promise<RunFeed | null> {
+  const store = tasksOf(d);
+  const task = await store.get(taskId);
+  if (!task) return null;
+  const run = (await store.runs(task.id)).find((r) => r.id === runId);
+  if (!run || !(run.runner in AGENT_NAME)) return null;
+  const project = d.service.project(task.project);
+  const file = runEventsFile(path.join(projectWorkspace(d.service.cfg, task.project), 'tasks', String(task.id), 'runs'), run.id);
+  const read = readRunEvents(file, after);
+  const u = run.usage;
+  const tokens = (u?.inputTokens ?? 0) + (u?.outputTokens ?? 0);
+  return {
+    run: {
+      id: run.id, role: run.role, runner: run.runner, startedAt: run.startedAt, endedAt: run.endedAt, ok: run.ok, summary: run.summary, logPath: run.transcriptPath,
+      ...(typeof u?.costUsd === 'number' ? { costUsd: u.costUsd } : {}), ...(tokens ? { tokens } : {}), ...(u?.model ? { model: u.model } : {}),
+    },
+    recorded: read !== null,
+    events: read?.events ?? [],
+    next: read?.next ?? 0,
+    timeLimitMinutes: project ? agentSettings(project).timeoutMinutes : null,
+  };
 }
 
 export function enforceJson(v: EnforceView): EnforceViewJson {

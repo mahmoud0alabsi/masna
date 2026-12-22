@@ -216,6 +216,8 @@ export interface HistoryStep {
   links: { label: string; href: string }[];
   /** Where the agent's log is kept on the factory machine (no endpoint serves it). */
   logPath?: string;
+  /** The agent run behind this step: the dashboard can show what it did. */
+  runId?: number;
   /** What the step's icon shows beyond its kind: a person acted, a warning, a retry, an outside change, the PR. */
   icon?: HistoryIcon;
   /** This step starts a new round of work: the first build, a PR conflict, failing CI, PR comments. A new plan stays in its round. */
@@ -253,7 +255,7 @@ export interface TaskPr {
 }
 
 /** A task as the tasks list shows it. */
-export type TaskRow = Task & { mergedBy?: 'factory' | 'person'; costUsd?: number; elapsedMs: number; watch: { status: WatchStatus } | null; workflow?: TaskWorkflowView };
+export type TaskRow = Task & { mergedBy?: 'factory' | 'person'; costUsd?: number; elapsedMs: number; watch: { status: WatchStatus } | null; workflow?: TaskWorkflowView; /** The agent run going on now, when it can be watched. */ liveRun?: number };
 
 export interface TaskDetail {
   task: Task;
@@ -518,4 +520,39 @@ export interface WorkflowView {
   providers: Record<'claude-code' | 'codex' | 'opencode', { ready: boolean; env: string }>;
   /** Models offered per agent; others can be typed in. */
   modelChoices: Record<'claude-code' | 'codex' | 'opencode', { id: string; name: string }[]>;
+}
+
+/** One step of a to-do list an agent keeps. */
+export interface RunTodo {
+  text: string;
+  status: 'todo' | 'doing' | 'done';
+}
+
+export type RunTool = 'read' | 'edit' | 'write' | 'run' | 'search' | 'other';
+
+/** What an agent did, in the same words for every agent. Saved as it happens, one JSON line each. */
+export type RunEventBody =
+  | { type: 'prompt'; text: string }
+  | { type: 'model'; model: string }
+  | { type: 'say'; text: string }
+  /** A summary of the model's thinking; the raw thinking is never available. */
+  | { type: 'think'; text: string }
+  | { type: 'tool'; id: string; tool: RunTool; name: string; target: string; added?: number; removed?: number; diff?: string }
+  | { type: 'tool_end'; id: string; ok: boolean; output?: string; lines?: number }
+  | { type: 'todo'; items: RunTodo[] }
+  | { type: 'error'; text: string }
+  | { type: 'result'; ok: boolean; text?: string; costUsd?: number; tokens?: number }
+  /** The log reached its size limit: what came after is not shown. */
+  | { type: 'cut' };
+export type RunEvent = RunEventBody & { at: string };
+
+/** GET /api/tasks/:id/runs/:run/events?after=N */
+export interface RunFeed {
+  run: { id: number; role: string; runner: string; startedAt: string; endedAt: string | null; ok: boolean; summary: string; logPath: string | null; costUsd?: number; tokens?: number; model?: string };
+  /** False when nothing was recorded for this run: an older run, or an agent that cannot be watched yet. */
+  recorded: boolean;
+  events: RunEvent[];
+  /** Pass as `after` to get what comes next. */
+  next: number;
+  timeLimitMinutes: number | null;
 }

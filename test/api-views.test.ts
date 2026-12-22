@@ -1,4 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { RunRecorder, runEventsFile } from '../src/agents/run-log.ts';
+import { projectWorkspace } from '../src/config.ts';
 import { beforeEach, describe, it } from 'node:test';
 import type { FactoryConfig } from '../src/config.ts';
 import { SpendStore } from '../src/cost/spend.ts';
@@ -10,7 +15,7 @@ import { EnforceState } from '../src/enforce/state.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import { resolveWorkflow } from '../src/workflow/workflow.ts';
 import type { TaskState } from '../src/tasks/types.ts';
-import { eventText, healthOf, ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, signalOfWatch, spendView, taskDetail, taskRows, type ApiDeps } from '../src/api/views.ts';
+import { eventText, healthOf, ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, signalOfWatch, spendView, runFeed, taskDetail, taskRows, type ApiDeps } from '../src/api/views.ts';
 import { pipelineView } from '../src/api/pipeline.ts';
 import { pr as prFacts, file, FakeHost, examplePolicyText, project } from './helpers.ts';
 
@@ -49,7 +54,7 @@ describe('api views', () => {
     ledger = await Ledger.open(new SqliteDb(':memory:'));
     store = new TaskStore(ledger);
     reverts = new RevertStore(ledger.db);
-    const cfg: FactoryConfig = { home: '/tmp', deployment: 'individual', projects: [project('web', { pipeline: true }), project('api')] };
+    const cfg: FactoryConfig = { home: fs.mkdtempSync(path.join(os.tmpdir(), 'views-')), deployment: 'individual', projects: [project('web', { pipeline: true }), project('api')] };
     const service = new FactoryService(cfg, ledger, { log: () => {}, tasks: { store, pipeline: { approversFor: async () => null } as any, linearFor: () => null } });
     deps = { service, spend: new SpendStore(ledger.db), now: () => NOW };
   });
@@ -241,6 +246,29 @@ describe('api views', () => {
     assert.equal((await taskDetail(deps, id, null))!.costUsd, 0.4);
   });
 
+  it('a run feed gives the events since where the reader stopped, and says when nothing was recorded', async () => {
+    const id = await taskIn('watch', ['planning']);
+    const run = await store.startRun({ taskId: id, role: 'plan', runner: 'claude-code', startedAt: ago(1) });
+    const bare = (await runFeed(deps, id, run, 0))!;
+    assert.deepEqual([bare.recorded, bare.events, bare.run.endedAt], [false, [], null]);
+    assert.equal((await taskRows(deps)).find((r) => r.id === id)!.liveRun, run);
+    const file = runEventsFile(path.join(projectWorkspace(deps.service.cfg, 'web'), 'tasks', String(id), 'runs'), run);
+    const rec = new RunRecorder(file);
+    rec.add({ type: 'say', text: 'hello' });
+    const first = (await runFeed(deps, id, run, 0))!;
+    assert.equal(first.recorded, true);
+    assert.equal(first.events.length, 1);
+    assert.deepEqual((await runFeed(deps, id, run, first.next))!.events, []);
+    await store.finishRun(run, { exitCode: 0, ok: true, summary: 'ok', usage: { costUsd: 0.2, inputTokens: 1, outputTokens: 2 }, transcriptPath: '/x.log' });
+    const done = (await runFeed(deps, id, run, 0))!.run;
+    assert.deepEqual([done.costUsd, done.tokens, done.logPath], [0.2, 3, '/x.log']);
+    // Another task's run, and a test run, are not served.
+    assert.equal(await runFeed(deps, id + 1, run, 0), null);
+    const tests = await store.startRun({ taskId: id, role: 'test', runner: 'docker', startedAt: ago(1) });
+    assert.equal(await runFeed(deps, id, tests, 0), null);
+    fs.rmSync(path.dirname(file), { recursive: true, force: true });
+  });
+
   it('a task closed by hand with an unmerged PR does not read as merged', async () => {
     const id = await taskIn('closed', ['planning']);
     await store.transition(id, ['planning'], 'done', { prNumber: 9 }, { type: 'task.done', payload: { by: 'me@x.com' } });
@@ -336,7 +364,7 @@ describe('api views', () => {
     host.listPullRequests = async () => {
       throw new Error('GitHub 401 GET /repos/acme/web/pulls: Bad credentials');
     };
-    const cfg: FactoryConfig = { home: '/tmp', deployment: 'individual', projects: [project('web')] };
+    const cfg: FactoryConfig = { home: fs.mkdtempSync(path.join(os.tmpdir(), 'views-')), deployment: 'individual', projects: [project('web')] };
     const service = new FactoryService(cfg, ledger, { hostFor: () => host, classifier: () => null, log: () => {} });
     await service.poll();
     const h = await healthOf({ service, spend: new SpendStore(ledger.db) }, cfg.projects[0]);
@@ -498,7 +526,7 @@ describe('api views', () => {
   it('pipeline: every stage with its settings, what is there now, and the last 30 days', async () => {
     const host = new FakeHost();
     host.files.set('main:.masna/policy.yml', examplePolicyText);
-    const cfg: FactoryConfig = { home: '/tmp', deployment: 'individual', projects: [project('web', { pipeline: true }), project('api')] };
+    const cfg: FactoryConfig = { home: fs.mkdtempSync(path.join(os.tmpdir(), 'views-')), deployment: 'individual', projects: [project('web', { pipeline: true }), project('api')] };
     const service = new FactoryService(cfg, ledger, { hostFor: () => host, classifier: () => null, log: () => {}, tasks: { store, pipeline: {} as any, linearFor: () => null } });
     const d: ApiDeps = { service, spend: new SpendStore(ledger.db) };
     await taskIn('needs approval', ['planning', 'plan_review'], { plan: 'p', planHash: 'h' });

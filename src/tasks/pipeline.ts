@@ -10,6 +10,8 @@
 // Agents only ever run inside the sandbox; git and GitHub writes happen here,
 // on the host, with tokens the agents never see.
 
+import { RunRecorder, runEventsFile } from '../agents/run-log.ts';
+import type { RunEventBody } from '../api/types.ts';
 import { BRANCH_PREFIX, PROOF_BRANCH } from '../names.ts';
 import { githubAccess, type GitHubAccess, type TokenKind } from '../hosts/identity.ts';
 import fs from 'node:fs';
@@ -327,7 +329,17 @@ export class Pipeline {
     // A stand-in (the challenger without its key) gets the step's model only if it can run it.
     const model = !kind || kind === setup.kind ? setup.model : modelFor(settings.models, modelStep, kind);
     const runId = await this.d.store.startRun({ taskId: task.id, role, runner: runner.name, startedAt: new Date().toISOString() });
-    const r = await runner.run({ role, prompt, workdir: repo, timeoutMs: this.timeoutMs(p), readOnly, model, ...(images ? { images } : {}) });
+    // What the agent does, saved as it happens so the dashboard can show it. OpenCode cannot be watched yet.
+    const events = runner.name === 'opencode' ? null : new RunRecorder(runEventsFile(runs, runId));
+    events?.add({ type: 'prompt', text: prompt });
+    let ended = false;
+    const onEvent = (e: RunEventBody) => {
+      if (e.type === 'result') ended = true;
+      events?.add(e);
+    };
+    const r = await runner.run({ role, prompt, workdir: repo, timeoutMs: this.timeoutMs(p), readOnly, model, onEvent, ...(images ? { images } : {}) });
+    if (r.timedOut) events?.add({ type: 'error', text: `Stopped: it ran past the ${agentSettings(p).timeoutMinutes} minute limit.` });
+    else if (!r.ok && !ended) events?.add({ type: 'error', text: r.output.slice(0, 2000) });
     const usage = r.usage || model || modelStep !== role ? { ...(r.usage ?? {}), ...(model && !r.usage?.model ? { model } : {}), ...(modelStep !== role ? { step: modelStep } : {}) } : null;
     fs.mkdirSync(runs, { recursive: true });
     const transcript = path.join(runs, `${runId}-${role}.log`);

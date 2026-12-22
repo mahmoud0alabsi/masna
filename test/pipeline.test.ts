@@ -25,7 +25,7 @@ const BLOCKING = fence({ summary: 'One problem.', findings: [{ severity: 'blocki
 
 class FakeRunner implements AgentRunner {
   /** Set to claude-code or codex to have the pipeline pick models for that agent. */
-  name = 'fake';
+  name: string = 'fake';
   calls: { role: AgentRole; prompt: string; readOnly: boolean; kind?: string; model?: string | null; images?: { dir: string; files: string[] } }[] = [];
   kind?: string;
   scripts: Partial<Record<AgentRole, (string | AgentResult)[]>> = {};
@@ -232,6 +232,19 @@ describe('task pipeline', () => {
     assert.match(s.prs[0].body, /<summary><b>Plan<\/b>[^<]*<\/summary>\n\n### What will change/, 'the plan is folded');
     const runs = await s.store.runs(t.id);
     assert.ok(runs.every((x) => x.endedAt));
+  });
+
+  it('records what a watchable agent does, and why it failed, in the run log', async () => {
+    const s = await setup();
+    s.runner.name = 'claude-code';
+    s.runner.scripts.plan = [{ ok: false, exitCode: 1, output: 'Not logged in', usage: null, timedOut: false, raw: '' }];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
+    await s.runUntilIdle(t.id);
+    const [run] = await s.store.runs(t.id);
+    const file = path.join(s.home, 'workspaces', 'web', 'tasks', String(t.id), 'runs', `${run.id}.events.jsonl`);
+    const events = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(events.map((e) => e.type), ['prompt', 'error']);
+    assert.match(events[1].text, /Not logged in/);
   });
 
   it('names you by your GitHub login in the PR when Masna knows it', async () => {

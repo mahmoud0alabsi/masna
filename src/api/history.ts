@@ -188,7 +188,7 @@ function fromRun(r: AgentRun): HistoryStep {
   const own = role === 'test' || role === 'install' || role === 'ci' || role === 'visual';
   const actor = role === 'review' ? 'Reviewer' : role === 'challenge' ? 'Challenger' : own ? 'Factory' : (RUNNERS[r.runner] ?? r.runner);
   const stage = STAGE_OF_ROLE[role] ?? 'build';
-  const log = r.transcriptPath ? { logPath: r.transcriptPath } : {};
+  const log = { ...(r.transcriptPath ? { logPath: r.transcriptPath } : {}), ...(r.runner in AGENT_NAME ? { runId: r.id } : {}) };
   const chip = CHIP[role] ? { chip: CHIP[role] } : {};
   const [running, finished, failed] = runWords(role, r.endedAt ? took(r.startedAt, r.endedAt) : '');
   if (!r.endedAt) return { at: r.startedAt, stage, kind: 'now', actor, text: running, links: [], ...chip, ...log };
@@ -285,6 +285,7 @@ export function buildHistory(task: Task, events: LedgerEvent[], runs: AgentRun[]
       actor: step.actor,
       durationMs: step.durationMs,
       ...(step.logPath ? { logPath: step.logPath } : {}),
+      ...(step.runId ? { runId: step.runId } : {}),
       ...(said && !ev.note ? { note: said } : {}),
     };
   }

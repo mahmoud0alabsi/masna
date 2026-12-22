@@ -11,7 +11,7 @@ import { factoryView } from './factory-settings.ts';
 import { cachedMachine, queueView } from './queue.ts';
 import { pipelineView } from './pipeline.ts';
 import { realExec } from '../agents/runner.ts';
-import { ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, spendView, taskDetail, taskRows, type ApiDeps } from './views.ts';
+import { ledgerView, orchestration, prDetail, prList, projectSummaries, runFeed, settingsView, spendView, taskDetail, taskRows, type ApiDeps } from './views.ts';
 
 const JSON_LIMIT = 128 * 1024;
 
@@ -130,6 +130,8 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
   }
   let m = /^\/api\/tasks\/(\d+)$/.exec(path);
   if (m) return send(await taskDetail(deps, Number(m[1]), c.session.actor)), true;
+  m = /^\/api\/tasks\/(\d+)\/runs\/(\d+)\/events$/.exec(path);
+  if (m) return send(await runFeed(deps, Number(m[1]), Number(m[2]), Number(url.searchParams.get('after')) || 0)), true;
   m = /^\/api\/projects\/([^/]+)\/(orchestration|prs|tasks|settings|spend|pipeline)$/.exec(path);
   if (m) {
     const [, id, what] = m;
