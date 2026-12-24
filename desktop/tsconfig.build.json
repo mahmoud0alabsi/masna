@@ -1,0 +1,12 @@
+{
+  // The app's own code, as the plain JavaScript Electron runs.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": "src",
+    "outDir": "build/app/src",
+    "sourceMap": false
+  },
+  "include": ["src"]
+}

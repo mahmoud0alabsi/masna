@@ -12,3 +12,9 @@ export const SETUP_PORT = 4601;
 
 /** The image the doctor's same-path check runs: tiny, and pulled once. */
 export const PROBE_IMAGE = 'busybox:1.37';
+
+/**
+ * Whether the Mac app started this engine. It listens on this computer only and shows its own window, so
+ * the dashboard asks for no password there, even when .env has one for running Masna elsewhere.
+ */
+export const inDesktopApp = (env: NodeJS.ProcessEnv = process.env): boolean => env.MASNA_DESKTOP === '1';

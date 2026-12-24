@@ -16,7 +16,8 @@ npm run dashboard:test
 
 Layout: `src/` the engine (CLI, gate, ledger, task pipeline, agents, GitHub and Linear clients, API),
 `dashboard/` the Next.js dashboard (its icons and the bot's picture are in `dashboard/public/brand/`),
-`test/` the engine's tests, `examples/` sample `masna.yml`, `policy.yml` and App manifest, `docs/`
+`desktop/` the Mac app ([docs/desktop.md](docs/desktop.md)),
+`test/` the engine's and the app's tests, `examples/` sample `masna.yml`, `policy.yml` and App manifest, `docs/`
 longer guides, `docs/brand/` the Masna logo and README banner, `docs/figures/` the diagrams (SVG, one light and one
 dark file each), and `docs/screenshots/` the screenshots.
 

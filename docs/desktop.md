@@ -1,0 +1,47 @@
+# The Mac app
+
+[Back to the README](../README.md)
+
+Masna.app is the dashboard in a window of its own, with the engine started for you. It is new and not
+on the website yet: for now you build it from a clone. It needs an Apple silicon Mac, and Docker
+running, as every Masna does.
+
+```bash
+npm install                # once: the engine and dashboard
+npm run desktop:install    # once: Electron and the packager, in desktop/
+npm run desktop:build      # makes desktop/out/Masna-darwin-arm64/Masna.app
+open desktop/out/Masna-darwin-arm64/Masna.app
+```
+
+`npm run desktop:start` opens it without packaging, and `-- --skip-engine` after either command keeps
+the engine and dashboard of the last build.
+
+## Which Masna it shows
+
+- One that already runs, from `masna serve` or Docker: the app joins it, and quitting leaves it running.
+- Otherwise the app starts its own, on this computer only. It uses port 4600, or a free port when
+  another program has that one. Quitting stops it, along with the agents' containers; a task that was
+  in the middle of a step does that step again next time.
+
+Masna's data is in `~/.masna`. To use another folder, choose **Masna > Choose Masna Folder…** and pick
+the folder that holds your `.masna`. One Masna folder runs one engine: a second `masna serve` on the
+same folder says where the first one is and stops.
+
+Closing the window leaves Masna working; click its Dock icon to open the window again.
+
+## Good to know
+
+- An engine the app started never asks for the dashboard password, even when `.env` sets one. One the
+  app joined still does.
+- Links to GitHub and Linear, and creating the GitHub App, open in your browser.
+- **Help > Show Log** opens the engine's log. **Masna > Restart Masna** picks up changes to `.env`.
+- The app has no Apple signature yet, so a copy you download instead of building is blocked at first:
+  open System Settings > Privacy & Security and click **Open Anyway**.
+
+## How it is built
+
+`desktop/` has its own `package.json` and lockfile, so Electron never reaches the npm package or the
+Docker image. The build packs the npm package, puts it with its production dependencies in
+`Masna.app/Contents/Resources/engine`, and adds the small shell in `desktop/src/`. The engine runs on
+Electron's Node in a process of its own. The shell's logic is tested by `test/desktop.test.ts`; only
+`desktop/src/main.ts` needs Electron.

@@ -58,7 +58,9 @@ import { createTaskSystem } from './tasks/wiring.ts';
 import { checkForUpdate, updateCheckWanted } from './update-check.ts';
 import { COMMANDS, commandHelp, FULL_HELP, shortHelp } from './cli-help.ts';
 import { didYouMean, errorText, out, warningText } from './ui.ts';
-import { inContainer, SETUP_PORT } from './container.ts';
+import { inContainer, inDesktopApp, SETUP_PORT } from './container.ts';
+import { acquireServeLock } from './serve-lock.ts';
+import { stopContainers } from './agents/running.ts';
 import { VERSION } from './version.ts';
 import { findToken, loginImage, runLogin, TOKEN_NAME } from './agents/login.ts';
 
@@ -325,7 +327,7 @@ async function main(): Promise<void> {
         host: values.host ?? (cfg.deployment === 'team' || inContainer() ? '0.0.0.0' : '127.0.0.1'),
         port: Number(values.port ?? process.env.PORT ?? 4600),
         pollSeconds: Number(values.poll ?? (cfg.deployment === 'team' ? 300 : 60)),
-        dashboardPassword: process.env.MASNA_DASHBOARD_PASSWORD || undefined,
+        dashboardPassword: (inDesktopApp() ? undefined : process.env.MASNA_DASHBOARD_PASSWORD) || undefined,
         webhookSecret: process.env.MASNA_WEBHOOK_SECRET || undefined,
         inContainer: inContainer(),
       };
@@ -334,6 +336,12 @@ async function main(): Promise<void> {
       if (problems.length) {
         await db.close();
         die(`cannot start ${cfg.deployment} deployment:\n  - ${problems.join('\n  - ')}`);
+      }
+      // Replicas of a team deployment share their Postgres on purpose; a SQLite home has one engine.
+      const taken = db.kind === 'sqlite' ? await acquireServeLock(cfg.home, settings.port) : null;
+      if (taken && 'heldBy' in taken) {
+        await db.close();
+        die(`Masna is already running on ${cfg.home} (port ${taken.heldBy.port}). Open http://localhost:${taken.heldBy.port}, or stop that one first.`);
       }
       const ledger = await Ledger.open(db);
       await new SpendStore(ledger.db).backfill(); // agent runs from before cost tracking
@@ -359,10 +367,15 @@ async function main(): Promise<void> {
         if (updateCheckWanted({ tty: Boolean(process.stdout.isTTY) })) void checkForUpdate(cfg.home).then((m) => m && console.log(warningText(m, out)));
       });
       service.start({ pollSeconds: settings.pollSeconds });
+      const leave = () => {
+        stopContainers();
+        taken?.lock.release();
+        process.exit(0);
+      };
       const shutdown = () => {
         service.stop();
-        server.close(() => void ledger.close().then(() => process.exit(0)));
-        setTimeout(() => process.exit(0), 5000).unref();
+        server.close(() => void ledger.close().then(leave));
+        setTimeout(leave, 5000).unref();
       };
       process.on('SIGINT', shutdown);
       process.on('SIGTERM', shutdown);

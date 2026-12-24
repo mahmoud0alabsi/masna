@@ -1,0 +1,19 @@
+{
+  "name": "masna-desktop",
+  "productName": "Masna",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Masna as a desktop app: a window around the engine and dashboard",
+  "author": "Mahmoud Alabsi",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.2",
+    "typescript": "^7.0.2"
+  }
+}

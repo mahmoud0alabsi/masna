@@ -1,5 +1,6 @@
 // The names Masna uses on disk, in the environment and on GitHub.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -35,4 +36,9 @@ export function defaultHome(
 /** The config file in a home. */
 export function configFile(home: string): string {
   return path.join(home, CONFIG_FILE);
+}
+
+/** Which home an engine serves, for /healthz: enough to compare two, without giving the path away. */
+export function homeId(home: string): string {
+  return crypto.createHash('sha256').update(path.resolve(home)).digest('hex').slice(0, 16);
 }

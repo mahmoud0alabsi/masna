@@ -11,3 +11,5 @@ dashboard/next-env.d.ts
 dashboard/tsconfig.tsbuildinfo
 dist/
 *.tgz
+desktop/build/
+desktop/out/

@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import type { Exec } from '../agents/runner.ts';
+import { whileRunning } from '../agents/running.ts';
 import { firstError } from '../hosts/ci-error.ts';
 
 /** act's medium Ubuntu image: close enough to GitHub's runner for most Node, Python and Go jobs (about 1.5 GB). */
@@ -233,7 +234,7 @@ export class LocalCi {
       const started = Date.now();
       const platforms = [...new Set(j.runsOn.filter((r) => LINUX.test(r)))].flatMap((r) => ['-P', `${r}=${o.image}`]);
       const name = `sf-act-${process.pid}-${Date.now().toString(36)}`;
-      const r = await this.exec(
+      const r = await whileRunning(name, () => this.exec(
         'docker',
         [
           'run', '--rm', '--name', name,
@@ -245,7 +246,7 @@ export class LocalCi {
           'pull_request', '-W', `.github/workflows/${j.workflow}`, '-j', j.id, '--json', '--rm', '--pull=false', '--container-daemon-socket', '-', ...platforms,
         ],
         { timeoutMs: left },
-      );
+      ));
       if (r.timedOut) await this.exec('docker', ['rm', '-f', name], { timeoutMs: 30_000 }).catch(() => undefined);
       const parsed = parseActOutput(r.stdout);
       const seconds = Math.round((Date.now() - started) / 1000);

@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import type { RunEventBody } from '../api/types.ts';
 import { claudeEvents, codexEvents, lineSplitter, redactor, type Translate } from './events.ts';
+import { whileRunning } from './running.ts';
 import { isFreeOpenCodeModel } from './kinds.ts';
 import type { AgentRole, Usage } from '../tasks/types.ts';
 
@@ -121,7 +122,7 @@ export class Sandbox {
     for (const m of o.mounts ?? []) args.push('-v', `${m.host}:${m.container}${m.readOnly ? ':ro' : ''}`);
     for (const k of Object.keys(o.env)) args.push('-e', k);
     args.push(o.image ?? this.image, ...o.command);
-    const r = await this.exec('docker', args, { env: o.env, timeoutMs: o.timeoutMs, input: o.input, onStdout: o.onStdout });
+    const r = await whileRunning(name, () => this.exec('docker', args, { env: o.env, timeoutMs: o.timeoutMs, input: o.input, onStdout: o.onStdout }));
     if (r.timedOut) await this.exec('docker', ['kill', name], { timeoutMs: 15_000 });
     return r;
   }

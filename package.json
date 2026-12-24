@@ -51,6 +51,9 @@
     "dashboard:dev": "npm run dev -w dashboard",
     "dashboard:build": "npm run build -w dashboard",
     "dashboard:test": "npm test -w dashboard",
+    "desktop:install": "npm ci --prefix desktop",
+    "desktop:build": "node desktop/scripts/build.ts",
+    "desktop:start": "node desktop/scripts/build.ts --run",
     "release": "node scripts/release.ts"
   },
   "dependencies": {

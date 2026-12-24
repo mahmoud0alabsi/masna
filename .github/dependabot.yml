@@ -12,7 +12,7 @@ updates:
       actions:
         patterns: ["*"]
   - package-ecosystem: npm
-    directory: /
+    directories: ["/", "/desktop"]
     schedule:
       interval: weekly
     cooldown:

@@ -22,6 +22,7 @@ import { ChangeWatcher, serveEvents } from './api/events.ts';
 import { legacyRedirect } from './api/legacy.ts';
 import { appRoutes } from './api/app-routes.ts';
 import { VERSION } from './version.ts';
+import { homeId } from './names.ts';
 import { inContainer } from './container.ts';
 import type { ManifestFlow } from './hosts/app-setup.ts';
 import { appOutDir, serveApp, serveProof } from './api/static.ts';
@@ -117,7 +118,11 @@ export function createServer(opts: ServerOptions): http.Server {
       const method = req.method ?? 'GET';
 
       // --- Unauthenticated endpoints -------------------------------------------------
-      if (path === '/healthz') return json(200, { ok: true, deployment: service.cfg.deployment, db: opts.dbKind });
+      if (path === '/healthz') {
+        // The Mac app asks this to find a running Masna; a team's public address says less.
+        const own = service.cfg.deployment === 'individual' ? { version: VERSION, home: homeId(service.cfg.home) } : {};
+        return json(200, { ok: true, app: 'masna', ...own, deployment: service.cfg.deployment, db: opts.dbKind });
+      }
 
       if (path === '/webhook/github') {
         if (method !== 'POST') return send(405, 'POST only', 'text/plain');
