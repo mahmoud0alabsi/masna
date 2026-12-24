@@ -10,6 +10,10 @@ export type ApprovalResult = { ok: true; task: Task } | { ok: false; need: strin
 
 const STALE = 'the plan changed since you opened it; read the new plan first';
 
+/** Every round of notes is kept, oldest first; past the cap the oldest text goes. */
+const addNotes = (before: string | null, notes: string): string =>
+  [before, notes.slice(0, 4000)].filter(Boolean).join('\n\n---\n\n').slice(-12_000);
+
 export async function approveTask(store: TaskStore, policy: Policy, task: Task, actor: Actor, via: 'linear' | 'github' | 'dashboard', planHash?: string): Promise<ApprovalResult> {
   if (task.state !== 'plan_review') return { ok: false, need: [], reason: `the task is ${task.state.replace('_', ' ')}, not waiting for approval` };
   if (planHash !== undefined && planHash !== task.planHash) return { ok: false, need: [], reason: STALE };
@@ -33,7 +37,7 @@ export async function reviseTask(store: TaskStore, policy: Policy, task: Task, n
   if (planHash !== undefined && planHash !== task.planHash) return { ok: false, need: [], reason: STALE };
   const check = checkApproval(policy, task.planFiles, actor);
   if (!check.ok) return { ok: false, need: check.need, reason: `only ${check.need.join(' or ') || 'a known approver'} can ask for plan changes` };
-  const t = await store.transition(task.id, ['plan_review'], 'planning', { reviseNotes: notes.slice(0, 4000), attempts: 0 }, {
+  const t = await store.transition(task.id, ['plan_review'], 'planning', { reviseNotes: addNotes(task.reviseNotes, notes), attempts: 0 }, {
     type: 'task.revise_requested',
     payload: { by: check.who, via },
   });

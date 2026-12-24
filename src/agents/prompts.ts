@@ -11,11 +11,17 @@ function taskBlock(t: Task): string {
   return `## Task #${t.id}: ${t.title}\n\n${t.body.trim() || '(no description)'}\n`;
 }
 
+/** The person's plan notes in their own words, for the agents that come after the planner. */
+const notesBlock = (t: Task) =>
+  t.reviseNotes
+    ? `\n## What the person asked for while reviewing earlier plans (their words, oldest first)\n\n${t.reviseNotes}\n\nThese still apply. The approved plan was written after them, so it wins where it clearly says otherwise.\n`
+    : '';
+
 export function planPrompt(t: Task, notes: string | null): string {
   return `You are planning a change to the repository in the current directory. Do not edit any files: read and search only.
 
 ${taskBlock(t)}
-${notes ? `## A reviewer asked for these changes to the previous plan\n\n${notes}\n` : ''}
+${notes && t.plan ? `## Your previous plan\n\n${t.plan}\n\n` : ''}${notes ? `## A reviewer asked for these changes to the previous plan (oldest first; all still apply)\n\n${notes}\n\nKeep the parts of the previous plan they did not ask you to change.\n` : ''}
 Write a short plan a teammate can approve in two minutes, in Markdown with these sections:
 ### What will change and why
 ### Approach
@@ -71,7 +77,7 @@ ${taskBlock(t)}
 ## Approved plan
 
 ${t.plan ?? ''}
-${stepList(steps)}
+${stepList(steps)}${notesBlock(t)}
 Rules:
 - Follow the plan. If something in it turns out to be wrong, make the smallest sensible change and say so in your final message.
 - Add or update tests for what you change.
@@ -108,7 +114,7 @@ ${taskBlock(t)}
 
 ${t.plan ?? ''}
 ${stepList(steps)}${deviations.length ? `\n## Steps the builder changed or skipped on purpose\n\n${deviations.map((d) => `- Step ${d.step}: ${d.reason}`).join('\n')}\n` : ''}
-## Test run (${tests.ok ? 'passed' : 'FAILED'})
+${notesBlock(t)}${t.reviseNotes ? 'Report as a finding anything they asked for that the change does not do.\n\n' : ''}## Test run (${tests.ok ? 'passed' : 'FAILED'})
 
 \`\`\`
 ${tests.output.slice(-6000)}
@@ -151,7 +157,7 @@ ${taskBlock(t)}
 ## Approved plan
 
 ${t.plan ?? ''}
-${stepList(steps)}
+${stepList(steps)}${notesBlock(t)}
 ## Findings to fix (all blocking ones must be fixed)
 
 ${list}

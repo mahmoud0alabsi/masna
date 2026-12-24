@@ -21,6 +21,20 @@ describe('prompts', () => {
   });
 });
 
+describe('plan revision notes', () => {
+  const noted = { ...task, reviseNotes: 'Do not add a library' } as Task;
+
+  it('gives the planner the plan the notes are about', () => {
+    assert.match(planPrompt(noted, noted.reviseNotes), /previous plan[\s\S]*Plan text[\s\S]*Do not add a library/i);
+    assert.doesNotMatch(planPrompt(task, null), /previous plan/i);
+  });
+
+  it('keeps the notes, word for word, in front of the builder, reviewer and fixer', () => {
+    for (const p of [buildPrompt(noted), reviewPrompt(noted, '', { ok: true, output: '' }), fixPrompt(noted, [])]) assert.match(p, /Do not add a library/);
+    for (const p of [buildPrompt(task), reviewPrompt(task, '', { ok: true, output: '' }), fixPrompt(task, [])]) assert.doesNotMatch(p, /asked for while reviewing/);
+  });
+});
+
 describe('visual check', () => {
   it('asks for screens only when the check is on', () => {
     assert.doesNotMatch(buildPrompt(task), /Visual check/);

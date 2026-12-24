@@ -235,6 +235,21 @@ describe('task pipeline', () => {
     assert.ok(runs.every((x) => x.endedAt));
   });
 
+  it('keeps every round of plan notes, not only the latest', async () => {
+    const s = await setup();
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: 'Users want CSV' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.revise(t.id, 'Do not add a library', { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.revise(t.id, 'Keep the date format', { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    assert.match(s.runner.calls.at(-1)!.prompt, /Do not add a library[\s\S]*Keep the date format/);
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    const build = s.runner.calls.find((c) => c.role === 'build')!;
+    assert.match(build.prompt, /Do not add a library[\s\S]*Keep the date format/);
+  });
+
   it('records what a watchable agent does, and why it failed, in the run log', async () => {
     const s = await setup();
     s.runner.name = 'claude-code';
