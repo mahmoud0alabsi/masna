@@ -38,6 +38,19 @@ describe('review lenses', () => {
     assert.equal(picked[1].focus, 'Check every migration can be rolled back.');
   });
 
+  it('adds the workflow\'s specialists for that risk level on top, and never takes one away', () => {
+    const added = { high: ['tests', 'a11y'], low: ['ux'], custom: { a11y: 'keyboard use' } };
+    assert.deepEqual(lensesFor(policy, ['src/auth/a.ts'], 5, added).map((l) => l.name), ['Security', 'Edge cases', 'Tests', 'a11y']);
+    assert.deepEqual(lensesFor(policy, ['docs/a.md'], 5, added).map((l) => l.name), ['UX']);
+    assert.deepEqual(lensesFor(policy, ['src/app.ts'], 5, {}).map((l) => l.name), ['Edge cases']);
+    assert.equal(lensesFor(policy, ['src/auth/a.ts'], 5, added)[3].focus, 'keyboard use');
+  });
+
+  it('keeps the policy\'s own words when the workflow reuses one of its names', () => {
+    const picked = lensesFor(policy, ['db/001.sql'], 5, { medium: ['database'], custom: { database: 'anything goes' } });
+    assert.deepEqual(picked.map((l) => [l.name, l.focus]).filter(([n]) => n === 'database'), [['database', 'Check every migration can be rolled back.']]);
+  });
+
   it('asks for none when the policy has no block', () => {
     assert.deepEqual(lensesFor(parsePolicy('version: 1\n'), ['src/auth/a.ts'], 5), []);
   });

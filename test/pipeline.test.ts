@@ -295,6 +295,20 @@ describe('task pipeline', () => {
     assert.match((await s.store.runs(t.id)).filter((r) => r.role === 'review')[1].summary, /^Security reviewer: /);
   });
 
+  it('runs the specialists the task\'s workflow adds, beside the policy\'s', async () => {
+    const s = await setup({ policyExtra: 'review_lenses:\n  by_path:\n    "src/**": [security]\n' });
+    s.runner.scripts.review = [CLEAN, CLEAN, CLEAN];
+    const workflow = resolveWorkflow({ preset: 'standard', overrides: { specialists: { high: ['a11y'], custom: { a11y: 'keyboard use' } } } });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    const reviews = s.runner.calls.filter((c) => c.role === 'review');
+    assert.equal(reviews.length, 3);
+    assert.match(reviews[2].prompt, /keyboard use/);
+    assert.match(s.prs[0].body, /Specialist reviewers: a11y, Security|Specialist reviewers: Security, a11y/);
+  });
+
   it('a specialist can block the change, and a specialist that fails is not skipped', async () => {
     const s = await setup({ policyExtra: 'review_lenses:\n  by_path:\n    "src/**": [security]\n' });
     s.runner.scripts.review = [CLEAN, 'no json here', CLEAN, BLOCKING, CLEAN, CLEAN];

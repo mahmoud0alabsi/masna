@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { WorkflowView } from '@api/types.ts';
-import { activeSteps, customized, dirty, draftOf, pickPreset, problems, setModel, setSetting, stepAgent, stepModel, summaryLine, summarySteps, workflowPatch, modelAgent, listedProviders, modelGroups, pickProvider, typedModelProblem } from '../lib/workflowEdit.ts';
+import { activeSteps, customized, dirty, draftOf, pickPreset, problems, setModel, setSetting, stepAgent, stepModel, summaryLine, summarySteps, workflowPatch, modelAgent, listedProviders, modelGroups, pickProvider, typedModelProblem, addSpecialist, pathSpecialists, removeSpecialist, specialistNameProblem, specialistRows, toggleSpecialist } from '../lib/workflowEdit.ts';
 
-const STD = { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, localCi: false, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, models: {} } as const;
+const STD = { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, localCi: false, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, models: {}, specialists: {} } as const;
 const view: WorkflowView = {
   preset: 'standard', name: 'Standard', summary: '', customized: [], hash: 'h', settings: { ...STD },
   stages: [], lockedBy: [], lockReason: null, editable: true,
   agents: { runner: 'claude-code', reviewer: 'claude-code' },
+  builtinSpecialists: [{ id: 'security', name: 'Security', focus: 'security: permissions' }, { id: 'tests', name: 'Tests', focus: 'tests: missing ones' }, { id: 'ux', name: 'UX', focus: 'the experience' }],
+  policySpecialists: { byTier: { high: ['security'] }, byPath: [{ glob: 'db/**', lenses: ['tests', 'database'] }], custom: { database: 'migrations roll back' } },
   modelChoices: { 'claude-code': [{ id: 'claude-opus-5-5', name: 'Opus 5.5' }], codex: [], opencode: [] },
   providers: { 'claude-code': { ready: true, env: 'CLAUDE_CODE_OAUTH_TOKEN' }, codex: { ready: false, env: 'OPENAI_API_KEY' }, opencode: { ready: false, env: 'OPENCODE_API_KEY' } },
   presets: [
@@ -124,5 +126,53 @@ describe('workflow editor: providers', () => {
     assert.equal(typedModelProblem('codex', 'claude-opus-5-5'), 'That is a Claude Code model. Change the provider to use it.');
     assert.equal(typedModelProblem('claude-code', 'opus'), null);
     assert.equal(modelAgent('opencode'), 'opencode');
+  });
+});
+
+describe('workflow editor: specialists', () => {
+  const row = (v: WorkflowView, d: ReturnType<typeof draftOf>, id: string) => specialistRows(v, d.settings).find((r) => r.id === id)!;
+
+  it('shows what the policy requires as locked, and a tick adds on top of it', () => {
+    const d0 = draftOf(view);
+    assert.deepEqual(specialistRows(view, d0.settings).map((r) => r.name), ['Security', 'Tests', 'UX', 'database']);
+    assert.deepEqual(row(view, d0, 'security').cells, { high: 'policy', medium: 'off', low: 'off' });
+    assert.deepEqual(row(view, d0, 'database').cells, { high: 'none', medium: 'none', low: 'none' }, 'the policy only runs it by path');
+    assert.deepEqual(pathSpecialists(view), [{ glob: 'db/**', names: ['Tests', 'database'] }]);
+
+    const d = toggleSpecialist(view, toggleSpecialist(view, d0, 'medium', 'ux'), 'medium', 'security');
+    assert.deepEqual(d.settings.specialists, { medium: ['security', 'ux'] });
+    assert.equal(row(view, d, 'ux').cells.medium, 'on');
+    assert.deepEqual(customized(view, d), ['specialists']);
+    assert.deepEqual(workflowPatch(view, d), { workflow: { preset: 'standard', reset: true, settings: { specialists: { medium: ['security', 'ux'] } } } });
+    assert.equal(toggleSpecialist(view, d, 'high', 'security'), d, 'a required one cannot be ticked off');
+    assert.equal(dirty(view, toggleSpecialist(view, toggleSpecialist(view, d, 'medium', 'ux'), 'medium', 'security')), false);
+  });
+
+  it('adds your own, which can be ticked and removed again', () => {
+    const d = addSpecialist(draftOf(view), ' a11y ', ' keyboard use ');
+    assert.deepEqual(d.settings.specialists, { custom: { a11y: 'keyboard use' } });
+    assert.equal(row(view, d, 'a11y').own, true);
+    const on = toggleSpecialist(view, d, 'low', 'a11y');
+    assert.deepEqual(on.settings.specialists, { low: ['a11y'], custom: { a11y: 'keyboard use' } });
+    assert.equal(dirty(view, removeSpecialist(on, 'a11y')), false);
+  });
+
+  it('says why a name cannot be used', () => {
+    const d = addSpecialist(draftOf(view), 'a11y', 'x');
+    assert.equal(specialistNameProblem(view, d.settings, 'payments'), null);
+    for (const name of ['security', 'Tests', 'database', 'A11Y', 'general', 'a:b', '1x']) assert.ok(specialistNameProblem(view, d.settings, name), name);
+  });
+
+  it('keeps your specialists when you pick another preset, and names them in the summary', () => {
+    const d = toggleSpecialist(view, draftOf(view), 'high', 'ux');
+    const careful = pickPreset(view, 'careful', d.settings);
+    assert.deepEqual(careful.settings.specialists, { high: ['ux'] });
+    assert.match(summaryLine(careful.settings), /two reviewers and your specialists/);
+  });
+
+  it('works when the policy could not be read', () => {
+    const blind = { ...view, policySpecialists: null };
+    assert.deepEqual(specialistRows(blind, view.settings).map((r) => r.id), ['security', 'tests', 'ux']);
+    assert.deepEqual(pathSpecialists(blind), []);
   });
 });

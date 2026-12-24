@@ -590,6 +590,13 @@ describe('api views', () => {
     assert.equal(v.workflow?.lockedBy.length, 1, 'the task waiting for approval holds the workflow');
     assert.match(v.workflow!.lockReason!, /needs approval \(plan review\)/);
     assert.equal(v.workflow?.presets.length, 4);
+    assert.deepEqual(v.workflow?.builtinSpecialists.map((x) => x.id), ['security', 'edge-cases', 'simplicity', 'tests', 'ux']);
+    assert.deepEqual(v.workflow?.policySpecialists, { byTier: {}, byPath: [], custom: {} });
+    host.files.set('main:.masna/policy.yml', `${examplePolicyText}\nreview_lenses:\n  by_tier: { high: [security] }\n  by_path: { "db/**": [tests] }\n`);
+    assert.deepEqual((await pipelineView(d, 'web'))!.workflow!.policySpecialists, { byTier: { high: ['security'] }, byPath: [{ glob: 'db/**', lenses: ['tests'] }], custom: {} });
+    host.files.set('main:.masna/policy.yml', 'version: 9');
+    assert.equal((await pipelineView(d, 'web'))!.workflow!.policySpecialists, null, 'unreadable: the editor says so instead of showing none');
+    host.files.set('main:.masna/policy.yml', examplePolicyText);
     assert.ok(v.workflow?.stages.find((s) => s.id === 'gate')!.locked);
     assert.ok(st('approve').config.some((c) => c.label === 'Plan approval' && c.value === 'always wait for a person'));
     assert.ok(st('review').config.some((c) => c.label === 'Fix rounds' && c.value.startsWith('2,')));

@@ -13,7 +13,7 @@ export interface Draft {
   settings: Settings;
 }
 
-const KEYS: SettingKey[] = ['buildTasks', 'planApproval', 'review', 'challenger', 'fixRounds', 'blockAt', 'screenshots', 'localCi', 'fixPrComments', 'ciFixRounds', 'fixOwnPrCi', 'reviewOwnPrs', 'maxReviewLines', 'models'];
+const KEYS: SettingKey[] = ['buildTasks', 'planApproval', 'review', 'challenger', 'fixRounds', 'blockAt', 'screenshots', 'localCi', 'fixPrComments', 'ciFixRounds', 'fixOwnPrCi', 'reviewOwnPrs', 'maxReviewLines', 'models', 'specialists'];
 
 export type Agent = 'claude-code' | 'codex' | 'opencode';
 export type Models = Settings['models'];
@@ -126,12 +126,12 @@ export function typedModelProblem(provider: Agent, model: string): string | null
   return `That is ${modelAgent(model) === 'opencode' ? 'an' : 'a'} ${AGENT_NAME[modelAgent(model)]} model. Change the provider to use it.`;
 }
 
-/** Equal settings values, the models mapping included. */
+/** Equal settings values, the models and specialists mappings included. */
 export function same(a: unknown, b: unknown): boolean {
   if (a && b && typeof a === 'object' && typeof b === 'object') {
     const ka = Object.keys(a).filter((k) => (a as Record<string, unknown>)[k] !== undefined).sort();
     const kb = Object.keys(b).filter((k) => (b as Record<string, unknown>)[k] !== undefined).sort();
-    return ka.length === kb.length && ka.every((k, i) => k === kb[i] && (a as Record<string, unknown>)[k] === (b as Record<string, unknown>)[k]);
+    return ka.length === kb.length && ka.every((k, i) => k === kb[i] && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
   }
   return a === b;
 }
@@ -146,8 +146,14 @@ export function presetSettings(v: WorkflowView, preset: PresetId): Settings {
   return { ...v.presets.find((p) => p.id === preset)!.settings };
 }
 
-/** Picking a preset starts from its settings: changes made on top of the old preset are dropped. */
-export const pickPreset = (v: WorkflowView, preset: PresetId): Draft => ({ preset, settings: presetSettings(v, preset) });
+/**
+ * Picking a preset starts from its settings: changes made on top of the old preset are dropped.
+ * Specialists are kept from `keep`, since no preset has any and your own take typing.
+ */
+export const pickPreset = (v: WorkflowView, preset: PresetId, keep?: Settings): Draft => {
+  const settings = presetSettings(v, preset);
+  return { preset, settings: keep ? { ...settings, specialists: keep.specialists } : settings };
+};
 
 export const setSetting = <K extends SettingKey>(d: Draft, key: K, value: Settings[K]): Draft => ({ ...d, settings: { ...d.settings, [key]: value } });
 
@@ -198,7 +204,8 @@ export function summarySteps(s: Settings): string[] {
   const steps = ['plan', s.planApproval === 'always' ? 'you approve' : 'you approve (low-risk plans start on their own)', 'build'];
   if (s.screenshots) steps.push('visual check');
   if (s.review !== 'off') {
-    steps.push(`${s.review === 'debate' ? 'two reviewers' : 'one reviewer'}, P${s.blockAt}${s.blockAt < 5 ? ' and up' : ''} block`);
+    const added = LEVELS.some((level) => s.specialists?.[level]?.length);
+    steps.push(`${s.review === 'debate' ? 'two reviewers' : 'one reviewer'}${added ? ' and your specialists' : ''}, P${s.blockAt}${s.blockAt < 5 ? ' and up' : ''} block`);
     steps.push(s.fixRounds ? `up to ${rounds(s.fixRounds)}` : 'blocking findings wait for you');
   }
   if (s.localCi) steps.push('your CI runs locally');
@@ -213,4 +220,87 @@ export function summarySteps(s: Settings): string[] {
 export function summaryLine(s: Settings): string {
   if (!s.buildTasks) return s.reviewOwnPrs ? 'No tasks are built. Pull requests you open get reviewed, then the gate judges them.' : 'Nothing runs.';
   return summarySteps(s).join(' → ');
+}
+
+export type Level = 'high' | 'medium' | 'low';
+export const LEVELS: Level[] = ['high', 'medium', 'low'];
+type Specialists = Settings['specialists'];
+type SpecialistView = Pick<WorkflowView, 'builtinSpecialists' | 'policySpecialists'>;
+
+export interface SpecialistRow {
+  id: string;
+  name: string;
+  /** What it looks for. */
+  about: string;
+  /** Yours, so it can be removed. */
+  own: boolean;
+  /** policy: the policy file requires it. on or off: your choice. none: only the policy file can run it. */
+  cells: Record<Level, 'policy' | 'on' | 'off' | 'none'>;
+}
+
+/** Built-in specialists, your own, then the policy file's own. */
+export function specialistRows(v: SpecialistView, s: Settings): SpecialistRow[] {
+  const policy = v.policySpecialists;
+  const theirs = policy?.custom ?? {};
+  const mine = s.specialists?.custom ?? {};
+  const row = (id: string, name: string, about: string, own: boolean, pickable: boolean): SpecialistRow => ({
+    id, name, about, own,
+    cells: Object.fromEntries(LEVELS.map((level) => [level, policy?.byTier[level]?.includes(id) ? 'policy' : !pickable ? 'none' : s.specialists?.[level]?.includes(id) ? 'on' : 'off'])) as SpecialistRow['cells'],
+  });
+  return [
+    ...v.builtinSpecialists.map((b) => row(b.id, b.name, b.focus, false, true)),
+    // The policy's words win when a name is in both, as they do when the task runs.
+    ...Object.entries(mine).map(([id, focus]) => row(id, id, theirs[id] ?? focus, true, true)),
+    ...Object.entries(theirs).filter(([id]) => !(id in mine)).map(([id, focus]) => row(id, id, focus, false, false)),
+  ];
+}
+
+/** The specialists the policy file adds for some paths, whatever the risk level. */
+export function pathSpecialists(v: SpecialistView): { glob: string; names: string[] }[] {
+  return (v.policySpecialists?.byPath ?? []).map((r) => ({ glob: r.glob, names: r.lenses.map((id) => v.builtinSpecialists.find((b) => b.id === id)?.name ?? id) }));
+}
+
+/** The engine's stored order (checkSpecialists), so an undone change compares equal. */
+function ordered(v: SpecialistView, x: Specialists): Specialists {
+  const custom = Object.fromEntries(Object.entries(x.custom ?? {}).sort(([a], [b]) => a.localeCompare(b)));
+  const order = [...v.builtinSpecialists.map((b) => b.id), ...Object.keys(custom)];
+  const out: Specialists = {};
+  for (const level of LEVELS) {
+    const list = order.filter((id) => x[level]?.includes(id));
+    if (list.length) out[level] = list;
+  }
+  if (Object.keys(custom).length) out.custom = custom;
+  return out;
+}
+
+export function toggleSpecialist(v: SpecialistView, d: Draft, level: Level, id: string): Draft {
+  if (v.policySpecialists?.byTier[level]?.includes(id)) return d;
+  const now = d.settings.specialists ?? {};
+  const list = now[level] ?? [];
+  const next = list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+  return setSetting(d, 'specialists', ordered(v, { ...now, [level]: next }));
+}
+
+export const addSpecialist = (d: Draft, name: string, focus: string): Draft =>
+  setSetting(d, 'specialists', { ...d.settings.specialists, custom: { ...d.settings.specialists?.custom, [name.trim()]: focus.trim() } });
+
+export function removeSpecialist(d: Draft, name: string): Draft {
+  const { custom: own, ...levels } = d.settings.specialists ?? {};
+  const { [name]: _, ...custom } = own ?? {};
+  const out: Specialists = Object.keys(custom).length ? { custom } : {};
+  for (const level of LEVELS) {
+    const list = levels[level]?.filter((x) => x !== name);
+    if (list?.length) out[level] = list;
+  }
+  return setSetting(d, 'specialists', out);
+}
+
+/** Why a specialist of your own cannot take this name, or null. The engine checks the same. */
+export function specialistNameProblem(v: SpecialistView, s: Settings, name: string): string | null {
+  const n = name.trim();
+  if (!/^[A-Za-z][A-Za-z0-9 _-]{0,39}$/.test(n)) return 'Use letters, numbers, spaces, - or _, up to 40, starting with a letter.';
+  const taken = [...v.builtinSpecialists.flatMap((b) => [b.id, b.name]), ...Object.keys(v.policySpecialists?.custom ?? {}), ...Object.keys(s.specialists?.custom ?? {}), 'general', 'constructor', 'prototype'];
+  if (taken.some((x) => x.toLowerCase() === n.toLowerCase())) return 'That name is taken.';
+  if (Object.keys(s.specialists?.custom ?? {}).length >= 10) return 'You have 10 of your own, the most allowed.';
+  return null;
 }

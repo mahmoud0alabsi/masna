@@ -6,6 +6,7 @@ import { agentFor, agentSettings, stepSetup, enforceSettings, prScope, workerSet
 import { MODEL_CHOICES, PRESET_INFO, PRESET_SETTINGS, PRESETS, stagesOf, workflowLockReason, type ModelStep } from '../workflow/workflow.ts';
 import { IN_FLIGHT_STATES } from '../tasks/types.ts';
 import { loadPolicy } from '../gate.ts';
+import { BUILTIN_LENSES } from '../lens-names.ts';
 import type { Policy } from '../policy.ts';
 import { ACT_IMAGE } from '../ci/local.ts';
 import type { Task, TaskState } from '../tasks/types.ts';
@@ -484,6 +485,8 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
       }),
     ) as WorkflowView['providers'],
     modelChoices: MODEL_CHOICES,
+    builtinSpecialists: Object.entries(BUILTIN_LENSES).map(([id, l]) => ({ id, ...l })),
+    policySpecialists: policy?.reviewLenses ?? null,
   };
   return { project: p.id, repo: p.repo, days: PIPELINE_DAYS, policyError, pipelineOn, prs: mine ? 'mine' : 'all', workflow, stages };
 }

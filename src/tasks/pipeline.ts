@@ -595,9 +595,9 @@ export class Pipeline {
   }
 
   /**
-   * The specialists the repo policy asks for on this change, one after another, each told what the
-   * reviewers before it reported. One that fails fails the step, like the reviewer: the policy asked
-   * for it, so the change does not go on without it.
+   * The specialists the repo policy and the task's workflow ask for on this change, one after another,
+   * each told what the reviewers before it reported. One that fails fails the step, like the reviewer:
+   * it was asked for, so the change does not go on without it.
    */
   private async specialists(
     p: ProjectConfig,
@@ -608,7 +608,8 @@ export class Pipeline {
     tests: { ok: boolean; output: string },
     review: ReturnType<typeof parseReview>,
   ): Promise<ReturnType<typeof parseReview>> {
-    const lenses = lensesFor(policy, whole.files, changedLines(whole.patch));
+    const { settings } = await this.d.store.workflow(task.id);
+    const lenses = lensesFor(policy, whole.files, changedLines(whole.patch), settings.specialists);
     if (!lenses.length) return review;
     const findings: Finding[] = review.findings.map((f) => ({ ...f, foundBy: 'General' }));
     const said: string[] = [];

@@ -10,6 +10,8 @@
 
 import crypto from 'node:crypto';
 import { isAgentKind, type AgentKind } from '../agents/kinds.ts';
+import { BUILTIN_LENSES } from '../lens-names.ts';
+import type { Tier } from '../types.ts';
 
 export const PRESETS = ['standard', 'careful', 'fast', 'review-only'] as const;
 export type PresetName = (typeof PRESETS)[number];
@@ -22,6 +24,9 @@ export const severityLabel = (s: Severity): string => `P${s} ${SEVERITY_NAMES[s]
 
 export type PlanApproval = 'always' | 'skip-low-risk';
 export type ReviewMode = 'off' | 'single' | 'debate';
+
+/** Which specialists a workflow adds at each risk level, and the ones you described yourself. */
+export type Specialists = Partial<Record<Tier, string[]>> & { custom?: Record<string, string> };
 
 export interface WorkflowSettings {
   /** The task path: plan, approve, build, review and fix, then a PR. Off in Review only. */
@@ -52,6 +57,8 @@ export interface WorkflowSettings {
   maxReviewLines: number | null;
   /** The model each agent step runs on. A step left out uses `default`, then its agent's own default. */
   models: StepModels;
+  /** Specialist reviewers added on top of what the repo policy asks for. */
+  specialists: Specialists;
 }
 
 /** Agent steps that can each run on their own model. */
@@ -125,12 +132,12 @@ export function modelFor(models: StepModels | undefined, step: ModelStep, agent:
   return null;
 }
 
-/** Equal settings values, objects included (models). */
+/** Equal settings values, objects and lists included (models, specialists). */
 export function sameSetting(a: unknown, b: unknown): boolean {
   if (a && b && typeof a === 'object' && typeof b === 'object') {
     const ka = Object.keys(a).filter((k) => (a as any)[k] !== undefined).sort();
     const kb = Object.keys(b).filter((k) => (b as any)[k] !== undefined).sort();
-    return ka.length === kb.length && ka.every((k, i) => k === kb[i] && (a as any)[k] === (b as any)[k]);
+    return ka.length === kb.length && ka.every((k, i) => k === kb[i] && sameSetting((a as any)[k], (b as any)[k]));
   }
   return a === b;
 }
@@ -146,6 +153,44 @@ export function checkModels(v: unknown): StepModels {
     if (typeof m !== 'string' || !MODEL_RE.test(m.trim())) throw new WorkflowError(`workflow models.${k} must be a model name such as claude-sonnet-5-5`);
     out[k as ModelStep] = m.trim();
   }
+  return out;
+}
+
+export const CUSTOM_SPECIALISTS_MAX = 10;
+const SPECIALIST_NAME_RE = /^[A-Za-z][A-Za-z0-9 _-]{0,39}$/;
+// "General" is what the main reviewer's findings are labelled; the rest would clash with object keys.
+const RESERVED = ['general', 'constructor', 'prototype'];
+const RISK_LEVELS: readonly Tier[] = ['high', 'medium', 'low'];
+
+/** Checks a `specialists:` mapping and returns it in one order, with empty entries dropped. */
+export function checkSpecialists(v: unknown): Specialists {
+  if (v === null || v === undefined) return {};
+  const isMap = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+  if (!isMap(v)) throw new WorkflowError(`workflow specialists must map a risk level (${RISK_LEVELS.join(', ')}) to a list of specialists`);
+  for (const k of Object.keys(v)) if (k !== 'custom' && !(RISK_LEVELS as readonly string[]).includes(k)) throw new WorkflowError(`workflow specialists.${k} is not known (use ${RISK_LEVELS.join(', ')} or custom)`);
+  if (v.custom !== undefined && v.custom !== null && !isMap(v.custom)) throw new WorkflowError('workflow specialists.custom must map a name to what it looks for');
+  const own = Object.entries((v.custom ?? {}) as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b));
+  if (own.length > CUSTOM_SPECIALISTS_MAX) throw new WorkflowError(`workflow specialists.custom takes at most ${CUSTOM_SPECIALISTS_MAX} of your own`);
+  const builtin = Object.keys(BUILTIN_LENSES);
+  const taken = [...builtin, ...Object.values(BUILTIN_LENSES).map((l) => l.name), ...RESERVED].map((n) => n.toLowerCase());
+  const custom: Record<string, string> = {};
+  for (const [name, focus] of own) {
+    if (!SPECIALIST_NAME_RE.test(name)) throw new WorkflowError(`workflow specialists.custom.${name}: a name is letters, numbers, spaces, - or _, up to 40, starting with a letter`);
+    if (taken.includes(name.toLowerCase())) throw new WorkflowError(`workflow specialists.custom.${name}: that name is taken; pick another`);
+    if (typeof focus !== 'string' || !focus.trim()) throw new WorkflowError(`workflow specialists.custom.${name} needs a line saying what to look for`);
+    custom[name] = focus.trim().slice(0, 2000);
+  }
+  const order = [...builtin, ...Object.keys(custom)];
+  const out: Specialists = {};
+  for (const level of RISK_LEVELS) {
+    const list = v[level];
+    if (list === undefined || list === null) continue;
+    if (!Array.isArray(list)) throw new WorkflowError(`workflow specialists.${level} must be a list`);
+    const unknown = list.find((n) => !order.includes(n as string));
+    if (unknown !== undefined) throw new WorkflowError(`workflow specialists.${level}: no specialist "${String(unknown)}" (built in: ${builtin.join(', ')}; add your own under custom)`);
+    if (list.length) out[level] = order.filter((n) => list.includes(n));
+  }
+  if (Object.keys(custom).length) out.custom = custom;
   return out;
 }
 
@@ -167,6 +212,7 @@ const STANDARD: WorkflowSettings = {
   reviewOwnPrs: false,
   maxReviewLines: null,
   models: {},
+  specialists: {},
 };
 
 export const PRESET_SETTINGS: Record<PresetName, WorkflowSettings> = {
@@ -216,6 +262,7 @@ export const YAML_KEYS: Record<keyof WorkflowSettings, string> = {
   reviewOwnPrs: 'review_own_prs',
   maxReviewLines: 'max_review_lines',
   models: 'models',
+  specialists: 'specialists',
 };
 
 export class WorkflowError extends Error {}
@@ -266,6 +313,8 @@ export function checkSetting<K extends keyof WorkflowSettings>(key: K, v: unknow
     }
     case 'models':
       return checkModels(v) as WorkflowSettings[K];
+    case 'specialists':
+      return checkSpecialists(v) as WorkflowSettings[K];
   }
   throw new WorkflowError(`unknown workflow setting ${String(key)}`);
 }
@@ -295,8 +344,9 @@ export function resolveWorkflow(w: WorkflowConfig | undefined): ResolvedWorkflow
 
 export function workflowHash(preset: PresetName, s: WorkflowSettings): string {
   // Settings at their empty value are left out, so a workflow's hash stays the same when a new setting arrives.
-  const keys = SETTING_KEYS.filter((k) => !(k === 'models' && !Object.keys(s.models ?? {}).length));
-  const canonical = JSON.stringify([preset, ...keys.map((k) => [k, k === 'models' ? Object.fromEntries(Object.entries(s.models).sort()) : s[k]])]);
+  const empty = (v: object | undefined) => !Object.keys(v ?? {}).length;
+  const keys = SETTING_KEYS.filter((k) => !((k === 'models' || k === 'specialists') && empty(s[k])));
+  const canonical = JSON.stringify([preset, ...keys.map((k) => [k, k === 'models' ? Object.fromEntries(Object.entries(s.models).sort()) : k === 'specialists' ? checkSpecialists(s.specialists) : s[k]])]);
   return crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 12);
 }
 
@@ -336,7 +386,7 @@ export function serializeWorkflow(w: WorkflowConfig | undefined): Record<string,
   for (const k of SETTING_KEYS) {
     if (!(k in overrides)) continue;
     const v = overrides[k];
-    out[YAML_KEYS[k]] = typeof v === 'boolean' ? (v ? 'on' : 'off') : k === 'blockAt' ? `P${v}` : k === 'models' ? { ...(v as StepModels) } : v;
+    out[YAML_KEYS[k]] = typeof v === 'boolean' ? (v ? 'on' : 'off') : k === 'blockAt' ? `P${v}` : k === 'models' ? { ...(v as StepModels) } : k === 'specialists' ? structuredClone(v) : v;
   }
   return out;
 }

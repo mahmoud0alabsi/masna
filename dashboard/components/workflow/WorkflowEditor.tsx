@@ -17,6 +17,7 @@ import {
 import { ConfirmDialog } from '../ConfirmDialog';
 import { useSession } from '../LiveProvider';
 import { SaveLabel } from '../Saving';
+import { Specialists } from './Specialists';
 
 const INPUT = 'h-9 rounded-md border border-line bg-bg px-2.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-st-working/40 disabled:opacity-50';
 const BTN = 'h-9 rounded-md border border-line px-3 text-sm font-medium hover:bg-raise disabled:pointer-events-none disabled:opacity-50';
@@ -24,7 +25,7 @@ const PRIMARY = 'h-9 rounded-md bg-st-working px-4 text-sm font-semibold text-on
 
 export const LABEL: Record<SettingKey, string> = {
   buildTasks: 'Build tasks', planApproval: 'Plan approval', review: 'Review', challenger: 'Challenger', fixRounds: 'Fix rounds',
-  blockAt: 'Blocks at', screenshots: 'Visual check', localCi: 'Local CI', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review', models: 'Models',
+  blockAt: 'Blocks at', screenshots: 'Visual check', localCi: 'Local CI', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review', models: 'Models', specialists: 'Specialist reviewers',
 };
 
 function Switch({ id, on, set, disabled, label }: { id: string; on: boolean; set: (v: boolean) => void; disabled: boolean; label?: string }) {
@@ -322,14 +323,14 @@ export function WorkflowEditor({
                   role="radio"
                   aria-checked={on}
                   name={presetsName}
-                  onClick={() => setD(pickPreset(view, p.id))}
+                  onClick={() => setD(pickPreset(view, p.id, d.settings))}
                   onKeyDown={(e) => {
                     const i = view.presets.findIndex((x) => x.id === d.preset);
                     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
                     if (!step) return;
                     e.preventDefault();
                     const next = view.presets[(i + step + view.presets.length) % view.presets.length];
-                    setD(pickPreset(view, next.id));
+                    setD(pickPreset(view, next.id, d.settings));
                     (e.currentTarget.parentElement?.querySelector(`[data-preset="${next.id}"]`) as HTMLElement | null)?.focus();
                   }}
                   tabIndex={on ? 0 : -1}
@@ -441,6 +442,15 @@ export function WorkflowEditor({
                   </Setting>
                 )}
               </>
+            )}
+            {s.review !== 'off' ? (
+              <Setting k="specialists" hint="Extra reviewers that each look for one kind of problem. You can add to what your policy file asks for, not take away." changed={ch('specialists')} from={presetName}>
+                <Specialists view={view} d={d} setD={setD} disabled={off} />
+              </Setting>
+            ) : (
+              (Object.keys(view.policySpecialists?.byTier ?? {}).length > 0 || (view.policySpecialists?.byPath.length ?? 0) > 0) && (
+                <p className="px-4 py-3 text-sm text-st-needs">With review off no specialist runs, including the ones your policy file asks for.</p>
+              )
             )}
           </Group>
 

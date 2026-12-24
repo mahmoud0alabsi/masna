@@ -34,6 +34,7 @@ The settings, as written in `masna.yml` under a project's `workflow:`:
 | `fix_own_pr_ci` | on/off | Also fix failing CI on PRs you open, pushing to your branch. |
 | `review_own_prs` | on/off | Review the PRs you open, too. |
 | `max_review_lines` | number or none | Bigger changes skip agent review and open as a draft for you. |
+| `specialists` | see below | [Specialist reviewers](#specialist-reviewers) added by risk tier. |
 
 Each task keeps the workflow it started with, and a project's workflow cannot change while any task is
 still on its way to a PR. Some things no workflow changes: every PR goes through the gate, only what
@@ -66,6 +67,25 @@ settings decide. Each run records the model it used, and Spend shows cost by ste
 
 The Workflow page lists a provider once its key or token is set; OpenCode is always listed, because its
 free models need none.
+
+## Specialist reviewers
+
+Extra reviewers that each look for one kind of problem, chosen by the change's risk tier. Pick them on
+the Workflow page, or in `masna.yml`:
+
+```yaml
+workflow:
+  preset: standard
+  specialists:
+    high: [edge-cases, payments]
+    medium: [tests]
+    custom:                       # your own, up to 10
+      payments: Money rounding, double charges and retries of a payment call.
+```
+
+Built in: `security`, `edge-cases`, `simplicity`, `tests` and `ux`. These add to
+[what the repo policy asks for](merge-gate.md#specialist-reviewers), which the dashboard shows as
+locked. Path rules are set in the policy file only. With review off, no specialist runs.
 
 ## OpenCode
 

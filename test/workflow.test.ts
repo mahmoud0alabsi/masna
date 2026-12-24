@@ -12,7 +12,7 @@ import { FactoryService } from '../src/service.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import { applyWorkflowFlags } from '../src/cli-tasks.ts';
 import {
-  parseWorkflow, PRESET_SETTINGS, PRESETS, resolveWorkflow, serializeWorkflow, severityLabel, stagesOf, validateWorkflow, workflowProblems,
+  parseWorkflow, PRESET_SETTINGS, PRESETS, resolveWorkflow, serializeWorkflow, severityLabel, stagesOf, validateWorkflow, workflowHash, WorkflowError, workflowProblems,
 } from '../src/workflow/workflow.ts';
 import { FakeHost, project } from './helpers.ts';
 
@@ -26,6 +26,7 @@ describe('workflows', () => {
     assert.deepEqual(w.settings, {
       buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4,
       screenshots: true, localCi: false, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, models: {},
+      specialists: {},
     });
   });
 
@@ -212,5 +213,41 @@ describe('workflows', () => {
     assert.throws(() => applyWorkflowFlags(project('web'), { workflow: 'yolo' }), /preset must be one of/);
     const same = project('web');
     assert.equal(applyWorkflowFlags(same, {}), same);
+  });
+});
+
+describe('workflow specialists', () => {
+  const custom = { a11y: 'screen readers and keyboard use' };
+
+  it('are read from masna.yml and written back in one order, empty risk levels left out', () => {
+    const w = parseWorkflow({ preset: 'standard', specialists: { medium: ['a11y', 'tests', 'security', 'tests'], low: [], custom: { a11y: ' screen readers and keyboard use ' } } })!;
+    assert.deepEqual(w.overrides.specialists, { medium: ['security', 'tests', 'a11y'], custom });
+    assert.deepEqual(serializeWorkflow(w), { preset: 'standard', specialists: { medium: ['security', 'tests', 'a11y'], custom } });
+    assert.deepEqual(resolveWorkflow(w).customized, ['specialists']);
+    assert.equal(parseWorkflow({ specialists: { high: [] } })!.overrides.specialists, undefined);
+    assert.equal(parseWorkflow({ specialists: null })!.overrides.specialists, undefined);
+  });
+
+  it('leave the hash of a workflow without them as it was', () => {
+    const { specialists: _, ...before } = PRESET_SETTINGS.standard;
+    assert.equal(workflowHash('standard', PRESET_SETTINGS.standard), workflowHash('standard', before as typeof PRESET_SETTINGS.standard));
+    assert.notEqual(resolveWorkflow({ preset: 'standard', overrides: { specialists: { high: ['security'] } } }).hash, resolveWorkflow(undefined).hash);
+  });
+
+  it('refuse what cannot run', () => {
+    for (const bad of [
+      'security', { high: 'security' }, { huge: ['security'] }, { high: ['secuirty'] }, { high: ['constructor'] },
+      { custom: { security: 'mine' } }, { custom: { General: 'mine' } }, { custom: { x: '' } }, { custom: { 'a:b': 'x' } },
+      { custom: Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`s${i}`, 'x'])) },
+    ]) assert.throws(() => parseWorkflow({ specialists: bad }), WorkflowError, JSON.stringify(bad));
+  });
+
+  it('can be set and cleared from the dashboard', () => {
+    const set = applyConfigPatch(project('web'), { workflow: { preset: 'standard', reset: true, settings: { specialists: { high: ['security'], custom } } } });
+    assert.ok(!('error' in set));
+    assert.deepEqual(set.next.workflow, { preset: 'standard', overrides: { specialists: { high: ['security'], custom } } });
+    const cleared = applyConfigPatch(set.next, { workflow: { settings: { specialists: {} } } });
+    assert.ok(!('error' in cleared));
+    assert.equal(cleared.next.workflow, undefined);
   });
 });

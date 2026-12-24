@@ -75,6 +75,11 @@ for. They run on the pipeline's tasks and on your own PRs when Masna reviews the
 off. Like the rest of the policy, the block is read from the default branch, so a change cannot
 switch off its own reviewers.
 
+A project's workflow can add more on top, from the dashboard (Workflow → Edit workflow → Specialist
+reviewers) or in `masna.yml`. It can only add: what the policy asks for still runs, and a policy
+specialist keeps the policy's description if the workflow reuses its name. See
+[workflows](workflows.md#specialist-reviewers).
+
 ## Enforce: letting it merge
 
 <picture>

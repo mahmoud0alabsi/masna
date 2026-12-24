@@ -1,3 +1,4 @@
+import type { ReviewLensRules } from '../policy.ts';
 import type { Overlap } from '../tasks/overlap.ts';
 import type { PresetName, WorkflowSettings } from '../workflow/workflow.ts';
 import type { EditableConfig } from './config-edit.ts';
@@ -550,6 +551,9 @@ export interface WorkflowView {
   providers: Record<'claude-code' | 'codex' | 'opencode', { ready: boolean; env: string }>;
   /** Models offered per agent; others can be typed in. */
   modelChoices: Record<'claude-code' | 'codex' | 'opencode', { id: string; name: string }[]>;
+  builtinSpecialists: { id: string; name: string; focus: string }[];
+  /** What the repo policy already asks for, which no workflow can take away. Null when it could not be read. */
+  policySpecialists: ReviewLensRules | null;
 }
 
 /** One step of a to-do list an agent keeps. */
