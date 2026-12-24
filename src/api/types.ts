@@ -480,7 +480,7 @@ export interface QueueView {
 }
 
 export type PipelineStageId =
-  | 'request' | 'plan' | 'approve' | 'build' | 'tests' | 'local-ci' | 'visual' | 'review' | 'challenge' | 'fix'
+  | 'request' | 'plan' | 'approve' | 'build' | 'tests' | 'local-ci' | 'visual' | 'review' | 'specialists' | 'challenge' | 'fix'
   | 'pr' | 'pr-fixes' | 'conflicts' | 'ci-fixes' | 'own-pr-review' | 'gate' | 'merge' | 'watch';
 
 /** A task or PR sitting at a stage now. */

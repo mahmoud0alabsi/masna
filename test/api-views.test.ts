@@ -569,7 +569,7 @@ describe('api views', () => {
     await decide(8, 'pending');
 
     const v = (await pipelineView(d, 'web'))!;
-    assert.deepEqual(v.stages.map((s) => s.id), ['request', 'plan', 'approve', 'build', 'tests', 'local-ci', 'visual', 'review', 'challenge', 'fix', 'pr', 'pr-fixes', 'conflicts', 'ci-fixes', 'own-pr-review', 'gate', 'merge', 'watch']);
+    assert.deepEqual(v.stages.map((s) => s.id), ['request', 'plan', 'approve', 'build', 'tests', 'local-ci', 'visual', 'review', 'specialists', 'challenge', 'fix', 'pr', 'pr-fixes', 'conflicts', 'ci-fixes', 'own-pr-review', 'gate', 'merge', 'watch']);
     assert.equal(v.pipelineOn, true);
     assert.deepEqual(['challenge', 'pr-fixes', 'own-pr-review'].map((id) => v.stages.find((s) => s.id === id)!.on), [false, false, false], 'Standard has none of the optional steps');
     const st = (id: string) => v.stages.find((s) => s.id === id)!;
@@ -592,8 +592,10 @@ describe('api views', () => {
     assert.equal(v.workflow?.presets.length, 4);
     assert.deepEqual(v.workflow?.builtinSpecialists.map((x) => x.id), ['security', 'edge-cases', 'simplicity', 'tests', 'ux']);
     assert.deepEqual(v.workflow?.policySpecialists, { byTier: {}, byPath: [], custom: {} });
+    assert.equal(st('specialists').on, false, 'nothing asks for one');
     host.files.set('main:.masna/policy.yml', `${examplePolicyText}\nreview_lenses:\n  by_tier: { high: [security] }\n  by_path: { "db/**": [tests] }\n`);
     assert.deepEqual((await pipelineView(d, 'web'))!.workflow!.policySpecialists, { byTier: { high: ['security'] }, byPath: [{ glob: 'db/**', lenses: ['tests'] }], custom: {} });
+    assert.equal((await pipelineView(d, 'web'))!.stages.find((s) => s.id === 'specialists')!.on, true);
     host.files.set('main:.masna/policy.yml', 'version: 9');
     assert.equal((await pipelineView(d, 'web'))!.workflow!.policySpecialists, null, 'unreadable: the editor says so instead of showing none');
     host.files.set('main:.masna/policy.yml', examplePolicyText);

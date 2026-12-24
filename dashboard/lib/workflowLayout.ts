@@ -69,10 +69,10 @@ const PAD = 16;
 export const GROUP = { head: 32, row: 30, foot: 6 };
 const groupHeight = (rows: number) => GROUP.head + rows * GROUP.row + GROUP.foot;
 
-export const CHECK_IDS: PipelineStageId[] = ['tests', 'local-ci', 'visual', 'review', 'challenge'];
+export const CHECK_IDS: PipelineStageId[] = ['tests', 'local-ci', 'visual', 'review', 'specialists', 'challenge'];
 const PR_FIX_IDS: PipelineStageId[] = ['pr-fixes', 'conflicts', 'ci-fixes'];
 const TITLES: Partial<Record<PipelineStageId, string>> = {
-  'pr-fixes': 'Fix comments', pr: 'Pull request', watch: 'Watch main', tests: 'Tests', challenge: 'Challenge', review: 'Review',
+  'pr-fixes': 'Fix comments', pr: 'Pull request', watch: 'Watch main', tests: 'Tests', challenge: 'Challenge', review: 'Review', specialists: 'Specialists',
 };
 
 /** `room` is the canvas's width: Short and Detailed stay on one row when it fits, else take two. */

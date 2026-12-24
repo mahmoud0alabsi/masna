@@ -21,6 +21,7 @@ const SHORT: Record<string, string> = {
   tests: 'your test command',
   visual: 'screenshots of the change',
   review: 'agent reviewer',
+  specialists: 'one kind of problem each',
   fix: 'what the checks found',
   conflicts: 'merges the default branch in',
   challenge: 'argues with the review',

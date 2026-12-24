@@ -268,6 +268,21 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   });
 
   // Optional steps: the dashboard shows them only under a workflow that has them.
+  // Specialists run inside the review; the step says who is asked for, by the policy or the workflow.
+  const lensRuns = evs('task.lenses');
+  const asked = [policy?.reviewLenses.byTier, wf.settings.specialists].some((m) => (['high', 'medium', 'low'] as const).some((l) => m?.[l]?.length)) || Boolean(policy?.reviewLenses.byPath.length);
+  const specialistsOn = taskOn && wf.settings.review !== 'off' && asked;
+  stages.push({
+    id: 'specialists', title: 'Specialists', path: 'task', actor: 'agent', on: specialistsOn,
+    off: specialistsOn ? null : !taskOn ? taskOff : wf.settings.review === 'off' ? 'Review is off, so no specialist runs.' : 'No specialist reviewer is asked for.',
+    does: 'After the main review, each specialist that fits the change’s risk checks it again for one kind of problem. What they find can block it, like any other finding.',
+    config: [],
+    now: [],
+    stats: { runs: lensRuns.length, ok: lensRuns.length, stuck: 0, medianMs: null, costUsd: null, label: 'changes checked' },
+    breakdown: [],
+    recent: [],
+  });
+
   const debate = wf.settings.review === 'debate';
   const challenger = runnerName(stepSetup(p, wf.settings, 'challenge').kind);
   const challenged = runStats(['challenge']);

@@ -13,8 +13,14 @@ const BTN = 'h-8 rounded-md border border-line px-3 text-sm font-medium hover:bg
 const COLUMNS = 'grid grid-cols-[minmax(0,1fr)_repeat(3,2.75rem)] items-start gap-x-1';
 const LEVEL_NAME: Record<Level, string> = { high: 'High', medium: 'Med', low: 'Low' };
 
-/** The built-ins' focus starts with their own name, which is already the row's title. */
-const about = (text: string) => text.replace(/^[a-z -]+: /, '');
+/** What each built-in checks, said for a person. The reviewer's prompt is longer (lens-names.ts). */
+const ABOUT: Record<string, string> = {
+  security: 'Missing permission checks, unsafe input and leaked secrets.',
+  'edge-cases': 'Empty or huge input, errors, timeouts and retries.',
+  simplicity: 'Duplicated, unneeded or unused code.',
+  tests: 'Changes with no test, or tests that cannot fail.',
+  ux: 'Unclear messages, missing loading and error states, keyboard use.',
+};
 
 export function Specialists({ view, d, setD, disabled }: { view: WorkflowView; d: Draft; setD: (d: Draft) => void; disabled: boolean }) {
   const [adding, setAdding] = useState(false);
@@ -35,7 +41,7 @@ export function Specialists({ view, d, setD, disabled }: { view: WorkflowView; d
   return (
     <div className="flex flex-col gap-2">
       <div className={`${COLUMNS} text-xs text-dim`}>
-        <span>Runs on changes rated</span>
+        <span>Run it when the change’s risk is</span>
         {LEVELS.map((l) => (
           <span key={l} className="text-center">
             {LEVEL_NAME[l]}
@@ -54,9 +60,7 @@ export function Specialists({ view, d, setD, disabled }: { view: WorkflowView; d
                   </button>
                 )}
               </p>
-              <p className="line-clamp-2 text-xs text-dim" title={about(r.about)}>
-                {about(r.about)}
-              </p>
+              <p className="text-xs text-dim">{r.own ? r.about : (ABOUT[r.id] ?? r.about)}</p>
             </div>
             {LEVELS.map((level) => {
               const cell = r.cells[level];
@@ -83,8 +87,8 @@ export function Specialists({ view, d, setD, disabled }: { view: WorkflowView; d
 
       {adding ? (
         <div className="flex flex-col gap-2 rounded-md border border-line bg-raise/40 p-2.5">
-          <input autoFocus aria-label="Specialist name" placeholder="Name, e.g. Payments" className={INPUT} value={name} disabled={disabled} onChange={(e) => setName(e.target.value)} />
-          <textarea aria-label="What it looks for" placeholder="What should it look for?" rows={2} maxLength={2000} className={INPUT} value={focus} disabled={disabled} onChange={(e) => setFocus(e.target.value)} />
+          <input autoFocus aria-label="Specialist name" placeholder="Name, for example Payments" className={INPUT} value={name} disabled={disabled} onChange={(e) => setName(e.target.value)} />
+          <textarea aria-label="What it looks for" placeholder="What should it check? For example: money rounding and double charges." rows={2} maxLength={2000} className={INPUT} value={focus} disabled={disabled} onChange={(e) => setFocus(e.target.value)} />
           {problem && <p className="text-xs text-st-needs">{problem}</p>}
           <div className="flex gap-2">
             <button type="button" className={BTN} disabled={disabled || !ready} onClick={add}>
@@ -98,7 +102,7 @@ export function Specialists({ view, d, setD, disabled }: { view: WorkflowView; d
       ) : (
         <button type="button" disabled={disabled} onClick={() => setAdding(true)} className="inline-flex items-center gap-1 self-start text-sm font-medium text-st-working hover:underline disabled:pointer-events-none disabled:opacity-50">
           <Plus aria-hidden className="size-3.5" />
-          Add your own
+          Add your own reviewer
         </button>
       )}
 
@@ -106,16 +110,16 @@ export function Specialists({ view, d, setD, disabled }: { view: WorkflowView; d
         {required && (
           <p className="flex items-center gap-1.5">
             <Lock aria-hidden className="size-3 shrink-0 text-st-done" />
-            Required by your policy file. Change it there.
+            Your policy file requires this one, so you cannot untick it here.
           </p>
         )}
         {byPath.map((p) => (
           <p key={p.glob}>
-            The policy file also runs {p.names.join(', ')} for <code className="code">{p.glob}</code>.
+            Your policy file also runs {p.names.join(', ')} when a change touches <code className="code">{p.glob}</code>.
           </p>
         ))}
-        {!view.policySpecialists && <p>The policy file could not be read, so what it requires is not shown. It still applies.</p>}
-        <p>Each ticked one is one more agent run per review, on the Review step’s model.</p>
+        {!view.policySpecialists && <p>Masna could not read your policy file, so no locks are shown. What it requires still runs.</p>}
+        <p>Every reviewer that runs adds one agent run, so the review takes longer and costs more. They use the Review step’s model.</p>
       </div>
     </div>
   );

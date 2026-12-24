@@ -3,8 +3,8 @@ import { describe, it } from 'node:test';
 import type { PipelineStage, PipelineStageId, PipelineView } from '@api/types.ts';
 import { layoutWorkflow, type Layout, type WorkflowViewMode } from '../lib/workflowLayout.ts';
 
-const AGENT = new Set<PipelineStageId>(['plan', 'build', 'review', 'challenge', 'fix', 'pr-fixes', 'conflicts', 'ci-fixes', 'own-pr-review']);
-const EVERY: PipelineStageId[] = ['request', 'plan', 'approve', 'build', 'tests', 'local-ci', 'visual', 'review', 'challenge', 'fix', 'pr', 'pr-fixes', 'conflicts', 'ci-fixes', 'own-pr-review', 'gate', 'merge', 'watch'];
+const AGENT = new Set<PipelineStageId>(['plan', 'build', 'review', 'specialists', 'challenge', 'fix', 'pr-fixes', 'conflicts', 'ci-fixes', 'own-pr-review']);
+const EVERY: PipelineStageId[] = ['request', 'plan', 'approve', 'build', 'tests', 'local-ci', 'visual', 'review', 'specialists', 'challenge', 'fix', 'pr', 'pr-fixes', 'conflicts', 'ci-fixes', 'own-pr-review', 'gate', 'merge', 'watch'];
 
 function view(ids: PipelineStageId[] = EVERY, prs: PipelineView['prs'] = 'mine'): PipelineView {
   const stages = ids.map(
@@ -45,8 +45,8 @@ describe('workflow layout', () => {
 
   it('every line starts and ends on a box, however many checks run', () => {
     const onBox = (g: Layout, [x, y]: [number, number]) => g.nodes.some((n) => x >= n.x && x <= n.x + n.w && y >= n.y && y <= n.y + n.h);
-    for (let bits = 0; bits < 32; bits++) {
-      const checks = (['tests', 'local-ci', 'visual', 'review', 'challenge'] as PipelineStageId[]).filter((_, i) => bits & (1 << i));
+    for (let bits = 0; bits < 64; bits++) {
+      const checks = (['tests', 'local-ci', 'visual', 'review', 'specialists', 'challenge'] as PipelineStageId[]).filter((_, i) => bits & (1 << i));
       const ids: PipelineStageId[] = ['request', 'plan', 'approve', 'build', ...checks, ...(checks.length ? (['fix'] as const) : []), 'pr', 'pr-fixes', 'gate', 'merge', 'watch'];
       for (const mode of ['short', 'detailed', 'all'] as const)
         for (const room of [700, 2000]) {
@@ -64,7 +64,7 @@ describe('workflow layout', () => {
 
   it('Short: one box for the checks and one for fixing the PR, with both loops', () => {
     const g = draw('short');
-    assert.deepEqual(node(g, 'checks').ids, ['tests', 'local-ci', 'visual', 'review', 'challenge']);
+    assert.deepEqual(node(g, 'checks').ids, ['tests', 'local-ci', 'visual', 'review', 'specialists', 'challenge']);
     assert.deepEqual(node(g, 'prfix').ids, ['pr-fixes', 'conflicts', 'ci-fixes']);
     for (const e of ['replan', 'checks-fix', 'fix-checks', 'pr-prfix', 'prfix-pr', 'own-gate', 'gate-you', 'you-merge']) assert.ok(has(g, e), e);
     assert.ok(words(g).includes('fails · max 2'));
@@ -83,7 +83,7 @@ describe('workflow layout', () => {
 
   it('Detailed: each check is a row, and the open PR and a broken main are shown', () => {
     const g = draw('detailed');
-    assert.deepEqual(node(g, 'checks').rows!.map((r) => r.id), ['tests', 'local-ci', 'visual', 'review', 'challenge']);
+    assert.deepEqual(node(g, 'checks').rows!.map((r) => r.id), ['tests', 'local-ci', 'visual', 'review', 'specialists', 'challenge']);
     assert.deepEqual(node(g, 'prfix').rows!.map((r) => r.id), ['pr-fixes', 'conflicts', 'ci-fixes']);
     assert.ok(node(g, 'request'));
     assert.ok(has(g, 'watch-revert'));
@@ -92,7 +92,7 @@ describe('workflow layout', () => {
 
   it('All steps: the checks sit on their own row inside the loop, and a failing CI skips the rest', () => {
     const g = draw('all');
-    const ys = ['tests', 'local-ci', 'visual', 'review', 'challenge'].map((k) => node(g, k).y);
+    const ys = ['tests', 'local-ci', 'visual', 'review', 'specialists', 'challenge'].map((k) => node(g, k).y);
     assert.equal(new Set(ys).size, 1);
     assert.ok(ys[0] > node(g, 'build').y && node(g, 'gate').y > ys[0]);
     assert.equal(g.frame!.title, 'Check and fix · up to 2 rounds');

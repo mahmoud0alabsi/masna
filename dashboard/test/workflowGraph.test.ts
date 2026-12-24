@@ -4,7 +4,7 @@ import type { PipelineItem, PipelineStage, PipelineStageId, PipelineView } from 
 import { applyWorkflow, defaultStep, stepDiff, stepNode } from '../lib/workflowGraph.ts';
 
 const ACTOR: Record<PipelineStageId, PipelineStage['actor']> = {
-  request: 'you', plan: 'agent', approve: 'you', build: 'agent', tests: 'factory', 'local-ci': 'factory', visual: 'factory', review: 'agent', challenge: 'agent', fix: 'agent', pr: 'factory', 'pr-fixes': 'agent', conflicts: 'agent', 'ci-fixes': 'agent', 'own-pr-review': 'agent', gate: 'factory', merge: 'factory', watch: 'factory',
+  request: 'you', plan: 'agent', approve: 'you', build: 'agent', tests: 'factory', 'local-ci': 'factory', visual: 'factory', review: 'agent', specialists: 'agent', challenge: 'agent', fix: 'agent', pr: 'factory', 'pr-fixes': 'agent', conflicts: 'agent', 'ci-fixes': 'agent', 'own-pr-review': 'agent', gate: 'factory', merge: 'factory', watch: 'factory',
 };
 /** The steps every workflow draws; the optional ones are added where a test needs them. */
 const IDS: PipelineStageId[] = ['request', 'plan', 'approve', 'build', 'review', 'pr', 'gate', 'merge', 'watch'];
@@ -95,5 +95,25 @@ describe('workflow graph', () => {
   it('with the task pipeline off, the task path is not drawn whatever the workflow', () => {
     const v = applyWorkflow({ ...full(), pipelineOn: false }, S());
     assert.deepEqual(ids(v), ['gate', 'merge', 'watch']);
+  });
+
+  it('draws a specialists step after the review when the workflow or the policy asks for any', () => {
+    const builtinSpecialists = [{ id: 'security', name: 'Security', focus: '' }, { id: 'tests', name: 'Tests', focus: '' }];
+    const base = view();
+    const steps = [...IDS.slice(0, 5), 'specialists' as const, ...IDS.slice(5)].map((id) => stage(id));
+    const v = (byTier: object, byPath: object[] = []) => ({ ...base, stages: steps, workflow: { builtinSpecialists, policySpecialists: { byTier, byPath, custom: {} } } }) as unknown as PipelineView;
+    const step = (x: PipelineView) => x.stages.find((s) => s.id === 'specialists');
+    assert.equal(step(applyWorkflow(v({}), S())), undefined);
+    assert.equal(step(applyWorkflow(v({ high: ['security'] }), S({ review: 'off' }))), undefined);
+    const added = step(applyWorkflow(v({ high: ['security'] }), S({ specialists: { medium: ['tests', 'pay'], custom: { pay: 'money' } } })))!;
+    assert.equal(added.short, 'high and medium risk');
+    assert.deepEqual(added.config.map((c) => [c.label, c.value]), [['High risk', 'Security'], ['Medium risk', 'Tests, pay'], ['Low risk', 'none']]);
+    const paths = step(applyWorkflow(v({}, [{ glob: 'db/**', lenses: ['tests'] }]), S()))!;
+    assert.equal(paths.short, 'some paths');
+    assert.deepEqual(paths.config.at(-1), { label: 'db/**', value: 'Tests', edit: null });
+    const every = step(applyWorkflow(v({}), S({ specialists: { high: ['tests'], medium: ['tests'], low: ['tests'] } })))!;
+    assert.equal(every.short, 'every change');
+    const d = stepDiff(applyWorkflow(v({}), S()), applyWorkflow(v({}), S({ specialists: { high: ['tests'] } })));
+    assert.deepEqual([[...d.added], step(applyWorkflow(v({}), S({ specialists: { high: ['tests'] } })))!.short], [['specialists'], 'high risk']);
   });
 });

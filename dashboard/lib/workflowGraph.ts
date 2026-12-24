@@ -48,6 +48,11 @@ export function applyWorkflow(view: PipelineView, s: Settings): PipelineView {
           const on = tasksOn && !st.unavailable;
           return { ...st, on, off: on ? null : (st.unavailable ?? taskOff) };
         }
+        case 'specialists': {
+          const { short, config } = specialistSummary(view, s);
+          const on = tasksOn && s.review !== 'off' && short !== '';
+          return { ...st, on, off: on ? null : taskOff, short, config };
+        }
         case 'fix':
           return { ...st, on: tasksOn, off: tasksOn ? null : taskOff, short: `up to ${plural(s.fixRounds, 'round')}` };
         case 'conflicts':
@@ -69,6 +74,25 @@ export function applyWorkflow(view: PipelineView, s: Settings): PipelineView {
       }
     });
   return visibleSteps({ ...view, stages });
+}
+
+/** Who runs at each risk level under these settings and the policy, for the Specialists step. */
+function specialistSummary(view: PipelineView, s: Settings): { short: string; config: PipelineStage['config'] } {
+  const policy = view.workflow?.policySpecialists;
+  const name = (id: string) => view.workflow?.builtinSpecialists.find((b) => b.id === id)?.name ?? id;
+  const levels = (['high', 'medium', 'low'] as const).map((level) => ({ level, ids: [...new Set([...(policy?.byTier[level] ?? []), ...(s.specialists?.[level] ?? [])])] }));
+  const used = levels.filter((l) => l.ids.length).map((l) => l.level);
+  const byPath = policy?.byPath ?? [];
+  if (!used.length && !byPath.length) return { short: '', config: [] };
+  const short = !used.length ? 'some paths' : used.length === 3 ? 'every change' : `${used.join(' and ')} risk`;
+  const title = { high: 'High risk', medium: 'Medium risk', low: 'Low risk' };
+  return {
+    short,
+    config: [
+      ...levels.map((l) => ({ label: title[l.level], value: l.ids.map(name).join(', ') || 'none', edit: null })),
+      ...byPath.map((r) => ({ label: r.glob, value: r.lenses.map(name).join(', '), edit: null })),
+    ],
+  };
 }
 
 /** What a workflow change does to the graph: steps it adds, steps it drops, and steps that run differently. */

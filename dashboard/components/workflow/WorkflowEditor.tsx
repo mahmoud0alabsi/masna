@@ -444,12 +444,12 @@ export function WorkflowEditor({
               </>
             )}
             {s.review !== 'off' ? (
-              <Setting k="specialists" hint="Extra reviewers that each look for one kind of problem. You can add to what your policy file asks for, not take away." changed={ch('specialists')} from={presetName}>
+              <Setting k="specialists" hint="Extra reviewers that run after the main one. Each checks the change for one kind of problem. Tick the risk levels it should run on; the rules in your policy file decide a change’s risk." changed={ch('specialists')} from={presetName}>
                 <Specialists view={view} d={d} setD={setD} disabled={off} />
               </Setting>
             ) : (
               (Object.keys(view.policySpecialists?.byTier ?? {}).length > 0 || (view.policySpecialists?.byPath.length ?? 0) > 0) && (
-                <p className="px-4 py-3 text-sm text-st-needs">With review off no specialist runs, including the ones your policy file asks for.</p>
+                <p className="px-4 py-3 text-sm text-st-needs">Review is off, so no specialist reviewer runs, not even the ones your policy file requires.</p>
               )
             )}
           </Group>
