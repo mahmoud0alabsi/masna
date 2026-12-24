@@ -225,17 +225,22 @@ function drawTray(): void {
   );
 }
 
+/** Both menus again: a click ticks its box, whether or not the change worked. */
+function redraw(): void {
+  drawn = '';
+  drawTray();
+  Menu.setApplicationMenu(menu());
+}
+
 async function onClick(c: Click): Promise<void> {
   if (c.do === 'open') showWindow(c.path);
   else if (c.do === 'quit') app.quit();
   else if (c.do === 'notify') {
     save({ notify: settings.notify === false });
-    drawn = '';
-    drawTray();
+    redraw();
   } else if (c.do === 'login') {
     await toggleLogin();
-    drawn = ''; // the click ticked the box, whether or not it worked
-    drawTray();
+    redraw();
   } else await switchAutoMerge(c.on);
 }
 
@@ -341,6 +346,10 @@ function menu(): Menu {
         { label: 'About Masna', click: about },
         { type: 'separator' },
         { label: 'Choose Masna Folder…', enabled: !process.env.MASNA_HOME, click: () => void chooseFolder() },
+        // Also in the menu bar icon's menu, which macOS hides when the bar is full.
+        { label: 'Notifications', type: 'checkbox', checked: settings.notify !== false, click: () => void onClick({ do: 'notify' }) },
+        { label: 'Start at Login', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: () => void onClick({ do: 'login' }) },
+        { type: 'separator' },
         { label: 'Restart Masna', click: () => void okToStop('Restart').then((ok) => (ok ? restart() : undefined)) },
         { type: 'separator' },
         ...(mac ? ([{ role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }] as MenuItemConstructorOptions[]) : []),

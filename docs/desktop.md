@@ -32,6 +32,9 @@ window again.
 
 ## The menu bar
 
+macOS hides icons when the bar is full, first behind the notch. **Notifications** and **Start at Login**
+are in the **Masna** menu too, at the top left of the screen.
+
 The number beside the icon counts what waits for you: a plan to approve, a stuck task, a PR to look at.
 The menu names each one and opens it, says which agents work now, and can:
 
