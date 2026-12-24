@@ -6,6 +6,8 @@ export interface AppSettings {
   /** The Masna folder the person chose; unset = ~/.masna. */
   home?: string;
   window?: { x?: number; y?: number; width: number; height: number };
+  /** False once the person turned notifications off. */
+  notify?: boolean;
 }
 
 export function readSettings(file: string): AppSettings {
@@ -15,6 +17,7 @@ export function readSettings(file: string): AppSettings {
     return {
       ...(typeof v.home === 'string' && path.isAbsolute(v.home) ? { home: v.home } : {}),
       ...(w && Number.isFinite(w.width) && Number.isFinite(w.height) ? { window: w } : {}),
+      ...(typeof v.notify === 'boolean' ? { notify: v.notify } : {}),
     };
   } catch {
     return {};

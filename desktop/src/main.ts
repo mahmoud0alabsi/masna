@@ -3,11 +3,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, Menu, nativeTheme, session, shell, utilityProcess, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, Menu, nativeTheme, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray, utilityProcess, type MenuItemConstructorOptions } from 'electron';
 import { Engine, type Fork } from './engine.ts';
 import { findEngine, freePort } from './find-engine.ts';
 import { linkTarget } from './links.ts';
+import { countLabel, menuRows, NewsDesk, type Click, type News } from './menu-bar.ts';
 import { masnaFolderIn, readSettings, writeSettings, type AppSettings } from './settings.ts';
+import { setAutoMerge, STARTING, StatusWatcher, type Fetch, type Status } from './status.ts';
 import { toolPath } from './tool-path.ts';
 
 const engineDir = app.isPackaged ? path.join(process.resourcesPath, 'engine') : path.join(app.getAppPath(), '..', 'engine');
@@ -20,7 +22,21 @@ let win: BrowserWindow | null = null;
 let engine: Engine | null = null;
 let origin = '';
 let connecting: Promise<void> | null = null;
+/** The page to show once connected; null to stay in the menu bar. */
+let wanted: string | null = null;
 let quitting = false;
+/** The Mac is shutting down or logging out: nothing may ask and hold it up. */
+let shuttingDown = false;
+let tray: Tray | null = null;
+let watcher: StatusWatcher | null = null;
+let status: Status = STARTING;
+/** What the tray menu shows, as text: setting the same menu again would close an open one. */
+let drawn = '';
+let news = new NewsDesk();
+/** Holds the Mac awake while an agent works. */
+let awake: number | null = null;
+/** Kept until closed: a collected notification loses its click. */
+const shown = new Set<Notification>();
 
 const masnaHome = (): { home: string; chosen: boolean } => {
   const picked = process.env.MASNA_HOME || settings.home;
@@ -71,8 +87,9 @@ async function problem(message: string, detail: string): Promise<void> {
   app.quit();
 }
 
-/** Joins the running Masna or starts one, then shows its dashboard. */
-function connect(): Promise<void> {
+/** Joins the running Masna or starts one, then shows its dashboard (or stays in the menu bar). */
+function connect(at: string | null = '/'): Promise<void> {
+  wanted = at ?? wanted;
   connecting ??= (async () => {
     const { home, chosen } = masnaHome();
     try {
@@ -82,20 +99,28 @@ function connect(): Promise<void> {
         port = engine.port;
       }
       origin = `http://127.0.0.1:${port}`;
+      watch();
     } catch (e) {
       connecting = null;
       return problem('Masna could not start', (e as Error).message);
     }
     connecting = null;
-    if (!quitting) showWindow(true);
+    if (wanted !== null && !quitting) showWindow(wanted);
+    wanted = null;
   })();
   return connecting;
 }
 
-function showWindow(reload = false): void {
-  if (!origin) return void connect();
+/** Brings the window up, on `at` when given, else where it was. */
+function showWindow(at?: string): void {
+  // Nothing answers and the app started none: the one it had joined is gone, so find or start another.
+  if (!origin || (status.state === 'down' && !engine && !connecting && watcher?.looked)) {
+    watcher?.stop();
+    watcher = null;
+    return void connect(at);
+  }
   if (win) {
-    if (reload) void win.loadURL(origin).catch(() => {});
+    if (at) void win.loadURL(origin + at).catch(() => {});
     if (win.isMinimized()) win.restore();
     win.show();
     return;
@@ -136,7 +161,125 @@ function showWindow(reload = false): void {
     // -3: replaced by another page. Anything else: the Masna this window showed is gone, so look again.
     if (isMainFrame && code !== -3 && !quitting) void connect();
   });
-  void w.loadURL(origin).catch(() => {});
+  void w.loadURL(origin + (at ?? '')).catch(() => {});
+}
+
+// The window's own session, so a Masna that asks for a password knows the person once they signed in there.
+const ask: Fetch = (url, init) => session.defaultSession.fetch(url, init);
+
+function watch(): void {
+  watcher?.stop();
+  watcher = new StatusWatcher({ origin, fetch: ask, onStatus });
+}
+
+function onStatus(s: Status): void {
+  status = s;
+  if (s.working && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension');
+  else if (!s.working && awake !== null) {
+    powerSaveBlocker.stop(awake);
+    awake = null;
+  }
+  drawTray();
+  // The window already shows it to someone who is looking at it.
+  const items = news.next(s);
+  if (settings.notify !== false && !win?.isFocused()) items.forEach(announce);
+}
+
+/** macOS may refuse notifications to an app without an Apple signature; the menu bar shows the same. */
+function announce(n: News): void {
+  if (!Notification.isSupported()) return;
+  const note = new Notification({ title: n.title, body: n.body });
+  const done = () => shown.delete(note);
+  note.on('click', () => {
+    done();
+    showWindow(n.path);
+  });
+  note.on('close', done);
+  note.on('failed', (_e, error) => {
+    done();
+    console.error(`notification: ${error}`);
+  });
+  shown.add(note);
+  note.show();
+}
+
+function drawTray(): void {
+  if (!tray) return;
+  tray.setTitle(countLabel(status));
+  tray.setToolTip(status.needs.length ? `Masna: ${status.needs.length} waiting for you` : 'Masna');
+  const rows = menuRows(status, { notify: settings.notify !== false, login: app.getLoginItemSettings().openAtLogin });
+  if (JSON.stringify(rows) === drawn) return;
+  drawn = JSON.stringify(rows);
+  tray.setContextMenu(
+    Menu.buildFromTemplate(
+      rows.map(({ label, click, checked }): MenuItemConstructorOptions => {
+        if (label === '-') return { type: 'separator' };
+        return {
+          label: label.replaceAll('&', '&&'), // a single one marks a shortcut letter
+          enabled: Boolean(click),
+          ...(checked === undefined ? {} : { type: 'checkbox', checked }),
+          ...(click ? { click: () => void onClick(click) } : {}),
+        };
+      }),
+    ),
+  );
+}
+
+async function onClick(c: Click): Promise<void> {
+  if (c.do === 'open') showWindow(c.path);
+  else if (c.do === 'quit') app.quit();
+  else if (c.do === 'notify') {
+    save({ notify: settings.notify === false });
+    drawn = '';
+    drawTray();
+  } else if (c.do === 'login') {
+    await toggleLogin();
+    drawn = ''; // the click ticked the box, whether or not it worked
+    drawTray();
+  } else await switchAutoMerge(c.on);
+}
+
+async function switchAutoMerge(on: boolean): Promise<void> {
+  if (on) {
+    const { response } = await dialog.showMessageBox({
+      message: 'Resume auto-merging?',
+      detail: 'Masna will again merge the PRs your rules let it merge, in every project that is not stopped on its own.',
+      buttons: ['Resume', 'Cancel'],
+      cancelId: 1,
+    });
+    if (response !== 0) return;
+  }
+  const error = await setAutoMerge(origin, on, ask);
+  if (error) {
+    await dialog.showMessageBox({ type: 'error', message: on ? 'Auto-merging is still stopped' : 'Auto-merging was not stopped', detail: error });
+  }
+  await watcher?.look();
+}
+
+const atLogin = (): boolean => app.getLoginItemSettings().wasOpenedAtLogin;
+
+async function toggleLogin(): Promise<void> {
+  const on = !app.getLoginItemSettings().openAtLogin;
+  app.setLoginItemSettings({ openAtLogin: on });
+  if (!on || app.getLoginItemSettings().openAtLogin) return;
+  await dialog.showMessageBox({
+    message: 'macOS did not add Masna to your login items',
+    detail: 'Move Masna to your Applications folder and try again, or add it yourself in System Settings > General > Login Items.',
+  });
+}
+
+/** Asks before stopping an engine of this app that has an agent at work. */
+async function okToStop(button: string): Promise<boolean> {
+  if (!engine || !status.working || shuttingDown) return true;
+  const { response } = await dialog.showMessageBox({
+    type: 'warning',
+    message: 'An agent is still working',
+    detail: 'If you stop Masna now, the agent stops too. The task keeps its finished steps and does the current one again next time.',
+    buttons: ['Keep Working', button],
+    defaultId: 0,
+    cancelId: 0,
+  });
+  return response === 1;
 }
 
 const LIGHT = '#f2f4f3';
@@ -144,9 +287,13 @@ const DARK = '#0b0e13';
 
 async function restart(): Promise<void> {
   if (connecting) await connecting;
+  watcher?.stop();
+  watcher = null;
   await engine?.stop();
   engine = null;
   origin = '';
+  news = new NewsDesk();
+  onStatus(STARTING);
   await connect();
 }
 
@@ -169,6 +316,7 @@ async function chooseFolder(): Promise<void> {
     });
     if (response !== 0) return;
   }
+  if (!(await okToStop('Change Folder'))) return;
   save({ home });
   await restart();
 }
@@ -193,7 +341,7 @@ function menu(): Menu {
         { label: 'About Masna', click: about },
         { type: 'separator' },
         { label: 'Choose Masna Folder…', enabled: !process.env.MASNA_HOME, click: () => void chooseFolder() },
-        { label: 'Restart Masna', click: () => void restart() },
+        { label: 'Restart Masna', click: () => void okToStop('Restart').then((ok) => (ok ? restart() : undefined)) },
         { type: 'separator' },
         ...(mac ? ([{ role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }] as MenuItemConstructorOptions[]) : []),
         { role: 'quit', label: 'Quit Masna' },
@@ -229,17 +377,30 @@ function menu(): Menu {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => showWindow());
-  app.on('activate', () => showWindow());
-  // On a Mac, closing the window leaves Masna working; elsewhere there is no way back to it yet.
+  app.on('activate', () => {
+    // macOS also says this at launch, which must not open the window at login.
+    if (!(connecting && atLogin())) showWindow();
+  });
+  // On a Mac, closing the window leaves Masna working in the menu bar; the other systems come later.
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
   });
+  let asking = false;
   app.on('before-quit', (e) => {
-    quitting = true;
-    if (!engine) return;
+    if (!engine) {
+      quitting = true;
+      return;
+    }
     e.preventDefault();
+    if (quitting || asking) return;
     const mine = engine;
-    void mine.stop().then(() => {
+    asking = true;
+    void okToStop('Quit').then(async (ok) => {
+      asking = false;
+      if (!ok) return;
+      quitting = true;
+      watcher?.stop();
+      await mine.stop();
       engine = null;
       app.quit();
     });
@@ -250,6 +411,15 @@ else {
     session.defaultSession.setPermissionRequestHandler((_wc, permission, answer) => answer(allowed(permission)));
     session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowed(permission));
     Menu.setApplicationMenu(menu());
-    return connect();
+    // Signing in happens in the window; the menu bar follows at once.
+    session.defaultSession.cookies.on('changed', () => {
+      if (status.state === 'signed-out' && !connecting) watch();
+    });
+    powerMonitor.on('shutdown', () => (shuttingDown = true));
+    powerMonitor.on('resume', () => void watcher?.look());
+    tray = new Tray(path.join(app.getAppPath(), 'assets', 'trayTemplate.png'));
+    drawTray();
+    // Opened by the login item: stay in the menu bar until the person wants the window.
+    return connect(atLogin() ? null : '/');
   });
 }

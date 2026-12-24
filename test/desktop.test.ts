@@ -10,8 +10,11 @@ import { describe, it } from 'node:test';
 import { Engine, type Child } from '../desktop/src/engine.ts';
 import { askHealth, DEFAULT_PORT, findEngine, freePort, homeId } from '../desktop/src/find-engine.ts';
 import { linkTarget } from '../desktop/src/links.ts';
+import { countLabel, menuRows, NewsDesk } from '../desktop/src/menu-bar.ts';
 import { masnaFolderIn, readSettings, writeSettings } from '../desktop/src/settings.ts';
+import { DOWN, readStatus, setAutoMerge, STARTING, StatusWatcher, type Fetch, type ItemsAnswer, type Need, type ProjectAnswer, type QueueAnswer, type Status } from '../desktop/src/status.ts';
 import { toolPath } from '../desktop/src/tool-path.ts';
+import type { OrchestrationView, ProjectSummary, QueueView } from '../src/api/types.ts';
 import { homeId as engineHomeId } from '../src/names.ts';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'masna-desktop-'));
@@ -86,8 +89,8 @@ describe('desktop: the Masna folder', () => {
   });
   it('remembers it, and survives a broken settings file', () => {
     const file = path.join(tmp(), 'x', 'settings.json');
-    writeSettings(file, { home: '/r/.masna', window: { width: 900, height: 700 } });
-    assert.deepEqual(readSettings(file), { home: '/r/.masna', window: { width: 900, height: 700 } });
+    writeSettings(file, { home: '/r/.masna', window: { width: 900, height: 700 }, notify: false });
+    assert.deepEqual(readSettings(file), { home: '/r/.masna', window: { width: 900, height: 700 }, notify: false });
     fs.writeFileSync(file, '{"home": 3');
     assert.deepEqual(readSettings(file), {});
   });
@@ -149,5 +152,143 @@ describe('desktop: the engine it starts', () => {
     child.emit('exit', 1);
     await new Promise((r) => setImmediate(r));
     assert.equal(crashes.length, 1);
+  });
+});
+
+const project = (over: Partial<ProjectAnswer> = {}): ProjectAnswer => ({ id: 'web', mode: 'enforce', killed: false, signals: { needsYou: 0, brokeMain: 0 }, ...over });
+const item = (over: Partial<ItemsAnswer['items'][number]>): ItemsAnswer['items'][number] => ({ id: 'task:1', kind: 'task', signal: 'needs_person', title: 'Dark mode', subtitle: 'plan review', task: 1, ...over });
+const IDLE: QueueAnswer = { slots: [{ lane: 'jobs', job: {} }, { lane: 'agents', job: null }], agents: [] };
+
+/** A Masna that answers with these. */
+const masna = (routes: Record<string, unknown>, seen: { url: string; init?: RequestInit }[] = []): Fetch => async (url, init) => {
+  seen.push({ url, init });
+  const at = new URL(url).pathname;
+  if (!(at in routes)) return new Response('{}', { status: 404 });
+  const v = routes[at];
+  return v instanceof Response ? v : new Response(JSON.stringify(v));
+};
+const O = 'http://127.0.0.1:4600';
+
+describe('desktop: what the menu bar knows', () => {
+  it('reads the shapes the engine answers with', () => {
+    // Types only: a renamed field in the API fails the type check here.
+    const same = (p: ProjectSummary, q: QueueView, v: OrchestrationView): [ProjectAnswer, QueueAnswer, ItemsAnswer] => [p, q, v];
+    assert.ok(same);
+  });
+  it('collects who works and what waits, with the page of each', async () => {
+    const s = await readStatus(O, masna({
+      '/api/projects': [project({ signals: { needsYou: 2, brokeMain: 1 } }), project({ id: 'quiet' })],
+      '/api/queue': { slots: [{ lane: 'agents', job: {} }], agents: [{ project: 'web', taskId: 7, title: 'Fix login', role: 'builder' }] },
+      '/api/projects/web/orchestration': {
+        project: 'web',
+        items: [
+          item({}),
+          item({ id: 'task:2', task: 2, title: 'Search', subtitle: 'stuck: tests fail' }),
+          item({ id: 'task:3', task: 3, signal: 'running' }),
+          item({ id: 'pr:9', kind: 'pr', task: undefined, pr: 9, title: 'Prices', subtitle: 'needs human · high risk' }),
+          item({ id: 'watch:8', kind: 'watch', task: undefined, pr: 8, title: 'Cart', signal: 'broke_main' }),
+        ],
+      },
+    }));
+    assert.equal(s.state, 'up');
+    assert.equal(s.working, true);
+    assert.deepEqual(s.agents, [{ text: 'Fix login (builder)', path: '/p/web/tasks/7' }]);
+    assert.deepEqual(s.needs.map((n) => [n.text, n.path]), [
+      ['Approve the plan: Dark mode', '/p/web/tasks/1'],
+      ['Stuck: Search', '/p/web/tasks/2'],
+      ['Look at PR #9: Prices', '/p/web/prs/9'],
+      ['Broke main: Cart', '/p/web/prs/8'],
+    ]);
+  });
+  it('knows a short check of a PR from an agent at work', async () => {
+    assert.equal((await readStatus(O, masna({ '/api/projects': [], '/api/queue': IDLE }))).working, false);
+  });
+  it('knows whether auto-merging runs, is stopped, or is held by the environment', async () => {
+    const of = async (...projects: ProjectAnswer[]) => (await readStatus(O, masna({ '/api/projects': projects, '/api/queue': IDLE }))).autoMerge;
+    assert.equal(await of(project({ mode: 'observe', killed: true, killScope: 'global' })), null);
+    assert.equal(await of(project()), 'on');
+    assert.equal(await of(project({ killed: true, killScope: 'project' }), project({ id: 'b' })), 'on');
+    assert.equal(await of(project({ killed: true, killScope: 'global' })), 'stopped');
+    assert.equal(await of(project({ killed: true, killScope: 'env' })), 'env');
+  });
+  it('tells a locked Masna from one that is gone', async () => {
+    assert.equal((await readStatus(O, async () => new Response('{}', { status: 401 }))).state, 'signed-out');
+    assert.equal((await readStatus(O, async () => Promise.reject(new Error('refused')))).state, 'down');
+  });
+  it('stops auto-merging with the session\'s token, and says why when refused', async () => {
+    const seen: { url: string; init?: RequestInit }[] = [];
+    assert.equal(await setAutoMerge(O, false, masna({ '/api/session': { csrf: 't' }, '/api/kill': { ok: true } }, seen)), null);
+    assert.equal(seen[1].init?.body, '{"project":"*","on":true}');
+    assert.equal(new Headers(seen[1].init?.headers).get('x-csrf-token'), 't');
+    assert.equal(await setAutoMerge(O, true, masna({ '/api/session': { csrf: 't' }, '/api/kill': new Response('{"error":"Not here."}', { status: 403 }) })), 'Not here.');
+    assert.match((await setAutoMerge(O, true, async () => Promise.reject(new Error('x'))))!, /did not answer/);
+  });
+  it('looks again when a live event comes, and not after it is stopped', async () => {
+    let looks = 0;
+    let push!: (s: string) => void;
+    const fetch: Fetch = async (url) => {
+      if (url.endsWith('/api/events')) return new Response(new ReadableStream({ start: (c) => void (push = (s) => c.enqueue(new TextEncoder().encode(s))) }));
+      if (url.endsWith('/api/projects')) looks++;
+      return new Response(JSON.stringify(url.endsWith('/api/queue') ? IDLE : []));
+    };
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    let told = 0;
+    const w = new StatusWatcher({ origin: O, fetch, onStatus: () => told++, everyMs: 60_000, burstMs: 5 });
+    await wait(40);
+    assert.equal(looks, 1);
+    push(': hb\n\n');
+    await wait(40);
+    assert.equal(looks, 1, 'a heartbeat is not news');
+    push('event: change\ndata: {}\n\n');
+    push('event: change\ndata: {}\n\n');
+    await wait(60);
+    assert.equal(looks, 2, 'one look for a burst');
+    w.stop();
+    push('event: change\ndata: {}\n\n');
+    await wait(40);
+    assert.equal(looks, 2);
+    assert.equal(told, 2);
+  });
+});
+
+describe('desktop: the menu bar', () => {
+  const up: Status = { state: 'up', working: false, agents: [], needs: [], autoMerge: null };
+  const need = (n: number): Need => ({ key: `k${n}`, project: 'web', text: `Stuck: task ${n}`, path: `/p/web/tasks/${n}` });
+  const needs = (n: number) => Array.from({ length: n }, (_, i) => need(i + 1));
+  const labels = (s: Status) => menuRows(s, { notify: true, login: false }).map((r) => r.label);
+
+  it('says in one line what goes on', () => {
+    const agent = { text: 'x', path: '/' };
+    assert.equal(labels(up)[0], 'No agent is working');
+    assert.equal(labels({ ...up, working: true })[0], 'Working on a task');
+    assert.equal(labels({ ...up, working: true, agents: [agent, agent] })[0], '2 agents are working');
+    assert.equal(labels(STARTING)[0], 'Masna is starting…');
+    assert.equal(labels(DOWN)[0], 'Masna is not running');
+    assert.equal(labels({ ...DOWN, state: 'signed-out' })[0], 'Open Masna to sign in');
+  });
+  it('lists what waits, a few at most, and counts all of it beside the icon', () => {
+    const rows = menuRows({ ...up, needs: needs(7) }, { notify: true, login: false });
+    assert.equal(rows.filter((r) => r.label.startsWith('Stuck:')).length, 5);
+    assert.ok(rows.some((r) => r.label === '2 more…'));
+    assert.deepEqual(rows.find((r) => r.label === 'Stuck: task 1')!.click, { do: 'open', path: '/p/web/tasks/1' });
+    assert.equal(countLabel({ ...up, needs: needs(7) }), '7');
+    assert.equal(countLabel(up), '');
+    assert.ok(!labels(up).includes('Needs you'));
+  });
+  it('offers to stop auto-merging only where there is some', () => {
+    assert.ok(!labels(up).some((l) => /merging/i.test(l)));
+    assert.ok(labels({ ...up, autoMerge: 'on' }).includes('Stop Auto-Merging'));
+    assert.ok(labels({ ...up, autoMerge: 'stopped' }).includes('Resume Auto-Merging…'));
+    assert.ok(!labels({ ...up, autoMerge: 'env' }).includes('Resume Auto-Merging…'));
+  });
+  it('announces each thing once, and nothing that waited before', () => {
+    const desk = new NewsDesk();
+    assert.deepEqual(desk.next({ ...up, needs: needs(1) }), []);
+    assert.deepEqual(desk.next({ ...up, needs: needs(2) }), [{ title: 'web needs you', body: 'Stuck: task 2', path: '/p/web/tasks/2' }]);
+    assert.deepEqual(desk.next(DOWN), []);
+    assert.deepEqual(desk.next({ ...up, needs: needs(2) }), [], 'a restart is not news');
+    assert.deepEqual(desk.next({ ...up, needs: needs(8) }), [{ title: 'Masna needs you', body: '6 things wait for you.' }]);
+    desk.next(up);
+    assert.equal(desk.next({ ...up, needs: needs(1) }).length, 1, 'stuck again is news again');
   });
 });

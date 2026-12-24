@@ -53,6 +53,10 @@ const own = JSON.parse(fs.readFileSync(path.join(desktop, 'package.json'), 'utf8
 const { scripts: _scripts, devDependencies: _dev, ...shipped } = own;
 fs.writeFileSync(path.join(appDir, 'package.json'), JSON.stringify({ ...shipped, version }, null, 2));
 
+for (const f of ['trayTemplate.png', 'trayTemplate@2x.png']) {
+  fs.cpSync(path.join(desktop, 'assets', f), path.join(appDir, 'assets', f));
+}
+
 if (values.run) {
   run('npx', ['electron', appDir]);
 } else {
@@ -71,6 +75,8 @@ if (values.run) {
     appCategoryType: 'public.app-category.developer-tools',
     appCopyright: 'Copyright © 2026 Mahmoud Alabsi. AGPL-3.0-only.',
     icon: path.join(desktop, 'assets', 'icon.icns'),
+    // Masna checks for work with no window open; App Nap would slow that down.
+    extendInfo: { LSAppNapIsDisabled: true },
     asar: true,
     prune: false,
     extraResource: [engineDir, path.join(root, 'LICENSE')],
