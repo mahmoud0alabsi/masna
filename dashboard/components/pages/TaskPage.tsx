@@ -2,11 +2,12 @@
 
 import { RightPanel } from '../RightPanel';
 import Link from 'next/link';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { setCrumbTitle } from '../shellEvents';
 import type { TaskDetail } from '@api/types.ts';
 import { ago, durationText, usd } from '../../lib/format';
-import { stagesFor, stageTimes, stageTone, taskOutcome } from '../../lib/pipeline';
+import { stagesFor, stageTone, taskOutcome } from '../../lib/pipeline';
+import { runRounds, summaryOf } from '../../lib/runRounds';
 import { externalLabel, safeHttp } from '../../lib/words';
 import { defaultTaskTab, TASK_TABS, type TaskTab } from '../../lib/tasks';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
@@ -55,6 +56,8 @@ export function TaskPage() {
   const [tab, setTab] = useQueryParam('tab', '');
   const [watchParam, setWatch] = useQueryParam('run', '');
   const [fullParam, setFull] = useQueryParam('full', '');
+  // The step last picked in the graph, for the timeline to show.
+  const [pickedStep, setPickedStep] = useState<{ at: string; n: number }>();
   // The agent run going on now, if any: its latest step shows on the Now card and the workflow.
   const liveRun = data?.runs.filter((r) => isAgentRun(r) && !r.endedAt && r.runner !== 'opencode').at(-1) ?? null;
   const live = useRunFeed(id, liveRun?.id ?? null);
@@ -94,6 +97,7 @@ export function TaskPage() {
   const prLink = safeHttp(t.prUrl);
   const stages = stagesFor({ ...t, mergedBy: data.pr?.mergedBy, watch: data.watch, history: data.history, workflow: data.workflow });
   const current = stages.find((s) => s.state === 'now' || s.state === 'needs' || s.state === 'stuck');
+  const rounds = runRounds({ history: data.history, task: t, settings: data.workflow?.settings });
   const tone = current ? stageTone(current.state) : t.state === 'done' ? 'done' : 'idle';
   const finished = FINISHED.has(t.state);
   const took = finished ? data.elapsedMs : now - Date.parse(t.createdAt);
@@ -188,10 +192,15 @@ export function TaskPage() {
         <div className="hidden py-2 xl:block">
           <RunGraph
             stages={stages}
-            times={stageTimes(stages, data.history, now)}
-            extra={running && liveRun ? {
-              [running.id]: (
-                <div className="flex w-full items-center gap-2 border-t border-line pt-2">
+            rounds={rounds}
+            summary={summaryOf(rounds, t)}
+            gate={data.decision ? { state: 'done', fact: `${data.decision.finalTier} risk` } : { state: finished ? 'skipped' : 'todo', fact: '' }}
+            onOpen={(at) => {
+              setTab('timeline');
+              setPickedStep((p) => ({ at, n: (p?.n ?? 0) + 1 }));
+            }}
+            live={running && liveRun ? (
+                <div className="flex w-full items-center gap-2 rounded-lg border border-line bg-panel px-2.5 py-1.5">
                   <Activity aria-hidden className="size-3 shrink-0 text-dim" />
                   <span className="min-w-0 flex-1 truncate text-xs text-dim">{liveText}</span>
                   <button type="button" onClick={() => watch(liveRun.id)} className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-st-working px-2.5 py-1 text-xs font-semibold text-st-working hover:bg-st-working/10">
@@ -199,8 +208,7 @@ export function TaskPage() {
                     Watch
                   </button>
                 </div>
-              ),
-            } : undefined}
+            ) : undefined}
           />
         </div>
         <SidePanel d={data} />
@@ -245,6 +253,7 @@ export function TaskPage() {
                     upNext={stages.filter((s) => s.state === 'todo' && !ON_DEMAND_STAGES.has(s.id)).map((s) => s.title)}
                     actions={actionsInTimeline ? <TaskActions detail={data} /> : undefined}
                     onWatch={watch}
+                    focus={pickedStep}
                     live={liveRun ? { runId: liveRun.id, text: liveText! } : undefined}
                   />
                 </section>

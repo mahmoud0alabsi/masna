@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowUpDown, Check, ChevronDown, ChevronRight, CircleCheck, Clock, Dot, Eye, GitBranch, GitMerge, GitPullRequest, LoaderCircle,
   MessageSquare, Pencil, RotateCcw, TriangleAlert, User, X, type LucideIcon,
@@ -96,7 +96,7 @@ function Row({ row, now, history, onWatch }: { row: TimelineRow; now: number; hi
   const actor = s.actor && s.actor !== 'Factory' ? s.actor : null;
   const prior = running ? lastDuration(history, s) : undefined;
   return (
-    <li className="relative grid grid-cols-[44px_22px_minmax(0,1fr)] gap-x-2 py-1.5">
+    <li data-at={s.at} className="relative grid grid-cols-[44px_22px_minmax(0,1fr)] gap-x-2 py-1.5">
       <time dateTime={s.at} title={`${new Date(s.at).toLocaleString()} · ${ago(s.at, now)}`} className="mono text-right font-mono text-[11.5px] leading-5 text-dim">
         {clock(s.at)}
       </time>
@@ -185,7 +185,7 @@ function Group({ g, open, onToggle, newestFirst, now, history, onWatch }: { g: T
   if (newestFirst) items.reverse();
   const Chev = open ? ChevronDown : ChevronRight;
   return (
-    <section className={`overflow-hidden rounded-lg border ${open ? 'border-ink/20' : 'border-line'}`}>
+    <section data-round={g.key} className={`overflow-hidden rounded-lg border ${open ? 'border-ink/20' : 'border-line'}`}>
       <button
         type="button"
         onClick={onToggle}
@@ -321,13 +321,27 @@ function usePref(key: string, initial: string): [string, (v: string) => void] {
  * conflict, failing CI or PR comments. The current round is open; older ones fold to one line.
  * A card on top says what is happening now, what the task needs from you, or how it ended.
  */
-export function Timeline({ history, now: pageNow, head, upNext = [], actions, live, onWatch }: { history: HistoryStep[]; now: number; head: TimelineHead; upNext?: string[]; actions?: ReactNode; live?: LiveAgent; onWatch?: (run: number) => void }) {
+export function Timeline({ history, now: pageNow, head, upNext = [], actions, live, onWatch, focus }: { history: HistoryStep[]; now: number; head: TimelineHead; upNext?: string[]; actions?: ReactNode; live?: LiveAgent; onWatch?: (run: number) => void; /** A step picked in the graph: its round opens and scrolls into view. `n` changes on every pick. */ focus?: { at: string; n: number } }) {
   // Live timers tick every second; the page itself re-reads the time less often.
   const tick = useNow(head.finished ? 60_000 : 1_000);
   const now = Math.max(pageNow, tick);
   const [order, setOrder] = usePref(ORDER_KEY, 'newest');
   const [detail, setDetail] = usePref(DETAIL_KEY, 'key');
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focus) return;
+    const g = timelineGroups(history).find((x) => x.startAt <= focus.at && focus.at <= x.endAt);
+    if (g) setToggled((t) => ({ ...t, [g.key]: true }));
+    // After the round has opened. A quiet step is not listed under Key steps: its round is shown instead.
+    const timer = setTimeout(() => {
+      const row = box.current?.querySelector(`[data-at="${focus.at}"]`) ?? (g ? box.current?.querySelector(`[data-round="${g.key}"]`) : null);
+      row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      row?.animate([{ background: 'color-mix(in srgb, var(--st-working) 18%, transparent)' }, { background: 'transparent' }], { duration: 1600 });
+    }, 80);
+    return () => clearTimeout(timer);
+    // Only a new pick moves the view: the history changes while a task runs.
+  }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
   if (history.length === 0) return <p className="text-sm text-dim">Nothing has happened yet.</p>;
 
   const current = history.find((s) => s.current);
@@ -365,7 +379,7 @@ export function Timeline({ history, now: pageNow, head, upNext = [], actions, li
 
   const seg = (on: boolean) => `inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs ${on ? 'bg-panel font-semibold text-ink shadow-[0_0_0_1px_var(--line)]' : 'text-dim hover:text-ink'}`;
   return (
-    <div className="flex flex-col gap-2.5">
+    <div ref={box} className="flex flex-col gap-2.5">
       <div className="flex items-center justify-between gap-2">
         <div role="group" aria-label="How much to show" className="inline-flex rounded-md bg-raise p-0.5">
           <button type="button" aria-pressed={detail !== 'all'} onClick={() => setDetail('key')} className={seg(detail !== 'all')}>

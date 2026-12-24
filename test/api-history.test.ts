@@ -24,7 +24,7 @@ const one = (e: LedgerEvent, t = task(), viewer: string | null = null) => buildH
 describe('task history', () => {
   it('names each step, its stage and who did it', () => {
     assert.deepEqual(one(ev(0, 'task.created', { source: 'dashboard' })), {
-      at: at(0), stage: 'request', kind: 'done', actor: 'Factory', text: 'Request received from the dashboard', links: [],
+      at: at(0), stage: 'request', kind: 'done', actor: 'Factory', text: 'Request received from the dashboard', links: [], part: 'request', fact: 'dashboard',
     });
     const lin = one(ev(0, 'task.created', { source: 'linear' }), task({ source: 'linear', linearKey: 'PER-4', linearUrl: 'https://linear.app/x/PER-4' }));
     assert.equal(lin.actor, 'Linear');
@@ -72,7 +72,7 @@ describe('task history', () => {
 
   it('includes agent runs with their runner and log path', () => {
     const [s] = buildHistory(task(), [], [run({ transcriptPath: '/f/t.jsonl' })], null);
-    assert.deepEqual(s, { at: at(12), stage: 'build', kind: 'done', actor: 'Claude Code', text: 'Build agent finished in 2m', links: [], logPath: '/f/t.jsonl', durationMs: 120_000 });
+    assert.deepEqual(s, { at: at(12), stage: 'build', kind: 'done', actor: 'Claude Code', text: 'Build agent finished in 2m', links: [], logPath: '/f/t.jsonl', durationMs: 120_000, part: 'build' });
     assert.equal(buildHistory(task(), [], [run({ runner: 'codex' })], null)[0].actor, 'Codex');
     assert.equal(buildHistory(task(), [], [run({ runner: 'claude-code' })], null)[0].actor, 'Claude Code');
     const tests = buildHistory(task(), [], [run({ role: 'test', runner: 'docker' })], null)[0];
@@ -84,6 +84,19 @@ describe('task history', () => {
     assert.equal(buildHistory(task(), [], [run({ ok: false, exitCode: 1 })], null)[0].text, 'Build agent failed after 2m');
     const live = buildHistory(task({ state: 'done' }), [], [run({ endedAt: null })], null)[0];
     assert.deepEqual([live.kind, live.text, live.at], ['now', 'Build agent running', at(10)]);
+  });
+
+  it('says which piece of the run each step is, and what came of it', () => {
+    const told = (r: Parameters<typeof run>[0]) => {
+      const s = buildHistory(task({ state: 'done' }), [], [run(r)], null)[0];
+      return [s.part, s.fact, s.result];
+    };
+    assert.deepEqual(told({ role: 'test', runner: 'docker', summary: 'Tests  55 passed | 1 skipped' }), ['tests', '55 passed', undefined]);
+    assert.deepEqual(told({ role: 'test', runner: 'docker', ok: false }), ['tests', 'failed', 'bad']);
+    assert.deepEqual(told({ role: 'ci', runner: 'act', summary: 'Local CI: not run (no Docker).' }), ['local-ci', 'did not run', 'warn']);
+    assert.deepEqual(told({ role: 'install', runner: 'docker' }), [undefined, undefined, undefined]);
+    const blocked = one(ev(20, 'task.review_blocked', { blocking: 2 }));
+    assert.deepEqual([blocked.part, blocked.fact, blocked.result], ['review', '2 blocking', 'bad']);
   });
 
   it('is newest first and ignores other tasks’ events', () => {

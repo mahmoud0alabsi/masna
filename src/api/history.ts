@@ -6,7 +6,7 @@
 import { AGENT_NAME } from '../agents/kinds.ts';
 import type { LedgerEvent } from '../ledger.ts';
 import type { AgentRole, AgentRun, Task, TaskState } from '../tasks/types.ts';
-import type { HistoryStep, StageId } from './types.ts';
+import type { HistoryStep, RunPart, StageId } from './types.ts';
 import { debateSummary } from '../tasks/debate.ts';
 import { eventText } from './views.ts';
 
@@ -68,18 +68,18 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
   const prLink = pr ? [{ label: `PR #${pr}`, href: `/p/${encodeURIComponent(task.project)}/prs/${pr}` }] : [];
   switch (e.type) {
     case 'task.created': {
-      if (task.source === 'pr') return step('request', `Your PR #${task.prNumber ?? '?'} came in for review`, { actor: 'GitHub', links: prLink });
+      if (task.source === 'pr') return step('request', `Your PR #${task.prNumber ?? '?'} came in for review`, { actor: 'GitHub', links: prLink, part: 'request', fact: `PR #${task.prNumber ?? '?'}` });
       const linear = task.source === 'linear' || pl.source === 'linear';
       const board = task.source === 'github' || pl.source === 'github';
       const url = safeHttp(task.linearUrl);
       if (board) {
         return step('request', `Request received from the GitHub board${task.linearKey ? ` (${task.linearKey})` : ''}`, {
-          actor: 'GitHub',
+          actor: 'GitHub', part: 'request', fact: task.linearKey ?? 'board card',
           links: url ? [{ label: task.linearKey ?? 'Card', href: url }] : [],
         });
       }
       return step('request', `Request received from ${linear && task.linearKey ? task.linearKey : 'the dashboard'}`, {
-        actor: linear ? 'Linear' : 'Factory',
+        actor: linear ? 'Linear' : 'Factory', part: 'request', fact: linear && task.linearKey ? task.linearKey : 'dashboard',
         links: linear && task.linearKey && url ? [{ label: task.linearKey, href: url }] : [],
       });
     }
@@ -97,20 +97,23 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
       });
     }
     case 'task.planned':
-      return step('plan', `Plan written, touching ${plural(Number(pl.files ?? 0), 'file')}`, { links: [{ label: 'Show plan', href: '#plan' }] });
+      return step('plan', `Plan written, touching ${plural(Number(pl.files ?? 0), 'file')}`, { links: [{ label: 'Show plan', href: '#plan' }], part: 'plan', fact: plural(Number(pl.files ?? 0), 'file') });
     case 'task.revise_requested':
       return step('approve', 'Changes asked for on the plan', { kind: 'info', actor: person(pl.by, viewer), icon: 'person' });
     case 'task.approved':
-      return step('approve', 'Plan approved', { actor: person(pl.by, viewer), icon: 'person' });
+    {
+      const by = person(pl.by, viewer);
+      return step('approve', 'Plan approved', { actor: by, icon: 'person', part: 'approve', fact: by === 'Factory' ? 'started alone' : `by ${by === 'You' ? 'you' : by}` });
+    }
     case 'task.building':
       return step('build', 'Building started', { kind: 'info', quiet: true, starts: 'build' });
     case 'task.built':
-      return step('build', `Built, changing ${plural(Number(pl.files ?? 0), 'file')}`);
+      return step('build', `Built, changing ${plural(Number(pl.files ?? 0), 'file')}`, { part: 'build', fact: plural(Number(pl.files ?? 0), 'file') });
     case 'task.adopted':
-      return step('build', 'Picked up work already pushed to the branch', { kind: 'info', starts: 'build' });
+      return step('build', 'Picked up work already pushed to the branch', { kind: 'info', starts: 'build', part: 'build', fact: 'picked up' });
     case 'task.review_blocked':
       return step('review', `Reviewer found ${plural(Number(pl.blocking ?? 0), 'blocking issue')}`, {
-        kind: 'info', actor: 'Reviewer', icon: 'warn', links: [{ label: 'See findings', href: '#findings' }],
+        kind: 'info', actor: 'Reviewer', icon: 'warn', links: [{ label: 'See findings', href: '#findings' }], part: 'review', result: 'bad', fact: `${Number(pl.blocking ?? 0)} blocking`,
       });
     case 'task.pr_comments': {
       const who = Array.isArray(pl.authors) ? (pl.authors as unknown[]).map((a) => `@${String(a)}`).join(', ') : 'a reviewer';
@@ -120,15 +123,19 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
     }
     case 'task.pr_reviewed':
       return step('review', `Reviewed commit ${String(pl.head ?? '').slice(0, 7)}: ${plural(Number(pl.findings ?? 0), 'finding')}, ${Number(pl.blocking ?? 0)} at the blocking line. Comment updated on the PR.`, {
-        actor: 'Reviewer', links: [...prLink, { label: 'See findings', href: '#findings' }],
+        actor: 'Reviewer', links: [...prLink, { label: 'See findings', href: '#findings' }], part: 'review', fact: plural(Number(pl.findings ?? 0), 'finding'),
+        ...(Number(pl.blocking ?? 0) > 0 ? { result: 'bad' as const, fact: `${Number(pl.blocking)} blocking` } : {}),
       });
     case 'task.debated': {
       const n = (k: string) => Number(pl[k] ?? 0);
       const counts = { agreed: n('agreed'), downgraded: n('downgraded'), contested: n('contested'), withdrawn: n('withdrawn'), added: n('added') };
-      return step('challenge', debateSummary(RUNNERS[String(pl.challenger)] ?? 'the challenger', counts), { actor: 'Challenger' });
+      return step('challenge', debateSummary(RUNNERS[String(pl.challenger)] ?? 'the challenger', counts), {
+        actor: 'Challenger', part: 'challenge',
+        fact: (['agreed', 'downgraded', 'contested', 'withdrawn', 'added'] as const).filter((k) => counts[k]).map((k) => `${counts[k]} ${k}`).slice(0, 2).join(', ') || 'agreed',
+      });
     }
     case 'task.fixed':
-      return step('review', `Fix round ${Number(pl.round ?? 0)} done`, { chip: 'Fix' });
+      return step('review', `Fix round ${Number(pl.round ?? 0)} done`, { chip: 'Fix', part: 'fix', fact: `round ${Number(pl.round ?? 0)}` });
     case 'task.local_ci':
       // The run itself is on the timeline; the event only adds why it did not run.
       return pl.note ? step('local-ci', `Local CI did not run: ${String(pl.note)}`, { kind: 'info', icon: 'warn' }) : null;
@@ -139,24 +146,24 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
       });
     }
     case 'task.ci_fixed':
-      return step('ci-fixes', `CI fix round ${Number(pl.round ?? 0)} pushed, commit ${String(pl.head ?? '').slice(0, 7)}`, { links: prLink, chip: 'Fix' });
+      return step('ci-fixes', `CI fix round ${Number(pl.round ?? 0)} pushed, commit ${String(pl.head ?? '').slice(0, 7)}`, { links: prLink, chip: 'Fix', part: 'fix', fact: 'pushed' });
     case 'task.ci_green':
       return step('ci-fixes', 'CI passes again', { actor: 'GitHub', links: prLink });
     case 'task.pr_opened':
-      return step('pr', `Pull request #${pr} opened`, { links: prLink, icon: 'pr' });
+      return step('pr', `Pull request #${pr} opened`, { links: prLink, icon: 'pr', part: 'pr', fact: `#${pr}` });
     case 'task.conflict':
       return step('pr', `PR #${pl.pr ?? pr} conflicts with the default branch`, {
         kind: 'info', icon: 'conflict', starts: 'conflict', note: `Resolving, try ${Number(pl.round ?? 0)} of ${Number(pl.of ?? 0)}`, links: prLink,
       });
     case 'task.conflict_resolved': {
       const n = Array.isArray(pl.files) ? pl.files.length : 0;
-      return step('pr', n ? `Default branch merged in, ${plural(n, 'conflicting file')} resolved` : 'Default branch merged in', { chip: 'Fix' });
+      return step('pr', n ? `Default branch merged in, ${plural(n, 'conflicting file')} resolved` : 'Default branch merged in', { chip: 'Fix', part: 'conflicts', fact: n ? plural(n, 'file') : 'merged' });
     }
     case 'task.pr_after_cancel':
       return step('pr', `Pull request #${pr} opened just as the task was cancelled`, { kind: 'info', links: prLink });
     case 'task.done':
       return pl.by === 'github'
-        ? step('merge', 'Merged', { actor: 'GitHub', links: prLink, icon: 'merge' })
+        ? step('merge', 'Merged', { actor: 'GitHub', links: prLink, icon: 'merge', part: 'merge' })
         : step('merge', 'Marked done', { actor: person(pl.by, viewer), icon: 'person' });
     case 'task.cancelled':
       return step(prev, 'Cancelled', { kind: 'info', actor: person(pl.by, viewer), icon: 'person' });
@@ -190,6 +197,10 @@ function runWords(role: AgentRole, t: string): [string, string, string] {
 const roleOf = (r: AgentRun): AgentRole => (r.role === 'test' && r.runner === 'act' ? 'ci' : r.role);
 const CHIP: Partial<Record<AgentRole, string>> = { test: 'Tests', ci: 'Local CI', fix: 'Fix', install: 'Build' };
 
+const PART_OF_ROLE: Partial<Record<AgentRole, RunPart>> = {
+  plan: 'plan', build: 'build', test: 'tests', ci: 'local-ci', visual: 'visual', review: 'review', challenge: 'challenge', fix: 'fix',
+};
+
 function fromRun(r: AgentRun): HistoryStep {
   const role = roleOf(r);
   const own = role === 'test' || role === 'install' || role === 'ci' || role === 'visual';
@@ -197,27 +208,30 @@ function fromRun(r: AgentRun): HistoryStep {
   const stage = STAGE_OF_ROLE[role] ?? 'build';
   const name = role === 'test' ? 'Tests' : (ROLE_WORD[role] ?? role);
   const log = { ...(r.transcriptPath ? { logPath: r.transcriptPath } : {}), ...(r.runner in AGENT_NAME ? { runId: r.id } : {}) };
-  const chip = CHIP[role] ? { chip: CHIP[role] } : {};
+  // Installing is part of getting ready, not a step of its own in the graph.
+  const part = PART_OF_ROLE[role];
+  const chip = { ...(CHIP[role] ? { chip: CHIP[role] } : {}), ...(part ? { part } : {}) };
   const [running, finished, failed] = runWords(role, r.endedAt ? took(r.startedAt, r.endedAt) : '');
   if (!r.endedAt) return { at: r.startedAt, stage, kind: 'now', actor, text: running, links: [], ...chip, ...log };
   const durationMs = Math.max(0, Date.parse(r.endedAt) - Date.parse(r.startedAt));
   const base = { at: r.endedAt, stage, actor, links: [], durationMs, ...chip, ...log };
   // Cut off: how long it took is not known, so none is shown.
-  if (r.stopped) return { at: r.startedAt, stage, actor, links: [], ...chip, ...log, kind: 'info', icon: 'warn', text: `${name} stopped before it finished` };
-  if (role === 'visual' && r.exitCode === 2) return { ...base, kind: 'info', icon: 'warn', text: `Visual check ${r.summary}` };
+  if (r.stopped) return { at: r.startedAt, stage, actor, links: [], ...chip, ...log, kind: 'info', icon: 'warn', text: `${name} stopped before it finished`, result: 'warn', fact: 'stopped' };
+  if (role === 'visual' && r.exitCode === 2) return { ...base, kind: 'info', icon: 'warn', text: `Visual check ${r.summary}`, result: 'warn', fact: 'did not run' };
   // Local CI that could not start still exits 0: it says so in its summary, and must not read as passed.
   const notRun = role === 'ci' && /^Local CI: not run/i.test(String(r.summary ?? '').trim());
   if (notRun) {
     const why = String(r.summary).match(/\((?:it could not run: )?(.+)\)\.?\s*$/s)?.[1];
-    return { ...base, kind: 'info', icon: 'warn', text: 'Local CI did not run', ...(why ? { note: why } : {}) };
+    return { ...base, kind: 'info', icon: 'warn', text: 'Local CI did not run', result: 'warn', fact: 'did not run', ...(why ? { note: why } : {}) };
   }
   if (role === 'ci' && r.ok) {
     const jobs = [...String(r.summary ?? '').matchAll(/`([^`]+)` passed/g)].map((m) => m[1]);
-    if (jobs.length) return { ...base, kind: 'done', text: `Local CI passed: ${jobs.join(', ')}` };
+    if (jobs.length) return { ...base, kind: 'done', text: `Local CI passed: ${jobs.join(', ')}`, fact: 'passed' };
   }
   const note = role === 'test' ? testCount(r.summary) : role === 'ci' ? undefined : role === 'install' ? undefined : firstSentence(r.summary);
   const quiet = role === 'install' ? { quiet: true as const } : {};
-  return { ...base, kind: r.ok ? 'done' : 'info', ...(r.ok ? {} : { icon: 'warn' as const }), text: r.ok ? finished : failed, ...(note ? { note } : {}), ...quiet };
+  const fact = !r.ok ? 'failed' : role === 'test' ? (note ?? 'passed').split(',')[0] : role === 'visual' || role === 'ci' || role === 'review' ? 'passed' : undefined;
+  return { ...base, ...(fact ? { fact } : {}), ...(r.ok ? {} : { result: 'bad' as const }), kind: r.ok ? 'done' : 'info', ...(r.ok ? {} : { icon: 'warn' as const }), text: r.ok ? finished : failed, ...(note ? { note } : {}), ...quiet };
 }
 
 /** The event an agent run produced, which the two share one step for: the run lends it who, how long and the log. */
@@ -229,24 +243,24 @@ const PAIR_MS = 5_000;
 
 /** What the task is waiting on right now, as a step on top of the timeline. */
 function current(task: Task, runs: AgentRun[]): HistoryStep | null {
-  const s = (stage: StageId, kind: HistoryStep['kind'], text: string): HistoryStep => ({ at: task.updatedAt, stage, kind, actor: 'Factory', text, links: [] });
+  const s = (stage: StageId, kind: HistoryStep['kind'], text: string, part?: RunPart): HistoryStep => ({ at: task.updatedAt, stage, kind, actor: 'Factory', text, links: [], ...(part ? { part } : {}) });
   switch (task.state) {
     case 'new':
-      return s('request', 'now', 'Waiting to start');
+      return s('request', 'now', 'Waiting to start', 'request');
     case 'planning':
-      return s('plan', 'now', 'Planning');
+      return s('plan', 'now', 'Planning', 'plan');
     case 'plan_review':
-      return s('approve', 'needs', 'Waiting for a person to approve the plan');
+      return s('approve', 'needs', 'Waiting for a person to approve the plan', 'approve');
     case 'approved':
     case 'building':
-      return s('build', 'now', 'Building');
+      return s('build', 'now', 'Building', 'build');
     case 'reviewing':
-      if (runs.some((r) => r.taskId === task.id && roleOf(r) === 'ci' && !r.endedAt)) return s('local-ci', 'now', 'Running your CI locally');
-      if (runs.some((r) => r.taskId === task.id && r.role === 'visual' && !r.endedAt)) return s('review', 'now', 'Opening the changed screens');
-      return runs.some((r) => r.taskId === task.id && r.role === 'challenge' && !r.endedAt) ? s('challenge', 'now', 'Challenging the review') : s('review', 'now', 'Reviewing');
+      if (runs.some((r) => r.taskId === task.id && roleOf(r) === 'ci' && !r.endedAt)) return s('local-ci', 'now', 'Running your CI locally', 'local-ci');
+      if (runs.some((r) => r.taskId === task.id && r.role === 'visual' && !r.endedAt)) return s('review', 'now', 'Opening the changed screens', 'visual');
+      return runs.some((r) => r.taskId === task.id && r.role === 'challenge' && !r.endedAt) ? s('challenge', 'now', 'Challenging the review', 'challenge') : s('review', 'now', 'Reviewing', 'review');
     case 'fixing':
-      if (task.findings?.some((f) => f.ci)) return s('ci-fixes', 'now', 'Fixing the failing CI');
-      return s('review', 'now', `Fixing, round ${task.fixRounds + 1} of ${task.fixGrant}`);
+      if (task.findings?.some((f) => f.ci)) return s('ci-fixes', 'now', 'Fixing the failing CI', 'fix');
+      return s('review', 'now', `Fixing, round ${task.fixRounds + 1} of ${task.fixGrant}`, 'fix');
     case 'pr_open':
       return s('pr', 'now', 'Waiting for the pull request to merge');
     default:

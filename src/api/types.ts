@@ -216,6 +216,9 @@ export interface TaskWorkflowView {
   settings: WorkflowSettings;
 }
 
+/** The piece of a run a step belongs to, finer than its stage: what the task page's graph draws. */
+export type RunPart = 'request' | 'plan' | 'approve' | 'build' | 'conflicts' | 'fix' | 'tests' | 'local-ci' | 'visual' | 'review' | 'challenge' | 'pr' | 'merge';
+
 /** One line of a task's timeline. */
 export interface HistoryStep {
   at: string;
@@ -238,6 +241,12 @@ export interface HistoryStep {
   note?: string;
   /** The short label on the step when its stage title would mislead (Fix, Tests, Local CI). */
   chip?: string;
+  /** Set on the steps the graph draws. */
+  part?: RunPart;
+  /** The step's result in a few words: "55 passed", "1 blocking", "5 files". */
+  fact?: string;
+  /** It did not simply pass: something failed or blocks (bad), or it could not run or stopped (warn). */
+  result?: 'bad' | 'warn';
   /** Routine bookkeeping (started, linked, installed): hidden under "Key steps". */
   quiet?: true;
   /** A plan that a later plan replaced. */
