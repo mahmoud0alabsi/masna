@@ -24,12 +24,22 @@ const runnerName = (r: string) => (isAgentKind(r) ? AGENT_NAME[r] : AGENT_NAME['
 
 /** The stage a task's state sits on (a stuck task sits where it will resume). */
 const STAGE_OF: Partial<Record<TaskState, PipelineStageId>> = {
-  new: 'request', planning: 'plan', plan_review: 'approve', approved: 'build', building: 'build', reviewing: 'review', fixing: 'review', pr_open: 'pr',
+  new: 'request', planning: 'plan', plan_review: 'approve', approved: 'build', building: 'build', reviewing: 'review', fixing: 'fix', pr_open: 'pr',
 };
-export function stageOfTask(t: Pick<Task, 'state' | 'resumeState'>): PipelineStageId | null {
-  if (t.state === 'stuck') return (t.resumeState && STAGE_OF[t.resumeState]) || 'plan';
+export function stageOfTask(t: Pick<Task, 'state' | 'resumeState'> & { findings?: Task['findings'] }): PipelineStageId | null {
+  const state = t.state === 'stuck' ? t.resumeState : t.state;
+  // The same fix state covers four jobs; what the task was sent back with says which one.
+  if (state === 'fixing' && t.findings?.length) {
+    if (t.findings.every((f) => f.ci)) return 'ci-fixes';
+    if (t.findings.every((f) => f.conflict)) return 'conflicts';
+    if (t.findings.some((f) => f.author)) return 'pr-fixes';
+  }
+  if (t.state === 'stuck') return (state && STAGE_OF[state]) || 'plan';
   return STAGE_OF[t.state] ?? null;
 }
+
+/** Which check a task in review is on, from the run that is still open. */
+const CHECK_OF: Record<string, PipelineStageId> = { test: 'tests', ci: 'local-ci', visual: 'visual', review: 'review', challenge: 'challenge' };
 
 interface RunRow { task_id: number; role: string; started_at: string; ended_at: string | null; ok: number; title: string; source: string; usd: number | null }
 
@@ -84,7 +94,11 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
 
   const taskItem = (t: Task): PipelineItem => ({ kind: 'task', ref: t.id, title: t.title, since: t.updatedAt, stuck: t.state === 'stuck' ? (t.stuckReason ?? 'stuck') : null });
   // Reviews of your own PRs are tasks too, but they sit on their own step, not on the task path.
-  const tasksAt = (id: PipelineStageId) => tasks.filter((t) => t.source !== 'pr' && stageOfTask(t) === id).map(taskItem);
+  // Runs come newest first, so the first open one per task is what it is doing now.
+  const openRole = new Map<number, string>();
+  for (const r of runs) if (!r.ended_at && !openRole.has(Number(r.task_id))) openRole.set(Number(r.task_id), r.role);
+  const stageNow = (t: Task) => (t.state === 'reviewing' ? (CHECK_OF[openRole.get(t.id) ?? ''] ?? 'review') : stageOfTask(t));
+  const tasksAt = (id: PipelineStageId) => tasks.filter((t) => t.source !== 'pr' && stageNow(t) === id).map(taskItem);
   const runStats = (roles: string[], ownPrs = false) => {
     const mine = runs.filter((r) => roles.includes(r.role) && r.ended_at && (r.source === 'pr') === ownPrs);
     const cost = mine.reduce((s, r) => s + (r.usd ?? 0), 0);
@@ -104,7 +118,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
       return {};
     }
   };
-  const stuckCount = (id: PipelineStageId) => tasks.filter((t) => t.source !== 'pr' && t.state === 'stuck' && stageOfTask(t) === id).length;
+  const stuckCount = (id: PipelineStageId) => tasks.filter((t) => t.source !== 'pr' && t.state === 'stuck' && stageNow(t) === id).length;
 
   const stages: PipelineStage[] = [];
 
@@ -189,6 +203,19 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     recent: build.recent,
   });
 
+  const testRuns = runStats(['test']);
+  const testCommand = policy?.pipeline.testCommand ?? null;
+  const noTests = policy && !testCommand ? 'No test_command in the policy.' : undefined;
+  stages.push({
+    id: 'tests', title: 'Tests', path: 'task', actor: 'factory', on: taskOn && !noTests, off: !taskOn ? taskOff : (noTests ?? null), ...(noTests ? { unavailable: noTests } : {}),
+    does: "The factory runs the project's test command on the change. A failure blocks the pull request and sends the change back to be fixed.",
+    config: [{ label: 'Test command', value: testCommand ?? 'none', edit: POLICY }],
+    now: tasksAt('tests'),
+    stats: { ...testRuns, stuck: stuckCount('tests'), label: 'test runs' },
+    breakdown: [{ label: 'failed', n: testRuns.runs - testRuns.ok }],
+    recent: testRuns.recent.map((r) => ({ ...r, note: r.ok ? 'passed' : 'failed' })),
+  });
+
   const localRuns = runStats(['ci']);
   const localOn = taskOn && wf.settings.localCi;
   stages.push({
@@ -200,27 +227,42 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
       { label: 'Skips', value: 'macOS and Windows jobs, and jobs that need secrets: GitHub runs those', edit: null },
       { label: 'Local CI', value: wf.settings.localCi ? 'on' : 'off', edit: edit('cfg-workflow') },
     ],
-    now: [],
+    now: tasksAt('local-ci'),
     stats: { ...localRuns, stuck: 0, label: 'local CI runs' },
     breakdown: [{ label: 'failed', n: localRuns.runs - localRuns.ok }],
     recent: localRuns.recent.map((r) => ({ ...r, note: r.ok ? 'passed' : 'failed' })),
   });
 
-  const review = runStats(['review', 'fix']);
+  const visualRuns = runStats(['visual']);
+  const noScreens = policy && !policy.proof.screenshots ? 'The policy does not set up proof.screenshots.' : undefined;
+  const visualOn = taskOn && wf.settings.screenshots && !noScreens;
+  stages.push({
+    id: 'visual', title: 'Visual check', path: 'task', actor: 'factory', on: visualOn,
+    off: !taskOn ? taskOff : !wf.settings.screenshots ? 'Off in this workflow.' : (noScreens ?? null), ...(noScreens ? { unavailable: noScreens } : {}),
+    does: 'When the change touches the UI, the factory opens the changed screens and takes screenshots before the review.',
+    config: [
+      { label: 'Visual check', value: wf.settings.screenshots ? 'on' : 'off', edit: edit('cfg-workflow') },
+      { label: 'Screens', value: policy?.proof.screenshots ? 'set up in the policy' : 'not set up', edit: POLICY },
+    ],
+    now: tasksAt('visual'),
+    stats: { ...visualRuns, stuck: 0, label: 'visual checks' },
+    breakdown: [],
+    recent: visualRuns.recent,
+  });
+
+  const review = runStats(['review']);
   stages.push({
     id: 'review', title: 'Review', path: 'task', actor: 'agent', on: taskOn, off: taskOff,
-    does: 'A second agent reviews the change against the plan. Blocking findings go back to the builder to fix, a limited number of times.',
+    does: 'A second agent reviews the change against the plan. Blocking findings go to the Fix step, a limited number of times.',
     config: [
       { label: 'Reviewer', value: runnerName(stepSetup(p, wf.settings, 'review').kind), edit: null },
       modelRow('review', 'Review model'),
-      modelRow('fix', 'Fix model'),
       ...(wf.settings.review === 'debate' ? [{ label: 'Challenger', value: `${runnerName(stepSetup(p, wf.settings, 'challenge').kind)}, argues with the reviewer`, edit: edit('cfg-workflow') }] : []),
       { label: 'Fix rounds', value: wf.settings.fixRounds ? `${wf.settings.fixRounds}, then it waits for you` : 'none: blocking findings wait for you', edit: edit('cfg-workflow') },
-      { label: 'Visual check', value: !wf.settings.screenshots ? 'off' : policy?.proof.screenshots ? 'opens the changed screens before the review, when the UI changes' : 'on, once the policy sets up proof.screenshots', edit: wf.settings.screenshots && !policy?.proof.screenshots ? POLICY : edit('cfg-workflow') },
     ],
     now: tasksAt('review'),
-    stats: { ...review, stuck: stuckCount('review'), label: 'reviews and fixes' },
-    breakdown: [{ label: 'fix rounds', n: runs.filter((r) => r.role === 'fix').length }],
+    stats: { ...review, stuck: stuckCount('review'), label: 'reviews' },
+    breakdown: [],
     recent: review.recent,
   });
 
@@ -238,10 +280,31 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
       modelRow('challenge'),
       { label: 'Refutations', value: 'only count when they quote the code', edit: null },
     ],
-    now: [],
+    now: tasksAt('challenge'),
     stats: { ...challenged, stuck: 0, label: 'challenges' },
     breakdown: [{ label: 'agreed', n: sum('agreed') }, { label: 'downgraded', n: sum('downgraded') }, { label: 'withdrawn', n: sum('withdrawn') }, { label: 'added', n: sum('added') }],
     recent: challenged.recent,
+  });
+
+  const sentBack = evs('task.review_blocked');
+  const fixRounds = wf.settings.fixRounds;
+  const fixOn = taskOn && fixRounds > 0;
+  stages.push({
+    id: 'fix', title: 'Fix', path: 'task', actor: 'agent', on: fixOn, off: !taskOn ? taskOff : fixRounds ? null : 'Off in this workflow (0 fix rounds).',
+    does: `When a check fails or the review blocks, a fix agent works on what was found, then the checks run again. After ${fixRounds} round${fixRounds === 1 ? '' : 's'} a draft PR opens and the task is yours.`,
+    config: [
+      { label: 'Agent', value: runnerName(stepSetup(p, wf.settings, 'fix').kind), edit: null },
+      modelRow('fix', 'Fix model'),
+      { label: 'Fix rounds', value: fixRounds ? `${fixRounds}, then it waits for you` : 'none: blocking findings wait for you', edit: edit('cfg-workflow') },
+    ],
+    now: tasksAt('fix'),
+    stats: { runs: sentBack.length, ok: sentBack.length, stuck: stuckCount('fix'), medianMs: null, costUsd: null, label: 'times sent back' },
+    breakdown: [],
+    recent: sentBack.slice(-6).reverse().map((e) => {
+      const pl = payload(e);
+      const t = tasks.find((x) => x.id === Number(pl.task));
+      return { kind: 'task' as const, ref: Number(pl.task), title: t?.title ?? `Task #${pl.task}`, at: e.ts, ok: null, note: `${Number(pl.blocking ?? 0)} blocking` };
+    }),
   });
 
   const opened = evs('task.pr_opened');
@@ -272,7 +335,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
       { label: 'Fix PR comments', value: wf.settings.fixPrComments ? 'on' : 'off', edit: edit('cfg-workflow') },
       modelRow('pr_comments'),
     ],
-    now: [],
+    now: tasksAt('pr-fixes'),
     stats: { runs: commentRounds.length, ok: commentRounds.length, stuck: 0, medianMs: null, costUsd: null, label: 'comment rounds' },
     breakdown: [],
     recent: commentRounds.slice(-6).reverse().map((e) => {
@@ -283,11 +346,29 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   });
 
   const ciRounds = wf.settings.ciFixRounds;
-  const ciOn = taskOn && ciRounds > 0;
+  const ciOn = ciRounds > 0 && (taskOn || (pipelineOn && wf.settings.fixOwnPrCi));
+  const conflicts = evs('task.conflict');
+  const resolved = evs('task.conflict_resolved');
+  stages.push({
+    id: 'conflicts', title: 'Resolve conflicts', path: 'task', actor: 'agent', on: taskOn && ciRounds > 0, off: !taskOn ? taskOff : ciRounds ? null : 'Off in this workflow (0 CI fix rounds).',
+    does: `When the factory's open PR conflicts with the default branch, an agent merges it in and resolves the conflicts. The checks run again before the push. After ${ciRounds} ${ciRounds === 1 ? 'try' : 'tries'} the PR is yours.`,
+    config: [
+      { label: 'Tries', value: `${ciRounds} (the CI fix rounds setting)`, edit: edit('cfg-workflow') },
+      modelRow('conflict'),
+    ],
+    now: tasksAt('conflicts'),
+    stats: { runs: conflicts.length, ok: resolved.length, stuck: stuckCount('conflicts'), medianMs: null, costUsd: null, label: 'conflicts' },
+    breakdown: [{ label: 'resolved', n: resolved.length }],
+    recent: conflicts.slice(-6).reverse().map((e) => {
+      const pl = payload(e);
+      const t = tasks.find((x) => x.id === Number(pl.task));
+      return { kind: 'task' as const, ref: Number(pl.task), title: t?.title ?? `Task #${pl.task}`, at: e.ts, ok: null, note: `try ${Number(pl.round ?? 0)} of ${Number(pl.of ?? 0)}` };
+    }),
+  });
   const ciFailed = evs('task.ci_failed');
   const ciFixed = evs('task.ci_fixed');
   stages.push({
-    id: 'ci-fixes', title: 'Fix failing CI', path: 'task', actor: 'agent', on: ciOn, off: !taskOn ? taskOff : ciRounds ? null : 'Off in this workflow (0 CI fix rounds).',
+    id: 'ci-fixes', title: 'Fix failing CI', path: 'task', actor: 'agent', on: ciOn, off: !taskOn && !ciOn ? taskOff : ciRounds ? null : 'Off in this workflow (0 CI fix rounds).',
     does: `When CI fails on GitHub on the factory's open PR, an agent reads the failing job's log and pushes the smallest fix, up to ${ciRounds} round${ciRounds === 1 ? '' : 's'}. Then the PR is yours.`,
     config: [
       { label: 'CI fix rounds', value: String(ciRounds), edit: edit('cfg-workflow') },
@@ -295,7 +376,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
       { label: 'Your own PRs', value: wf.settings.fixOwnPrCi ? 'fixed too, on your branch' : 'off', edit: edit('cfg-workflow') },
       { label: 'Never touches', value: '.github/, the policy file, secrets', edit: null },
     ],
-    now: [],
+    now: tasksAt('ci-fixes'),
     stats: { runs: ciFailed.length, ok: ciFixed.length, stuck: 0, medianMs: null, costUsd: null, label: 'CI failures' },
     breakdown: [{ label: 'fixes pushed', n: ciFixed.length }, { label: 'CI green again', n: evs('task.ci_green').length }],
     recent: ciFailed.slice(-6).reverse().map((e) => {

@@ -16,7 +16,7 @@ import { TaskStore } from '../src/tasks/store.ts';
 import { resolveWorkflow } from '../src/workflow/workflow.ts';
 import type { TaskState } from '../src/tasks/types.ts';
 import { eventText, healthOf, ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, signalOfWatch, spendView, runFeed, taskDetail, taskRows, type ApiDeps } from '../src/api/views.ts';
-import { pipelineView } from '../src/api/pipeline.ts';
+import { pipelineView, stageOfTask } from '../src/api/pipeline.ts';
 import { pr as prFacts, file, FakeHost, examplePolicyText, project } from './helpers.ts';
 
 const NOW = Date.parse('2026-12-12T12:00:00Z');
@@ -534,6 +534,14 @@ describe('api views', () => {
     assert.equal(bad.filterError, 'Pick a project to filter by PR.');
     assert.equal(bad.events.length, 6);
   });
+  it('pipeline: a task being fixed sits on the step that is fixing it', () => {
+    const at = (findings: object[], state = 'fixing') => stageOfTask({ state, resumeState: null, findings } as any);
+    assert.equal(at([{ severity: 4 }]), 'fix', 'what the checks found');
+    assert.equal(at([{ ci: true }]), 'ci-fixes');
+    assert.equal(at([{ conflict: true }]), 'conflicts');
+    assert.equal(at([{ author: 'someone' }]), 'pr-fixes');
+    assert.equal(at([], 'building'), 'build');
+  });
   it('pipeline: every stage with its settings, what is there now, and the last 30 days', async () => {
     const host = new FakeHost();
     host.files.set('main:.masna/policy.yml', examplePolicyText);
@@ -548,7 +556,7 @@ describe('api views', () => {
     await decide(8, 'pending');
 
     const v = (await pipelineView(d, 'web'))!;
-    assert.deepEqual(v.stages.map((s) => s.id), ['request', 'plan', 'approve', 'build', 'local-ci', 'review', 'challenge', 'pr', 'pr-fixes', 'ci-fixes', 'own-pr-review', 'gate', 'merge', 'watch']);
+    assert.deepEqual(v.stages.map((s) => s.id), ['request', 'plan', 'approve', 'build', 'tests', 'local-ci', 'visual', 'review', 'challenge', 'fix', 'pr', 'pr-fixes', 'conflicts', 'ci-fixes', 'own-pr-review', 'gate', 'merge', 'watch']);
     assert.equal(v.pipelineOn, true);
     assert.deepEqual(['challenge', 'pr-fixes', 'own-pr-review'].map((id) => v.stages.find((s) => s.id === id)!.on), [false, false, false], 'Standard has none of the optional steps');
     const st = (id: string) => v.stages.find((s) => s.id === id)!;

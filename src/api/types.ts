@@ -466,7 +466,9 @@ export interface QueueView {
   counts: { running: number; waiting: number; failed: number };
 }
 
-export type PipelineStageId = 'request' | 'plan' | 'approve' | 'build' | 'local-ci' | 'review' | 'challenge' | 'pr' | 'pr-fixes' | 'ci-fixes' | 'own-pr-review' | 'gate' | 'merge' | 'watch';
+export type PipelineStageId =
+  | 'request' | 'plan' | 'approve' | 'build' | 'tests' | 'local-ci' | 'visual' | 'review' | 'challenge' | 'fix'
+  | 'pr' | 'pr-fixes' | 'conflicts' | 'ci-fixes' | 'own-pr-review' | 'gate' | 'merge' | 'watch';
 
 /** A task or PR sitting at a stage now. */
 export interface PipelineItem {
@@ -488,6 +490,8 @@ export interface PipelineStage {
   does: string;
   on: boolean;
   off: string | null;
+  /** Why this project cannot run the step whatever the workflow says, such as a policy without a test command. */
+  unavailable?: string;
   /** The step's job in a few words, for the graph; the dashboard fills it from the workflow it shows. */
   short?: string;
   /** This project's settings for the stage. edit: a dashboard link, 'policy' (.masna/policy.yml, by PR), or null. */

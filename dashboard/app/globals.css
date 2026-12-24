@@ -259,26 +259,6 @@ select option {
   }
 }
 
-/* React Flow, themed by the tokens. */
-.react-flow {
-  --xy-background-color: transparent;
-  --xy-edge-stroke: var(--line);
-  --xy-edge-stroke-width: 1.5;
-  --xy-controls-button-background-color: var(--panel);
-  --xy-controls-button-color: var(--ink);
-  --xy-controls-button-border-color: var(--line);
-  --xy-controls-button-background-color-hover: var(--raise);
-}
-.sf-flow .react-flow__pane {
-  cursor: grab;
-}
-.sf-flow .react-flow__pane.dragging {
-  cursor: grabbing;
-}
-.react-flow__attribution {
-  display: none;
-}
-
 /* The dotted canvas behind a workflow graph. A utility, so xl:sf-dots works. */
 @utility sf-dots {
   background-color: var(--bg);

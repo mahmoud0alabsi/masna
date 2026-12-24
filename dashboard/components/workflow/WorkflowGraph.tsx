@@ -1,110 +1,205 @@
 'use client';
 
-// The workflow drawn as a graph (React Flow, read-only). Phones get the same steps as a list.
+// The workflow drawn as a graph: the steps as small boxes, the lines between them, and the loops
+// back. Where each one goes is decided in lib/workflowLayout.ts. Phones get the steps as a list.
 
-import '@xyflow/react/dist/style.css';
-import { Handle, MarkerType, Panel, Position, ReactFlow, useReactFlow, useViewport, type Edge, type Node, type NodeProps, type NodeTypes } from '@xyflow/react';
-import { Maximize, ZoomIn, ZoomOut } from 'lucide-react';
-import { useEffect, useMemo, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import type { PipelineStageId, PipelineView } from '@api/types.ts';
-import { layoutWorkflow, WF, type stepDiff, type StepNode } from '../../lib/workflowGraph';
+import { Factory, Sparkles, User } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { PipelineStage, PipelineStageId, PipelineView } from '@api/types.ts';
+import { counts, stepNode, type stepDiff, type StepTone } from '../../lib/workflowGraph';
+import { layoutWorkflow, GROUP, type EdgeTone, type Layout, type LayoutEdge, type LayoutLabel, type LayoutNode, type LoopLimits, type WorkflowViewMode } from '../../lib/workflowLayout';
 import { StepNodeCard, type StepMark } from './StepNodeCard';
 
-/** Fits the graph again whenever its box changes size, as when the side panel is resized or hidden. */
-const FIT = { padding: 0.03, maxZoom: 1, duration: 200 } as const;
-const BTN = 'grid size-8 place-items-center text-dim hover:bg-raise hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-teal disabled:opacity-40';
+/** Below this the text gets too small to read, so a wider graph scrolls sideways instead. */
+const MIN_SCALE = 0.75;
 
-/** Zoom in, zoom out and fit, with the zoom level between them. */
-function ZoomControls() {
-  const { zoomIn, zoomOut, fitView } = useReactFlow();
-  const { zoom } = useViewport();
-  return (
-    <Panel position="bottom-right" className="!m-3">
-      <div role="toolbar" aria-label="Zoom" className="flex items-center overflow-hidden rounded-lg border border-line bg-panel shadow-sm">
-        <button type="button" className={BTN} onClick={() => void zoomOut({ duration: 150 })} disabled={zoom <= MIN_ZOOM + 0.01} aria-label="Zoom out" title="Zoom out">
-          <ZoomOut aria-hidden className="size-4" />
-        </button>
-        <span className="w-12 text-center text-xs text-dim mono" aria-live="polite">{Math.round(zoom * 100)}%</span>
-        <button type="button" className={BTN} onClick={() => void zoomIn({ duration: 150 })} disabled={zoom >= MAX_ZOOM - 0.01} aria-label="Zoom in" title="Zoom in">
-          <ZoomIn aria-hidden className="size-4" />
-        </button>
-        <span aria-hidden className="h-5 w-px bg-line" />
-        <button type="button" className={BTN} onClick={() => void fitView(FIT)} aria-label="Fit to view" title="Fit to view">
-          <Maximize aria-hidden className="size-4" />
-        </button>
-      </div>
-    </Panel>
-  );
-}
+const ICON: Record<StepTone, { Icon: typeof User; cls: string; who: string }> = {
+  you: { Icon: User, cls: 'text-amber', who: 'you' },
+  agent: { Icon: Sparkles, cls: 'text-violet', who: 'an agent' },
+  factory: { Icon: Factory, cls: 'text-st-working', who: 'the factory' },
+  off: { Icon: Factory, cls: 'text-dim', who: 'nobody' },
+};
 
-// React Flow turns off pointer events on nodes with no click handler, and the pane takes drags
-// now, so the step buttons would sit under it. The buttons do the selecting.
-const KEEP_CLICKABLE = () => {};
+const RAIL = 'color-mix(in srgb, var(--dim) 42%, var(--bg))';
+const STROKE: Record<EdgeTone, string> = { flow: RAIL, loop: 'var(--st-working)', plan: 'var(--st-needs)', bad: 'var(--st-stuck)' };
+const TEXT: Record<LayoutLabel['tone'], string> = { flow: 'var(--dim)', note: 'var(--dim)', good: 'var(--st-done)', loop: 'var(--st-working)', plan: 'var(--st-needs)', bad: 'var(--st-stuck)' };
 
-const MIN_ZOOM = 0.3;
-const MAX_ZOOM = 2;
-
-/** Fits the graph to its box when the box resizes, and when the graph's shape changes (`shape`). */
-function RefitOnResize({ box, shape }: { box: RefObject<HTMLDivElement | null>; shape: string }) {
-  const { fitView } = useReactFlow();
-  const first = useRef(true);
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
+/** A line through the points with its corners rounded. */
+function path(points: [number, number][], r = 8): string {
+  const [first, ...rest] = points;
+  let d = `M${first[0]} ${first[1]}`;
+  rest.forEach((p, i) => {
+    const next = rest[i + 1];
+    if (!next) {
+      d += ` L${p[0]} ${p[1]}`;
       return;
     }
-    // Wait a frame so React Flow has measured the new nodes.
-    const frame = requestAnimationFrame(() => void fitView({ padding: 0.03, maxZoom: 1, duration: 200 }));
-    return () => cancelAnimationFrame(frame);
-  }, [shape, fitView]);
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    let frame = 0;
-    const ro = new ResizeObserver(() => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => void fitView({ padding: 0.03, maxZoom: 1 }));
-    });
-    ro.observe(el);
-    return () => {
-      cancelAnimationFrame(frame);
-      ro.disconnect();
+    const prev = points[i];
+    const toward = (from: [number, number]) => {
+      const len = Math.hypot(from[0] - p[0], from[1] - p[1]) || 1;
+      const k = Math.min(r, len / 2) / len;
+      return [p[0] + (from[0] - p[0]) * k, p[1] + (from[1] - p[1]) * k];
     };
-  }, [box, fitView]);
-  return null;
+    const a = toward(prev);
+    const b = toward(next);
+    d += ` L${a[0]} ${a[1]} Q${p[0]} ${p[1]} ${b[0]} ${b[1]}`;
+  });
+  return d;
 }
 
-type Data = { node: StepNode; selected: boolean; onSelect(id: PipelineStageId): void; note?: string; mark?: StepMark };
-
-const HANDLE = '!size-1.5 !min-w-0 !border-0 !bg-transparent';
-
-function StepFlowNode({ data }: NodeProps<Node<Data>>) {
-  const { node, selected, onSelect, note, mark } = data;
+function Line({ e }: { e: LayoutEdge }) {
+  const colour = STROKE[e.tone];
+  const [a, b] = e.points.slice(-2);
+  const angle = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
   return (
-    <div style={{ width: WF.nodeW, height: WF.nodeH }}>
-      <Handle type="target" position={Position.Left} className={HANDLE} />
-      <Handle type="target" position={Position.Top} id="t" className={HANDLE} />
-      <StepNodeCard node={node} note={note} mark={mark} selected={selected} onSelect={node.stage ? () => onSelect(node.stage!.id) : undefined} />
-      <Handle type="source" position={Position.Right} className={HANDLE} />
-      <Handle type="source" position={Position.Bottom} id="b" className={HANDLE} />
-    </div>
+    <g>
+      <path d={path(e.points)} fill="none" stroke={colour} strokeWidth={e.tone === 'flow' ? 2 : 1.5} strokeDasharray={e.tone === 'bad' ? '4 4' : undefined} />
+      {e.joined ? (
+        [e.points[0], e.points[e.points.length - 1]].map(([x, y], i) => <circle key={i} cx={x} cy={y} r={3.5} fill="var(--panel)" stroke={colour} strokeWidth={1.5} />)
+      ) : (
+        <path d="M0 0 L-8 -4.5 L-8 4.5 Z" fill={colour} transform={`translate(${b[0]} ${b[1]}) rotate(${angle})`} />
+      )}
+    </g>
   );
 }
 
-/** A dashed box behind a row of steps, with its name. */
-function BandNode({ data }: NodeProps<Node<{ label: string; w: number; h: number; bottom: boolean }>>) {
+/** What a box says about the steps it stands for: what waits for you, else what is stuck, else what moves. */
+function activity(stages: PipelineStage[], forYou: boolean): { text: string; cls: string } | null {
+  const c = stages.map(counts);
+  const sum = (k: 'forYou' | 'stuck' | 'waiting') => c.reduce((n, x) => n + x[k], 0);
+  if (forYou && sum('forYou')) return { text: `${sum('forYou')} for you`, cls: 'font-semibold text-st-needs' };
+  if (sum('stuck')) return { text: `${sum('stuck')} stuck`, cls: 'font-semibold text-st-stuck' };
+  const moving = sum('waiting') - sum('stuck') - sum('forYou');
+  return moving > 0 ? { text: `${moving} now`, cls: 'font-medium text-st-working' } : null;
+}
+
+/** The member to open for a box that stands for several steps: the one with something going on. */
+function opens(stages: PipelineStage[], selected: PipelineStageId): PipelineStageId {
+  if (stages.some((s) => s.id === selected)) return selected;
+  const busy = stages.find((s) => counts(s).forYou) ?? stages.find((s) => counts(s).stuck) ?? stages.find((s) => counts(s).waiting);
+  return (busy ?? stages.find((s) => s.id === 'review') ?? stages[0]).id;
+}
+
+function Mark({ mark }: { mark: StepMark }) {
   return (
-    <div style={{ width: data.w, height: data.h }} className="rounded-xl border border-dashed border-line">
-      <span className={`absolute left-3 text-xs font-medium text-dim ${data.bottom ? 'bottom-2' : 'top-2'}`}>{data.label}</span>
-    </div>
+    <span className={`absolute -top-2 right-2 rounded px-1 text-[10px] font-semibold leading-4 ${mark === 'new' ? 'bg-st-done text-on-accent' : 'border border-st-needs/60 bg-panel text-st-needs'}`}>
+      {mark === 'new' ? 'New' : 'Changed'}
+    </span>
   );
 }
 
-const nodeTypes: NodeTypes = { step: StepFlowNode, band: BandNode };
-const PAD = { x: 14, label: 30, edge: 12 };
+const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-st-working';
+
+interface BoxProps {
+  node: LayoutNode;
+  stages: Map<PipelineStageId, PipelineStage>;
+  selected: PipelineStageId;
+  onSelect(id: PipelineStageId): void;
+  markOf(id: PipelineStageId): StepMark | undefined;
+  /** The graph draws "Your review", so what waits for you shows there, not on Merge. */
+  review: boolean;
+}
+
+function Box({ node, stages, selected, onSelect, markOf, review }: BoxProps) {
+  const place = { left: node.x, top: node.y, width: node.w, height: node.h };
+  const members = node.ids.map((id) => stages.get(id)!).filter(Boolean);
+  // Stand-ins point at a step drawn elsewhere, so they are never the selected box.
+  const standIn = node.key === 'yours' || node.key === 'revert';
+
+  if (node.rows) {
+    return (
+      <div style={place} className="absolute rounded-lg border border-line bg-panel shadow-[0_1px_2px_rgb(0_0_0/0.06)]" role="group" aria-label={node.title}>
+        <p style={{ height: GROUP.head }} className="flex items-center px-3 text-xs font-semibold text-dim">
+          {node.title}
+        </p>
+        {node.rows.map((row) => {
+          const s = stages.get(row.id)!;
+          const { Icon, cls, who } = ICON[s.actor];
+          const now = activity([s], true);
+          const mark = markOf(row.id);
+          return (
+            <button
+              key={row.id}
+              type="button"
+              onClick={() => onSelect(row.id)}
+              aria-pressed={selected === row.id}
+              title={`Done by ${who}`}
+              style={{ height: GROUP.row }}
+              className={`relative flex w-full items-center gap-2 border-t border-line px-3 text-left last:rounded-b-lg hover:bg-raise ${FOCUS} ${selected === row.id ? 'bg-raise shadow-[inset_0_0_0_2px_var(--st-working)]' : ''}`}
+            >
+              <Icon aria-hidden className={`size-3.5 shrink-0 ${cls}`} />
+              <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{row.title}</span>
+              {mark ? (
+                <span className={`text-[10px] font-semibold ${mark === 'new' ? 'text-st-done' : 'text-st-needs'}`}>{mark === 'new' ? 'New' : 'Changed'}</span>
+              ) : (
+                <span className={`text-xs ${now?.cls ?? 'text-dim/70'}`}>{now?.text ?? (node.count ? s.stats.runs : '')}</span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+
+  const tone: StepTone = node.key === 'yours' ? 'you' : node.key === 'revert' || node.key === 'byhand' ? 'factory' : node.key === 'checks' || node.key === 'prfix' ? 'agent' : (members[0]?.actor ?? 'factory');
+  const { Icon, cls, who } = ICON[tone];
+  const forYou = node.key !== 'merge' || !review;
+  const now = node.key === 'revert' || node.key === 'byhand' ? null : activity(members, forYou);
+  const count = node.count && !standIn && members.length === 1 ? members[0].stats.runs : null;
+  const marks = node.ids.map(markOf).filter(Boolean);
+  const mark: StepMark | undefined = standIn ? undefined : marks.length === 0 ? undefined : marks.length === node.ids.length && marks.every((m) => m === 'new') ? 'new' : 'changed';
+  const on = !standIn && node.ids.includes(selected);
+  const border = mark === 'new' ? 'border-st-done' : mark === 'changed' ? 'border-st-needs/70 border-dashed' : node.bad ? 'border-st-stuck/60 border-dashed' : now?.cls.includes('needs') ? 'border-amber/70' : node.dashed ? 'border-dashed border-dim/50' : 'border-line';
+  const box = `absolute flex items-center gap-2 rounded-lg border bg-panel px-2.5 text-left ${node.dashed ? '' : 'shadow-[0_1px_2px_rgb(0_0_0/0.06)]'} ${border} ${on ? 'outline-2 outline-offset-2 outline-st-working' : ''}`;
+  const body = (
+    <>
+      <Icon aria-hidden className={`size-4 shrink-0 ${node.bad ? 'text-st-stuck' : node.key === 'byhand' ? 'text-dim' : cls}`} />
+      <span className={`min-w-0 flex-1 truncate text-[13px] font-semibold ${node.bad ? 'text-st-stuck' : ''}`}>{node.title}</span>
+      {now ? <span className={`shrink-0 text-xs ${now.cls}`}>{now.text}</span> : count ? <span className="shrink-0 text-xs text-dim/70">{count}</span> : null}
+      {mark && <Mark mark={mark} />}
+    </>
+  );
+  if (!members.length) return <div style={place} className={box}>{body}</div>;
+  return (
+    <button type="button" style={place} onClick={() => onSelect(node.key === 'yours' || node.key === 'revert' ? node.ids[0] : opens(members, selected))} aria-pressed={on} title={`Done by ${who}`} className={`${box} hover:border-dim ${FOCUS}`}>
+      {body}
+    </button>
+  );
+}
+
+function Drawing({ graph, scale, ...box }: { graph: Layout; scale: number } & Omit<BoxProps, 'node'>) {
+  const { frame } = graph;
+  return (
+    <div style={{ width: graph.width * scale, height: graph.height * scale }} className="mx-auto">
+      <div style={{ width: graph.width, height: graph.height, transform: `scale(${scale})` }} className="relative origin-top-left">
+        {frame && (
+          <div style={{ left: frame.x, top: frame.y, width: frame.w, height: frame.h }} className="absolute rounded-xl border border-dashed border-dim/40">
+            <span className="absolute left-4 top-3 text-xs font-semibold text-dim">{frame.title}</span>
+          </div>
+        )}
+        <svg aria-hidden width={graph.width} height={graph.height} className="absolute inset-0 overflow-visible">
+          {graph.edges.map((e) => (
+            <Line key={e.key} e={e} />
+          ))}
+          {graph.labels.map((l) => (
+            // The halo in the canvas colour keeps the words readable where they sit on a line.
+            <text key={`${l.text}-${l.x}-${l.y}`} x={l.x} y={l.y} dy="0.35em" textAnchor={l.anchor} fill={TEXT[l.tone]} stroke="var(--bg)" strokeWidth={6} paintOrder="stroke" className="text-[11.5px] font-medium">
+              {l.text}
+            </text>
+          ))}
+        </svg>
+        {graph.nodes.map((n) => (
+          <Box key={n.key} node={n} {...box} />
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export function WorkflowGraph({
   view,
+  mode,
+  limits,
   selected,
   onSelect,
   legend,
@@ -112,6 +207,8 @@ export function WorkflowGraph({
   diff,
 }: {
   view: PipelineView;
+  mode: WorkflowViewMode;
+  limits: LoopLimits;
   selected: PipelineStageId;
   onSelect(id: PipelineStageId): void;
   /** Drawn in the canvas's top-left corner. */
@@ -121,131 +218,65 @@ export function WorkflowGraph({
   /** While previewing: how the steps differ from the saved workflow. */
   diff?: ReturnType<typeof stepDiff> | null;
 }) {
-  const markOf = (id: string): StepMark | undefined => (diff?.added.has(id as PipelineStageId) ? 'new' : diff?.changed.has(id as PipelineStageId) ? 'changed' : undefined);
-  const box = useRef<HTMLDivElement>(null);
-  const graph = useMemo(() => layoutWorkflow(view), [view]);
-  // The edge from your own PRs is too short for a label, so its words go on the node instead.
-  const byhand = graph.edges.find((e) => e.from === 'byhand')?.label;
-  const note = byhand === 'every PR' ? 'every PR on the repository' : 'yours, opened on GitHub';
-  const cols = Math.max(...graph.nodes.map((n) => n.x)) / WF.colW + 1;
-  const rows = Math.max(...graph.nodes.map((n) => n.y)) / WF.rowH + 1;
-  const width = (cols - 1) * WF.colW + WF.nodeW + PAD.x * 2;
-  const height = (rows - 1) * WF.rowH + WF.nodeH + (PAD.label + PAD.edge) * 2;
-  // The task band names itself above its steps, the PR band below, so the PR edge crossing between them stays clear.
-  const band = (id: string, label: string, from: number, to: number, bottom: boolean): Node => ({
-    id,
-    type: 'band',
-    position: { x: -PAD.x, y: from * WF.rowH - (bottom ? PAD.edge : PAD.label) },
-    data: { label, bottom, w: width, h: (to - from) * WF.rowH + WF.nodeH + PAD.label + PAD.edge },
-    draggable: false,
-    selectable: false,
-    focusable: false,
-    zIndex: -1,
-  });
-  const hasTasks = graph.nodes.some((n) => n.stage?.path === 'task');
-  const bands = [...(hasTasks ? [band('band-task', 'Tasks the factory builds', 0, rows - 2, false)] : []), band('band-pr', view.prs === 'all' ? 'Every pull request on the repository' : 'Every pull request the gate sees', rows - 1, rows - 1, true)];
-  const nodes: Node[] = [...bands, ...graph.nodes.map((n) => ({
-    id: n.id,
-    type: 'step',
-    position: { x: n.x, y: n.y },
-    data: { node: n, selected: n.id === selected, onSelect, note: n.id === 'byhand' ? note : undefined, mark: markOf(n.id) },
-    draggable: false,
-    selectable: false,
-    focusable: false,
-  }))];
-  const edges: Edge[] = graph.edges.map((e) => ({
-    id: e.id,
-    source: e.from,
-    target: e.to,
-    sourceHandle: e.wrap ? 'b' : undefined,
-    targetHandle: e.wrap ? 't' : undefined,
-    type: e.wrap ? 'smoothstep' : 'straight',
-    style: { stroke: 'var(--st-idle)', strokeWidth: 1.5, strokeDasharray: e.dashed ? '4 4' : undefined },
-    markerEnd: { type: MarkerType.ArrowClosed, color: 'var(--st-idle)', width: 14, height: 14 },
-  }));
+  const markOf = (id: PipelineStageId): StepMark | undefined => (diff?.added.has(id) ? 'new' : diff?.changed.has(id) ? 'changed' : undefined);
+  const canvas = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState(900);
+  useEffect(() => {
+    const el = canvas.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => entry.contentRect.width > 0 && setRoom(entry.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const graph = useMemo(() => layoutWorkflow(view, mode, limits, room), [view, mode, limits.fixRounds, limits.ciFixRounds, room]); // eslint-disable-line react-hooks/exhaustive-deps
+  const scale = Math.min(1, Math.max(MIN_SCALE, room / graph.width));
+  const stages = new Map(view.stages.map((s) => [s.id, s]));
+  const review = graph.nodes.some((n) => n.key === 'yours');
 
   return (
     <>
-      <div
-        ref={box}
-        className={`sf-flow hidden w-full max-w-[var(--wf-max)] overflow-hidden rounded-xl border bg-bg/40 [aspect-ratio:var(--wf-ar)] md:block xl:aspect-auto xl:min-h-96 xl:max-w-none xl:flex-1 ${preview ? 'border-st-needs/60 border-dashed' : 'border-line'}`}
-        style={{ '--wf-ar': `${width + 24} / ${height + 72}`, '--wf-max': `${width + 24}px` } as CSSProperties}
-        role="group"
-        aria-label="Workflow steps"
-      >
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          nodesDraggable={false}
-          nodesConnectable={false}
-          elementsSelectable={false}
-          onNodeClick={KEEP_CLICKABLE}
-          panOnDrag
-          zoomOnScroll={false}
-          zoomOnPinch
-          zoomOnDoubleClick={false}
-          preventScrolling={false}
-          fitView
-          fitViewOptions={{ padding: 0.03, maxZoom: 1 }}
-          minZoom={MIN_ZOOM}
-          maxZoom={MAX_ZOOM}
-          proOptions={{ hideAttribution: true }}
-        >
-          <RefitOnResize box={box} shape={graph.nodes.map((n) => `${n.id}@${n.x},${n.y}`).join('|')} />
-          <ZoomControls />
-          {legend && (
-            <Panel position="top-left" className="!m-3">
-              {legend}
-            </Panel>
-          )}
+      <div className={`hidden min-w-0 flex-col rounded-xl border bg-bg md:flex xl:flex-1 ${preview ? 'border-dashed border-st-needs/60' : 'border-line'}`} role="group" aria-label="Workflow steps">
+        <div className="flex flex-wrap items-start justify-between gap-2 p-3 pb-0">
+          {legend}
           {preview && (
-            <Panel position="top-right" className="!m-3">
-              <div role="status" className="flex max-w-80 flex-col items-end gap-1.5">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-st-needs/60 bg-panel px-2.5 py-1 text-xs font-medium text-st-needs shadow-sm">
-                  <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-st-needs motion-reduce:animate-none" />
-                  Preview of unsaved changes
+            <div role="status" className="ml-auto flex flex-wrap items-center justify-end gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-st-needs/60 bg-panel px-2.5 py-1 font-medium text-st-needs">
+                <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-st-needs motion-reduce:animate-none" />
+                Preview of unsaved changes
+              </span>
+              {diff && diff.added.size > 0 && (
+                <span>
+                  {diff.added.size} new step{diff.added.size === 1 ? '' : 's'}
                 </span>
-                {diff && (diff.added.size > 0 || diff.changed.size > 0 || diff.removed.length > 0) && (
-                  <div className="flex flex-col gap-1 rounded-lg border border-line bg-panel/95 px-2.5 py-2 text-xs shadow-sm">
-                    {diff.added.size > 0 && (
-                      <span className="flex items-center gap-1.5">
-                        <span aria-hidden className="size-2 rounded-sm bg-st-done" />
-                        {diff.added.size} new step{diff.added.size === 1 ? '' : 's'}
-                      </span>
-                    )}
-                    {diff.changed.size > 0 && (
-                      <span className="flex items-center gap-1.5">
-                        <span aria-hidden className="size-2 rounded-sm border border-dashed border-st-needs" />
-                        {diff.changed.size} step{diff.changed.size === 1 ? '' : 's'} run differently
-                      </span>
-                    )}
-                    {diff.removed.length > 0 && (
-                      <span className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-dim">Dropped:</span>
-                        {diff.removed.map((r) => (
-                          <span key={r.id} className="rounded border border-st-stuck/40 px-1 text-st-stuck line-through decoration-st-stuck/60">
-                            {r.title}
-                          </span>
-                        ))}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-            </Panel>
+              )}
+              {diff && diff.changed.size > 0 && (
+                <span>
+                  {diff.changed.size} step{diff.changed.size === 1 ? '' : 's'} run differently
+                </span>
+              )}
+              {diff && diff.removed.length > 0 && (
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-dim">Dropped:</span>
+                  {diff.removed.map((r) => (
+                    <span key={r.id} className="rounded border border-st-stuck/40 px-1 text-st-stuck line-through decoration-st-stuck/60">
+                      {r.title}
+                    </span>
+                  ))}
+                </span>
+              )}
+            </div>
           )}
-          <Panel position="bottom-left" className="!m-3 hidden text-xs text-dim xl:block">
-            Drag to move around. Pinch, or hold Ctrl and scroll, to zoom.
-          </Panel>
-        </ReactFlow>
+        </div>
+        <div ref={canvas} className="min-w-0 flex-1 overflow-x-auto py-2">
+          <Drawing graph={graph} scale={scale} stages={stages} selected={selected} onSelect={onSelect} markOf={markOf} review={review} />
+        </div>
       </div>
       <ol className="flex flex-col gap-2 md:hidden" aria-label="Workflow steps">
-        {graph.nodes
-          .filter((n) => n.stage)
-          .map((n) => (
-            <li key={n.id}>
-              <StepNodeCard node={n} mark={markOf(n.id)} selected={n.id === selected} onSelect={() => onSelect(n.stage!.id)} />
+        {view.stages
+          .filter((s) => s.on)
+          .map((s) => (
+            <li key={s.id}>
+              <StepNodeCard node={stepNode(s)} mark={markOf(s.id)} selected={s.id === selected} onSelect={() => onSelect(s.id)} />
             </li>
           ))}
       </ol>

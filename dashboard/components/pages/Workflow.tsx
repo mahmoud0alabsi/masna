@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { PipelineStageId, PipelineView } from '@api/types.ts';
 import { applyWorkflow, defaultStep, stepDiff, visibleSteps } from '../../lib/workflowGraph';
 import type { Settings } from '../../lib/workflowEdit';
+import { VIEW_MODES, type WorkflowViewMode } from '../../lib/workflowLayout';
 import { useSession } from '../LiveProvider';
 import { RightPanel } from '../RightPanel';
 import { SavedNote } from '../Saving';
@@ -34,6 +35,27 @@ function Legend() {
   );
 }
 
+/** Remembers the view last picked, in this browser. */
+const VIEW_KEY = 'masna.wf.view';
+
+function ViewSwitch({ mode, onMode }: { mode: WorkflowViewMode; onMode(m: WorkflowViewMode): void }) {
+  return (
+    <div role="group" aria-label="How much to show" className="hidden shrink-0 rounded-md border border-line bg-raise p-0.5 md:flex">
+      {VIEW_MODES.map((v) => (
+        <button
+          key={v.id}
+          type="button"
+          aria-pressed={mode === v.id}
+          onClick={() => onMode(v.id)}
+          className={`h-8 rounded px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-st-working ${mode === v.id ? 'bg-panel text-ink shadow-sm' : 'text-dim hover:text-ink'}`}
+        >
+          {v.name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function Workflow() {
   const route = useRoute();
   const project = route?.kind === 'project' ? route.project : null;
@@ -53,6 +75,23 @@ export function Workflow() {
   // Settings being edited and not saved yet: the graph shows them as a preview.
   const [draft, setDraft] = useState<Settings | null>(null);
   const onDraft = useCallback((s: Settings | null) => setDraft(s), []);
+  const [mode, setMode] = useState<WorkflowViewMode>('short');
+  useEffect(() => {
+    try {
+      const saved = VIEW_MODES.find((v) => v.id === localStorage.getItem(VIEW_KEY));
+      if (saved) setMode(saved.id);
+    } catch {
+      /* storage blocked: Short */
+    }
+  }, []);
+  const show = (m: WorkflowViewMode) => {
+    setMode(m);
+    try {
+      localStorage.setItem(VIEW_KEY, m);
+    } catch {
+      /* storage blocked: this page only */
+    }
+  };
   useEffect(() => {
     const q = new URLSearchParams(location.search);
     const step = q.get('step') ?? location.hash.slice(1); // #gate: an old Pipeline link
@@ -95,53 +134,56 @@ export function Workflow() {
   return (
     <div className="flex w-full flex-col gap-4 xl:min-h-0 xl:flex-1 xl:flex-row xl:gap-0">
       <section aria-labelledby="wf-h" className="sf-dots flex min-w-0 flex-col gap-4 rounded-xl border border-line p-4 xl:flex-1 xl:overflow-auto xl:rounded-none xl:border-0 xl:p-6">
-        <header className="flex items-start justify-between gap-x-6 gap-y-3">
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <header className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h1 id="wf-h" className="text-xl font-semibold tracking-tight">
               Workflow
             </h1>
-            {wf ? (
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel px-2 py-0.5 font-medium">
-                  <span className="text-dim">Preset</span>
-                  {wf.name}
-                </span>
-                {wf.customized.length > 0 && (
-                  <span className="rounded-md border border-st-needs/50 px-2 py-0.5 text-xs text-st-needs" title="Settings changed on top of the preset">
-                    Changed: {wf.customized.map((k) => LABEL[k].toLowerCase()).join(', ')}
-                  </span>
-                )}
-                {locked && (
-                  <span className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-xs text-dim" title="The workflow cannot change while tasks are on their way to a PR">
-                    <Lock aria-hidden className="size-3" />
-                    Locked while tasks run
-                  </span>
-                )}
-                <span className="text-dim">{wf.summary}</span>
-              </div>
-            ) : (
-              <p className="text-sm text-dim">How work moves through {project}, from your request to a merge that stays green.</p>
-            )}
-            <SavedNote text={saved} stamp={savedAt} className={saved ? '' : 'hidden'} />
+            <div className="flex flex-wrap items-center gap-3">
+              <ViewSwitch mode={mode} onMode={show} />
+              {wf && !editing && (
+                <button
+                  type="button"
+                  onClick={() => edit(true)}
+                  className="inline-flex h-9 shrink-0 items-center gap-2 rounded-md border border-line bg-panel px-3 text-sm font-medium hover:bg-raise"
+                  title={canEdit ? 'Pick a preset or change single settings' : 'See the workflow’s settings'}
+                >
+                  <SlidersHorizontal aria-hidden className="size-4" />
+                  {canEdit ? 'Edit workflow' : 'See settings'}
+                </button>
+              )}
+            </div>
           </div>
-          {wf && !editing && (
-            <button
-              type="button"
-              onClick={() => edit(true)}
-              className="inline-flex h-9 shrink-0 items-center gap-2 rounded-md border border-line bg-panel px-3 text-sm font-medium hover:bg-raise"
-              title={canEdit ? 'Pick a preset or change single settings' : 'See the workflow’s settings'}
-            >
-              <SlidersHorizontal aria-hidden className="size-4" />
-              {canEdit ? 'Edit workflow' : 'See settings'}
-            </button>
+          {wf ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel px-2 py-0.5 font-medium">
+                <span className="text-dim">Preset</span>
+                {wf.name}
+              </span>
+              {wf.customized.length > 0 && (
+                <span className="rounded-md border border-st-needs/50 px-2 py-0.5 text-xs text-st-needs" title="Settings changed on top of the preset">
+                  Changed: {wf.customized.map((k) => LABEL[k].toLowerCase()).join(', ')}
+                </span>
+              )}
+              {locked && (
+                <span className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-xs text-dim" title="The workflow cannot change while tasks are on their way to a PR">
+                  <Lock aria-hidden className="size-3" />
+                  Locked while tasks run
+                </span>
+              )}
+              <span className="text-dim">{wf.summary}</span>
+            </div>
+          ) : (
+            <p className="text-sm text-dim">How work moves through {project}, from your request to a merge that stays green.</p>
           )}
+          <SavedNote text={saved} stamp={savedAt} className={saved ? '' : 'hidden'} />
         </header>
         {data.policyError && (
           <p role="alert" className="rounded-md border border-st-needs/50 bg-panel px-3 py-2 text-sm">
             The policy file could not be read, so some gate settings are missing: {data.policyError}
           </p>
         )}
-        <WorkflowGraph view={shown} selected={selected.id} onSelect={pick} legend={<Legend />} preview={Boolean(draft)} diff={diff} />
+        <WorkflowGraph view={shown} mode={mode} limits={{ fixRounds: settings?.fixRounds ?? 0, ciFixRounds: settings?.ciFixRounds ?? 0 }} selected={selected.id} onSelect={pick} legend={<Legend />} preview={Boolean(draft)} diff={diff} />
       </section>
         <RightPanel id="workflow" expand={expand} label={editing ? 'Edit workflow' : 'Selected step'} defaultWidth={416} className="rounded-xl border border-line bg-panel xl:overflow-y-auto xl:rounded-none xl:border-0 xl:border-l">
           {editing && wf ? (

@@ -44,9 +44,12 @@ export function nextStep(t: Pick<TaskRow, 'id' | 'project' | 'state' | 'prNumber
   return null;
 }
 
+/** Left out of the chips: the start, the watch after, your own PRs, and the steps that only run inside another. */
+const NOT_CHIPS = new Set<PipelineStageId>(['request', 'watch', 'own-pr-review', 'tests', 'visual', 'fix', 'conflicts']);
+
 /** The steps a new task will go through in this project, for the New task dialog. */
 export function workflowChips(stages: PipelineStage[]): { id: PipelineStageId; label: string; actor: PipelineStage['actor'] }[] {
   return stages
-    .filter((s) => s.on && s.id !== 'request' && s.id !== 'watch' && s.id !== 'own-pr-review')
+    .filter((s) => s.on && !NOT_CHIPS.has(s.id))
     .map((s) => ({ id: s.id, label: s.id === 'approve' ? 'You approve' : s.title, actor: s.actor }));
 }
