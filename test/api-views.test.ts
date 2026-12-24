@@ -236,6 +236,19 @@ describe('api views', () => {
     assert.equal((await taskRows(deps, 'web')).find((r) => r.id === careful.id)!.workflow!.name, 'Careful');
   });
 
+  it('task detail warns when a plan waiting for you touches the files of unmerged work', async () => {
+    const plan = async (title: string, state: 'plan_review' | 'pr_open') => {
+      const t = await store.create({ project: 'web', source: 'dashboard', title, body: 'b' });
+      await store.transition(t.id, ['new'], state, { planFiles: ['src/shared.ts'], ...(state === 'pr_open' ? { approvedBy: 'you' } : {}) }, { type: 'task.planned' });
+      return t.id;
+    };
+    const open = await plan('first', 'pr_open');
+    const waiting = await plan('second', 'plan_review');
+    const d = (await taskDetail(deps, waiting, null))!;
+    assert.deepEqual(d.overlaps?.map((o) => [o.task, o.files]), [[open, ['src/shared.ts']]]);
+    assert.equal('overlaps' in (await taskDetail(deps, open, null))!, false);
+  });
+
   it('task detail reports cost only when a run was priced', async () => {
     const id = await taskIn('cost', ['planning']);
     const r1 = await store.startRun({ taskId: id, role: 'plan', runner: 'claude-code', startedAt: ago(10) });

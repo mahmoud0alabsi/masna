@@ -250,6 +250,22 @@ describe('task pipeline', () => {
     assert.match(build.prompt, /Do not add a library[\s\S]*Keep the date format/);
   });
 
+  it('builds on the default branch as it is now, not as it was when the plan was written', async () => {
+    const s = await setup();
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: 'Users want CSV' });
+    await s.runUntilIdle(t.id);
+    s.setDiff([]); // nothing changed in the working copy yet
+    s.setRemote({ sha: 'main222', ancestor: true });
+    s.runner.during = async (role) => {
+      if (role === 'build') (assert.deepEqual(s.resets, ['main222']), s.setDiff(null), s.setRemote(null));
+    };
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    assert.deepEqual(s.resets, ['main222']);
+    assert.equal(await s.store.getCursor(`proof_base:${t.id}`), 'main222');
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+  });
+
   it('records what a watchable agent does, and why it failed, in the run log', async () => {
     const s = await setup();
     s.runner.name = 'claude-code';

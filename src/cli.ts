@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // masna: command-line entry point for Masna, the software factory.
 
+import { overlapsOf } from './tasks/overlap.ts';
 import { checksSummary, formatChecks } from './setup/checks.ts';
 import { CLI } from './setup/cli-name.ts';
 import { runSetupChecks } from './setup/probe.ts';
@@ -523,6 +524,7 @@ async function main(): Promise<void> {
             if (values.json) return console.log(JSON.stringify({ task: t, runs: await sys.store.runs(t.id) }, null, 2));
             console.log(`#${t.id} ${t.title}\n${stateLabel(t.state)}${t.stuckReason ? `: ${t.stuckReason}` : ''}  (${t.project}${t.linearUrl ? `, ${t.linearUrl}` : ''}${t.prUrl ? `, ${t.prUrl}` : ''})`);
             if (t.plan) console.log(`\n--- plan${t.approvedBy ? ` (approved by ${t.approvedBy})` : ''} ---\n${t.plan}`);
+            for (const o of overlapsOf(t, await sys.store.list(t.project))) console.log(`\n! #${o.task} ${o.title} (${stateLabel(o.state)}${o.pr ? `, PR #${o.pr.number}` : ''}) is not merged yet and also changes ${o.files.join(', ')}`);
             if (t.findings.length) console.log(`\n--- findings ---\n${t.findings.map((f) => `[${f.priority ? `P${f.priority} ` : ''}${f.severity}] ${f.file ?? ''}${f.lines ? `:${f.lines[0]}-${f.lines[1]}` : ''} ${f.message.split('\n')[0]}`).join('\n')}`);
           } else if (c.kind === 'approve' || c.kind === 'revise') {
             if (cfg.deployment === 'team') die('in a team deployment, approve on the Linear issue or by moving the board card');

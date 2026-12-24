@@ -259,7 +259,7 @@ export function TaskPage() {
                 </section>
               </TabsContent>
               <TabsContent value="plan">
-                <PlanTab t={t} checklist={data.proof?.checklist ?? null} />
+                <PlanTab t={t} checklist={data.proof?.checklist ?? null} overlaps={data.overlaps} />
               </TabsContent>
               <TabsContent value="request">
                 <RequestTab t={t} now={now} />

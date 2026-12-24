@@ -440,11 +440,29 @@ export class Pipeline {
     await this.moved(p, t);
   }
 
+  /**
+   * A plan can wait for approval while other work merges: build on the default branch as it is now,
+   * unless the working copy already holds changes. Never stops the build.
+   */
+  private async catchUp(p: ProjectConfig, task: Task, repo: string): Promise<void> {
+    try {
+      if ((await this.d.workspace.diff(repo)).files.length) return;
+      const { defaultBranch } = await this.d.loadPolicy(p);
+      const sha = await this.d.workspace.fetchBranch({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch: defaultBranch, token: (await this.tokenOrNull(p, 'read')) ?? undefined });
+      if (!sha || sha === (await this.d.workspace.head(repo))) return;
+      await this.d.workspace.resetTo(repo, sha);
+      await this.d.store.setCursor(`proof_base:${task.id}`, sha);
+    } catch (e) {
+      this.d.log(`[${p.id}] task ${task.id}: building from the copy the plan was written on (${(e as Error).message})`);
+    }
+  }
+
   private async build(p: ProjectConfig, task: Task): Promise<void> {
     await this.requireDocker();
     const { policy } = await this.d.loadPolicy(p);
     const { repo } = this.dirs(p, task);
     if (!fs.existsSync(repo)) throw new StuckError('the working copy is gone; press Retry to plan again');
+    await this.catchUp(p, task, repo);
     if (policy.pipeline.installCommand) {
       const r = await this.command(p, task, 'install', policy.pipeline.installCommand);
       if (!r.ok) throw new StepError(`install command failed: ${r.output.slice(-300)}`);

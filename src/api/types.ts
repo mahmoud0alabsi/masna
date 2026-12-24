@@ -1,3 +1,4 @@
+import type { Overlap } from '../tasks/overlap.ts';
 import type { PresetName, WorkflowSettings } from '../workflow/workflow.ts';
 import type { EditableConfig } from './config-edit.ts';
 import type { BranchResult } from '../enforce/branch-cleanup.ts';
@@ -302,6 +303,8 @@ export interface TaskDetail {
   pendingBoard?: boolean;
   /** The workflow this task runs under (not the project's current one, which may have changed since). */
   workflow: TaskWorkflowView;
+  /** While the plan waits for you: unmerged tasks that touch the same files. Absent when there are none. */
+  overlaps?: Overlap[];
 }
 
 export interface EnforceViewJson {

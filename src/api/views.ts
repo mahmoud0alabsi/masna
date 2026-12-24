@@ -1,3 +1,4 @@
+import { overlapsOf } from '../tasks/overlap.ts';
 import { isBoardCard } from '../tasks/types.ts';
 // Read views for the dashboard API. Each one gathers what a screen shows from the engine's
 // own stores; nothing here writes.
@@ -547,7 +548,9 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
       : undefined;
   const priced = runs.filter((r) => typeof r.usage?.costUsd === 'number');
   const watch = task.prNumber ? await revertsOf(d).get(task.project, task.prNumber) : null;
+  const overlaps = task.state === 'plan_review' ? overlapsOf(task, await store.list(task.project)) : [];
   return {
+    ...(overlaps.length ? { overlaps } : {}),
     task,
     history: buildHistory(task, events, runs, actor),
     pr: await taskPr(d, task, decision),

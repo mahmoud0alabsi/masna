@@ -1,6 +1,7 @@
 'use client';
 
 import type { TaskDetail } from '@api/types.ts';
+import Link from 'next/link';
 import { planParts, planRole } from '../../lib/plan';
 import { InlineMarkdown, Markdown } from '../Markdown';
 import { CARD, CardHead, Fold, StatusIcon, type Mark } from './parts';
@@ -26,7 +27,28 @@ function Approved({ t }: { t: TaskDetail['task'] }) {
   );
 }
 
-export function PlanTab({ t, checklist }: { t: TaskDetail['task']; checklist: Row[] | null }) {
+/** Unmerged work on the same files, shown before you approve: merging both may end in a conflict. */
+function Overlaps({ project, list }: { project: string; list: NonNullable<TaskDetail['overlaps']> }) {
+  return (
+    <section aria-label="Overlapping work" className="rounded-lg border border-st-needs/40 bg-st-needs/5 px-3.5 py-3">
+      <h3 className="text-[13px] font-semibold">Unmerged work changes the same files</h3>
+      <p className="mt-0.5 text-[12.5px] text-dim">Approve now, or merge that work first so this task builds on it.</p>
+      <ul className="mt-2 flex flex-col gap-2">
+        {list.map((o) => (
+          <li key={o.task} className="text-[13px] leading-5">
+            <Link href={`/p/${encodeURIComponent(project)}/tasks/${o.task}`} className="font-medium underline underline-offset-2">
+              #{o.task} {o.title}
+            </Link>
+            {o.pr && <span className="text-dim"> · PR #{o.pr.number}</span>}
+            <span className="mono mt-0.5 block text-xs break-all text-dim">{o.files.join(', ')}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function PlanTab({ t, checklist, overlaps }: { t: TaskDetail['task']; checklist: Row[] | null; overlaps?: TaskDetail['overlaps'] }) {
   if (!t.plan)
     return (
       <p className="text-sm text-dim">{t.state === 'planning' || t.state === 'new' ? 'Writing the plan. This page updates on its own.' : 'This task has no plan.'}</p>
@@ -41,6 +63,7 @@ export function PlanTab({ t, checklist }: { t: TaskDetail['task']; checklist: Ro
   return (
     <div id="plan" className="flex scroll-mt-20 flex-col gap-3">
       <Approved t={t} />
+      {overlaps && <Overlaps project={t.project} list={overlaps} />}
       {stale && <p className="text-xs text-st-needs">The request changed after this plan was written. The factory writes a new plan before building.</p>}
 
       {sorted('summary').map((x) => (
