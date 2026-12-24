@@ -43,6 +43,25 @@ describe('workflow layout', () => {
         for (const room of [700, 1600]) noOverlaps(draw(mode, ids, room), `${name} ${mode} ${room}`);
   });
 
+  it('every line starts and ends on a box, however many checks run', () => {
+    const onBox = (g: Layout, [x, y]: [number, number]) => g.nodes.some((n) => x >= n.x && x <= n.x + n.w && y >= n.y && y <= n.y + n.h);
+    for (let bits = 0; bits < 32; bits++) {
+      const checks = (['tests', 'local-ci', 'visual', 'review', 'challenge'] as PipelineStageId[]).filter((_, i) => bits & (1 << i));
+      const ids: PipelineStageId[] = ['request', 'plan', 'approve', 'build', ...checks, ...(checks.length ? (['fix'] as const) : []), 'pr', 'pr-fixes', 'gate', 'merge', 'watch'];
+      for (const mode of ['short', 'detailed', 'all'] as const)
+        for (const room of [700, 2000]) {
+          const g = draw(mode, ids, room);
+          noOverlaps(g, `${mode} ${checks}`);
+          for (const e of g.edges) {
+            const name = `${mode} ${room} [${checks}] ${e.key}`;
+            assert.ok(onBox(g, e.points[0]), `${name} starts nowhere`);
+            // The last resort ends in words, not at a box.
+            if (e.key !== 'fix-you') assert.ok(onBox(g, e.points[e.points.length - 1]), `${name} ends nowhere`);
+          }
+        }
+    }
+  });
+
   it('Short: one box for the checks and one for fixing the PR, with both loops', () => {
     const g = draw('short');
     assert.deepEqual(node(g, 'checks').ids, ['tests', 'local-ci', 'visual', 'review', 'challenge']);

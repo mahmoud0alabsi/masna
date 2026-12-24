@@ -177,10 +177,14 @@ export function layoutWorkflow(view: PipelineView, mode: WorkflowViewMode, limit
   if (mode === 'all' && tasks && checks.length) {
     const frameY = bottom() + 40;
     const y = frameY + 56;
-    let cx = PAD + 36;
+    // With one or two checks there is no room for words along the loop, so they go beside its
+    // upright lines: the row starts further in and two checks stand further apart.
+    const narrow = checks.length < 3;
+    const between = narrow ? 160 : GAP;
+    let cx = PAD + (narrow ? 150 : 36);
     const row: LayoutNode[] = checks.map((id) => {
       const n = step(id, cx, y, id === 'visual' ? 164 : 146);
-      cx += n.w + GAP;
+      cx += n.w + between;
       return n;
     });
     row.forEach((n, i) => i && join(row[i - 1], n));
@@ -193,23 +197,30 @@ export function layoutWorkflow(view: PipelineView, mode: WorkflowViewMode, limit
     let height = y + NODE_H + 20 - frameY;
     let right = lastCheck.x + lastCheck.w + 8;
     if (has('fix')) {
-      const narrow = row.length < 3;
-      const fy = y + NODE_H + (narrow ? 50 : 70);
+      const fy = y + NODE_H + (row.length === 1 ? 50 : 70);
       const mid = (firstCheck.x + lastCheck.x + lastCheck.w) / 2;
       const fix = step('fix', mid - 60, fy, 120);
-      if (narrow) pair(lastCheck, fix, 'something failed or blocks', 'run the checks again');
+      if (row.length === 1) pair(lastCheck, fix, 'something failed or blocks', 'run the checks again');
       else {
         const lastX = lastCheck.x + lastCheck.w / 2;
         const firstX = firstCheck.x + firstCheck.w / 2;
-        edge('checks-fix', 'loop', [[lastX, y + NODE_H], [lastX, fy + NODE_H / 2], [fix.x + fix.w, fy + NODE_H / 2]]);
-        label((lastX + fix.x + fix.w) / 2, fy + NODE_H / 2, 'something failed or blocks', 'loop');
-        edge('fix-checks', 'loop', [[fix.x, fy + NODE_H / 2], [firstX, fy + NODE_H / 2], [firstX, y + NODE_H]]);
-        label((firstX + fix.x) / 2, fy + NODE_H / 2, 'run the checks again', 'loop');
+        const fixY = fy + NODE_H / 2;
+        const words = y + NODE_H + 44;
+        edge('checks-fix', 'loop', [[lastX, y + NODE_H], [lastX, fixY], [fix.x + fix.w, fixY]]);
+        edge('fix-checks', 'loop', [[fix.x, fixY], [firstX, fixY], [firstX, y + NODE_H]]);
+        if (narrow) {
+          label(lastX + 8, words, 'something failed or blocks', 'loop', 'start');
+          label(firstX - 8, words, 'run the checks again', 'loop', 'end');
+        } else {
+          label((lastX + fix.x + fix.w) / 2, fixY, 'something failed or blocks', 'loop');
+          label((firstX + fix.x) / 2, fixY, 'run the checks again', 'loop');
+        }
         // A failing local CI goes straight back: the checks after it wait for the next round.
         const ci = row.find((n) => n.key === 'local-ci');
         if (ci && ci !== lastCheck) {
-          const ciX = ci.x + ci.w / 2;
-          const elbow = y + NODE_H + 34;
+          // As the first check it already has the line coming back up, so this one leaves beside it.
+          const ciX = ci.x + ci.w / 2 + (ci === firstCheck ? 24 : 0);
+          const elbow = y + NODE_H + (narrow ? 22 : 34);
           edge('ci-fix', 'loop', [[ciX, y + NODE_H], [ciX, elbow], [mid, elbow], [mid, fy]]);
           label((ciX + mid) / 2, elbow, 'CI fails: skips the rest', 'loop');
         }
@@ -218,7 +229,7 @@ export function layoutWorkflow(view: PipelineView, mode: WorkflowViewMode, limit
       edge('fix-you', 'bad', [[fix.x + fix.w / 2, fy + NODE_H], [fix.x + fix.w / 2, out], [fix.x + fix.w / 2 + 110, out]]);
       label(fix.x + fix.w / 2 + 118, out, 'still failing: draft PR, your turn', 'bad', 'start');
       height = out + 18 - frameY;
-      right = Math.max(right, fix.x + fix.w / 2 + 320);
+      right = Math.max(right, fix.x + fix.w / 2 + 320, narrow ? lastCheck.x + lastCheck.w / 2 + 180 : 0);
     }
     const rounds = has('fix') ? `Check and fix · up to ${limits.fixRounds} round${limits.fixRounds === 1 ? '' : 's'}` : 'Checks';
     frame = { x: PAD, y: frameY, w: Math.max(right + 16, 420) - PAD, h: height, title: rounds };
