@@ -147,6 +147,44 @@ End your answer with a fenced JSON block exactly like this:
 \`\`\``;
 }
 
+/** One specialist: the same change, looked at for one kind of problem only. */
+export function lensPrompt(t: Task, diff: string, tests: { ok: boolean; output: string }, lens: { name: string; focus: string }, known: Finding[]): string {
+  const d = diff.length > MAX_DIFF ? `${diff.slice(0, MAX_DIFF)}\n[diff truncated]` : diff;
+  return `You are a specialist reviewer of a change, named "${lens.name}". Look only for ${lens.focus}. Leave every other kind of problem to the other reviewers. Do not edit any files.
+
+${taskBlock(t)}${t.plan ? `## Approved plan\n\n${t.plan}\n` : ''}${notesBlock(t)}
+## Test run (${tests.ok ? 'passed' : 'FAILED'})
+
+\`\`\`
+${tests.output.slice(-3000)}
+\`\`\`
+
+## Diff
+
+\`\`\`diff
+${d}
+\`\`\`
+
+## Already reported (do not repeat these)
+
+${known.length ? known.map(findingLine).join('\n') : '(nothing yet)'}
+
+Report only what this change introduces or leaves open, within your one subject. An empty list is a good answer.
+Give every finding a severity from P1 to P5:
+- P5 critical: data loss, a security hole, a crash on a main path.
+- P4 major: a real bug a user or the next developer would hit.
+- P3 normal: a problem in an edge case, or a missing test for something that matters.
+- P2 minor: clarity, naming, small duplication.
+- P1 nitpick: style and taste.
+Point at the code: "file", "lines" ([first, last] in the new file) and "evidence". Say how sure you are in "confidence" (high, medium, low). Only report P4 or P5 when you can point at the code that proves it.
+
+End your answer with a fenced JSON block exactly like this:
+
+\`\`\`json
+{"summary": "one sentence", "findings": [{"severity": "P4", "file": "src/a.ts", "lines": [12, 14], "evidence": "the code that shows it", "confidence": "high", "message": "what is wrong and how to fix it"}]}
+\`\`\``;
+}
+
 export function fixPrompt(t: Task, findings: Finding[], steps: string[] = [], views?: UiView[]): string {
   const list = findings
     .map((f, i) => `${i + 1}. [${f.priority ? `P${f.priority} ` : ''}${f.severity}]${f.file ? ` ${f.file}${f.lines ? `:${f.lines[0]}-${f.lines[1]}` : ''}:` : ''} ${f.message}${f.evidence ? `\n   Evidence: ${f.evidence.slice(0, 600)}` : ''}`)

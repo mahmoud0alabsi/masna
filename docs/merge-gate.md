@@ -51,6 +51,30 @@ approvers for paths (`people:` and `approvals:`) and set up the visual check (`p
 The mode only governs what the gate does. The task pipeline (pushing branches, opening PRs) is
 switched on separately with `--pipeline on`.
 
+## Specialist reviewers
+
+The policy can also ask for more eyes on the changes that need them. A specialist is the same
+read-only reviewer, told to look for one kind of problem:
+
+```yaml
+review_lenses:
+  by_tier:                          # the change's risk tier, from the rules above
+    high: [security, edge-cases]
+    medium: [edge-cases]
+  by_path:
+    "db/**": [database]
+  custom:
+    database: Check that every migration can be rolled back.
+```
+
+Built in: `security`, `edge-cases`, `simplicity`, `tests` and `ux`. A change gets its tier's
+specialists and those of every path it touches, after the general reviewer, one at a time, each told
+what was already reported. Findings are graded and block like any other, and say who found them. In
+the Careful workflow the challenger checks them too. Each specialist is one more review run to pay
+for. They run on the pipeline's tasks and on your own PRs when Masna reviews them, not when review is
+off. Like the rest of the policy, the block is read from the default branch, so a change cannot
+switch off its own reviewers.
+
 ## Enforce: letting it merge
 
 <picture>

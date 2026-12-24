@@ -110,6 +110,8 @@ function describe(e: LedgerEvent, base: string, me: string | null): Omit<Activit
       return { who: 'you', kind: 'tasks', parts: [`${person(p.by)} asked for changes to the plan for `, { b: `task #${t}` }], link: task(t) };
     case 'task.built':
       return { who: 'agent', kind: 'tasks', parts: ['The build agent built ', { b: `task #${t}` }, p.files ? `, changing ${plural(p.files, 'file')}` : ''], link: task(t) };
+    case 'task.lenses':
+      return { who: 'agent', kind: 'tasks', parts: [{ b: Array.isArray(p.lenses) ? p.lenses.join(', ') : 'Specialists' }, ` also reviewed task #${t}`], link: task(t) };
     case 'task.review_blocked':
       return { who: 'agent', kind: 'tasks', parts: ['The review agent found ', { b: plural(p.blocking ?? 0, 'blocking problem') }, ` in task #${t}`], link: task(t) };
     case 'task.fixed':

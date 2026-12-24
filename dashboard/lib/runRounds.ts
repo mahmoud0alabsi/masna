@@ -85,7 +85,9 @@ function stepsOf(c: Cut): RunStep[] {
     // A run that was cut off has no length, and was still a try.
     const runs = [...(before?.runs ?? []), ...((s.durationMs !== undefined || s.fact === 'stopped') && s.kind !== 'now' ? [s] : [])];
     // A check that never ran has no time to speak of.
-    const durationMs = s.kind === 'now' || s.fact === 'did not run' ? undefined : (s.durationMs ?? before?.step.durationMs);
+    // A review is several reviewers' runs (specialists, the final call): its time is all of them.
+    const sum = part === 'review' && runs.length ? runs.reduce((a, r) => a + (r.durationMs ?? 0), 0) : undefined;
+    const durationMs = s.kind === 'now' || s.fact === 'did not run' ? undefined : (sum || (s.durationMs ?? before?.step.durationMs));
     found.set(part, { runs, step: { part, state: stateOf(s), fact: s.fact ?? (s.kind === 'now' ? 'running' : ''), at: s.at, ...(durationMs !== undefined ? { durationMs } : {}) } });
   }
   return [...found.values()]

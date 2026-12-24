@@ -65,6 +65,18 @@ llm:
   enabled: false
   # model: claude-sonnet-5-5
 
+# Specialist reviewers (factory reviews only): each is one more read-only reviewer that looks for one kind of
+# problem, on top of the general one, and each costs about one more review run. Built in: security, edge-cases,
+# simplicity, tests, ux. A change gets those of its risk tier plus those of any path it touches.
+# review_lenses:
+#   by_tier:
+#     high: [security, edge-cases]
+#     medium: [edge-cases]
+#   by_path:
+#     "db/**": [database]
+#   custom:
+#     database: Check that every migration can be rolled back and does not lock large tables.
+
 # Visual check (factory pipeline only): when a task changes the UI, opens the changed screens before the review,
 # sends anything newly cut off back to be fixed, and puts before/after screenshots in the PR.
 # Uncomment to turn it on (each UI change then spends up to timeout_seconds in Docker); the test receipt and plan checklist need no setup.

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { AgentResult, AgentRunner } from '../src/agents/runner.ts';
+import { buildHistory } from '../src/api/history.ts';
 import { DEFAULT_LINEAR_STATES, projectWorkspace, type FactoryConfig, type ProjectConfig } from '../src/config.ts';
 import { SqliteDb } from '../src/db.ts';
 import { Ledger, type Outcome } from '../src/ledger.ts';
@@ -50,6 +51,8 @@ async function setup(
     lowRisk?: boolean;
     /** Extra added lines in the diff. */
     extraLines?: number;
+    /** Extra policy text, such as review_lenses. */
+    policyExtra?: string;
     /** OPENAI_API_KEY is set, so Codex can challenge. */
     openai?: boolean;
     /** Review comments on the PR, as the writers-only feedback reader returns them. */
@@ -94,6 +97,7 @@ async function setup(
   const policy = parsePolicy(
     'version: 1\npeople:\n  sara: { linear: sara@example.com }\napprovals:\n  - paths: ["src/billing/**"]\n    approvers: [sara]\npipeline:\n  install_command: npm ci\n  test_command: npm test\n' +
       (opts.lowRisk ? 'rules:\n  - name: app\n    paths: ["src/**"]\n    tier: low\n' : '') +
+      (opts.policyExtra ?? '') +
       (opts.screenshots ? 'proof:\n  screenshots:\n    ui_paths: ["src/app/**"]\n    start_command: npm run dev\n    port: 3000\n    image: shots:1\n' : ''),
   );
   const publishes: { add: Record<string, string>; remove: string[]; squash: boolean }[] = [];
@@ -263,6 +267,44 @@ describe('task pipeline', () => {
     await s.runUntilIdle(t.id);
     assert.deepEqual(s.resets, ['main222']);
     assert.equal(await s.store.getCursor(`proof_base:${t.id}`), 'main222');
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+  });
+
+  it('runs the specialists the policy asks for, and says who found what', async () => {
+    const s = await setup({ policyExtra: 'review_lenses:\n  by_path:\n    "src/**": [security, edge-cases]\n' });
+    const found = (message: string) => fence({ summary: `${message}.`, findings: [{ severity: 'P2', file: 'src/export.ts', message }] });
+    s.runner.scripts.review = [found('naming'), found('no login limit'), found('empty file crashes')];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: 'Users want CSV' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    const cur = (await s.store.get(t.id))!;
+    assert.equal(cur.state, 'pr_open');
+    assert.deepEqual(cur.findings.map((f) => [f.message, f.foundBy]), [['naming', 'General'], ['no login limit', 'Security'], ['empty file crashes', 'Edge cases']]);
+    const reviews = s.runner.calls.filter((c) => c.role === 'review');
+    assert.equal(reviews.length, 3);
+    assert.ok(reviews.every((c) => c.readOnly));
+    assert.match(reviews[1].prompt, /specialist[\s\S]*secrets[\s\S]*Already reported[\s\S]*naming/i);
+    assert.match(reviews[2].prompt, /no login limit/);
+    assert.match(s.prs[0].body, /\| Severity \| Where \| Finding \| Found by \|/);
+    assert.match(s.prs[0].body, /no login limit \| Security \|/);
+    assert.match(s.prs[0].body, /Specialist reviewers: Security, Edge cases/);
+    assert.ok((await s.ledger.taskEvents('web', t.id)).some((e) => e.type === 'task.lenses'));
+    const history = buildHistory(cur, await s.ledger.taskEvents('web', t.id), await s.store.runs(t.id), null);
+    assert.ok(history.some((h) => h.text === 'Also reviewed by Security, Edge cases' && !h.part));
+    assert.match((await s.store.runs(t.id)).filter((r) => r.role === 'review')[1].summary, /^Security reviewer: /);
+  });
+
+  it('a specialist can block the change, and a specialist that fails is not skipped', async () => {
+    const s = await setup({ policyExtra: 'review_lenses:\n  by_path:\n    "src/**": [security]\n' });
+    s.runner.scripts.review = [CLEAN, 'no json here', CLEAN, BLOCKING, CLEAN, CLEAN];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    assert.equal(s.prs.length, 0, 'no PR opens without the specialist');
+    await s.runUntilIdle(t.id);
+    assert.deepEqual(s.runner.calls.map((c) => c.role), ['plan', 'build', 'review', 'review', 'review', 'review', 'fix', 'review', 'review']);
     assert.equal((await s.store.get(t.id))!.state, 'pr_open');
   });
 

@@ -127,7 +127,8 @@ working in this repository read [AGENTS.md](AGENTS.md).
 
 1. **Plan.** An agent reads your repo and writes a plan. You approve it, or ask for a new one.
 2. **Build.** An agent makes the change in its own Docker container, then Masna runs your tests.
-3. **Review.** Another agent reviews the change. Blocking findings go back to be fixed, up to a limit.
+3. **Review.** Another agent reviews the change, plus any [specialists](docs/merge-gate.md#specialist-reviewers)
+   your policy names for its risk. Blocking findings go back to be fixed, up to a limit.
 4. **Pull request.** Masna's bot opens it with [a short description](docs/how-it-works.md#the-pr-description)
    (verdict, what it's for, what needs you) and a [proof of work](docs/how-it-works.md#proof-of-work):
    the test receipt and the plan checked against the diff.

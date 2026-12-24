@@ -8,6 +8,7 @@
 //  - Size limits only escalate: a PR too big for its tier moves up a tier.
 //  - The policy is read from the trusted default branch, never from the PR.
 
+import { BUILTIN_LENSES } from './lens-names.ts';
 import crypto from 'node:crypto';
 import picomatch from 'picomatch';
 import YAML from 'yaml';
@@ -64,8 +65,17 @@ export interface Policy {
   approvals: { paths: string[]; approvers: string[] }[];
   /** Phase 2: how the factory installs and tests a change. Read from the default branch only. */
   pipeline: { installCommand?: string; testCommand?: string };
+  /** Specialist reviewers a change gets on top of the general one, by risk tier or path. */
+  reviewLenses: ReviewLensRules;
   /** Phase 4b: proof of work. Screenshots are taken only when this block exists. */
   proof: { screenshots?: ScreenshotSettings };
+}
+
+export interface ReviewLensRules {
+  byTier: Partial<Record<Tier, string[]>>;
+  byPath: { glob: string; lenses: string[] }[];
+  /** Your own specialists: name → what to look for. */
+  custom: Record<string, string>;
 }
 
 export interface ScreenshotSettings {
@@ -177,6 +187,8 @@ export function parsePolicy(text: string): Policy {
     ...(pl.test_command ? { testCommand: String(pl.test_command) } : {}),
   };
 
+  const reviewLenses = parseLenses(raw.review_lenses);
+
   const proof: Policy['proof'] = {};
   const ss = raw.proof?.screenshots;
   if (ss) {
@@ -207,8 +219,38 @@ export function parsePolicy(text: string): Policy {
     people,
     approvals,
     pipeline,
+    reviewLenses,
     proof,
   };
+}
+
+function parseLenses(raw: any): ReviewLensRules {
+  const out: ReviewLensRules = { byTier: {}, byPath: [], custom: {} };
+  if (raw === undefined || raw === null) return out;
+  const map = (v: any, where: string): [string, any][] => {
+    if (v === undefined || v === null) return [];
+    if (typeof v !== 'object' || Array.isArray(v)) throw new PolicyError(`${where} must be a map`);
+    return Object.entries(v);
+  };
+  for (const [k] of map(raw, 'review_lenses')) if (!['custom', 'by_tier', 'by_path'].includes(k)) throw new PolicyError(`review_lenses.${k} is not known (use by_tier, by_path or custom)`);
+  for (const [name, focus] of map(raw.custom, 'review_lenses.custom')) {
+    if (BUILTIN_LENSES[name]) throw new PolicyError(`review_lenses.custom.${name}: that name is a built-in specialist; pick another`);
+    if (typeof focus !== 'string' || !focus.trim()) throw new PolicyError(`review_lenses.custom.${name} needs a line saying what to look for`);
+    out.custom[name] = focus.trim().slice(0, 2000);
+  }
+  const list = (v: any, where: string): string[] => {
+    const names = (Array.isArray(v) ? v : v ? [v] : []).map(String);
+    if (!names.length) throw new PolicyError(`${where}: needs at least one specialist`);
+    const unknown = names.find((n) => !BUILTIN_LENSES[n] && !(n in out.custom));
+    if (unknown) throw new PolicyError(`${where}: no specialist "${unknown}" (built in: ${Object.keys(BUILTIN_LENSES).join(', ')}; add your own under custom)`);
+    return names;
+  };
+  for (const [tier, v] of map(raw.by_tier, 'review_lenses.by_tier')) {
+    if (!isTier(tier)) throw new PolicyError(`review_lenses.by_tier: unknown tier "${tier}"`);
+    out.byTier[tier] = list(v, `review_lenses.by_tier.${tier}`);
+  }
+  for (const [glob, v] of map(raw.by_path, 'review_lenses.by_path')) out.byPath.push({ glob, lenses: list(v, `review_lenses.by_path["${glob}"]`) });
+  return out;
 }
 
 function toPaths(v: any, where: string): string[] {

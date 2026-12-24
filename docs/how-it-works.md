@@ -16,7 +16,9 @@ Each step, in order:
    issue with the `masna` label. Dashboard tasks get a Linear issue too, and the issue's status
    follows the task.
 2. **Plan.** An agent reads the repository and writes a plan with numbered steps and the files it will
-   touch. Nothing is written yet.
+   touch. Nothing is written yet. A plan waiting for you names any unmerged task or PR that changes the same files. If
+   you ask for changes, the planner gets its previous plan and all your notes, and the later agents see
+   the notes too.
 3. **Approval.** You approve the plan on the dashboard, with `masna task approve <id>`, or in Linear
    (move the issue to Approved or comment `/approve`; `/revise <notes>` asks for a new plan). The
    Fast workflow lets plans that touch only low-risk files start on their own. Paths your policy
@@ -33,7 +35,8 @@ Each step, in order:
    the reviewer sees them too.
 6. **Review.** A reviewer agent grades each finding from P1 (nitpick) to P5 (critical) and points at
    the lines and evidence. Findings at or above the workflow's `block_at` send the change back.
-   Before the reviewer runs, the change's own agent config (`.claude`, `.codex`, `.cursor`,
+   [Specialist reviewers](merge-gate.md#specialist-reviewers) named by your policy run after it.
+   Before a reviewer runs, the change's own agent config (`.claude`, `.codex`, `.cursor`,
    `.mcp.json`, `opencode.json`, ...) is moved aside, so a change cannot set its reviewer's instructions.
 7. **Challenge** (Careful, Review only). A second reviewer, from the other vendor by default,
    confirms, refutes (quoting the code) or downgrades each finding, and may add P4/P5 findings it can

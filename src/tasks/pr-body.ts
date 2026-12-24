@@ -55,11 +55,14 @@ const fold = (summary: string, body: string) => ['<details>', `<summary>${summar
 
 export function findingsTable(findings: Finding[]): string[] {
   if (!findings.length) return [];
-  const lines = ['| Severity | Where | Finding |', '|---|---|---|'];
+  // With specialists, each finding says which reviewer it came from.
+  const by = findings.some((f) => f.foundBy);
+  const lines = [`| Severity | Where | Finding |${by ? ' Found by |' : ''}`, `|---|---|---|${by ? '---|' : ''}`];
   for (const f of [...findings].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0))) {
     const sev = [f.priority ? `P${f.priority}${f.severity === 'blocking' ? ' (blocks)' : ''}` : f.severity, f.debate && f.debate !== 'agreed' ? f.debate : ''].filter(Boolean).join(', ');
     const where = f.file ? `${f.file}${f.lines ? `:${f.lines[0]}-${f.lines[1]}` : ''}` : '';
-    lines.push(`| ${sev} | ${where} | ${f.message.split('\n')[0].replaceAll('|', '\\|')} |`);
+    const found = by ? ` ${(f.foundBy ?? (f.debate === 'added' ? 'Challenger' : '')).replaceAll('|', '\\|')} |` : '';
+    lines.push(`| ${sev} | ${where} | ${f.message.split('\n')[0].replaceAll('|', '\\|')} |${found}`);
   }
   return lines;
 }
@@ -86,7 +89,8 @@ function where(f: Finding, blob?: PrBodyInput['blob']): string {
 function findingItem(f: Finding, mark: string, blob?: PrBodyInput['blob']): string[] {
   const [head, ...rest] = f.message.trim().split('\n');
   const tag = f.priority ? ` P${f.priority}${f.debate && f.debate !== 'agreed' ? `, ${f.debate}` : ''}.` : '';
-  const out = [`- ${mark} **${oneLine(head, 300)}**${tag}${where(f, blob)}`];
+  const by = f.foundBy && f.foundBy !== 'General' ? ` ${oneLine(f.foundBy, 60)} reviewer.` : '';
+  const out = [`- ${mark} **${oneLine(head, 300)}**${tag}${by}${where(f, blob)}`];
   const more = rest.join('\n').trim();
   if (more) out.push(...fold('Details', ['```', more.slice(-1500).replaceAll('```', "'''"), '```'].join('\n')).map((l) => (l ? `  ${l}` : l)));
   return out;

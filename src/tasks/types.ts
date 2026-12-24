@@ -75,6 +75,8 @@ export interface Finding {
    * refuted it and the reviewer kept it), or added (the challenger found it). Withdrawn findings are dropped.
    */
   debate?: 'agreed' | 'downgraded' | 'contested' | 'added';
+  /** Which reviewer found it, when specialists ran: "General" or the specialist's name. */
+  foundBy?: string;
   /** The challenger's reason, when it disagreed. */
   challenge?: string;
   /** Set when the finding is a person's review comment on the factory's PR, not the reviewer's. */

@@ -126,6 +126,7 @@ export function eventText(e: LedgerEvent): string {
     'task.revise_requested': () => 'Changes to the plan requested',
     'task.building': () => 'Build started',
     'task.built': () => `Built (${pl.files} files changed)`,
+    'task.lenses': () => `Also reviewed by ${Array.isArray(pl.lenses) ? pl.lenses.join(', ') : 'specialists'}`,
     'task.review_blocked': () => `Review found ${pl.blocking ?? 0} blocking problems`,
     'task.fixed': () => `Fix round ${pl.round} done`,
     'task.conflict': () => `PR #${pl.pr} conflicts with the default branch: resolving (try ${pl.round} of ${pl.of})`,

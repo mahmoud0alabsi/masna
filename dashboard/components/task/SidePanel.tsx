@@ -193,7 +193,7 @@ function ReviewerNotes({ d }: { d: TaskDetail }) {
             <li key={i}>
               <StatusLight
                 tone={f.severity === 'blocking' ? 'stuck' : 'needs'}
-                label={`${f.priority ? `P${f.priority} · ` : ''}${f.severity === 'blocking' ? 'Blocking' : 'Minor'}${f.confidence && f.confidence !== 'high' ? ` · ${f.confidence} confidence` : ''}${f.debate && f.debate !== 'agreed' ? ` · ${f.debate}` : ''}${f.author ? ` · from @${f.author}` : ''}`}
+                label={`${f.priority ? `P${f.priority} · ` : ''}${f.severity === 'blocking' ? 'Blocking' : 'Minor'}${f.confidence && f.confidence !== 'high' ? ` · ${f.confidence} confidence` : ''}${f.debate && f.debate !== 'agreed' ? ` · ${f.debate}` : ''}${f.foundBy ? ` · found by ${f.foundBy}` : ''}${f.author ? ` · from @${f.author}` : ''}`}
                 className="text-xs text-dim"
               />
               {f.file && (

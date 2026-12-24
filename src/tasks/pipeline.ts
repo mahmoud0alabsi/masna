@@ -10,6 +10,7 @@
 // Agents only ever run inside the sandbox; git and GitHub writes happen here,
 // on the host, with tokens the agents never see.
 
+import { lensesFor } from './lenses.ts';
 import { RunRecorder, runEventsFile } from '../agents/run-log.ts';
 import type { RunEventBody } from '../api/types.ts';
 import { BRANCH_PREFIX, PROOF_BRANCH } from '../names.ts';
@@ -17,7 +18,7 @@ import { githubAccess, type GitHubAccess, type TokenKind } from '../hosts/identi
 import fs from 'node:fs';
 import path from 'node:path';
 import { IMAGES_DIR, type AgentRunner, type ExecResult, type SandboxRun } from '../agents/runner.ts';
-import { buildPrompt, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseDeviations, parseFinalCall, parsePlan, parseReview, parseViews, planPrompt, reviewPrompt, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
+import { buildPrompt, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseDeviations, parseFinalCall, lensPrompt, parsePlan, parseReview, parseViews, planPrompt, reviewPrompt, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
 import { debateSummary, mergeDebate } from './debate.ts';
 import { AGENT_NAME, isFreeOpenCodeModel } from '../agents/kinds.ts';
 import { agentSettings, enforceSettings, projectWorkspace, stepSetup, workflowOf, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
@@ -320,7 +321,7 @@ export class Pipeline {
   }
 
   /** Runs one agent, records the run, returns its output, throws StepError when it fails. */
-  private async agent(p: ProjectConfig, task: Task, role: AgentRole, prompt: string, readOnly: boolean, kind?: AgentKind, step?: ModelStep, images?: { dir: string; files: string[] }): Promise<string> {
+  private async agent(p: ProjectConfig, task: Task, role: AgentRole, prompt: string, readOnly: boolean, kind?: AgentKind, step?: ModelStep, images?: { dir: string; files: string[] }, label = ''): Promise<string> {
     const { repo, runs } = this.dirs(p, task);
     // Agent and model come from the workflow the task started with.
     const modelStep: ModelStep = step ?? (role === 'plan' || role === 'build' || role === 'review' || role === 'challenge' ? role : 'fix');
@@ -345,7 +346,7 @@ export class Pipeline {
     fs.mkdirSync(runs, { recursive: true });
     const transcript = path.join(runs, `${runId}-${role}.log`);
     fs.writeFileSync(transcript, `${prompt}\n\n===== output =====\n${r.raw}`);
-    const summary = r.timedOut ? `timed out after ${agentSettings(p).timeoutMinutes} min` : r.output.slice(0, 500);
+    const summary = r.timedOut ? `timed out after ${agentSettings(p).timeoutMinutes} min` : `${label}${r.output}`.slice(0, 500);
     await this.d.store.finishRun(runId, { exitCode: r.exitCode, ok: r.ok, summary, usage, transcriptPath: transcript });
     if (!r.ok) throw new StepError(`${role} agent ${r.timedOut ? 'timed out' : 'failed'}: ${summary.slice(0, 300)}`);
     return r.output;
@@ -522,7 +523,9 @@ export class Pipeline {
       } catch (e) {
         throw new StepError(`the review agent's answer had ${(e as Error).message}`);
       }
-      if (wf.settings.review === 'debate') review = await this.challenge(p, task, wf.settings.challenger, review, diff.files.length ? diff.patch : whole.patch, tests);
+      const patch = diff.files.length ? diff.patch : whole.patch;
+      review = await this.specialists(p, task, policy, whole, patch, tests, review);
+      if (wf.settings.review === 'debate') review = await this.challenge(p, task, wf.settings.challenger, review, patch, tests);
     }
     const findings = [...review.findings];
     if (!tests.ok) findings.unshift({ severity: 'blocking', priority: 5, message: `Tests failed:\n${tests.output.slice(-1500)}` });
@@ -589,6 +592,41 @@ export class Pipeline {
         payload: { reason: 'fix limit', pr: pr.prNumber },
       }),
     );
+  }
+
+  /**
+   * The specialists the repo policy asks for on this change, one after another, each told what the
+   * reviewers before it reported. One that fails fails the step, like the reviewer: the policy asked
+   * for it, so the change does not go on without it.
+   */
+  private async specialists(
+    p: ProjectConfig,
+    task: Task,
+    policy: Policy,
+    whole: { files: string[]; patch: string },
+    patch: string,
+    tests: { ok: boolean; output: string },
+    review: ReturnType<typeof parseReview>,
+  ): Promise<ReturnType<typeof parseReview>> {
+    const lenses = lensesFor(policy, whole.files, changedLines(whole.patch));
+    if (!lenses.length) return review;
+    const findings: Finding[] = review.findings.map((f) => ({ ...f, foundBy: 'General' }));
+    const said: string[] = [];
+    for (const lens of lenses) {
+      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', lensPrompt(task, patch, tests, lens, findings), true, undefined, undefined, undefined, `${lens.name} reviewer: `));
+      await this.d.workspace.reset(this.dirs(p, task).repo);
+      let own: ReturnType<typeof parseReview>;
+      try {
+        own = parseReview(output);
+      } catch (e) {
+        throw new StepError(`the ${lens.name} reviewer's answer had ${(e as Error).message}`);
+      }
+      findings.push(...own.findings.map((f) => ({ ...f, foundBy: lens.name })));
+      if (own.summary) said.push(`${lens.name}: ${own.summary}`);
+    }
+    const names = lenses.map((l) => l.name);
+    await this.d.store.ledger.recordEvent(p.id, 'task.lenses', { task: task.id, lenses: names });
+    return { ...review, findings, summary: [review.summary, `Specialist reviewers: ${names.join(', ')}.`, ...said].join('\n\n') };
   }
 
   /**
@@ -1111,6 +1149,7 @@ ${debateSummary(name, r.counts, note)}` };
       } catch (e) {
         throw new StepError(`the review agent's answer had ${(e as Error).message}`);
       }
+      review = await this.specialists(p, task, policy, whole, whole.patch, tests, review);
       if (wf.settings.review === 'debate') review = await this.challenge(p, task, wf.settings.challenger, review, whole.patch, tests);
     }
     const findings = [...review.findings];

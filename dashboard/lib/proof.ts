@@ -103,7 +103,7 @@ export function attention(p: Proof, findings: Finding[]): Attention[] {
   for (const f of standing(findings)) {
     const from = f.debate === 'agreed' ? ' Reviewer and challenger agree.' : f.debate === 'contested' ? ' The challenger disagrees.' : '';
     const [title, rest] = sentences(f.message);
-    out.push({ kind: 'finding', title, text: `${rest}${rest ? ' ' : ''}${f.severity === 'blocking' ? 'Blocking' : 'Minor'}${f.file ? ` · ${f.file}${f.lines ? `:${f.lines[0]}-${f.lines[1]}` : ''}` : ''}.${from}` });
+    out.push({ kind: 'finding', title, text: `${rest}${rest ? ' ' : ''}${f.severity === 'blocking' ? 'Blocking' : 'Minor'}${f.file ? ` · ${f.file}${f.lines ? `:${f.lines[0]}-${f.lines[1]}` : ''}` : ''}${f.foundBy ? ` · found by ${f.foundBy}` : ''}.${from}` });
   }
   const skipped = r?.counts?.skipped ?? 0;
   if (skipped) out.push({ kind: 'skipped', title: `${plural(skipped, 'test')} ${skipped === 1 ? 'is' : 'are'} skipped.`, text: 'Skipped tests prove nothing about this change.' });

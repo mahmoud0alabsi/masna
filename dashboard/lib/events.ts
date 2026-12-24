@@ -37,6 +37,7 @@ const LABELS: Record<string, string> = {
   'task.building': 'Build started',
   'task.built': 'Build finished',
   'task.adopted': 'Existing branch adopted',
+  'task.lenses': 'Specialists reviewed',
   'task.review_blocked': 'Review found blocking issues',
   'task.fixed': 'Fix round done',
   'task.pr_opened': 'Pull request opened',

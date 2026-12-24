@@ -42,6 +42,11 @@ describe('run rounds', () => {
     assert.equal(s.checks.find((c) => c.part === 'review')!.note, 'failed once');
   });
 
+  it('times a review as the sum of its reviewers', () => {
+    const [round] = runRounds(input([...first(), ran('review', { durationMs: 3000 })]));
+    assert.equal(round.steps.find((s) => s.part === 'review')!.durationMs, 5000);
+  });
+
   it('keeps one result per step, and says when it took another try', () => {
     const [round] = runRounds(input([...first(), ran('visual', { kind: 'info', result: 'warn', fact: 'stopped' }), ran('visual')]));
     assert.deepEqual(round.steps.filter((s) => s.part === 'visual').map((s) => s.fact), ['passed on try 2']);

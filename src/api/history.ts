@@ -126,6 +126,11 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
         actor: 'Reviewer', links: [...prLink, { label: 'See findings', href: '#findings' }], part: 'review', fact: plural(Number(pl.findings ?? 0), 'finding'),
         ...(Number(pl.blocking ?? 0) > 0 ? { result: 'bad' as const, fact: `${Number(pl.blocking)} blocking` } : {}),
       });
+    case 'task.lenses': {
+      const names = Array.isArray(pl.lenses) ? (pl.lenses as unknown[]).map(String).join(', ') : '';
+      // No part: the graph's Review step is the reviewers' runs.
+      return step('review', `Also reviewed by ${names}`, { kind: 'info', actor: 'Reviewer' });
+    }
     case 'task.debated': {
       const n = (k: string) => Number(pl[k] ?? 0);
       const counts = { agreed: n('agreed'), downgraded: n('downgraded'), contested: n('contested'), withdrawn: n('withdrawn'), added: n('added') };
