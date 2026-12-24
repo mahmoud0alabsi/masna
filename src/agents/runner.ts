@@ -21,6 +21,8 @@ export interface ExecOpts {
   onOutput?: (chunk: string) => void;
   /** Stdout alone, as it arrives, however long it gets. */
   onStdout?: (chunk: string) => void;
+  /** Ends the process when aborted. */
+  signal?: AbortSignal;
 }
 export interface ExecResult {
   code: number;
@@ -32,12 +34,17 @@ export type Exec = (cmd: string, args: string[], opts?: ExecOpts) => Promise<Exe
 
 const MAX_OUTPUT = 8 * 1024 * 1024;
 
+/** What a process started here gets from Masna's own environment: enough to find Docker, and no secret. */
+export function baseEnv(): Record<string, string> {
+  const base: Record<string, string> = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? os.tmpdir() };
+  for (const k of ['DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_CONFIG', 'LANG']) if (process.env[k]) base[k] = process.env[k]!;
+  return base;
+}
+
 /** Runs a process; env is added to a minimal base environment (PATH, HOME), not the whole parent env. */
 export const realExec: Exec = (cmd, args, opts = {}) =>
   new Promise((resolve) => {
-    const base: Record<string, string> = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? os.tmpdir() };
-    for (const k of ['DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_CONFIG', 'LANG']) if (process.env[k]) base[k] = process.env[k]!;
-    const child = spawn(cmd, args, { cwd: opts.cwd, env: { ...base, ...(opts.env ?? {}) }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(cmd, args, { cwd: opts.cwd, env: { ...baseEnv(), ...(opts.env ?? {}) }, stdio: ['pipe', 'pipe', 'pipe'], signal: opts.signal });
     let stdout = '';
     let stderr = '';
     let timedOut = false;

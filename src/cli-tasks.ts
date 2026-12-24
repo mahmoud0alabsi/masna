@@ -191,6 +191,9 @@ export interface DoctorCheck {
   /** Stable name of the check, for --json readers (the setup wizard, the dashboard, agents). */
   id?: string;
   fix?: DoctorFix;
+  /** The env var it is about, and the line without its terminal command (see SetupCheck). */
+  env?: string;
+  brief?: string;
 }
 
 /** Everything a pipeline project needs, one line each. Env values are never printed. */
@@ -203,7 +206,7 @@ export async function pipelineDoctor(
   const out: DoctorCheck[] = [];
   const piped = cfg.projects.filter((p) => p.pipeline);
   if (!piped.length) return [{ project: '-', ok: true, id: 'pipeline', line: 'No project has the pipeline on (masna project set <id> --pipeline on --push-token-env NAME).' }];
-  const add = (project: string, ok: boolean, line: string, id: string, fix?: DoctorFix) => out.push({ project, ok, line, id, ...(ok || !fix ? {} : { fix }) });
+  const add = (project: string, ok: boolean, line: string, id: string, fix?: DoctorFix, more: Pick<DoctorCheck, 'env' | 'brief'> = {}) => out.push({ project, ok, line, id, ...(ok || !fix ? {} : { fix }), ...(ok ? {} : more) });
   const you = (command?: string): DoctorFix => ({ who: 'you', ...(command ? { command } : {}) });
   const safe = async <T>(f: () => Promise<T>): Promise<T | Error> => {
     try {
@@ -222,13 +225,13 @@ export async function pipelineDoctor(
     if (docker) {
       const img = await probe.imagePresent(a.image);
       const what = p.agent?.image ? 'set by hand' : describeSource(a);
-      add(p.id, img, img ? `Agent image ${a.image} (${what}) is built.` : `Agent image ${a.image} (${what}) is missing: run masna agent build-image.`, 'agent-image', { who: 'cli', command: `${CLI} agent build-image` });
+      add(p.id, img, img ? `Agent image ${a.image} (${what}) is built.` : `Agent image ${a.image} (${what}) is missing: run masna agent build-image.`, 'agent-image', { who: 'cli', command: `${CLI} agent build-image` }, { brief: `The agents' image for this project is not built yet: ${what}.` });
     }
     if (p.agent?.image) {
-      add(p.id, false, `agent.image is set by hand, so the factory cannot build or vouch for it: pick one with --stack ${STACK_NAMES.join('|')}, or --base-image <pinned image>.`, 'agent-image', you(`${CLI} project set ${p.id} --stack node`));
+      add(p.id, false, `agent.image is set by hand, so the factory cannot build or vouch for it: pick one with --stack ${STACK_NAMES.join('|')}, or --base-image <pinned image>.`, 'agent-image', you(`${CLI} project set ${p.id} --stack node`), { brief: 'This project uses an image you build yourself, so Masna cannot build or check it. Pick a toolchain in its settings instead.' });
     }
     for (const name of projectCredentials(p)) {
-      add(p.id, Boolean(env[name]), env[name] ? `${name} is set (agent credential).` : `${name} is not set: the agents cannot sign in.`, 'agent-credential', you(`${CLI} env set ${name}`));
+      add(p.id, Boolean(env[name]), env[name] ? `${name} is set (agent credential).` : `${name} is not set: the agents cannot sign in.`, 'agent-credential', you(`${CLI} env set ${name}`), { env: name });
     }
     const access = probe.access ? probe.access(p) : githubAccess(p, env);
     const pushed = await safe(() => access.token('push'));
@@ -236,14 +239,14 @@ export async function pipelineDoctor(
     if (pushed instanceof Error) add(p.id, false, `The factory's GitHub App cannot reach ${p.repo}: ${pushed.message.slice(0, 200)}`, 'github-access', you(`${CLI} github-app status`));
     else if (access.via === 'app') add(p.id, true, `GitHub: everything for ${p.repo} goes through the factory's GitHub App (shows as the bot, not you).`, 'github-access');
     else if (push) add(p.id, true, `${p.pushTokenEnv} is set (push token). Tip: masna github-app create makes the factory act as its own bot instead.`, 'github-access');
-    else add(p.id, false, p.pushTokenEnv ? `${p.pushTokenEnv} is not set: the factory cannot push branches or open PRs.` : `No way to push branches or open PRs: run masna github-app create (recommended), or set --push-token-env.`, 'github-access', you(`${CLI} github-app create`));
+    else add(p.id, false, p.pushTokenEnv ? `${p.pushTokenEnv} is not set: the factory cannot push branches or open PRs.` : `No way to push branches or open PRs: run masna github-app create (recommended), or set --push-token-env.`, 'github-access', you(`${CLI} github-app create`), { ...(p.pushTokenEnv ? { env: p.pushTokenEnv } : {}), brief: 'Masna cannot push branches or open PRs yet: connect its GitHub App in Settings.' });
     if (push) {
       const prot = await safe(() => probe.branchProtected(p, push));
       if (prot instanceof Error) add(p.id, false, `Could not check branch protection on ${p.repo}: ${prot.message.slice(0, 160)}`, 'branch-protection', you());
       else if (prot) add(p.id, true, `The default branch of ${p.repo} is protected.`, 'branch-protection');
       else if (p.allowUnprotectedBranch) {
         add(p.id, true, `WARNING: the default branch of ${p.repo} is not protected, allowed for testing only. The factory could push there. Protect it, then run masna project set ${p.id} --allow-unprotected-branch off.`, 'branch-protection');
-      } else add(p.id, false, `The default branch of ${p.repo} is not protected. Protect it (require a PR) before turning the pipeline on: the factory could otherwise push there. For a test repo that cannot be protected: masna project set ${p.id} --allow-unprotected-branch on.`, 'branch-protection', you());
+      } else add(p.id, false, `The default branch of ${p.repo} is not protected. Protect it (require a PR) before turning the pipeline on: the factory could otherwise push there. For a test repo that cannot be protected: masna project set ${p.id} --allow-unprotected-branch on.`, 'branch-protection', you(), { brief: `The default branch of ${p.repo} is not protected. Protect it on GitHub (require a PR): Masna could otherwise push there. For a test repo that cannot be protected, switch on Unprotected branch in the project's settings.` });
     }
     const tc = await safe(() => probe.testCommand(p));
     if (tc instanceof Error) add(p.id, false, `Could not read the policy of ${p.repo}: ${tc.message.slice(0, 160)}`, 'policy', { who: 'repo' });
@@ -254,13 +257,13 @@ export async function pipelineDoctor(
         add(p.id, true, `WARNING: the policy of ${p.repo} has no pipeline.install_command. Each task starts from a fresh checkout, so tests that need dependencies (npm, pip, bundler) fail with "not found". Add one, e.g. install_command: "npm ci".`, 'policy-install-command');
       }
     }
-    else add(p.id, false, `The policy of ${p.repo} has no pipeline.test_command, so the factory runs no tests and the reviewer cannot see results. Add one, e.g. pipeline: { test_command: "npm test" }.`, 'policy-test-command', { who: 'repo' });
+    else add(p.id, false, `The policy of ${p.repo} has no pipeline.test_command, so the factory runs no tests and the reviewer cannot see results. Add one, e.g. pipeline: { test_command: "npm test" }.`, 'policy-test-command', { who: 'repo' }, { brief: `Masna does not know how to test ${p.repo}. Add a file named ${p.policyPath} to the repo that says so, for example: pipeline: { install_command: "npm ci", test_command: "npm test" }.` });
     if (p.board) {
       const url = p.board.url;
       const other = cfg.projects.find((x) => x.id !== p.id && x.pipeline && x.board?.url === url);
       if (other) add(p.id, false, `Projects ${p.id} and ${other.id} use the same GitHub board, so a draft card could go to either. Give each project its own board.`, 'board-columns', you());
       const token = env[p.board.tokenEnv];
-      add(p.id, Boolean(token), token ? `${p.board.tokenEnv} is set (GitHub board).` : `${p.board.tokenEnv} is not set: the GitHub board is off for ${p.id}. It takes a classic token with the project scope.`, 'board-token', you(`${CLI} env set ${p.board.tokenEnv}`));
+      add(p.id, Boolean(token), token ? `${p.board.tokenEnv} is set (GitHub board).` : `${p.board.tokenEnv} is not set: the GitHub board is off for ${p.id}. It takes a classic token with the project scope.`, 'board-token', you(`${CLI} env set ${p.board.tokenEnv}`), { env: p.board.tokenEnv });
       if (token) {
         const columns = await safe(() => probe.boardColumns(p, token));
         if (columns instanceof Error) add(p.id, false, `Could not read the GitHub board: ${columns.message.slice(0, 200)}`, 'board-columns', you());
@@ -275,7 +278,7 @@ export async function pipelineDoctor(
     }
     if (p.linear) {
       const key = env[p.linear.apiKeyEnv];
-      add(p.id, Boolean(key), key ? `${p.linear.apiKeyEnv} is set (Linear).` : `${p.linear.apiKeyEnv} is not set: Linear sync is off for ${p.id}.`, 'linear-key', you(`${CLI} env set ${p.linear.apiKeyEnv}`));
+      add(p.id, Boolean(key), key ? `${p.linear.apiKeyEnv} is set (Linear).` : `${p.linear.apiKeyEnv} is not set: Linear sync is off for ${p.id}.`, 'linear-key', you(`${CLI} env set ${p.linear.apiKeyEnv}`), { env: p.linear.apiKeyEnv });
       if (key) {
         const states = await safe(() => probe.linearStates(p, key));
         if (states instanceof Error) add(p.id, false, `Could not read Linear team ${p.linear.team}: ${states.message.slice(0, 160)}`, 'linear-states', you());

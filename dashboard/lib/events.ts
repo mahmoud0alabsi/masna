@@ -51,6 +51,8 @@ const LABELS: Record<string, string> = {
   'config.changed': 'Settings changed',
   'config.project_added': 'Project added',
   'config.workers_changed': 'Workers changed',
+  'config.key_saved': 'Key saved',
+  'config.approver_set': 'Approver set',
   'github_app.created': 'GitHub app created',
   'github_app.connected': 'GitHub app connected',
   'github_app.disconnected': 'GitHub app disconnected',

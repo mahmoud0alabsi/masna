@@ -74,6 +74,12 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     if (path === '/api/factory/app/disconnect') return answer(await actions.disconnectApp());
     if (path === '/api/factory/workers') return answer(await actions.setWorkers(body.workers));
     if (path === '/api/factory/projects') return answer(await actions.addProject(body.id, body.repo));
+    if (path === '/api/setup/build-image') return answer(actions.buildAgentImage());
+    if (path === '/api/setup/claude/start') return answer(actions.claudeSignIn('start'));
+    if (path === '/api/setup/claude/code') return answer(actions.claudeSignIn('code', body.code));
+    if (path === '/api/setup/claude/cancel') return answer(actions.claudeSignIn('cancel'));
+    if (path === '/api/setup/key') return answer(await actions.saveKey(body.name, body.value));
+    if (path === '/api/setup/approver') return answer(await actions.setApprover(body.email));
     if (path === '/api/tasks') return answer(await actions.createTask(str(body.project), str(body.title), str(body.body)));
     let m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)\/recheck$/.exec(path);
     if (m) return answer(await actions.recheck(m[1], Number(m[2])));
@@ -110,6 +116,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
   }
   if (path === '/api/tasks') return send(await taskRows(deps)), true;
   if (path === '/api/setup') return send(await setupView(deps.service.cfg, { refresh: url.searchParams.get('refresh') === '1' })), true;
+  if (path === '/api/setup/work') return send(actions.setupWork()), true;
   if (path === '/api/factory') {
     return send(await factoryView(deps.service, { actor: c.session.actor, pollSeconds: deps.service.pollSeconds, webhooks: Boolean(deps.serve?.webhooks), password: Boolean(deps.serve?.password) })), true;
   }

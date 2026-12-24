@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { SetupReport } from '@api/types.ts';
-import { setupSteps } from '../lib/setup.ts';
+import { buildLabel, checkText, setupAction, setupSteps, since } from '../lib/setup.ts';
 
 describe('Get started steps', () => {
   const report: SetupReport = {
@@ -49,5 +49,39 @@ describe('Get started without the GitHub bot', () => {
     const web = setupSteps(r).find((s) => s.key === 'project:web')!;
     assert.equal(web.status, 'fix');
     assert.deepEqual(web.checks.map((c) => c.id), ['github-first']);
+  });
+});
+
+describe('Get started buttons', () => {
+  const image = { id: 'agent-image', project: 'web', status: 'fix', line: 'Missing: run masna agent build-image.', brief: 'Not built yet.', fix: { who: 'cli', command: 'masna agent build-image' } } as const;
+
+  it('gives each check that needs a command its button or form', () => {
+    assert.equal(setupAction(image), 'build-image');
+    assert.equal(setupAction({ ...image, fix: { who: 'you', command: 'x' } }), null, 'an image set by hand is not Masna\'s to build');
+    assert.equal(setupAction({ id: 'agent-credential', project: '-', status: 'fix', line: '', env: 'CLAUDE_CODE_OAUTH_TOKEN' }), 'claude');
+    assert.equal(setupAction({ id: 'linear-key', project: 'web', status: 'fix', line: '', env: 'LINEAR_API_KEY' }), 'key');
+    assert.equal(setupAction({ id: 'project', project: '-', status: 'warn', line: '' }), 'pipeline');
+    assert.equal(setupAction({ id: 'project', project: '-', status: 'fix', line: '' }), null, 'adding one is on the Settings page');
+    assert.equal(setupAction({ id: 'approver', project: '-', status: 'fix', line: '' }), 'approver');
+    assert.equal(setupAction({ id: 'docker', project: '-', status: 'fix', line: '' }), null);
+  });
+
+  it('keeps the command as the second way, and drops it in the Mac app', () => {
+    assert.deepEqual(checkText(image, { hasButton: true, desktop: false }), { line: 'Not built yet.', command: 'masna agent build-image' });
+    assert.deepEqual(checkText(image, { hasButton: true, desktop: true }), { line: 'Not built yet.', command: null });
+    assert.deepEqual(checkText(image, { hasButton: false, desktop: false }), { line: image.line, command: 'masna agent build-image' });
+    assert.equal(checkText(image, { hasButton: false, desktop: true }).command, null);
+  });
+
+  it('offers Add project only until there is one', () => {
+    const step = (status: 'fix' | 'warn') => setupSteps({ ok: false, ready: false, checks: [{ id: 'project', project: '-', status, line: '' }] }).find((s) => s.key === 'project')!;
+    assert.equal(step('fix').action, 'Add project');
+    assert.equal(step('warn').href, undefined);
+  });
+
+  it('says how far a build is', () => {
+    assert.deepEqual(buildLabel({ n: 1, of: 1, step: '[factory-tools 2/3] RUN npm ci' }), { title: 'Building the agents’ image: step 2 of 3', detail: 'RUN npm ci' });
+    assert.deepEqual(buildLabel({ n: 2, of: 3, step: null }), { title: 'Building the agents’ image (image 2 of 3)…', detail: null });
+    assert.equal(since('2026-01-01T00:00:00Z', Date.parse('2026-01-01T00:02:05Z')), '2m 05s');
   });
 });

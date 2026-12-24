@@ -8,11 +8,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseEnv } from 'node:util';
 import { envFilePath } from '../env-file.ts';
+import { ENV_PREFIX } from '../names.ts';
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 export function validName(name: string): boolean {
   return NAME.test(name);
+}
+
+/**
+ * Whether a name reads like a key someone else gave the person. Projects may name any env var for
+ * their tokens, so being listed is not enough: PATH, NODE_OPTIONS or a MASNA_ switch must never be
+ * set from a web page, whatever masna.yml says.
+ */
+export function isKeyName(name: string): boolean {
+  if (!/^[A-Z][A-Z0-9_]{2,99}$/.test(name)) return false;
+  if (name.startsWith(ENV_PREFIX)) return name === 'MASNA_ANTHROPIC_API_KEY' || name.endsWith('_TOKEN');
+  if (/^(NODE|NPM|LD|DYLD|GIT|DOCKER|SSH|SSL|ELECTRON)_/.test(name)) return false;
+  return /(^|_)(TOKEN|KEY|PAT|SECRET)(_|$)/.test(name);
 }
 
 /** The value as one .env line's right-hand side, quoted when it needs to be. */

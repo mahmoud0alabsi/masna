@@ -5,7 +5,7 @@ import { overlapsOf } from './tasks/overlap.ts';
 import { checksSummary, formatChecks } from './setup/checks.ts';
 import { CLI } from './setup/cli-name.ts';
 import { runSetupChecks } from './setup/probe.ts';
-import { buildStep, silentProgress, terminalProgress } from './progress.ts';
+import { silentProgress, terminalProgress } from './progress.ts';
 import { envNames, readSecret, setEnvVar, unsetEnvVar, validName } from './setup/env-file-edit.ts';
 import { guessRepo, suggestPolicy } from './setup/repo-detect.ts';
 import { terminalIO, rootReader } from './setup/terminal.ts';
@@ -42,7 +42,8 @@ import { parsePolicy } from './policy.ts';
 import { createServer } from './server.ts';
 import { FactoryService } from './service.ts';
 import { realExec, Sandbox } from './agents/runner.ts';
-import { agentDockerfile, agentImageTag, describeSource, DEFAULT_STACK, STACK_NAMES, STACKS, type ImageSource } from './agents/stacks.ts';
+import { buildImage, wantedImages } from './agents/build-image.ts';
+import { describeSource, DEFAULT_STACK, STACK_NAMES, STACKS } from './agents/stacks.ts';
 import { applyEnforceFlags, enforceDoctor, enforceSummary, parseEnforceCommand, parseKillCommand, recentChecks, runEnforce, type EnforceProbe } from './cli-enforce.ts';
 import { EnforceState, graduationReport } from './enforce/state.ts';
 import { enforceClientFor } from './hosts/github-enforce.ts';
@@ -343,6 +344,8 @@ async function main(): Promise<void> {
         await db.close();
         die(`Masna is already running on ${cfg.home} (port ${taken.heldBy.port}). Open http://localhost:${taken.heldBy.port}, or stop that one first.`);
       }
+      // A first start needs no `masna setup`: the folder gets its masna.yml here, and never over one that is there.
+      if (cfg.deployment === 'individual' && !fs.existsSync(configFile(cfg.home))) saveConfig(cfg);
       const ledger = await Ledger.open(db);
       await new SpendStore(ledger.db).backfill(); // agent runs from before cost tracking
       const publicUrl = process.env.MASNA_PUBLIC_URL?.replace(/\/+$/, '');
@@ -584,37 +587,15 @@ async function main(): Promise<void> {
         return;
       }
       if (sub !== 'build-image') die('usage: masna agent stacks | masna agent build-image | masna agent login');
-      // One image per distinct stack or base image; hand-set images are the owner's to build.
-      const wanted = new Map<string, { tag: string; src: ImageSource; projects: string[] }>();
-      const sources: ImageSource[] = piped.length ? [] : [{ stack: DEFAULT_STACK }];
-      for (const p of piped) {
-        if (p.agent?.image) {
-          console.log(`skipping ${p.id}: agent.image ${p.agent.image} is set by hand.`);
-          continue;
-        }
-        const a = agentSettings(p);
-        const src: ImageSource = a.baseImage ? { baseImage: a.baseImage } : { stack: a.stack };
-        const w = wanted.get(a.image) ?? { tag: a.image, src, projects: [] };
-        w.projects.push(p.id);
-        wanted.set(a.image, w);
-      }
-      for (const src of sources) wanted.set(agentImageTag(src), { tag: agentImageTag(src), src, projects: [] });
-      for (const w of wanted.values()) {
+      const { images, byHand } = wantedImages(cfg);
+      for (const h of byHand) console.log(`skipping ${h.project}: agent.image ${h.image} is set by hand.`);
+      for (const w of images) {
         console.log(`building ${w.tag}: ${describeSource(w.src)}${w.projects.length ? ` for ${w.projects.join(', ')}` : ''} (a few minutes the first time)…`);
         const progress = terminalProgress();
-        let last = '';
-        progress.step(`Building ${w.tag}`);
-        const r = await realExec('docker', ['build', '-t', w.tag, '-'], {
-          input: agentDockerfile(w.src),
-          timeoutMs: 30 * 60_000,
-          onOutput: (chunk) => {
-            const s = buildStep(chunk);
-            if (s && s !== last) progress.step(`Building ${w.tag}: ${(last = s)}`);
-          },
-        }).finally(() => progress.done());
-        if (r.code !== 0) die(`docker build failed for ${w.tag}:\n${(r.stderr || r.stdout).slice(-2000)}`);
+        const failed = await progress.track(`Building ${w.tag}`, () => buildImage(realExec, w, { onStep: (step) => progress.step(`Building ${w.tag}: ${step}`) }));
+        if (failed) die(`docker build failed for ${w.tag}:\n${failed}`);
       }
-      console.log(`built ${[...wanted.keys()].join(', ') || 'nothing'}.`);
+      console.log(`built ${images.map((w) => w.tag).join(', ') || 'nothing'}.`);
       return;
     }
 

@@ -50,7 +50,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     h.start('/api/events');
     const off = h.subscribe((m: LiveMessage) => {
       if (m === 'reconnected') reloadSession();
-      if (m === 'reconnected' || (m.type !== 'runs' && m.type !== 'jobs')) reloadProjects();
+      if (m === 'reconnected' || (m.type !== 'runs' && m.type !== 'jobs' && m.type !== 'setup')) reloadProjects();
     });
     setHub(h);
     // A poll that changes nothing sends no live event; refresh anyway so check times stay true.

@@ -18,6 +18,8 @@ import { useHashTarget } from '../useHashTarget';
 import { WorkersSettings } from '../WorkersSettings';
 import { Row, SettingsSection } from '../ProjectConfig';
 import { useNow } from '../useNow';
+import { CLAUDE_TOKEN } from '../../lib/setup';
+import { ApproverForm, ClaudeSignIn, KeyForm, useSetupWork } from '../home/SetupActions';
 
 const PAD = 'flex flex-col gap-3 px-6 py-4';
 const NAV = [
@@ -123,6 +125,7 @@ export function FactorySettings() {
   const now = useNow(30_000);
   const { data, error, reload } = useApi<FactoryView>('/api/factory', { jobs: true });
   useHashTarget(Boolean(data));
+  const setup = useSetupWork();
   const [pending, setPending] = useState<Pending>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -265,9 +268,10 @@ export function FactorySettings() {
               Plans you approve here are signed as <span className="code">{data.actor}</span>. It comes from MASNA_USER, or your git user.email.
             </>
           ) : (
-            'The factory does not know who you are, so plans cannot be approved here. Set MASNA_USER to your email, or set git user.email, and restart the factory.'
+            'The factory does not know who you are, so plans cannot be approved here. Say which email you approve plans as.'
           )}
         </p>
+        {!data.actor && edit && <ApproverForm onSaved={reload} />}
         <p className="text-xs text-dim">
           {data.serve.pollSeconds ? `Checks GitHub every ${data.serve.pollSeconds}s` : 'Does not poll GitHub'} · webhooks {data.serve.webhooks ? 'on' : 'off'} · dashboard password {data.serve.password ? 'on' : 'off (localhost only)'}
         </p>
@@ -278,7 +282,8 @@ export function FactorySettings() {
 
       <SettingsSection id="credentials" title="Credentials" aside="Names only; values stay on this machine">
         <p className="border-b border-line px-6 py-3 text-xs text-dim">
-          Put the missing ones in <span className="code">{data.home}/.env</span>, one <span className="code">NAME=value</span> per line, then restart the factory. That file stays on this machine, only you can read it, and variables exported in your shell win over it. Only names are shown here; values never leave the factory.
+          {edit ? 'Save the missing ones here. They go in ' : 'Put the missing ones in '}
+          <span className="code break-all">{data.home}/.env</span>{edit ? '' : <>, one <span className="code">NAME=value</span> per line, then restart the factory</>}. That file stays on this machine, only you can read it, and variables exported in your shell win over it. Only names are shown here; values never leave the factory.
         </p>
         <ul className="divide-y divide-line text-sm">
           {needed.map((c) => (
@@ -292,6 +297,7 @@ export function FactorySettings() {
               </span>
               <span className="flex flex-col items-start gap-1.5">
                 <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${c.set ? 'bg-st-done/10 text-st-done' : 'bg-st-stuck/10 text-st-stuck'}`}>{c.set ? 'Set' : 'Not set'}</span>
+                {edit && !c.set && c.canSave && (c.name === CLAUDE_TOKEN ? <ClaudeSignIn {...setup} onSaved={reload} /> : <KeyForm name={c.name} onSaved={reload} />)}
                 {c.howTo && (
                   <details className="text-xs text-dim" open={!c.set}>
                     <summary className="cursor-pointer">How to make it with only the access the factory needs</summary>

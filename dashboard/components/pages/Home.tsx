@@ -149,8 +149,13 @@ export function Home() {
         {projects.length === 0 ? (
           <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed border-line bg-panel px-5 py-8">
             <h2 className="text-base font-semibold">Add your first project</h2>
-            <p className="text-sm text-dim">Point the factory at a GitHub repository, then reload this page.</p>
-            <code className="code rounded-md border border-line bg-bg px-3 py-2 text-sm text-ink">masna project add &lt;id&gt; --repo owner/name</code>
+            <p className="text-sm text-dim">Point the factory at a GitHub repository.</p>
+            {can?.config && (
+              <Link href="/settings#projects" className="inline-flex h-8 items-center rounded-md border border-line bg-bg px-3 text-sm font-medium hover:bg-raise">
+                Add project
+              </Link>
+            )}
+            {!session?.desktop && <code className="code rounded-md border border-line bg-bg px-3 py-2 text-sm text-ink">masna project add &lt;id&gt; --repo owner/name</code>}
           </div>
         ) : view === 'cards' ? (
           <ProjectCards projects={sorted} nowMs={nowMs} />

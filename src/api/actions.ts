@@ -8,6 +8,9 @@ import type { FactoryService } from '../service.ts';
 import type { ActionResult, SessionView } from './types.ts';
 import { applyConfigPatch } from './config-edit.ts';
 import { FactorySettings } from './factory-settings.ts';
+import { TOKEN_NAME } from '../agents/login.ts';
+import { SetupWork } from './setup-work.ts';
+import type { SetupWorkView } from './types.ts';
 import { saveConfig, workflowOf } from '../config.ts';
 import { envFilePath } from '../env-file.ts';
 import { PRESET_INFO, workflowLockReason } from '../workflow/workflow.ts';
@@ -23,9 +26,17 @@ export class Actions {
   onChange?: () => void;
 
   private readonly d: { service: FactoryService; actor: string | null; passwordSet: boolean };
+  /** The Get started card's buttons (setup without a terminal). */
+  readonly setup: SetupWork;
 
-  constructor(d: { service: FactoryService; actor: string | null; passwordSet: boolean }) {
+  constructor(d: { service: FactoryService; actor: string | null; passwordSet: boolean; setup?: SetupWork }) {
     this.d = d;
+    this.setup = d.setup ?? new SetupWork(d.service);
+  }
+
+  /** Who approves plans here; setApprover can name them while Masna runs. */
+  get actor(): string | null {
+    return this.d.actor;
   }
 
   /** A team dashboard without a password cannot tell people apart: anyone may stop, nobody may start. */
@@ -219,18 +230,18 @@ export class Actions {
       fields: r.changed,
       ...(wf ? { workflow: { preset: wf.preset, customized: wf.customized, hash: wf.hash } } : {}),
     });
+    if (p.pipeline) service.startTasks();
     const restart: string[] = [];
-    if (p.pipeline && !service.tasks) restart.push('the task pipeline');
     if ((p.mode === 'enforce' || p.enforce) && !service.enforce) restart.push('enforce mode');
     const notes = [`Saved: ${r.changed.join(', ')}.`];
     if (restart.length) notes.push(`Restart the factory to start ${restart.join(' and ')}.`);
     if (p.linear && r.changed.includes('linear') && service.tasks && !service.tasks.trackerFor(p)) {
-      notes.push(`Linear starts once ${p.linear.apiKeyEnv} is set: add it to ${envFilePath(service.cfg.home)}, no restart needed.`);
+      notes.push(`Linear starts once ${p.linear.apiKeyEnv} is set: save it under Credentials in Masna's Settings, or in ${envFilePath(service.cfg.home)}. No restart needed.`);
     }
     if (p.board && r.changed.includes('board') && service.tasks && !service.tasks.trackerFor(p)) {
-      notes.push(`The GitHub board starts once ${p.board.tokenEnv} is set: add it to ${envFilePath(service.cfg.home)}, no restart needed.`);
+      notes.push(`The GitHub board starts once ${p.board.tokenEnv} is set: save it under Credentials in Masna's Settings, or in ${envFilePath(service.cfg.home)}. No restart needed.`);
     }
-    if (imageBefore !== JSON.stringify([p.agent?.stack, p.agent?.baseImage, p.agent?.image])) notes.push('Build the new agent image with: masna agent build-image');
+    if (imageBefore !== JSON.stringify([p.agent?.stack, p.agent?.baseImage, p.agent?.image])) notes.push('Build the new agent image next: Home has a button for it, or run masna agent build-image.');
     void service.poll([p.id]).then(() => service.drain());
     return this.done(ok({ note: notes.join(' ') }));
   }
@@ -265,6 +276,56 @@ export class Actions {
     await this.d.service.ledger.recordEvent(r.project.id, 'config.project_added', { repo: r.project.repo, by: this.d.actor ?? 'dashboard' });
     void this.d.service.poll([r.project.id]).then(() => this.d.service.drain());
     return this.done(ok({ note: `Added ${r.project.id} in observe mode: the factory reads its PRs and records what it would do, writing nothing to GitHub. Change that on its Settings page.` }));
+  }
+
+  setupWork(): SetupWorkView {
+    return this.setup.view();
+  }
+
+  /** Builds the agents' images in the background; pressing it again joins the build that runs. */
+  buildAgentImage(): ActionResult {
+    const no = this.individualOnly();
+    if (no) return no;
+    void this.setup.startBuild();
+    return ok();
+  }
+
+  /** Signing in to Claude in the agents' image: start it, type the code from the browser, or stop it. */
+  claudeSignIn(step: 'start' | 'code' | 'cancel', code?: unknown): ActionResult {
+    const no = this.individualOnly();
+    if (no) return no;
+    const { signIn } = this.setup;
+    if (step === 'start') {
+      // Say so now, not after the person has signed in.
+      const refused = this.setup.nameRefusal(TOKEN_NAME);
+      if (refused) return fail(refused.status, 'Not started', refused.error);
+    }
+    if (step === 'code') {
+      const error = signIn.code(code);
+      if (error) return fail(400, 'Not sent', error);
+    } else signIn[step]();
+    return ok();
+  }
+
+  /** Stores a key Masna asks for in .env. The value is never answered, recorded or logged. */
+  async saveKey(name: unknown, value: unknown): Promise<ActionResult> {
+    const no = this.individualOnly();
+    if (no) return no;
+    const refused = await this.setup.saveKey(name, value, this.d.actor ?? 'dashboard');
+    if (refused) return fail(refused.status, 'Not saved', refused.error);
+    void this.d.service.poll().then(() => this.d.service.drain());
+    return this.done(ok({ note: `Saved ${String(name)}. Masna uses it from now on.` }));
+  }
+
+  /** Only while nobody is known: it can never change who an approval is signed as. */
+  async setApprover(email: unknown): Promise<ActionResult> {
+    const no = this.individualOnly();
+    if (no) return no;
+    if (this.d.actor) return fail(409, 'Not changed', `Plans are already approved as ${this.d.actor}. Change MASNA_USER or your git email to change that.`);
+    const r = await this.setup.saveApprover(email);
+    if ('error' in r) return fail(r.status, 'Not saved', r.error);
+    this.d.actor = r.actor;
+    return this.done(ok({ note: `You approve plans as ${r.actor}.` }));
   }
 
   async setWorkers(patch: unknown): Promise<ActionResult> {

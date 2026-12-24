@@ -381,6 +381,41 @@ export interface SessionView {
   /** Masna's version, and whether it runs from its Docker image. */
   version?: string;
   inContainer?: boolean;
+  /** The Mac app started this Masna: its person has no `masna` command. */
+  desktop?: boolean;
+}
+
+/** The build of the agents' images, running or last run. */
+export interface ImageBuildView {
+  status: 'running' | 'done' | 'failed';
+  startedAt: string;
+  endedAt: string | null;
+  /** The image being built, and which one of how many. */
+  image: string | null;
+  n: number;
+  of: number;
+  /** The step Docker is on, e.g. "[2/6] RUN npm ci". */
+  step: string | null;
+  error: string | null;
+  /** The end of what Docker printed, when it failed. */
+  log: string | null;
+}
+
+/** Signing the agents in to Claude from the dashboard. */
+export interface SignInView {
+  /** preparing: checking Docker and building the image; waiting: the link is there and a code can be sent. */
+  status: 'preparing' | 'starting' | 'waiting' | 'checking' | 'done' | 'failed';
+  url: string | null;
+  error: string | null;
+}
+
+/** GET /api/setup/work: what the Get started card's buttons are doing, and what its forms offer. */
+export interface SetupWorkView {
+  build: ImageBuildView | null;
+  signIn: SignInView | null;
+  stacks: { name: string; tools: string }[];
+  /** Each project's toolchain; ownImage: it names its own base image or a finished one. */
+  projects: { id: string; stack: string | null; ownImage: boolean }[];
 }
 
 export interface ActionResult {
@@ -414,6 +449,8 @@ export interface CredentialRow {
   needed: boolean;
   /** How to make it with only the access the factory needs, when the factory knows. */
   howTo?: string;
+  /** The dashboard can store it; false for a name that does not read like a key. */
+  canSave?: boolean;
 }
 
 export interface FactoryView {

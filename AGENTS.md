@@ -29,7 +29,7 @@ npm run pack:check     # the npm package: build, check what ships, test-install 
 ```
 
 - `src/` the engine: `cli.ts` (the `masna` command), `setup/` (doctor checks, setup wizard,
-  `env set`, repo guessing), `api/` (the dashboard's JSON API), `tasks/`, `agents/`, `gate.ts`,
+  `env set`, repo guessing; `api/setup-work.ts` is the same work behind the dashboard's buttons), `api/` (the dashboard's JSON API), `tasks/`, `agents/`, `gate.ts`,
   `ledger.ts`. `dashboard/` is the Next.js dashboard, exported to static files that `masna serve`
   serves. `desktop/` is the Mac app around both (docs/desktop.md), with its own lockfile. `test/`
   holds the engine's and the app's tests.

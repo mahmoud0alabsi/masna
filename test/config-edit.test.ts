@@ -79,7 +79,8 @@ describe('editing project settings from the dashboard', () => {
     assert.equal(actions.can().config, true);
     const r = await actions.editConfig('web', { mode: 'advisory', pipeline: true });
     assert.equal(r.ok, true, r.error);
-    assert.match(r.note!, /Restart the factory to start the task pipeline/);
+    assert.doesNotMatch(r.note!, /Restart/);
+    assert.ok(service.tasks, 'the task pipeline starts without a restart');
     assert.equal(service.project('web')!.mode, 'advisory');
     assert.equal(loadConfig(home).projects[0].mode, 'advisory');
     assert.ok((await ledger.events({ project: 'web', limit: 5 })).some((e) => e.type === 'config.changed'));

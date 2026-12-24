@@ -69,8 +69,8 @@ export class FactoryService {
   readonly enforce: { state: EnforceState; enforcer: Enforcer } | null;
   /** Per-PR branch choices and what happened to each branch after its merge (every project, any mode). */
   readonly branchState: EnforceState;
-  /** Phase 2: null when no project has the pipeline turned on. */
-  readonly tasks: TaskSystem | null;
+  /** Phase 2: null until a project has the pipeline turned on. */
+  tasks: TaskSystem | null;
   private timers: NodeJS.Timeout[] = [];
   private running = 0;
   private lastWatch = new Map<string, number>();
@@ -133,6 +133,11 @@ export class FactoryService {
     this.branchState = this.enforce?.state ?? new EnforceState(ledger, this.env);
     this.enforceClient = deps.enforceClientFor ?? ((p: ProjectConfig) => enforceClientFor(p));
     this.enforceEverywhere = Boolean(deps.enforceClientFor);
+  }
+
+  /** The first project turned the pipeline on while Masna runs: tasks work from now on, without a restart. */
+  startTasks(): void {
+    this.tasks ??= createTaskSystem(this.cfg, this.ledger, { hostFor: this.deps.hostFor, log: this.deps.log });
   }
 
   private enforceClient: (p: ProjectConfig) => EnforceClient;

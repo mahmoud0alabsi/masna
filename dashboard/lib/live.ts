@@ -2,11 +2,12 @@
 
 import type { LiveEvent } from '@api/types.ts';
 
-export type Scope = { project?: string; pr?: number; task?: number; runs?: boolean; jobs?: boolean };
+export type Scope = { project?: string; pr?: number; task?: number; runs?: boolean; jobs?: boolean; setup?: boolean };
 
 export function affects(e: LiveEvent, s: Scope): boolean {
   if (e.type === 'runs') return Boolean(s.runs);
   if (e.type === 'jobs') return Boolean(s.jobs);
+  if (e.type === 'setup') return Boolean(s.setup);
   if (e.project === null) return true;
   if (s.project !== undefined && s.project !== e.project) return false;
   if (s.pr !== undefined && e.pr !== undefined && e.pr !== s.pr) return false;

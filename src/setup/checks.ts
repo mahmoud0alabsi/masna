@@ -12,6 +12,7 @@ import { MODEL_STEP_NAMES, MODEL_STEPS, stepRuns, type ModelStep } from '../work
 import { isFreeOpenCodeModel } from '../agents/kinds.ts';
 import { pipelineDoctor, type DoctorCheck, type DoctorFix, type DoctorProbe } from '../cli-tasks.ts';
 import { CLI } from './cli-name.ts';
+import { isKeyName } from './env-file-edit.ts';
 import { plain, SYMBOL, type Colors } from '../ui.ts';
 
 export type CheckStatus = 'ok' | 'warn' | 'fix';
@@ -24,6 +25,10 @@ export interface SetupCheck {
   status: CheckStatus;
   line: string;
   fix?: DoctorFix;
+  /** The env var this check is about, when a missing one can be saved from the dashboard. */
+  env?: string;
+  /** The line without its terminal command, for the dashboard where a button does it. */
+  brief?: string;
 }
 
 export interface SetupReport {
@@ -55,6 +60,12 @@ export interface MachineProbe {
    */
   homeShared?: () => Promise<boolean | null>;
 }
+
+/** Names the dashboard's key form takes; any other is set in .env by hand. */
+const dashboardHints = (c: Pick<SetupCheck, 'env' | 'brief'>): Pick<SetupCheck, 'env' | 'brief'> => ({
+  ...(c.env && isKeyName(c.env) ? { env: c.env } : {}),
+  ...(c.brief ? { brief: c.brief } : {}),
+});
 
 const MIN_NODE = 24;
 
@@ -105,7 +116,7 @@ function stepsWithoutModel(p: ProjectConfig): ModelStep[] {
 /** The factory-level checks: everything that does not depend on a project. */
 export async function machineChecks(cfg: FactoryConfig, env: Record<string, string | undefined>, m: MachineProbe): Promise<SetupCheck[]> {
   const out: SetupCheck[] = [];
-  const add = (id: string, status: CheckStatus, line: string, fix?: DoctorFix) => out.push({ id, project: '-', status, line, ...(status !== 'ok' && fix ? { fix } : {}) });
+  const add = (id: string, status: CheckStatus, line: string, fix?: DoctorFix, more: Pick<SetupCheck, 'env' | 'brief'> = {}) => out.push({ id, project: '-', status, line, ...(status !== 'ok' && fix ? { fix } : {}), ...(status !== 'ok' ? dashboardHints(more) : {}) });
 
   const major = Number(m.nodeVersion.replace(/^v/, '').split('.')[0]);
   add('node', major >= MIN_NODE ? 'ok' : 'fix', major >= MIN_NODE ? `Node ${m.nodeVersion} is new enough.` : `Node ${m.nodeVersion} is too old: Masna needs Node ${MIN_NODE} or newer (https://nodejs.org).`, { who: 'you' });
@@ -142,26 +153,26 @@ export async function machineChecks(cfg: FactoryConfig, env: Record<string, stri
       ? `Run ${CLI} agent login: it signs Claude in from the agents' image and saves the token (or run claude setup-token yourself and store it with ${CLI} env set ${name}).`
       : `Store it with ${CLI} env set ${name}.`;
     const why = commentedOut(m.envFileText, name) ? `${name} is commented out in .masna/.env, so the agents cannot sign in.` : `${name} is not set: the agents cannot sign in.`;
-    add('agent-credential', 'fix', `${why} ${how}`, { who: 'you', command: name === 'CLAUDE_CODE_OAUTH_TOKEN' ? `${CLI} agent login` : `${CLI} env set ${name}` });
+    add('agent-credential', 'fix', `${why} ${how}`, { who: 'you', command: name === 'CLAUDE_CODE_OAUTH_TOKEN' ? `${CLI} agent login` : `${CLI} env set ${name}` }, { env: name, brief: why });
   }
   for (const { name, chosen } of challengerCredentials(cfg)) {
     if (env[name]) add('agent-credential', 'ok', `${name} is set (the challenger signs in with it).`);
-    else add('agent-credential', chosen ? 'warn' : 'ok', `${name} is not set, which is fine: a second session of the reviewer's agent challenges reviews instead.`, { who: 'you', command: `${CLI} env set ${name}` });
+    else add('agent-credential', chosen ? 'warn' : 'ok', `${name} is not set, which is fine: a second session of the reviewer's agent challenges reviews instead.`, { who: 'you', command: `${CLI} env set ${name}` }, { env: name });
   }
 
   for (const p of cfg.projects.filter((x) => x.pipeline)) {
     const missing = stepsWithoutModel(p);
     if (!missing.length) continue;
     const command = `${CLI} project set ${p.id} --model default=<provider/model>`;
-    out.push({ id: 'agent-model', project: p.id, status: 'fix', line: `${p.id}: choose an OpenCode model for ${missing.map((s) => MODEL_STEP_NAMES[s]).join(', ')} (dashboard Workflow page, or ${command}).`, fix: { who: 'you', command } });
+    out.push({ id: 'agent-model', project: p.id, status: 'fix', line: `${p.id}: choose an OpenCode model for ${missing.map((s) => MODEL_STEP_NAMES[s]).join(', ')} (dashboard Workflow page, or ${command}).`, fix: { who: 'you', command }, brief: `${p.id}: choose an OpenCode model for ${missing.map((s) => MODEL_STEP_NAMES[s]).join(', ')}.` });
   }
 
   add('github-app', m.appConfigured ? 'ok' : 'fix', m.appConfigured
     ? `Masna has its own GitHub App${cfg.githubApp?.slug ? ` (${cfg.githubApp.slug}[bot])` : ''}.`
-    : `Masna has no GitHub App yet: on the dashboard open Settings and press Connect GitHub, or run ${CLI} github-app create. You confirm it on GitHub, then install it on your repos.`, { who: 'you', command: `${CLI} github-app create` });
+    : `Masna has no GitHub App yet: on the dashboard open Settings and press Connect GitHub, or run ${CLI} github-app create. You confirm it on GitHub, then install it on your repos.`, { who: 'you', command: `${CLI} github-app create` }, { brief: 'Masna has no GitHub App yet. You confirm it on GitHub, then install it on your repos.' });
 
   const inImage = Boolean(m.homeShared);
-  add('approver', m.actor ? 'ok' : 'fix', m.actor ? `You approve plans as ${m.actor}.` : inImage ? 'Nobody to approve plans as: set MASNA_USER to your email (in compose.yaml, or with masna env set MASNA_USER).' : 'Nobody to approve plans as: set your git email, or MASNA_USER in .masna/.env.', { who: 'you', command: inImage ? `${CLI} env set MASNA_USER` : 'git config --global user.email you@example.com' });
+  add('approver', m.actor ? 'ok' : 'fix', m.actor ? `You approve plans as ${m.actor}.` : inImage ? 'Nobody to approve plans as: set MASNA_USER to your email (in compose.yaml, or with masna env set MASNA_USER).' : 'Nobody to approve plans as: set your git email, or MASNA_USER in .masna/.env.', { who: 'you', command: inImage ? `${CLI} env set MASNA_USER` : 'git config --global user.email you@example.com' }, { brief: 'Masna does not know who approves plans. Your email goes with each approval.' });
 
   add('dashboard', m.dashboard.ok ? 'ok' : 'warn', m.dashboard.ok ? 'The dashboard is built.' : `The ${m.dashboard.message}.`.replace('The dashboard not built', 'The dashboard is not built'), { who: 'cli', command: 'npm run dashboard:build' });
 
@@ -170,10 +181,10 @@ export async function machineChecks(cfg: FactoryConfig, env: Record<string, stri
   }
 
   if (!cfg.projects.length) {
-    add('project', 'fix', `No projects yet: add the repo Masna should work on (dashboard Settings, Add project, or ${CLI} project add <id> --repo owner/name).`, { who: 'cli', command: `${CLI} project add <id> --repo owner/name` });
+    add('project', 'fix', `No projects yet: add the repo Masna should work on (dashboard Settings, Add project, or ${CLI} project add <id> --repo owner/name).`, { who: 'cli', command: `${CLI} project add <id> --repo owner/name` }, { brief: 'No projects yet: add the repo Masna should work on.' });
   } else if (!cfg.projects.some((p) => p.pipeline)) {
     const id = cfg.projects[0].id;
-    add('project', 'warn', `${cfg.projects.length} project${cfg.projects.length > 1 ? 's' : ''}, none with the task pipeline on, so Masna only judges PRs. To let it build tasks: ${CLI} project set ${id} --pipeline on --stack node.`, { who: 'cli', command: `${CLI} project set ${id} --pipeline on --stack node` });
+    add('project', 'warn', `${cfg.projects.length} project${cfg.projects.length > 1 ? 's' : ''}, none with the task pipeline on, so Masna only judges PRs. To let it build tasks: ${CLI} project set ${id} --pipeline on --stack node.`, { who: 'cli', command: `${CLI} project set ${id} --pipeline on --stack node` }, { brief: `${cfg.projects.length} project${cfg.projects.length > 1 ? 's' : ''}, none with the task pipeline on, so Masna only judges PRs. Turn it on to let Masna build tasks.` });
   } else add('project', 'ok', `Task pipeline on for ${cfg.projects.filter((p) => p.pipeline).map((p) => p.id).join(', ')}.`);
   return out;
 }
@@ -183,7 +194,7 @@ const MACHINE_IDS = new Set(['docker', 'approver', 'pipeline']);
 
 export function fromDoctor(c: DoctorCheck): SetupCheck {
   const status: CheckStatus = !c.ok ? 'fix' : /^WARNING/.test(c.line) ? 'warn' : 'ok';
-  return { id: c.id ?? 'pipeline', project: c.project, status, line: c.line, ...(c.fix && status !== 'ok' ? { fix: c.fix } : {}) };
+  return { id: c.id ?? 'pipeline', project: c.project, status, line: c.line, ...(c.fix && status !== 'ok' ? { fix: c.fix } : {}), ...(status !== 'ok' ? dashboardHints(c) : {}) };
 }
 
 /** Machine checks, then each pipeline project's (skipped when the machine is not ready to probe them). */

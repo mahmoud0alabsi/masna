@@ -1,4 +1,4 @@
-import type { SetupCheck, SetupReport } from '@api/types.ts';
+import type { ImageBuildView, SetupCheck, SetupReport } from '@api/types.ts';
 
 export interface SetupStep {
   key: string;
@@ -9,6 +9,29 @@ export interface SetupStep {
   checks: SetupCheck[];
   href?: string;
   action?: string;
+}
+
+/** What the dashboard can do about a check in place: a button or a small form. */
+export type SetupAction = 'build-image' | 'claude' | 'key' | 'pipeline' | 'approver';
+
+export const CLAUDE_TOKEN = 'CLAUDE_CODE_OAUTH_TOKEN';
+
+export function setupAction(c: SetupCheck): SetupAction | null {
+  if (c.id === 'agent-image' && c.fix?.who === 'cli') return 'build-image';
+  if (c.id === 'project' && c.status === 'warn') return 'pipeline';
+  if (c.id === 'approver') return 'approver';
+  if (c.env === CLAUDE_TOKEN) return 'claude';
+  return c.env ? 'key' : null;
+}
+
+/**
+ * What a check shows: its line, and its terminal command unless there is no `masna` command to run it
+ * with (the Mac app). There, and next to a button, the line does not explain the command either.
+ */
+export function checkText(c: SetupCheck, o: { hasButton: boolean; desktop: boolean }): { line: string; command: string | null } {
+  const command = c.fix?.command ?? null;
+  const usable = command !== null && (!o.desktop || (!o.hasButton && !/^masna /.test(command)));
+  return { line: o.hasButton || o.desktop ? (c.brief ?? c.line) : c.line, command: usable ? command : null };
 }
 
 const worst = (checks: SetupCheck[]): SetupStep['status'] => (checks.some((c) => c.status === 'fix') ? 'fix' : checks.some((c) => c.status === 'warn') ? 'warn' : 'ok');
@@ -29,7 +52,9 @@ export function setupSteps(r: SetupReport): SetupStep[] {
   const factory = r.checks.filter((c) => c.project === '-');
   const steps: SetupStep[] = STEPS.map((s) => {
     const checks = factory.filter((c) => s.ids.includes(c.id));
-    return { key: s.key, title: s.title, status: worst(checks), checks: checks.filter((c) => c.status !== 'ok'), href: s.href, action: s.action };
+    // Once there is a project, what is left is its pipeline, not adding another.
+    const link = s.key === 'project' && worst(checks) !== 'fix' ? {} : { href: s.href, action: s.action };
+    return { key: s.key, title: s.title, status: worst(checks), checks: checks.filter((c) => c.status !== 'ok'), ...link };
   }).filter((s) => s.status !== 'ok' || s.key !== 'approver');
 
   // Without the GitHub bot, a project's GitHub checks only repeat that step (and private repos cannot be read).
@@ -51,4 +76,18 @@ export function setupSteps(r: SetupReport): SetupStep[] {
     });
   }
   return steps;
+}
+
+/** A running build in words: which image, and Docker's own step under it. */
+export function buildLabel(b: Pick<ImageBuildView, 'n' | 'of' | 'step'>): { title: string; detail: string | null } {
+  const which = b.of > 1 ? ` (image ${b.n} of ${b.of})` : '';
+  const m = b.step ? /^\[(?:.*\s)?(\d+)\/(\d+)\]\s+(.*)$/.exec(b.step) : null;
+  if (!m) return { title: `Building the agents’ image${which}…`, detail: b.step };
+  return { title: `Building the agents’ image${which}: step ${m[1]} of ${m[2]}`, detail: m[3] };
+}
+
+/** Time since an ISO moment as "40s" or "2m 05s". */
+export function since(iso: string, now: number): string {
+  const s = Math.max(0, Math.floor((now - Date.parse(iso)) / 1000));
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
 }

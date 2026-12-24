@@ -10,6 +10,7 @@ describe('masna agent login', () => {
   it('reads the token claude setup-token prints, through colours and line wrapping', () => {
     assert.equal(findToken(`Your OAuth token (valid for 1 year):\n\n${TOKEN}\n\nStore this token securely.`), TOKEN);
     assert.equal(findToken(`\x1b[32m${TOKEN.slice(0, 30)}\r\n${TOKEN.slice(30)}\x1b[39m\n`), TOKEN);
+    assert.equal(findToken(`${TOKEN.slice(0, 60)}\r\r\n${TOKEN.slice(60)}\r\r\n\r\r\nStore it`), TOKEN, 'a terminal inside the terminal adds a second \\r');
     assert.equal(findToken('Paste code here if prompted >'), null);
     assert.equal(findToken('sk-ant-oat01-short'), null);
   });

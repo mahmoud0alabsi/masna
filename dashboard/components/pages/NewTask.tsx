@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { PipelineView } from '@api/types.ts';
@@ -56,9 +57,13 @@ export function NewTaskForm({ fixedProject, onCancel }: { fixedProject?: string;
   if (fixedProject ? !pipeline.some((p) => p.id === fixedProject) : !pipeline.length) {
     return (
       <div className="flex flex-col gap-3">
-        <p className="text-sm">{fixedProject ? `The pipeline is off for ${fixedProject}, so the factory has nowhere to build a task.` : 'No project has the pipeline on, so the factory has nowhere to build a task.'} Turn it on:</p>
-        <pre className="code overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs">masna project set {fixedProject ?? '<id>'} --pipeline on --push-token-env NAME</pre>
-        <p className="text-xs text-dim">NAME is the env var that holds a token allowed to push branches. Then run masna agent build-image and masna doctor.</p>
+        <p className="text-sm">{fixedProject ? `The pipeline is off for ${fixedProject}, so the factory has nowhere to build a task.` : 'No project has the pipeline on, so the factory has nowhere to build a task.'} Turn it on in{' '}
+          <Link href={fixedProject ? `/p/${encodeURIComponent(fixedProject)}/settings#workflow` : '/'} className="underline underline-offset-2">
+            {fixedProject ? 'its settings' : 'the Get started list on Home'}
+          </Link>
+          {session.desktop ? '.' : ', or in a terminal:'}
+        </p>
+        {!session.desktop && <pre className="code overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs">masna project set {fixedProject ?? '<id>'} --pipeline on --stack node</pre>}
       </div>
     );
   }

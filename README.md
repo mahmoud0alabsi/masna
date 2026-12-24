@@ -102,7 +102,7 @@ Then:
 1. Add a `.masna/policy.yml` to your repo, so tasks know how to install and test it:
    `masna policy suggest <project>` prints a starter guessed from the repo (see [Projects](docs/setup.md#projects)).
 2. Run `masna doctor` until it says **Ready**. The dashboard's Home page shows the same list under
-   **Get started**, with the command for each step.
+   **Get started**, with a button for each step.
 3. Go to **Tasks, New task**, describe the change, and approve the plan when it is ready.
 
 **With a coding agent.** Masna ships a setup skill for Claude Code, Codex, Cursor and other agents

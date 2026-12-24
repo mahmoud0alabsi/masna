@@ -21,9 +21,11 @@ and a folder that already has a `.masna/` (an older clone setup) keeps using tha
 
 The secrets a solo setup uses in `.masna/.env`:
 
+Each can also be saved on the dashboard, under **Get started** on Home or **Credentials** in Settings.
+
 | Variable | Needed for | Where to get it |
 |---|---|---|
-| `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code agents | `masna agent login`, or `claude setup-token` then `masna env set CLAUDE_CODE_OAUTH_TOKEN` (uses your subscription). Or point a project at an API key with `--agent-credential-env ANTHROPIC_API_KEY`. |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code agents | **Sign in to Claude** on the dashboard, `masna agent login`, or `claude setup-token` then `masna env set CLAUDE_CODE_OAUTH_TOKEN` (uses your subscription). Or point a project at an API key with `--agent-credential-env ANTHROPIC_API_KEY`. |
 | `OPENAI_API_KEY` | Only if a project uses Codex as builder, reviewer or challenger | OpenAI dashboard |
 | `OPENCODE_API_KEY` | Only if a project uses OpenCode ([details](workflows.md#opencode)) | opencode.ai/auth |
 | `MASNA_BOARD_TOKEN` | Only if your tasks are on a GitHub Projects board | GitHub, Settings, Developer settings, Personal access tokens, Tokens (classic). Tick only `project`. |
@@ -31,7 +33,24 @@ The secrets a solo setup uses in `.masna/.env`:
 | `MASNA_USER` | Optional: who you approve plans as | Defaults to `git config user.email` |
 
 The factory's own Settings page lists every credential it reads, by name only, with whether each is
-set and still needed. Restart `masna serve` after editing `.env`.
+set and still needed. A key saved on the dashboard works at once; restart `masna serve` after editing
+`.env` by hand or with `masna env set`.
+
+## Setting up from the dashboard
+
+**Get started** on the Home page lists what is missing, with a button or a small form for each step, so
+no terminal is needed. The first `masna serve` creates `masna.yml`.
+
+- **Sign in to Claude** runs `claude setup-token` in the agents' image (built first when it is not there).
+  Open the link, sign in, and paste the code back. Masna saves the token and never shows it. A sign-in
+  left open stops after 10 minutes. **Paste a token instead** always works too.
+- **Build the image** runs in the background, one build at a time. You can leave the page or reload it.
+- **Turn on the pipeline** picks the project's toolchain and starts taking tasks without a restart.
+- **Keys** are masked, go only in `.env`, and only for the names Masna asks for. A variable exported
+  where Masna was started has to be changed there.
+- **Your email** is asked only when neither `MASNA_USER` nor git says who approves plans.
+
+A team deployment has none of these buttons: it is set up in `masna.yml` and its environment.
 
 ## GitHub: Masna's own bot
 
@@ -63,7 +82,7 @@ Add a project from the dashboard (Settings, Add project) or the CLI:
 ```bash
 masna project add web --repo you/web
 masna project set web --pipeline on --stack node
-masna agent build-image        # one image per stack in use
+masna agent build-image        # one image per stack in use (or the button on Home)
 masna doctor                   # names exactly what is missing
 ```
 

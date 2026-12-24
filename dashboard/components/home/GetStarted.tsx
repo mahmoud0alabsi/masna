@@ -5,7 +5,9 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import type { SetupCheck, SetupReport } from '@api/types.ts';
 import { getJson } from '../../lib/api';
-import { setupSteps, type SetupStep } from '../../lib/setup';
+import { checkText, setupAction, setupSteps, type SetupStep } from '../../lib/setup';
+import { useLive, useSession } from '../LiveProvider';
+import { ApproverForm, BuildImage, ClaudeSignIn, KeyForm, PipelineForm, useSetupWork, type SetupWork } from './SetupActions';
 
 const HIDE_KEY = 'masna.getStarted.hidden';
 
@@ -32,21 +34,49 @@ function CopyCommand({ command }: { command: string }) {
 
 const WHO: Record<string, string> = { you: 'You', cli: 'Run in a terminal', repo: 'In your repo' };
 
-function Fix({ check }: { check: SetupCheck }) {
+interface Doing extends SetupWork {
+  /** Whether this dashboard may change settings: then checks come with their button. */
+  edit: boolean;
+  desktop: boolean;
+  onSaved: () => Promise<void>;
+}
+
+function Fix({ check, doing }: { check: SetupCheck; doing: Doing }) {
+  const action = doing.edit ? setupAction(check) : null;
+  const { line, command } = checkText(check, { hasButton: action !== null, desktop: doing.desktop });
+  const { work, reload, onSaved } = doing;
   return (
-    <li className="flex flex-col gap-1">
-      <span className={check.status === 'fix' ? 'text-ink' : 'text-dim'}>{check.line}</span>
-      {check.fix?.command && (
+    <li className="flex min-w-0 flex-col gap-2">
+      <span className={`break-words ${check.status === 'fix' ? 'text-ink' : 'text-dim'}`}>{line}</span>
+      {action === 'build-image' && <BuildImage work={work} reload={reload} />}
+      {action === 'claude' && <ClaudeSignIn work={work} reload={reload} onSaved={onSaved} />}
+      {action === 'key' && (
+        <KeyForm
+          name={check.env!}
+          onSaved={onSaved}
+          hint={
+            <>
+              It is stored in your Masna folder on this computer and never shown again.{' '}
+              <Link href="/settings#credentials" className="underline underline-offset-2 hover:text-ink">
+                Where to get it
+              </Link>
+            </>
+          }
+        />
+      )}
+      {action === 'pipeline' && <PipelineForm work={work} reload={reload} onSaved={onSaved} />}
+      {action === 'approver' && <ApproverForm onSaved={onSaved} />}
+      {command && (
         <span className="flex flex-wrap items-center gap-2 text-xs text-dim">
-          <span>{WHO[check.fix.who] ?? 'You'}:</span>
-          <CopyCommand command={check.fix.command} />
+          <span>{action ? 'Or in a terminal' : (WHO[check.fix!.who] ?? 'You')}:</span>
+          <CopyCommand command={command} />
         </span>
       )}
     </li>
   );
 }
 
-function Step({ step, n }: { step: SetupStep; n: number }) {
+function Step({ step, n, doing }: { step: SetupStep; n: number; doing: Doing }) {
   const done = step.status === 'ok';
   return (
     <li className="flex gap-3">
@@ -60,16 +90,16 @@ function Step({ step, n }: { step: SetupStep; n: number }) {
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <span className={`font-medium ${done ? 'text-dim line-through decoration-line' : ''}`}>{step.title}</span>
           <span className="sr-only">{done ? '(done)' : step.status === 'warn' ? '(optional)' : '(to do)'}</span>
-          {!done && step.href && (
+          {!done && step.href && !(doing.edit && step.key === 'approver') && (
             <Link href={step.href} className="inline-flex h-7 items-center rounded-md border border-line bg-bg px-2.5 text-xs font-medium hover:bg-raise">
               {step.action}
             </Link>
           )}
         </div>
         {!done && step.checks.length > 0 && (
-          <ul className="flex flex-col gap-2 text-sm">
+          <ul className="flex flex-col gap-3 text-sm">
             {step.checks.map((c) => (
-              <Fix key={`${c.project}:${c.id}:${c.line}`} check={c} />
+              <Fix key={`${c.project}:${c.id}:${c.line}`} check={c} doing={doing} />
             ))}
           </ul>
         )}
@@ -84,6 +114,9 @@ export function GetStarted() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [hidden, setHidden] = useState(false);
+  const { hub } = useLive();
+  const { session } = useSession();
+  const setup = useSetupWork();
 
   const load = useCallback(async (refresh: boolean) => {
     setBusy(true);
@@ -103,13 +136,28 @@ export function GetStarted() {
     } catch {
       /* storage blocked: show it */
     }
-    void load(false);
-  }, [load]);
+  }, []);
+
+  // Look at the checks first, and again when a build or a sign-in ends.
+  const ended = `${setup.work?.build?.endedAt ?? ''} ${setup.work?.signIn?.status === 'done'}`;
+  useEffect(() => void load(false), [load, ended]);
+
+  // A key, a project or the GitHub App changed, here or in another tab.
+  useEffect(
+    () =>
+      hub?.subscribe((m) => {
+        if (m === 'reconnected' || /^(config|github_app)\./.test(m.type)) void load(false);
+      }),
+    [hub, load],
+  );
 
   if (!report || report.ready) return null;
   const steps = setupSteps(report);
   const left = steps.filter((s) => s.status === 'fix').length;
   if (hidden && left === 0) return null;
+
+  const desktop = Boolean(session?.desktop);
+  const doing: Doing = { ...setup, edit: Boolean(session?.can.config), desktop, onSaved: () => load(false) };
 
   return (
     <section aria-labelledby="get-started-h" className="flex flex-col gap-4 rounded-lg border border-line bg-panel px-5 py-4">
@@ -119,8 +167,13 @@ export function GetStarted() {
             Get started
           </h2>
           <p className="text-sm text-dim">
-            {left ? `${left} step${left > 1 ? 's' : ''} left before Masna can run a task.` : 'Nothing is broken. Finish the optional steps to start tasks.'} The same list is in{' '}
-            <code className="code text-xs">masna doctor</code>, and <code className="code text-xs">masna setup</code> walks you through it.
+            {left ? `${left} step${left > 1 ? 's' : ''} left before Masna can run a task.` : 'Nothing is broken. Finish the optional steps to start tasks.'}
+            {!desktop && (
+              <>
+                {' '}
+                The same list is in <code className="code text-xs">masna doctor</code>, and <code className="code text-xs">masna setup</code> walks you through it.
+              </>
+            )}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -154,7 +207,7 @@ export function GetStarted() {
       {error && <p className="text-sm text-st-stuck">Could not check: {error}</p>}
       <ol className="flex flex-col gap-3">
         {steps.map((s, i) => (
-          <Step key={s.key} step={s} n={i + 1} />
+          <Step key={s.key} step={s} n={i + 1} doing={doing} />
         ))}
       </ol>
     </section>

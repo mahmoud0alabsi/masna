@@ -68,6 +68,11 @@ export class ChangeWatcher {
     };
   }
 
+  /** Tells subscribers something that is not in the database (the progress of setup work). */
+  tell(e: LiveEvent): void {
+    for (const fn of this.subs) fn(e);
+  }
+
   /** Checks now and delivers to subscribers. At most one check runs at a time; a nudge during one runs another after it. */
   async nudge(): Promise<void> {
     if (this.running) {

@@ -16,6 +16,7 @@ import { buildReport } from './outcomes.ts';
 import type { FactoryService } from './service.ts';
 import { handleWebhook, verifySignature } from './webhook.ts';
 import { Actions } from './api/actions.ts';
+import type { SetupWork } from './api/setup-work.ts';
 import { header, readBody, sameOrigin } from './api/http.ts';
 import { handleApi } from './api/routes.ts';
 import { ChangeWatcher, serveEvents } from './api/events.ts';
@@ -23,7 +24,7 @@ import { legacyRedirect } from './api/legacy.ts';
 import { appRoutes } from './api/app-routes.ts';
 import { VERSION } from './version.ts';
 import { homeId } from './names.ts';
-import { inContainer } from './container.ts';
+import { inContainer, inDesktopApp } from './container.ts';
 import type { ManifestFlow } from './hosts/app-setup.ts';
 import { appOutDir, serveApp, serveProof } from './api/static.ts';
 import { TaskStore } from './tasks/store.ts';
@@ -46,6 +47,8 @@ export interface ServerOptions extends ServeSettings {
   dashboardOut?: string;
   /** Tests: the GitHub App manifest flow (default: one on the projects' GitHub). */
   appFlow?: ManifestFlow;
+  /** Tests: the Get started card's work, without Docker. */
+  setupWork?: SetupWork;
 }
 
 /**
@@ -61,10 +64,11 @@ export function createServer(opts: ServerOptions): http.Server {
   const { service } = opts;
   const ledger = service.ledger;
   const spend = new SpendStore(ledger.db);
-  const actions = new Actions({ service, actor: opts.actor ?? null, passwordSet: Boolean(opts.dashboardPassword) });
+  const actions = new Actions({ service, actor: opts.actor ?? null, passwordSet: Boolean(opts.dashboardPassword), setup: opts.setupWork });
   const apiDeps: ApiDeps = { service, spend, serve: { webhooks: Boolean(opts.webhookSecret), password: Boolean(opts.dashboardPassword) } };
   const watcher = new ChangeWatcher({ db: ledger.db });
   actions.onChange = () => void watcher.nudge();
+  actions.setup.onChange = () => watcher.tell({ type: 'setup', project: null });
   const githubApp = appRoutes({ service, flow: opts.appFlow, secure: opts.secureCookies, onChange: () => void watcher.nudge() });
   // Session/CSRF key: derived from the password so every replica of a team deployment agrees;
   // random per process when there is no password (single local instance).
@@ -183,7 +187,7 @@ export function createServer(opts: ServerOptions): http.Server {
         const csrf = csrfFor(session);
         const view: SessionView = {
           authed: Boolean(session), passwordSet: Boolean(opts.dashboardPassword), deployment: service.cfg.deployment,
-          actor: opts.actor ?? null, csrf, can: actions.can(), version: VERSION, inContainer: inContainer(),
+          actor: actions.actor, csrf, can: actions.can(), version: VERSION, inContainer: inContainer(), desktop: inDesktopApp(),
         };
         const handled = await handleApi(req, path, url, {
           deps: apiDeps, actions, session: view, logoutCookie: LOGOUT_COOKIE,
@@ -227,6 +231,7 @@ export function createServer(opts: ServerOptions): http.Server {
   const close = server.close.bind(server);
   server.close = ((cb?: (err?: Error) => void) => {
     watcher.endStreams();
+    actions.setup.stop();
     return close(cb);
   }) as typeof server.close;
   // Tests reach the watcher through the server object.

@@ -203,7 +203,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
             {custom
               ? 'Pinned to a version tag or @sha256 digest, never :latest, and Debian or Ubuntu based.'
               : `${data.stacks.find((s) => s.name === (c.agent.stack ?? 'node'))?.tools ?? ''}.`}{' '}
-            After a toolchain change, run <code className="code">masna agent build-image</code>.
+            After a toolchain change, build the agents’ image again: Home has a button for it, or run <code className="code">masna agent build-image</code>.
           </p>
           <p className="text-xs text-dim">
             Who plans, builds and reviews, and with which model, is chosen on the{' '}

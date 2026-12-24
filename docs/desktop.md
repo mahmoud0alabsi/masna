@@ -44,6 +44,14 @@ The menu names each one and opens it, says which agents work now, and can:
 While an agent works, the Mac does not go to sleep by itself (closing the lid still does it), and
 quitting, restarting or changing the folder asks first.
 
+## Setting up
+
+The app needs no `masna` command. With an empty Masna folder, follow **Get started** on the Home page: it
+signs in to Claude, connects GitHub, adds your repo, turns the task pipeline on and builds the agents'
+image, each with a button ([details](setup.md#setting-up-from-the-dashboard)). The one thing done
+elsewhere is the policy file in your repo, which says how to install and test it
+([an example](setup.md#projects)).
+
 ## Good to know
 
 - An engine the app started never asks for the dashboard password, even when `.env` sets one. One the
