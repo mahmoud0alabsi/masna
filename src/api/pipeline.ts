@@ -48,7 +48,7 @@ interface RunRow { task_id: number; role: string; started_at: string; ended_at: 
 export async function pipelineView(d: ApiDeps, projectId: string, now = new Date()): Promise<PipelineView | null> {
   const p = d.service.project(projectId);
   if (!p) return null;
-  const mine = prScope(d.service.cfg, p) === 'mine' && yourLogin(d.service.cfg) !== null;
+  const mine = prScope(d.service.cfg, p) === 'mine' && yourLogin(d.service.cfg, p) !== null;
   const { ledger } = d.service;
   const since = new Date(now.getTime() - PIPELINE_DAYS * DAY).toISOString();
   const host = d.service.hostOf(p);

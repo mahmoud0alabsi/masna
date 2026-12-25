@@ -85,6 +85,7 @@ async function setup(
   let remote = opts.remote ? { ...opts.remote } : null;
   const prs: { draft: boolean; body: string; head: string }[] = [];
   const feedback: PrComment[] = opts.feedback ?? [];
+  const others: PrComment[] = [];
   const ci: FailingCheck[] = [];
   const prBranchPushes: { branch: string; expect: string }[] = [];
   const localCiRuns: LocalCiOptions[] = [];
@@ -179,7 +180,7 @@ async function setup(
     }),
     prState: async () => opts.prState ?? 'open',
     prMergeable: async () => merge.mergeable,
-    prFeedback: async () => feedback,
+    prFeedback: async (_p, _n, _t, skipped) => (skipped?.(others), feedback),
     ciFailures: async () => ci,
     localCi: {
       available: async () => opts.localCi !== 'missing',
@@ -209,7 +210,7 @@ async function setup(
   };
   const setRemote = (r: { sha: string; ancestor: boolean } | null) => void (remote = r);
   const setDiff = (files: string[] | null) => void (diffNow = files);
-  return { resolved, replies, merge, localCiRuns, prBranchPushes, ci, setDiff, comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
+  return { others, resolved, replies, merge, localCiRuns, prBranchPushes, ci, setDiff, comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
 }
 
 describe('task pipeline', () => {
@@ -1153,6 +1154,17 @@ describe('task pipeline under a workflow', () => {
     assert.equal(await s.pipe.pickUpFeedback(projectOf(s), cur, NOW), null);
     const ev = (await s.ledger.events({ project: 'web', limit: 80 })).find((e) => e.type === 'task.pr_comments')!;
     assert.deepEqual((ev.payload as any).authors, ['mahmoud']);
+  });
+
+  it('says once that it skipped a comment from another account, and starts nothing', async () => {
+    const s = await setup();
+    const t = await openUnder(s);
+    s.others.push(COMMENT('i9', LONG_AGO, { author: 'work-me' }), COMMENT('i10', LONG_AGO, { author: 'work-me', body: 'LGTM' }));
+    assert.equal(await s.pipe.pickUpFeedback(projectOf(s), t, NOW), null);
+    assert.equal(await s.pipe.pickUpFeedback(projectOf(s), t, NOW), null);
+    const told = (await s.ledger.events({ project: 'web', limit: 80 })).filter((e) => e.type === 'task.comment_skipped');
+    assert.equal(told.length, 1);
+    assert.deepEqual((told[0].payload as any).authors, ['work-me']);
   });
 
   it('replies when it picks comments up, and again with the commit and what changed once the fix is pushed', async () => {

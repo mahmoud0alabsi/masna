@@ -117,6 +117,11 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
       const why = pl.by === 'review' ? `the second reviewer found ${plural(problems.length, 'problem')}` : 'they did not pass the checks';
       return step('build', `Sent the tests back to the writer: ${why}`, { kind: 'info', icon: 'retry', note: problems.join('; ').slice(0, 600) });
     }
+    case 'task.comment_skipped': {
+      const who = Array.isArray(pl.authors) ? (pl.authors as string[]).join(', ') : 'someone else';
+      const why = pl.you ? `Masna acts only on comments from ${String(pl.you)} or the repository’s owner` : 'Masna does not know your GitHub username, so it acts only on the repository owner’s comments';
+      return step('pr', `Skipped a comment from ${who}: not your account`, { kind: 'info', icon: 'warn', links: prLink, note: `${why}. You can change it in Settings, under General.` });
+    }
     case 'task.tests_skipped':
       return step('build', 'No tests written first', { kind: 'info', note: String(pl.reason ?? '') });
     case 'task.tests_waiting':

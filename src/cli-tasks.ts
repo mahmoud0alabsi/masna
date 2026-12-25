@@ -88,6 +88,7 @@ export interface PipelineFlags {
   'push-token-env'?: string;
   'allow-unprotected-branch'?: string;
   'delete-branch'?: string;
+  'github-login'?: string;
   'linear-team'?: string;
   'linear-key-env'?: string;
   'linear-label'?: string;
@@ -116,6 +117,11 @@ export function applyPipelineFlags(p: ProjectConfig, f: PipelineFlags): ProjectC
     if (v !== 'on' && v !== 'off') throw new Error('--allow-unprotected-branch must be on or off');
     if (v === 'on') out.allowUnprotectedBranch = true;
     else delete out.allowUnprotectedBranch;
+  }
+  if (f['github-login'] !== undefined) {
+    const login = f['github-login'].trim().replace(/^@/, '');
+    if (login) out.githubLogin = login;
+    else delete out.githubLogin;
   }
   if (f['delete-branch'] !== undefined) {
     const v = f['delete-branch'];

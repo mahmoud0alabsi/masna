@@ -79,6 +79,9 @@ the App's settings page on GitHub, with the badge background `#14171c`. Full det
 
 **Whose PRs.** A solo factory works only on your PRs and its own: PRs opened by you (`github_login` in
 `masna.yml`, or the owner of the App you connected), by its bot, or by one of its tasks.
+The repository owner's comments are acted on too. If you use a different account on one repository, set it for that project: Settings, General, "Your
+GitHub username" (or `github_login` under the project). Comments from any other account are not acted
+on, and the task says when it skipped one.
 Collaborators' and bots' PRs (Dependabot, etc.) are left alone. Set a project's `prs: all` to change
 that.
 

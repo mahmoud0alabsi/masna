@@ -260,6 +260,8 @@ export interface ProjectConfig {
    * queue, GitHub auto-merge or a person). Each PR can override it from its page. Off unless set.
    */
   deleteBranch?: boolean;
+  /** Your GitHub username on this project's repository, when it differs from the factory's `github_login`. */
+  githubLogin?: string;
   /** Env var holding a token allowed to push masna/* branches and open PRs. Required with pipeline. */
   pushTokenEnv?: string;
   agent?: Partial<AgentSettings>;
@@ -389,7 +391,7 @@ export function loadConfig(home = factoryHome()): FactoryConfig {
   const githubApp = parseGitHubApp(raw.github_app);
   const workers = parseWorkers(raw.workers);
   const githubLogin = raw.github_login === undefined || raw.github_login === null ? undefined : String(raw.github_login).trim();
-  if (githubLogin !== undefined && !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(githubLogin)) throw new Error('github_login must be a GitHub username');
+  if (githubLogin !== undefined && !GITHUB_LOGIN.test(githubLogin)) throw new Error('github_login must be a GitHub username');
   return { home, deployment, projects, ...(prices ? { prices } : {}), ...(githubApp ? { githubApp } : {}), ...(workers && Object.keys(workers).length ? { workers } : {}), ...(githubLogin ? { githubLogin } : {}) };
 }
 
@@ -413,6 +415,7 @@ export function saveConfig(cfg: FactoryConfig): void {
       ...(p.allowUnprotectedBranch ? { allow_unprotected_branch: 'on' } : {}),
       ...(p.prs ? { prs: p.prs } : {}),
       ...(p.deleteBranch ? { delete_branch: 'on' } : {}),
+      ...(p.githubLogin ? { github_login: p.githubLogin } : {}),
       ...(p.agent && Object.keys(p.agent).length
         ? {
             agent: {
@@ -497,6 +500,8 @@ export function saveConfig(cfg: FactoryConfig): void {
   );
 }
 
+const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+
 function normalizeProject(p: any): ProjectConfig {
   let workflow: WorkflowConfig | undefined;
   try {
@@ -520,6 +525,7 @@ function normalizeProject(p: any): ProjectConfig {
     ...(p.allow_unprotected_branch === true || p.allow_unprotected_branch === 'on' ? { allowUnprotectedBranch: true } : {}),
     ...(p.prs !== undefined ? { prs: p.prs } : {}),
     ...(p.delete_branch === true || p.delete_branch === 'on' ? { deleteBranch: true } : {}),
+    ...(p.github_login ? { githubLogin: String(p.github_login).trim() } : {}),
     agent: p.agent
       ? {
           runner: p.agent.runner,
@@ -570,6 +576,7 @@ function normalizeProject(p: any): ProjectConfig {
 }
 
 export function validateProject(p: ProjectConfig): void {
+  if (p.githubLogin !== undefined && !GITHUB_LOGIN.test(p.githubLogin)) throw new Error(`project ${p.id}: github_login must be a GitHub username`);
   if (p.prs !== undefined && p.prs !== 'mine' && p.prs !== 'all') throw new Error(`project ${p.id}: prs must be mine|all`);
   if (!ID_RE.test(p.id)) throw new Error(`invalid project id "${p.id}" (lowercase letters, digits, - and _)`);
   if (p.host !== 'github') throw new Error(`project ${p.id}: unsupported host "${p.host}" (only github for now)`);
@@ -676,6 +683,6 @@ export function prScope(cfg: Pick<FactoryConfig, 'deployment'>, p: Pick<ProjectC
 }
 
 /** Your GitHub login: set in masna.yml, else the owner of a person-owned App. */
-export function yourLogin(cfg: Pick<FactoryConfig, 'githubLogin' | 'githubApp'>): string | null {
-  return cfg.githubLogin ?? (cfg.githubApp?.owner && !cfg.githubApp.orgOwned ? cfg.githubApp.owner : null);
+export function yourLogin(cfg: Pick<FactoryConfig, 'githubLogin' | 'githubApp'>, p?: Pick<ProjectConfig, 'githubLogin'>): string | null {
+  return p?.githubLogin ?? cfg.githubLogin ?? (cfg.githubApp?.owner && !cfg.githubApp.orgOwned ? cfg.githubApp.owner : null);
 }

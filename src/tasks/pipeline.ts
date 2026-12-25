@@ -138,7 +138,8 @@ export interface PipelineDeps {
   workspace: Pick<Workspace, 'fetchPr' | 'clone' | 'reset' | 'diff' | 'commitAll' | 'push' | 'fetchBranch' | 'isAncestor' | 'resetTo' | 'head' | 'treeHash' | 'treeOf' | 'changedSince' | 'restorePaths' | 'publish' | 'pushPrBranch' | 'mergeDefault'>;
   writerFor: (p: ProjectConfig, token: string) => Pick<GitHubWriter, 'createPullRequest' | 'updatePullRequest' | 'setDraft' | 'branchProtected' | 'upsertComment' | 'replyToReviewComment' | 'postComment' | 'resolveReviewThreads'>;
   /** People's comments on a PR (inline, reviews, conversation) that Masna may act on (fix_pr_comments): yours, or writers'. */
-  prFeedback?: (p: ProjectConfig, pr: number, token: string) => Promise<PrComment[]>;
+  /** `skipped` hears of the comments by other people that Masna leaves alone. */
+  prFeedback?: (p: ProjectConfig, pr: number, token: string, skipped?: (others: PrComment[]) => void) => Promise<PrComment[]>;
   /** Why CI failed on a commit, with the end of each failed step's log (the CI fix loop). */
   ciFailures?: (p: ProjectConfig, sha: string) => Promise<FailingCheck[]>;
   /** Runs the repository's CI jobs locally with act (workflow local_ci). */
@@ -1275,7 +1276,7 @@ ${debateSummary(name, r.counts, note)}` };
   private approverName(task: Task): string {
     if (!task.approvedBy) return 'unknown';
     // On a one-person setup, whoever approves on the dashboard or in the CLI is you.
-    const you = task.approvedVia === 'dashboard' && this.d.cfg.deployment === 'individual' ? yourLogin(this.d.cfg) : null;
+    const you = task.approvedVia === 'dashboard' && this.d.cfg.deployment === 'individual' ? yourLogin(this.d.cfg, this.d.cfg.projects.find((x) => x.id === task.project)) : null;
     return publicName(task.approvedBy, you);
   }
 
@@ -1534,12 +1535,14 @@ ${debateSummary(name, r.counts, note)}` };
     const token = await this.tokenOrNull(p, 'read');
     if (!token) return null;
     let comments: PrComment[];
+    let others: PrComment[] = [];
     try {
-      comments = await this.d.prFeedback(p, task.prNumber, token);
+      comments = await this.d.prFeedback(p, task.prNumber, token, (c) => (others = c));
     } catch (e) {
       this.d.log(`[${p.id}] task ${task.id}: could not read review comments on PR #${task.prNumber}: ${(e as Error).message}`);
       return null;
     }
+    await this.noteSkipped(p, task, others);
     const seenKey = `pr_feedback_seen:${task.id}`;
     const seen = new Set<string>(JSON.parse((await this.d.store.getCursor(seenKey)) || '[]'));
     const all = comments.filter((c) => !seen.has(c.id) && c.body.trim()).sort((a, b) => (a.at < b.at ? -1 : 1));
@@ -1569,6 +1572,21 @@ ${debateSummary(name, r.counts, note)}` };
     await this.d.store.setCursor(pendingKey, JSON.stringify([...pending.filter((c) => !fresh.some((f) => f.id === c.id)), ...short]));
     await this.replyToComments(p, task.prNumber, fresh, (group, thread) => pickedUpReply(group, thread));
     return this.moved(p, t);
+  }
+
+  /**
+   * Says on the task that a comment was left alone because it is not yours, so a comment posted from
+   * another account does not just vanish. Once per comment; a thank-you asks for nothing and is not told.
+   */
+  private async noteSkipped(p: ProjectConfig, task: Task, others: PrComment[]): Promise<void> {
+    const key = `pr_feedback_skipped:${task.id}`;
+    const told = new Set<string>(JSON.parse((await this.d.store.getCursor(key)) || '[]'));
+    const fresh = others.filter((c) => !told.has(c.id) && c.body.trim() && !isAcknowledgement(c.body));
+    if (!fresh.length) return;
+    await this.d.store.setCursor(key, JSON.stringify([...told, ...fresh.map((c) => c.id)]));
+    await this.d.store.ledger.recordEvent(p.id, 'task.comment_skipped', {
+      task: task.id, pr: task.prNumber, authors: [...new Set(fresh.map((c) => c.author))], you: yourLogin(this.d.cfg, p),
+    });
   }
 
   /**
@@ -1694,7 +1712,7 @@ ${debateSummary(name, r.counts, note)}` };
 
   /** A PR you opened yourself, on a branch of this repository (a fork's branch is never pushed to). */
   private isYourPr(p: ProjectConfig, pr: { author?: string; headRef?: string; headRepo?: string }): boolean {
-    const me = yourLogin(this.d.cfg);
+    const me = yourLogin(this.d.cfg, p);
     if (!me || !pr.author || pr.author.toLowerCase() !== me.toLowerCase()) return false;
     return Boolean(pr.headRef && pr.headRepo && pr.headRepo.toLowerCase() === p.repo.toLowerCase());
   }

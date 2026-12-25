@@ -710,7 +710,7 @@ export async function settingsView(d: ApiDeps, project: string): Promise<Setting
     reverts: await revertsOf(d).recent(p.id, 10),
     config: editableOf(p),
     repoDeletesBranches: await d.service.repoDeletesBranches(p),
-    prScope: { scope: prScope(d.service.cfg, p), login: yourLogin(d.service.cfg), bot: d.service.cfg.githubApp?.slug ? `${d.service.cfg.githubApp.slug}[bot]` : null },
+    prScope: { scope: prScope(d.service.cfg, p), login: yourLogin(d.service.cfg, p), bot: d.service.cfg.githubApp?.slug ? `${d.service.cfg.githubApp.slug}[bot]` : null },
     github: await githubIdentityOf(p),
     stacks: STACK_NAMES.map((name) => ({ name, tools: STACKS[name].tools, base: STACKS[name].base })),
   };

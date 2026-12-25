@@ -97,9 +97,9 @@ export function createTaskSystem(
       return host.failingChecks ? host.failingChecks(sha, { logLines: CI_LOG_LINES }) : [];
     },
     // Only you (PRs scoped to yours), or people who can write to the repository, send Masna back to work on its PR.
-    prFeedback: async (p, n, token) => {
+    prFeedback: async (p, n, token, skipped) => {
       const gh = new GitHubWriter({ apiUrl: p.apiUrl, repo: p.repo, token });
-      return feedbackFromPeople(await gh.reviewFeedback(n), { scope: prScope(cfg, p), you: yourLogin(cfg), canWrite: (a) => gh.canWrite(a) });
+      return feedbackFromPeople(await gh.reviewFeedback(n), { scope: prScope(cfg, p), you: yourLogin(cfg, p), owner: p.repo.split('/')[0], canWrite: (a) => gh.canWrite(a), skipped });
     },
     trackerFor,
     loadPolicy: policyOf,

@@ -168,7 +168,7 @@ export class FactoryService {
    */
   async ownsPr(project: ProjectConfig, author: string, pr: number): Promise<boolean> {
     if (prScope(this.cfg, project) === 'all') return true;
-    const me = yourLogin(this.cfg);
+    const me = yourLogin(this.cfg, project);
     if (!me) return true;
     const a = author.toLowerCase();
     if (a === me.toLowerCase()) return true;

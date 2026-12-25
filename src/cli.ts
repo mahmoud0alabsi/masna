@@ -114,6 +114,7 @@ async function main(): Promise<void> {
       'push-token-env': { type: 'string' },
       'allow-unprotected-branch': { type: 'string' },
       'delete-branch': { type: 'string' },
+      'github-login': { type: 'string' },
       'linear-team': { type: 'string' },
       'linear-key-env': { type: 'string' },
       'linear-label': { type: 'string' },

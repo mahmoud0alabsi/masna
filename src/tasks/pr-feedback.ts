@@ -28,12 +28,13 @@ export function isAcknowledgement(body: string): boolean {
  */
 export async function feedbackFromPeople(
   all: PrComment[],
-  o: { scope: 'mine' | 'all'; you: string | null; canWrite: (login: string) => Promise<boolean> },
+  o: { scope: 'mine' | 'all'; you: string | null; owner?: string; canWrite: (login: string) => Promise<boolean>; skipped?: (others: PrComment[]) => void },
 ): Promise<PrComment[]> {
   if (o.scope === 'mine') {
-    if (!o.you) return [];
-    const me = o.you.toLowerCase();
-    return all.filter((c) => c.author.toLowerCase() === me);
+    // The repository's owner counts as you: it is often your other account. An organization cannot comment.
+    const yours = new Set([o.you, o.owner].flatMap((x) => (x ? [x.toLowerCase()] : [])));
+    o.skipped?.(all.filter((c) => !yours.has(c.author.toLowerCase())));
+    return all.filter((c) => yours.has(c.author.toLowerCase()));
   }
   const writers = new Map<string, boolean>();
   for (const a of new Set(all.map((c) => c.author))) writers.set(a, await o.canWrite(a));

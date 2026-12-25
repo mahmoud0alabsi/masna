@@ -133,7 +133,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
             scope === 'mine'
               ? data.prScope.login
                 ? `Only PRs opened by ${data.prScope.login}${data.prScope.bot ? ` or ${data.prScope.bot}` : ''}, and PRs from factory tasks. Anyone else's is left to people.`
-                : 'The factory does not know your GitHub login yet, so it works on every PR. Set github_login in masna.yml, or connect a GitHub App you own.'
+                : 'The factory does not know your GitHub login yet, so it works on every PR. Set your GitHub username below, or connect a GitHub App you own.'
               : 'Every PR on the repository, including collaborators’ and bots’ such as Dependabot.'
           }
         >
@@ -141,6 +141,21 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
             <option value="mine">Yours and the factory’s</option>
             <option value="all">Every PR on the repository</option>
           </select>
+        </Row>
+        <Row
+          title="Your GitHub username"
+          htmlFor="cfg-login"
+          hint="The account you comment and open PRs from on this repository. Masna acts on its comments and the repository owner’s. Empty uses the factory’s."
+        >
+          <input
+            id="cfg-login"
+            className={INPUT}
+            value={c.githubLogin ?? ''}
+            placeholder={data.prScope.login ?? 'GitHub username'}
+            autoCapitalize="none"
+            spellCheck={false}
+            onChange={(e) => setC({ ...c, githubLogin: e.target.value || null })}
+          />
         </Row>
         <Row title="Mode" hint="Observe writes nothing to GitHub. Advisory posts the verdict on each PR. Enforce posts a required check and merges the tiers you switch on.">
           <Segmented

@@ -41,6 +41,7 @@ interface Field {
 
 const FIELDS: Field[] = [
   { label: 'Pull requests', get: (c) => c.prs, show: (v) => (v === null ? 'default' : w(v)) },
+  { label: 'Your GitHub username', get: (c) => c.githubLogin, show: (v) => (v === null ? 'the factory’s' : String(v)) },
   { label: 'Mode', get: (c) => c.mode, show: w },
   { label: 'Where verdicts go', get: (c) => c.advisoryChannel, show: w },
   { label: 'Task pipeline', get: (c) => c.pipeline, show: (v) => onOff(Boolean(v)) },
@@ -68,7 +69,7 @@ export function configChanges(base: Config, c: Config): string[] {
 /** The patch for POST /api/projects/:id/config: only the parts that changed. */
 export function configPatch(base: Config, c: Config): Record<string, unknown> {
   const p: Record<string, unknown> = {};
-  for (const k of ['mode', 'advisoryChannel', 'prs', 'pipeline', 'allowUnprotectedBranch', 'deleteBranch'] as const) if (!same(base[k], c[k])) p[k] = c[k];
+  for (const k of ['mode', 'advisoryChannel', 'prs', 'pipeline', 'allowUnprotectedBranch', 'deleteBranch', 'githubLogin'] as const) if (!same(base[k], c[k])) p[k] = c[k];
   if (!same(base.agent, c.agent)) {
     p.agent = {
       // The toolchain only travels when it changed: saving it rebuilds the image.
