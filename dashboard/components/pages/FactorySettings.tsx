@@ -9,6 +9,7 @@ import { inlineCode } from '../../lib/sectionSpy';
 import { useState } from 'react';
 import type { FactoryView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
+import { Chip } from '../Chip';
 import { ago } from '../../lib/format';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { useSession } from '../LiveProvider';
@@ -30,9 +31,9 @@ const NAV = [
   { id: 'projects', label: 'Projects' },
   { id: 'stop', label: 'Stop everything', danger: true },
 ];
-const BTN = 'rounded-md border border-line px-3 py-1.5 text-sm hover:bg-raise disabled:opacity-50';
-const PRIMARY = 'rounded-md border border-st-working px-3 py-1.5 text-sm text-st-working hover:bg-st-working/10 disabled:opacity-50';
-const INPUT = 'rounded-md border border-line bg-bg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-st-working/40';
+const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-sm hover:bg-sunk disabled:opacity-50';
+const PRIMARY = 'rounded-md bg-main px-3 py-1.5 text-[13px] font-medium text-on-main hover:opacity-90 disabled:opacity-50';
+const INPUT = 'rounded-md border border-line-2 bg-bg px-2 py-1.5 text-sm';
 const short = (m: string) => m.replace(/:\s*\{[\s\S]*$/, '').slice(0, 200);
 
 type Pending = { title: string; body: string; label: string; danger?: boolean; run: () => Promise<void> } | null;
@@ -63,7 +64,7 @@ export function ConnectGitHub({ csrf, onDone }: { csrf: string; onDone: () => vo
         </label>
         <div className="flex flex-col gap-1">
           <input id="bot-name" className={INPUT} value={name} onChange={(e) => setName(e.target.value)} placeholder="masna-yourname (picked for you if empty)" maxLength={34} />
-          <span className={`text-xs ${badName ? 'text-st-stuck' : 'text-dim'}`}>
+          <span className={`text-xs ${badName ? 'text-bad' : 'text-dim'}`}>
             {badName ? '2 to 34 letters, digits, spaces, dots, dashes or underscores.' : 'Shown on GitHub as <name>[bot]. Must be unused on GitHub; you can rename it later.'}
           </span>
         </div>
@@ -111,7 +112,7 @@ export function ConnectGitHub({ csrf, onDone }: { csrf: string; onDone: () => vo
           Connect this App
         </button>
         {note && (
-          <p role="status" className={`mt-1 text-sm ${note.ok ? 'text-dim' : 'text-st-stuck'}`}>
+          <p role="status" className={`mt-1 text-sm ${note.ok ? 'text-dim' : 'text-bad'}`}>
             {note.text}
           </p>
         )}
@@ -160,7 +161,7 @@ export function FactorySettings() {
         </p>
       </div>
       {note && (
-        <p role="status" className={`text-sm ${note.ok ? 'text-dim' : 'text-st-stuck'}`}>
+        <p role="status" className={`text-sm ${note.ok ? 'text-dim' : 'text-bad'}`}>
           {note.text}
         </p>
       )}
@@ -174,7 +175,7 @@ export function FactorySettings() {
         {app ? (
           <>
             {app.error ? (
-              <p role="alert" className="text-sm text-st-stuck">
+              <p role="alert" className="text-sm text-bad">
                 The factory has GitHub App {app.slug ?? app.appId}, but GitHub did not answer for it: {short(app.error)}
               </p>
             ) : (
@@ -237,7 +238,7 @@ export function FactorySettings() {
                     {p.id}
                   </Link>
                   <span className="code text-xs text-dim">{p.repo}</span>
-                  <span className={`ml-auto text-xs ${p.installed ? 'text-st-done' : 'text-st-needs'}`}>
+                  <span className={`ml-auto text-xs ${p.installed ? 'text-ok' : 'text-you'}`}>
                     {p.installed ? 'installed' : p.installed === false ? 'not installed' : `could not check${p.error ? `: ${short(p.error)}` : ''}`}
                   </span>
                   {p.installed === false && app.installUrl && (
@@ -296,12 +297,12 @@ export function FactorySettings() {
                 </span>
               </span>
               <span className="flex flex-col items-start gap-1.5">
-                <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${c.set ? 'bg-st-done/10 text-st-done' : 'bg-st-stuck/10 text-st-stuck'}`}>{c.set ? 'Set' : 'Not set'}</span>
+                <Chip tone={c.set ? 'ok' : 'bad'}>{c.set ? 'Set' : 'Not set'}</Chip>
                 {edit && !c.set && c.canSave && (c.name === CLAUDE_TOKEN ? <ClaudeSignIn {...setup} onSaved={reload} /> : <KeyForm name={c.name} onSaved={reload} />)}
                 {c.howTo && (
                   <details className="text-xs text-dim" open={!c.set}>
                     <summary className="cursor-pointer">How to make it with only the access the factory needs</summary>
-                    <p className="mt-1">{inlineCode(c.howTo).map((p, i) => (p.code ? <code key={i} className="code rounded bg-raise px-1 py-0.5 text-ink">{p.text}</code> : <span key={i}>{p.text}</span>))}</p>
+                    <p className="mt-1">{inlineCode(c.howTo).map((p, i) => (p.code ? <code key={i} className="code rounded bg-sunk px-1 py-0.5 text-ink">{p.text}</code> : <span key={i}>{p.text}</span>))}</p>
                   </details>
                 )}
               </span>
@@ -390,7 +391,7 @@ export function FactorySettings() {
                   <button
                     type="button"
                     disabled={busy}
-                    className="rounded-md border border-st-stuck px-3 py-1.5 text-sm text-st-stuck hover:bg-st-stuck/10"
+                    className="rounded-md border border-bad px-3 py-1.5 text-sm text-bad hover:bg-bad-bg"
                     onClick={() =>
                       setPending({
                         title: 'Stop auto-merging everywhere?',

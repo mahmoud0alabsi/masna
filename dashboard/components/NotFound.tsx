@@ -6,10 +6,10 @@ export function NotFound({ what }: { what?: string }) {
       <h1 className="text-xl font-semibold tracking-tight">This page doesn’t exist</h1>
       <p className="text-dim">{what ?? 'The link may be old, or the project or item was removed.'}</p>
       <div className="mt-1 flex gap-2">
-        <Link href="/" className="inline-flex h-9 items-center rounded-lg bg-ink px-3.5 text-sm font-medium text-bg hover:opacity-90">
+        <Link href="/" className="inline-flex h-9 items-center rounded-lg bg-main px-3.5 text-[13px] font-medium text-on-main hover:opacity-90">
           Go to projects
         </Link>
-        <Link href="/queue" className="inline-flex h-9 items-center rounded-lg border border-line bg-panel px-3.5 text-sm font-medium hover:bg-raise">
+        <Link href="/queue" className="inline-flex h-9 items-center rounded-lg border border-line-2 bg-panel px-3.5 text-sm font-medium hover:bg-sunk">
           Open the queue
         </Link>
       </div>

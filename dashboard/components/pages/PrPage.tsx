@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react';
 import { setCrumbTitle } from '../shellEvents';
 import type { PrDetail, Signal } from '@api/types.ts';
 import { postAction } from '../../lib/api';
+import { riskChip, toneChip } from '../../lib/chip';
+import { Chip } from '../Chip';
 import { ago } from '../../lib/format';
 import type { Tone } from '../../lib/projects';
 import { approveBlocked } from '../../lib/approve';
@@ -28,8 +30,6 @@ import { flaggedFiles, prStatus, reasonRows, summary, needsPerson } from '../../
 
 const H2 = 'text-sm font-semibold';
 const CARD = 'flex flex-col gap-2 rounded-xl border border-line bg-panel p-5';
-const PILL: Record<Tone, string> = { needs: 'bg-amber/15 text-st-needs', stuck: 'bg-st-stuck/10 text-st-stuck', done: 'bg-st-done/10 text-st-done', working: 'bg-st-working/10 text-st-working', idle: 'bg-raise text-dim' };
-const RISK_PILL: Record<string, string> = { high: 'bg-st-stuck/10 text-st-stuck', medium: 'bg-amber/15 text-st-needs', low: 'bg-st-done/10 text-st-done' };
 const TONE: Record<Signal, Tone> = { running: 'working', needs_person: 'needs', broke_main: 'stuck', done: 'done', idle: 'idle' };
 const verdictLight = (v: string) => ({ tone: TONE[verdictSignal(v)], label: VERDICT_LABELS[v as keyof typeof VERDICT_LABELS] ?? v });
 
@@ -54,7 +54,7 @@ export function PrPage() {
   if (error && !data) {
     return /not found|no such/i.test(error) ? (
       <State kind="empty" text={`No such PR in ${project}.`}>
-        <Link href={`/p/${enc}/prs`} className="mt-2 block text-st-working underline underline-offset-2">
+        <Link href={`/p/${enc}/prs`} className="mt-2 block text-masna underline underline-offset-2">
           Back to pull requests
         </Link>
       </State>
@@ -108,12 +108,12 @@ export function PrPage() {
         type="button"
         onClick={() => setConfirming(true)}
         disabled={prBlocked !== null}
-        className="h-9 w-full rounded-md bg-amber text-sm font-semibold text-on-accent hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+        className="h-9 w-full rounded-md bg-you text-sm font-semibold text-on-accent hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
       >
         Approve and merge
       </button>
     ) : gh && open && needsPerson(input) && !data.approvedBy ? (
-      <a href={`${gh}/files`} target="_blank" rel="noreferrer" className="flex h-9 w-full items-center justify-center rounded-md bg-amber text-sm font-semibold text-on-accent hover:opacity-90">
+      <a href={`${gh}/files`} target="_blank" rel="noreferrer" className="flex h-9 w-full items-center justify-center rounded-md bg-you text-sm font-semibold text-on-accent hover:opacity-90">
         Review on GitHub
       </a>
     ) : null;
@@ -125,15 +125,15 @@ export function PrPage() {
       : primary && data.mergeBlocked
         ? `Merging from here is off: ${data.mergeBlocked.replace(/\.$/, '').replace(/^./, (c) => c.toLowerCase())}`
         : null;
-  const riskTone = d.finalTier === 'high' ? 'text-st-stuck' : d.finalTier === 'medium' ? 'text-st-needs' : 'text-st-done';
+  const riskTone = d.finalTier === 'high' ? 'text-bad' : d.finalTier === 'medium' ? 'text-you' : 'text-ok';
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-2">
           <p className="flex flex-wrap items-center gap-2 text-sm">
-            <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${PILL[status.tone]}`}>{status.title}</span>
-            <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${RISK_PILL[d.finalTier] ?? ''}`}>{risk} risk</span>
+            <Chip tone={toneChip(status.tone)}>{status.title}</Chip>
+            <Chip tone={riskChip(d.finalTier)}>{risk} risk</Chip>
             <span className="text-dim">
               opened by {d.author}
               {data.taskId !== null && (
@@ -152,18 +152,18 @@ export function PrPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {session?.can.recheck && (
-            <button type="button" onClick={recheck} disabled={data.inFlight} className="rounded-md border border-line bg-panel px-3 py-1.5 text-sm font-medium hover:bg-raise disabled:opacity-50">
+            <button type="button" onClick={recheck} disabled={data.inFlight} className="rounded-md border border-line-2 bg-panel px-3 py-1.5 text-sm font-medium hover:bg-sunk disabled:opacity-50">
               {data.inFlight ? 'Checking…' : 'Check again'}
             </button>
           )}
           {gh && (
-            <a href={gh} target="_blank" rel="noreferrer" className="rounded-md border border-line bg-panel px-3 py-1.5 text-sm font-medium hover:bg-raise">
+            <a href={gh} target="_blank" rel="noreferrer" className="rounded-md border border-line-2 bg-panel px-3 py-1.5 text-sm font-medium hover:bg-sunk">
               Open on GitHub
             </a>
           )}
         </div>
       </header>
-      {note && <p className={`-mt-3 text-xs ${note.ok ? 'text-dim' : 'text-st-stuck'}`}>{note.text}</p>}
+      {note && <p className={`-mt-3 text-xs ${note.ok ? 'text-dim' : 'text-bad'}`}>{note.text}</p>}
       <ApproveMergeDialog
         project={data.project}
         items={[{ pr, title: d.title, headSha: d.headSha, risk: risk.toLowerCase(), ...(data.branch.name && !data.branch.fromFork ? { branch: `Branch ${data.branch.name} will be ${data.branch.willDelete ? 'deleted' : 'kept'} after merge.` } : {}) }]}

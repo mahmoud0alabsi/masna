@@ -22,7 +22,7 @@ export function TestsFirst({ d }: { d: TaskDetail }) {
       </h2>
       <p className="text-sm text-dim">{testsSummary(t)}</p>
       {t.concerns?.length ? (
-        <div className="rounded-md border border-st-needs/40 bg-st-needs/10 px-3 py-2 text-sm">
+        <div className="rounded-md border border-you/40 bg-you-bg px-3 py-2 text-sm">
           <p className="font-medium">The second reviewer still sees these after the rewrite:</p>
           <ul className="mt-1 list-disc pl-5">
             {t.concerns.map((c, i) => (
@@ -32,7 +32,7 @@ export function TestsFirst({ d }: { d: TaskDetail }) {
         </div>
       ) : null}
       {t.waiting?.disputes?.length ? (
-        <ul className="flex flex-col gap-1 rounded-md border border-st-needs/40 bg-st-needs/10 px-3 py-2 text-sm">
+        <ul className="flex flex-col gap-1 rounded-md border border-you/40 bg-you-bg px-3 py-2 text-sm">
           {t.waiting.disputes.map((x) => (
             <li key={x.test}>
               <span className="font-medium">{x.test}</span>: {x.reason}
@@ -45,7 +45,7 @@ export function TestsFirst({ d }: { d: TaskDetail }) {
           {t.cases.map((c, i) => (
             <li key={`${c.name}-${i}`}>
               {c.name}
-              {c.hidden && <span className="ml-2 rounded-full bg-raise px-2 text-xs text-dim">hidden</span>}
+              {c.hidden && <span className="ml-2 rounded-full bg-sunk px-2 text-xs text-dim">hidden</span>}
             </li>
           ))}
         </ul>
@@ -58,10 +58,10 @@ export function TestsFirst({ d }: { d: TaskDetail }) {
             </code>
             {f.hidden && <span className="shrink-0 text-dim">hidden</span>}
           </summary>
-          <pre className="code max-h-96 overflow-auto border-t border-line bg-raise px-3 py-2 text-xs">{f.content}</pre>
+          <pre className="code max-h-96 overflow-auto border-t border-line bg-sunk px-3 py-2 text-xs">{f.content}</pre>
         </details>
       ))}
-      {t.restored.length > 0 && <p className="text-xs text-st-needs">An agent changed a locked test and Masna put it back: {t.restored.join(', ')}.</p>}
+      {t.restored.length > 0 && <p className="text-xs text-you">An agent changed a locked test and Masna put it back: {t.restored.join(', ')}.</p>}
     </section>
   );
 }

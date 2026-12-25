@@ -22,7 +22,7 @@ const STEP: Record<Row['status'], [Mark, string]> = {
 const ATTENTION: Record<Attention['kind'], Mark> = { failed: 'failed', changed: 'changed', finding: 'warn', unverified: 'unverified', skipped: 'skipped' };
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-const Unverified = ({ check }: { check: { ok: boolean; reason?: string } }) => (check.ok ? null : <span className="text-st-stuck"> not verified: {check.reason}</span>);
+const Unverified = ({ check }: { check: { ok: boolean; reason?: string } }) => (check.ok ? null : <span className="text-bad"> not verified: {check.reason}</span>);
 
 function Step({ c }: { c: Row }) {
   const [mark, word] = STEP[c.status];
@@ -35,9 +35,9 @@ function Step({ c }: { c: Row }) {
       <span className="min-w-0 flex-1 text-[13px] leading-5 break-words">
         <InlineMarkdown text={c.text} />
         <span className="block text-[11.5px] text-dim">
-          {c.status !== 'done' && <b className={`font-semibold ${mark === 'failed' ? 'text-st-stuck' : 'text-st-needs'}`}>{word}{meta ? ' · ' : ''}</b>}
+          {c.status !== 'done' && <b className={`font-semibold ${mark === 'failed' ? 'text-bad' : 'text-you'}`}>{word}{meta ? ' · ' : ''}</b>}
           {meta}
-          {unchecked > 0 && <span className="text-st-stuck"> · {unchecked} not verified</span>}
+          {unchecked > 0 && <span className="text-bad"> · {unchecked} not verified</span>}
         </span>
       </span>
     </>
@@ -46,7 +46,7 @@ function Step({ c }: { c: Row }) {
   return (
     <li className="border-t border-line">
       <details open={c.status !== 'done' || unchecked > 0} className="group">
-        <summary className="flex cursor-pointer list-none gap-2.5 px-3.5 py-2.5 hover:bg-raise focus-visible:outline-2 focus-visible:-outline-offset-2! focus-visible:outline-st-working [&::-webkit-details-marker]:hidden">
+        <summary className="flex cursor-pointer list-none gap-2.5 px-3.5 py-2.5 hover:bg-sunk focus-visible:outline-2 focus-visible:-outline-offset-2! focus-visible:outline-main [&::-webkit-details-marker]:hidden">
           {head}
           <ChevronRight aria-hidden className="mt-0.5 size-4 shrink-0 text-dim transition-transform group-open:rotate-90" />
         </summary>
@@ -85,9 +85,9 @@ function Step({ c }: { c: Row }) {
 
 function Segmented<T extends string | number>({ label, options, value, onChange }: { label: string; options: [T, string][]; value: T; onChange: (v: T) => void }) {
   return (
-    <div role="group" aria-label={label} className="flex max-w-full flex-wrap rounded-md bg-raise p-0.5">
+    <div role="group" aria-label={label} className="flex max-w-full flex-wrap rounded-md bg-sunk p-0.5">
       {options.map(([v, text]) => (
-        <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)} className={`rounded px-2.5 py-1 text-xs ${v === value ? 'bg-panel font-semibold text-ink shadow-[0_0_0_1px_var(--line)]' : 'text-dim hover:text-ink'}`}>
+        <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)} className={`rounded px-2.5 py-1 text-xs ${v === value ? 'bg-panel font-medium text-ink ring-1 ring-line-2' : 'text-dim hover:text-ink'}`}>
           {text}
         </button>
       ))}
@@ -130,7 +130,7 @@ function Screens({ taskId, s }: { taskId: number; s: Shots }) {
                   setZoom({ src: url(shot.path), alt: `${side} ${view.page} at ${w}px` });
                   dialog.current?.showModal();
                 }}
-                className="block max-h-[620px] w-full cursor-zoom-in overflow-y-auto rounded-md border border-line bg-raise focus-visible:outline-2 focus-visible:outline-st-working"
+                className="block max-h-[620px] w-full cursor-zoom-in overflow-y-auto rounded-md border border-line bg-sunk focus-visible:outline-2 focus-visible:outline-main"
               >
                 <img src={url(shot.path)} alt={`${side} ${view.page} at ${w}px`} loading="lazy" onError={() => setGone((g) => [...g, shot.path])} className="block w-full" />
               </button>
@@ -140,7 +140,7 @@ function Screens({ taskId, s }: { taskId: number; s: Shots }) {
           </figure>
         ))}
       </div>
-      <dialog ref={dialog} onClick={() => dialog.current?.close()} className="m-auto max-h-[94vh] max-w-[94vw] overflow-auto rounded-lg border border-line bg-panel p-2 backdrop:bg-black/70">
+      <dialog ref={dialog} onClick={() => dialog.current?.close()} className="m-auto max-h-[94vh] max-w-[94vw] overflow-auto rounded-lg bg-panel p-2 shadow-pop backdrop:bg-black/70">
         {zoom && <img src={zoom.src} alt={zoom.alt} className="block max-w-full cursor-zoom-out" />}
       </dialog>
     </>
@@ -171,7 +171,7 @@ export function ProofTab({ taskId, p, findings, open }: { taskId: number; p: Pro
       </div>
 
       {look.length > 0 && (
-        <section data-part="look" aria-label={heading} className="rounded-lg border border-st-needs/40 bg-st-needs/5 p-3.5">
+        <section data-part="look" aria-label={heading} className="rounded-lg border border-you/40 bg-you/5 p-3.5">
           <h3 className="text-[13px] font-semibold">{heading}</h3>
           <ul className="mt-2 flex flex-col gap-2.5">
             {look.map((a, i) => (
@@ -195,11 +195,11 @@ export function ProofTab({ taskId, p, findings, open }: { taskId: number; p: Pro
         <section data-part="screens" aria-label="Screens" className={CARD}>
           <CardHead title="Screens" note={'shots' in s && s.shots.length > 0 ? 'click a picture to see it full size' : undefined} />
           {'error' in s ? (
-            <p className="px-3.5 pb-3.5 text-sm text-st-stuck">The visual check did not run: {s.error}</p>
+            <p className="px-3.5 pb-3.5 text-sm text-bad">The visual check did not run: {s.error}</p>
           ) : (
             <>
               {s.problems && s.problems.length > 0 && (
-                <ul className="list-disc px-3.5 pb-2.5 pl-8 text-sm text-st-stuck">
+                <ul className="list-disc px-3.5 pb-2.5 pl-8 text-sm text-bad">
                   {s.problems.map((x) => (
                     <li key={`${x.view} ${x.text}`}>
                       <code className="code">{x.view}</code>: {x.text}
@@ -221,7 +221,7 @@ export function ProofTab({ taskId, p, findings, open }: { taskId: number; p: Pro
         {!p.hasSteps ? (
           <p className="px-3.5 pb-3.5 text-sm text-dim">This task’s plan has no step list.</p>
         ) : !p.checklist ? (
-          <p className="px-3.5 pb-3.5 text-sm text-st-stuck">Checklist missing: the reviewer did not give a usable checklist.</p>
+          <p className="px-3.5 pb-3.5 text-sm text-bad">Checklist missing: the reviewer did not give a usable checklist.</p>
         ) : (
           <ol>
             {p.checklist.map((c) => (
@@ -238,8 +238,8 @@ export function ProofTab({ taskId, p, findings, open }: { taskId: number; p: Pro
             <p className="text-sm text-dim">No test_command in the policy, so no tests ran.</p>
           ) : (
             <>
-              <code className="code rounded bg-raise px-1.5 py-0.5 text-xs break-all">{r.command}</code>
-              {r.changedByTests.length > 0 && <p className="text-xs text-st-stuck">The test run changed: {r.changedByTests.join(', ')}</p>}
+              <code className="code rounded bg-sunk px-1.5 py-0.5 text-xs break-all">{r.command}</code>
+              {r.changedByTests.length > 0 && <p className="text-xs text-bad">The test run changed: {r.changedByTests.join(', ')}</p>}
               {groups.map((g, i) => (
                 <div key={i} className="min-w-0 self-stretch">
                   {(g.suite || g.file) && (
@@ -266,7 +266,7 @@ export function ProofTab({ taskId, p, findings, open }: { taskId: number; p: Pro
             Checked on commit <code className="code">{p.commit.slice(0, 7)}</code>
           </>
         ) : (
-          <span className="text-st-stuck">The tests did not run on the pushed commit.</span>
+          <span className="text-bad">The tests did not run on the pushed commit.</span>
         )}
       </p>
     </div>

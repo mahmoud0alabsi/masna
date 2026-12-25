@@ -11,15 +11,10 @@ import type { BranchView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
 import { shortName } from '../../lib/prStatus';
 import { useSession } from '../LiveProvider';
+import { Chip } from '../Chip';
 
-const SMALL = 'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line bg-panel px-2.5 text-xs font-medium hover:bg-raise disabled:opacity-50';
-const PILL = {
-  del: 'bg-st-stuck/10 text-st-stuck',
-  keep: 'bg-st-working/10 text-st-working',
-  done: 'bg-st-done/10 text-st-done',
-  warn: 'bg-amber/15 text-st-needs',
-  idle: 'bg-raise text-dim',
-};
+const SMALL = 'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line-2 bg-panel px-2.5 text-xs font-medium hover:bg-sunk disabled:opacity-50';
+const PILL = { del: 'bad', keep: 'masna', done: 'ok', warn: 'you', idle: 'neutral' } as const;
 type Choice = 'follow' | 'keep' | 'delete';
 const CHOICES: { v: Choice; label: string }[] = [
   { v: 'follow', label: 'Use default' },
@@ -72,7 +67,7 @@ export function BranchCard({ project, pr, open, b, gh, onDone }: { project: stri
         </button>
       ) : null
     ) : can && !b.fromFork && r?.status !== 'gone' && r?.status !== 'deleted' && !r?.final ? (
-      <button type="button" disabled={busy} onClick={() => void act('branch/delete')} className={`${SMALL} text-st-stuck`}>
+      <button type="button" disabled={busy} onClick={() => void act('branch/delete')} className={`${SMALL} text-bad`}>
         <Trash2 aria-hidden className="size-3.5" /> Delete branch
       </button>
     ) : null;
@@ -83,10 +78,10 @@ export function BranchCard({ project, pr, open, b, gh, onDone }: { project: stri
         <h3 id="branch-h" className="flex items-center gap-2 text-sm font-semibold">
           <GitBranch aria-hidden className="size-4 text-dim" /> After merge
         </h3>
-        <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${PILL[s.pill]}`}>{s.title}</span>
+        <Chip tone={PILL[s.pill]}>{s.title}</Chip>
       </div>
       {name && (
-        <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-line bg-raise/60 px-2 py-0.5 font-mono text-xs text-ink" title={name}>
+        <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-line bg-sunk/60 px-2 py-0.5 font-mono text-xs text-ink" title={name}>
           <GitBranch aria-hidden className="size-3.5 shrink-0 text-dim" />
           <span className="truncate">{name}</span>
         </span>
@@ -107,7 +102,7 @@ export function BranchCard({ project, pr, open, b, gh, onDone }: { project: stri
                       aria-checked={on}
                       disabled={busy || b.locked}
                       onClick={() => !on && void act('branch', { choice: o.v })}
-                      className={`inline-flex items-center justify-center gap-1 whitespace-nowrap px-2 py-1.5 disabled:opacity-60 ${b.locked ? 'disabled:cursor-not-allowed' : ''} ${i ? 'border-l border-line' : ''} ${on ? 'bg-raise font-semibold text-ink' : `text-dim ${b.locked ? '' : 'hover:text-ink'}`}`}
+                      className={`inline-flex items-center justify-center gap-1 whitespace-nowrap px-2 py-1.5 disabled:opacity-60 ${b.locked ? 'disabled:cursor-not-allowed' : ''} ${i ? 'border-l border-line' : ''} ${on ? 'bg-sunk font-semibold text-ink' : `text-dim ${b.locked ? '' : 'hover:text-ink'}`}`}
                     >
                       {on && <Check aria-hidden className="size-3" />}
                       {o.label}
@@ -122,7 +117,7 @@ export function BranchCard({ project, pr, open, b, gh, onDone }: { project: stri
           ) : (
             <p className="text-xs text-dim">
               {b.choice ? `Overrides the project default (${def} branches) for this PR.` : `Project default: ${def} branches after merge.`}{' '}
-              <a href={settings} className="font-medium text-st-working underline underline-offset-2 hover:opacity-80">
+              <a href={settings} className="font-medium text-masna underline underline-offset-2 hover:opacity-80">
                 Change the default
               </a>
             </p>
@@ -136,7 +131,7 @@ export function BranchCard({ project, pr, open, b, gh, onDone }: { project: stri
           </div>
         )
       )}
-      {error && <p className="text-xs text-st-stuck">{error}</p>}
+      {error && <p className="text-xs text-bad">{error}</p>}
     </section>
   );
 }

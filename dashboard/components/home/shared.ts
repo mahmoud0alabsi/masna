@@ -8,8 +8,8 @@ export const statusOf = (p: ProjectSummary) => projectStatus(p, localTime);
 
 /** The coloured rule on the left of a row or card: only for projects that need a person. */
 export const RULE: Record<string, string> = {
-  needs: 'before:bg-st-needs',
-  stuck: 'before:bg-st-stuck',
+  needs: 'before:bg-you',
+  stuck: 'before:bg-bad',
 };
 
 export const pHref = (id: string, rest = '') => `/p/${encodeURIComponent(id)}${rest}`;

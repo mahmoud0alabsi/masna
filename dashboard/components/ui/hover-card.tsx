@@ -16,7 +16,7 @@ export function HoverCardContent({ className, align = 'end', sideOffset = 8, ...
         align={align}
         sideOffset={sideOffset}
         className={cn(
-          'z-50 overflow-hidden rounded-xl border border-line bg-panel text-ink shadow-xl shadow-black/30 outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0',
+          'z-50 overflow-hidden rounded-lg bg-panel text-ink shadow-pop outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0',
           className,
         )}
         {...props}

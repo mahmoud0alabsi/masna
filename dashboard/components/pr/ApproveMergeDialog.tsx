@@ -60,8 +60,8 @@ export function ApproveMergeDialog({ project, items, open, onOpenChange, onDone 
               <li key={it.pr} className="flex items-start gap-3 px-3 py-2 text-sm">
                 <span className="mt-0.5 w-4 shrink-0">
                   {r?.state === 'sending' && <Loader2 aria-label="Sending" className="size-4 animate-spin text-dim" />}
-                  {r?.state === 'ok' && <Check aria-label="Approved" className="size-4 text-st-done" />}
-                  {r?.state === 'refused' && <X aria-label="Not merged" className="size-4 text-st-stuck" />}
+                  {r?.state === 'ok' && <Check aria-label="Approved" className="size-4 text-ok" />}
+                  {r?.state === 'refused' && <X aria-label="Not merged" className="size-4 text-bad" />}
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate font-medium">{it.title}</span>
@@ -69,8 +69,8 @@ export function ApproveMergeDialog({ project, items, open, onOpenChange, onDone 
                     #{it.pr} · {it.risk} risk · commit <span className="code">{it.headSha.slice(0, 7)}</span>
                   </span>
                   {it.branch && <span className="text-xs text-dim">{it.branch}</span>}
-                  {r?.state === 'ok' && <span className="text-xs text-st-done">Approved. The factory is merging it.</span>}
-                  {r?.state === 'refused' && <span className="text-xs text-st-stuck">{r.why}</span>}
+                  {r?.state === 'ok' && <span className="text-xs text-ok">Approved. The factory is merging it.</span>}
+                  {r?.state === 'refused' && <span className="text-xs text-bad">{r.why}</span>}
                 </span>
               </li>
             );
@@ -78,15 +78,15 @@ export function ApproveMergeDialog({ project, items, open, onOpenChange, onDone 
         </ul>
         <div className="flex justify-end gap-2">
           {started && !busy ? (
-            <button type="button" onClick={() => close(false)} className="rounded-md bg-ink px-3 py-1.5 text-sm font-semibold text-bg hover:opacity-90">
+            <button type="button" onClick={() => close(false)} className="rounded-md bg-main px-3 py-1.5 text-[13px] font-medium text-on-main hover:opacity-90">
               Done
             </button>
           ) : (
             <>
-              <button type="button" disabled={busy} onClick={() => close(false)} className="rounded-md border border-line bg-panel px-3 py-1.5 text-sm font-medium hover:bg-raise disabled:opacity-50">
+              <button type="button" disabled={busy} onClick={() => close(false)} className="rounded-md border border-line-2 bg-panel px-3 py-1.5 text-sm font-medium hover:bg-sunk disabled:opacity-50">
                 Cancel
               </button>
-              <button type="button" disabled={busy} onClick={run} className="rounded-md bg-amber px-3 py-1.5 text-sm font-semibold text-on-accent hover:opacity-90 disabled:opacity-60">
+              <button type="button" disabled={busy} onClick={run} className="rounded-md bg-you px-3 py-1.5 text-sm font-semibold text-on-accent hover:opacity-90 disabled:opacity-60">
                 {busy ? 'Approving…' : n === 1 ? 'Approve and merge' : `Approve and merge ${n}`}
               </button>
             </>

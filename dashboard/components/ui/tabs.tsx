@@ -8,8 +8,10 @@ function Tabs({ className, ...props }: React.ComponentProps<typeof TabsPrimitive
   return <TabsPrimitive.Root data-slot="tabs" className={cn('flex flex-col gap-4', className)} {...props} />;
 }
 
+// Pill tabs: no rule under the list, the open tab sits on the sunk surface. The padding and the
+// matching negative margin leave room for the focus ring inside the scrolling list.
 function TabsList({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.List>) {
-  return <TabsPrimitive.List data-slot="tabs-list" className={cn('-mx-1 -mt-1 flex items-center gap-1 overflow-x-auto border-b border-line px-1 pt-1 pb-2 [scrollbar-width:none]', className)} {...props} />;
+  return <TabsPrimitive.List data-slot="tabs-list" className={cn('-m-1 flex items-center gap-0.5 overflow-x-auto p-1 [scrollbar-width:none]', className)} {...props} />;
 }
 
 function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
@@ -17,7 +19,7 @@ function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPr
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm font-medium text-dim hover:text-ink focus-visible:outline-2 focus-visible:outline-st-working data-[state=active]:bg-raise data-[state=active]:text-ink',
+        'inline-flex h-[30px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[7px] px-[11px] text-[13px] font-medium text-dim hover:text-ink data-[state=active]:bg-sunk data-[state=active]:text-ink data-[state=active]:ring-1 data-[state=active]:ring-line data-[state=active]:ring-inset',
         className,
       )}
       {...props}

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Columns3, Rows3 } from 'lucide-react';
 import type { TaskRow } from '@api/types.ts';
+import { PILL_TAB } from '../../lib/chip';
 import { ago } from '../../lib/format';
 import { matchesFilter, stagesFor, stageTone, taskOutcome, type TaskFilter } from '../../lib/pipeline';
 import type { Tone } from '../../lib/projects';
@@ -31,8 +32,8 @@ const FILTERS: { key: Exclude<TaskFilter, 'default'>; label: string }[] = [
 ];
 const INNER = 'relative z-10 hover:text-ink hover:underline underline-offset-2';
 
-const NOW: Record<Tone, string> = { done: 'text-st-done', working: 'text-st-working', needs: 'text-st-needs', stuck: 'text-st-stuck', idle: 'text-dim' };
-const STEP_BTN = { needs: 'bg-amber text-on-accent hover:opacity-90', stuck: 'border border-st-stuck/50 text-st-stuck hover:bg-st-stuck/10', plain: 'border border-line bg-panel text-ink hover:bg-raise', link: 'text-dim hover:text-ink hover:underline underline-offset-2' };
+const NOW: Record<Tone, string> = { done: 'text-ok', working: 'text-masna', needs: 'text-you', stuck: 'text-bad', idle: 'text-dim' };
+const STEP_BTN = { needs: 'bg-you text-on-accent hover:opacity-90', stuck: 'border border-bad/50 text-bad hover:bg-bad-bg', plain: 'border border-line-2 bg-panel text-ink hover:bg-sunk', link: 'text-dim hover:text-ink hover:underline underline-offset-2' };
 const COLS = 'md:grid-cols-[3rem_minmax(0,1fr)_auto_11rem_7rem_4rem]';
 
 function Row({ t, showProject, now }: { t: TaskRow; showProject: boolean; now: number }) {
@@ -43,12 +44,12 @@ function Row({ t, showProject, now }: { t: TaskRow; showProject: boolean; now: n
   const tone: Tone = at ? stageTone(at.state) : t.state === 'done' ? 'done' : 'idle';
   const step = nextStep(t);
   return (
-    <li className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-b border-line px-4 py-3 last:border-b-0 hover:bg-raise/50 ${COLS}`}>
+    <li className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-b border-line px-4 py-3 last:border-b-0 hover:bg-sunk/50 ${COLS}`}>
       <span className="mono hidden text-sm text-dim md:block">#{t.id}</span>
       <div className="flex min-w-0 flex-col">
         <Link
           href={`/p/${p}/tasks/${t.id}`}
-          className="truncate text-sm font-medium text-ink after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-st-working"
+          className="truncate text-sm font-medium text-ink after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-masna"
         >
           <span className="mono text-dim md:hidden">#{t.id} </span>
           {t.title}
@@ -91,15 +92,15 @@ function Row({ t, showProject, now }: { t: TaskRow; showProject: boolean; now: n
 type Col = { key: string; title: string; states: TaskRow['state'][]; tone: string };
 
 const COLUMNS: Col[] = [
-  { key: 'planning', title: 'Planning', states: ['new', 'planning'], tone: 'border-l-st-working' },
-  { key: 'review', title: 'Your review', states: ['plan_review', 'test_review'], tone: 'border-l-st-needs' },
-  { key: 'building', title: 'Building', states: ['approved', 'building'], tone: 'border-l-st-working' },
-  { key: 'checking', title: 'Review', states: ['reviewing', 'fixing'], tone: 'border-l-st-working' },
-  { key: 'pr', title: 'PR open', states: ['pr_open'], tone: 'border-l-st-needs' },
-  { key: 'done', title: 'Done', states: ['done'], tone: 'border-l-st-done' },
+  { key: 'planning', title: 'Planning', states: ['new', 'planning'], tone: 'border-l-masna' },
+  { key: 'review', title: 'Your review', states: ['plan_review', 'test_review'], tone: 'border-l-you' },
+  { key: 'building', title: 'Building', states: ['approved', 'building'], tone: 'border-l-masna' },
+  { key: 'checking', title: 'Review', states: ['reviewing', 'fixing'], tone: 'border-l-masna' },
+  { key: 'pr', title: 'PR open', states: ['pr_open'], tone: 'border-l-you' },
+  { key: 'done', title: 'Done', states: ['done'], tone: 'border-l-ok' },
 ];
 const EXTRA: Col[] = [
-  { key: 'stuck', title: 'Stuck', states: ['stuck'], tone: 'border-l-st-stuck' },
+  { key: 'stuck', title: 'Stuck', states: ['stuck'], tone: 'border-l-bad' },
   { key: 'cancelled', title: 'Cancelled', states: ['cancelled'], tone: 'border-l-line' },
 ];
 
@@ -107,7 +108,7 @@ function Card({ t, showProject, now, tone }: { t: TaskRow; showProject: boolean;
   const p = encodeURIComponent(t.project);
   const linear = safeHttp(t.linearUrl);
   return (
-    <li className={`relative flex flex-col gap-1.5 rounded-md border border-l-2 border-line bg-bg p-2.5 text-sm hover:bg-raise/50 ${tone}`}>
+    <li className={`relative flex flex-col gap-1.5 rounded-md border border-l-2 border-line bg-bg p-2.5 text-sm hover:bg-sunk/50 ${tone}`}>
       <span className="mono flex items-center justify-between gap-2 text-xs text-dim">
         <span>
           #{t.id}
@@ -117,14 +118,14 @@ function Card({ t, showProject, now, tone }: { t: TaskRow; showProject: boolean;
       </span>
       <Link
         href={`/p/${p}/tasks/${t.id}`}
-        className="font-medium text-ink after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-md focus-visible:after:outline-2 focus-visible:after:outline-st-working"
+        className="font-medium text-ink after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-md focus-visible:after:outline-2 focus-visible:after:outline-masna"
       >
         {t.title}
       </Link>
       <span className="relative z-10 self-start">
         <WorkflowDots stages={stagesFor(t)} size="sm" />
       </span>
-      <span className={`text-xs ${t.state === 'stuck' ? 'text-st-stuck' : 'text-dim'}`}>{taskOutcome(t)}</span>
+      <span className={`text-xs ${t.state === 'stuck' ? 'text-bad' : 'text-dim'}`}>{taskOutcome(t)}</span>
       <span className="flex flex-wrap gap-x-2 text-xs text-dim">
         {externalLabel(t) ? (
           linear ? (
@@ -167,7 +168,7 @@ function BoardView({ data, project, now }: { data: TaskRow[]; project?: string; 
             type="button"
             aria-pressed={shown.has(c.key)}
             onClick={() => toggle(c.key)}
-            className={`h-7 rounded-full border px-3 text-sm ${shown.has(c.key) ? 'border-st-working bg-st-working/10 text-ink' : 'border-line text-dim hover:text-ink'}`}
+            className={`h-7 rounded-full border px-3 text-sm ${shown.has(c.key) ? 'border-masna bg-masna-bg text-ink' : 'border-line text-dim hover:text-ink'}`}
           >
             {c.title} <span className="mono text-xs">{data.filter((t) => c.states.includes(t.state)).length}</span>
           </button>
@@ -211,16 +212,16 @@ function ListView({ data, project, now }: { data: TaskRow[]; project?: string; n
           <ToggleGroupItem
             key={f.key}
             value={f.key}
-            className="h-8 rounded-full border border-line bg-panel px-3.5 text-sm text-ink hover:bg-raise data-[state=on]:border-ink data-[state=on]:bg-ink data-[state=on]:text-bg"
+            className={PILL_TAB}
           >
-            {f.label} <span className="mono">{data.filter((t) => matchesFilter(t, f.key, now)).length}</span>
+            {f.label} <span className="mono text-faint">{data.filter((t) => matchesFilter(t, f.key, now)).length}</span>
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
       {hidden > 0 && (
         <p className="text-xs text-dim">
           Done and cancelled tasks older than 7 days are hidden.{' '}
-          <button type="button" onClick={() => setShow('all')} className="text-st-working underline underline-offset-2">
+          <button type="button" onClick={() => setShow('all')} className="text-masna underline underline-offset-2">
             Show all
           </button>
         </p>
@@ -246,7 +247,7 @@ function ListView({ data, project, now }: { data: TaskRow[]; project?: string; n
   );
 }
 
-const SWITCH = 'h-7 gap-1.5 rounded px-2 text-xs text-dim hover:bg-transparent hover:text-ink data-[state=on]:bg-raise data-[state=on]:text-ink';
+const SWITCH = 'h-7 gap-1.5 rounded px-2 text-xs text-dim hover:bg-transparent hover:text-ink data-[state=on]:bg-sunk data-[state=on]:text-ink';
 
 function ViewSwitch({ view, onChange }: { view: TasksView; onChange(v: TasksView): void }) {
   return (
@@ -314,7 +315,7 @@ export function TaskBoard() {
                 history.pushState(null, '', newHref);
                 setCreating(true);
               }}
-              className="rounded-md bg-teal px-3 py-1.5 text-sm font-medium text-bg hover:opacity-90"
+              className="rounded-md bg-main px-3 py-1.5 text-sm font-medium text-on-main hover:opacity-90"
             >
               New task
             </Link>

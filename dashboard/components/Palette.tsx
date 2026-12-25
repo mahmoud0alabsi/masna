@@ -7,6 +7,7 @@ import { postAction } from '../lib/api';
 import { buildCommands, type Command } from '../lib/commands';
 import { useProjects, useSession } from './LiveProvider';
 import { PALETTE_EVENT, setTheme } from './shellEvents';
+import { Button } from './ui/button';
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from './ui/command';
 import { useApi } from './useApi';
 import { useRoute } from './useRoute';
@@ -19,7 +20,7 @@ const onEnter = (f: () => void) => (e: React.KeyboardEvent) => {
   f();
 };
 
-const ITEM = 'flex cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 text-sm data-[selected=true]:bg-raise data-[disabled=true]:opacity-50';
+const ITEM = 'flex cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 text-[13px] data-[selected=true]:bg-sunk data-[disabled=true]:opacity-50';
 
 /** ⌘K: jump anywhere, or act, within what this session may do. */
 export function Palette() {
@@ -95,19 +96,19 @@ export function Palette() {
       title="Jump or act"
       description="Jump to a page, a PR or a task, or act within what you may do."
       showCloseButton={false}
-      className="top-[12vh] translate-y-0 border-line bg-panel text-ink sm:max-w-[640px]"
+      className="top-[12vh] translate-y-0 sm:max-w-[640px]"
     >
       {confirm ? (
         <div className="flex flex-col gap-3 p-4">
           <p className="text-sm font-semibold">{confirm.label}</p>
           <p className="text-sm text-dim">{confirm.confirm}</p>
           <div className="flex gap-2">
-            <button type="button" autoFocus onClick={() => run(confirm)} onKeyDown={onEnter(() => run(confirm))} className="rounded-md border border-st-stuck px-3 py-1.5 text-sm text-st-stuck hover:bg-st-stuck/10">
+            <Button autoFocus variant="destructive" onClick={() => run(confirm)} onKeyDown={onEnter(() => run(confirm))}>
               {confirm.label}
-            </button>
-            <button type="button" onClick={() => setConfirm(null)} onKeyDown={onEnter(() => setConfirm(null))} className="rounded-md border border-line px-3 py-1.5 text-sm hover:bg-raise">
+            </Button>
+            <Button variant="outline" onClick={() => setConfirm(null)} onKeyDown={onEnter(() => setConfirm(null))}>
               Back
-            </button>
+            </Button>
           </div>
         </div>
       ) : (
@@ -122,7 +123,7 @@ export function Palette() {
                   .map((c) => (
                     <CommandItem key={c.id} value={c.id} keywords={[c.label, ...(c.keywords ?? [])]} disabled={busy} onSelect={() => run(c)} className={ITEM}>
                       <span>{c.label}</span>
-                      {c.confirm && <span className="text-xs text-dim">asks first</span>}
+                      {c.confirm && <span className="text-xs text-faint">asks first</span>}
                     </CommandItem>
                   ))}
               </CommandGroup>
@@ -130,7 +131,7 @@ export function Palette() {
           </CommandList>
         </>
       )}
-      <div role="status" className={`border-t border-line px-4 py-2 text-xs ${result ? (result.ok ? 'text-dim' : 'text-st-stuck') : 'text-dim'}`}>
+      <div role="status" className={`border-t border-line px-4 py-2 text-xs ${result && !result.ok ? 'text-bad' : 'text-dim'}`}>
         {busy ? 'Working…' : (result?.text ?? '↑↓ to move · Enter to run · Esc to close')}
       </div>
     </CommandDialog>

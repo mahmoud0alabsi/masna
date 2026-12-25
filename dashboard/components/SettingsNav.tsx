@@ -96,8 +96,8 @@ export function SettingsNav({ sections }: { sections: NavSection[] }) {
                   aria-current={on ? 'location' : undefined}
                   className={`-ml-px block border-l-2 py-1.5 pr-3 pl-4 text-sm transition-colors ${
                     on
-                      ? `${s.danger ? 'border-st-stuck text-st-stuck' : 'border-ink text-ink'} font-medium`
-                      : `border-transparent ${s.danger ? 'text-st-stuck/80 hover:text-st-stuck' : 'text-dim hover:text-ink'} hover:border-line`
+                      ? `${s.danger ? 'border-bad text-bad' : 'border-ink text-ink'} font-medium`
+                      : `border-transparent ${s.danger ? 'text-bad/80 hover:text-bad' : 'text-dim hover:text-ink'} hover:border-line`
                   }`}
                 >
                   {s.label}
@@ -117,8 +117,8 @@ export function SettingsNav({ sections }: { sections: NavSection[] }) {
                   href={`#${s.id}`}
                   onClick={(e) => go(e, s.id)}
                   aria-current={on ? 'location' : undefined}
-                  className={`block rounded-full border px-3 py-1 text-sm whitespace-nowrap ${
-                    on ? (s.danger ? 'border-st-stuck bg-st-stuck text-on-accent' : 'border-ink bg-ink text-bg') : `border-line ${s.danger ? 'text-st-stuck' : 'text-dim'}`
+                  className={`block rounded-[7px] px-[11px] py-1.5 text-[13px] font-medium whitespace-nowrap ${
+                    on ? (s.danger ? 'bg-bad-bg text-bad' : 'bg-sunk text-ink ring-1 ring-line ring-inset') : s.danger ? 'text-bad' : 'text-dim hover:text-ink'
                   }`}
                 >
                   {s.label}

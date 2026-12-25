@@ -13,9 +13,9 @@ import { useSession } from '../LiveProvider';
 import { useApi } from '../useApi';
 import { useNow } from '../useNow';
 
-const BTN = 'inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-bg px-3 text-sm font-medium hover:bg-raise disabled:opacity-50 disabled:hover:bg-bg';
-const PRIMARY = 'inline-flex h-8 items-center gap-1.5 rounded-md bg-ink px-3 text-sm font-semibold text-bg hover:opacity-90 disabled:opacity-50';
-const INPUT = 'h-8 min-w-0 rounded-md border border-line bg-bg px-2.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-st-working/40';
+const BTN = 'inline-flex h-8 items-center gap-1.5 rounded-md border border-line-2 bg-bg px-3 text-sm font-medium hover:bg-sunk disabled:opacity-50 disabled:hover:bg-bg';
+const PRIMARY = 'inline-flex h-8 items-center gap-1.5 rounded-md bg-main px-3 text-[13px] font-medium text-on-main hover:opacity-90 disabled:opacity-50';
+const INPUT = 'h-8 min-w-0 rounded-md border border-line-2 bg-bg px-2.5 text-sm';
 
 const active = (w: SetupWorkView | null) => w?.build?.status === 'running' || Boolean(w?.signIn && !['done', 'failed'].includes(w.signIn.status));
 
@@ -59,7 +59,7 @@ function useSend(after?: () => Promise<void> | void) {
 
 function Problem({ children }: { children: ReactNode }) {
   return (
-    <p role="alert" className="text-sm break-words text-st-stuck">
+    <p role="alert" className="text-sm break-words text-bad">
       {children}
     </p>
   );
@@ -195,7 +195,7 @@ export function ClaudeSignIn({ work, reload, onSaved }: SetupWork & { onSaved?: 
   const stop = useSend(reload);
   const s = work?.signIn ?? null;
   const cancel = (
-    <button type="button" disabled={stop.busy} onClick={() => void stop.send('/api/setup/claude/cancel')} className="h-8 rounded-md px-2.5 text-sm text-dim hover:bg-raise hover:text-ink disabled:opacity-50">
+    <button type="button" disabled={stop.busy} onClick={() => void stop.send('/api/setup/claude/cancel')} className="h-8 rounded-md px-2.5 text-sm text-dim hover:bg-sunk hover:text-ink disabled:opacity-50">
       Cancel
     </button>
   );

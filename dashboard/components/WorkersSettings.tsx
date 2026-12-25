@@ -13,8 +13,8 @@ import { useApi } from './useApi';
 import { Row, SettingsSection } from './ProjectConfig';
 
 const CARD = 'rounded-xl border border-line bg-panel px-6 py-4';
-const BTN = 'rounded-md border border-line px-3 py-1.5 text-sm hover:bg-raise disabled:opacity-50';
-const INPUT = 'h-9 w-24 rounded-md border border-line bg-raise px-2.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-st-working/40';
+const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-sm hover:bg-sunk disabled:opacity-50';
+const INPUT = 'h-9 w-24 rounded-md border border-line-2 bg-sunk px-2.5 text-sm';
 
 const FIELDS: { key: keyof WorkerSettingsView; label: string; hint: string; step: number; min: number; max: number; unit?: string; suggest?: 'jobs' | 'agents' }[] = [
   { key: 'jobs', label: 'Jobs at once', hint: 'Judging, merging, outcome checks, Linear sync. Quick, and mostly waiting on GitHub.', suggest: 'jobs', step: 1, min: 1, max: 32 },
@@ -33,7 +33,7 @@ export function WorkersSettings({ editable }: { editable: boolean }) {
     if (data && !form) setForm(data.settings);
   }, [data, form]);
 
-  if (!data || !form) return <section className={CARD}>{error ? <p className="text-sm text-st-stuck">{error}</p> : <div role="status"><span className="sr-only">Loading workers</span><SkeletonRows rows={3} bare /></div>}</section>;
+  if (!data || !form) return <section className={CARD}>{error ? <p className="text-sm text-bad">{error}</p> : <div role="status"><span className="sr-only">Loading workers</span><SkeletonRows rows={3} bare /></div>}</section>;
   const m = data.machine;
   const changed = FIELDS.some((f) => form[f.key] !== data.settings[f.key]);
   const save = async (next: WorkerSettingsView) => {
@@ -83,7 +83,7 @@ export function WorkersSettings({ editable }: { editable: boolean }) {
         </Row>
       ))}
       {data.warnings.length > 0 && (
-        <ul role="alert" className="px-6 py-3 text-sm text-st-stuck">
+        <ul role="alert" className="px-6 py-3 text-sm text-bad">
           {data.warnings.map((w) => (
             <li key={w}>{w}</li>
           ))}
@@ -91,7 +91,7 @@ export function WorkersSettings({ editable }: { editable: boolean }) {
       )}
       {editable && (
         <div className="flex flex-wrap items-center gap-2 px-6 py-3">
-          <button type="button" className="rounded-md bg-ink px-3 py-1.5 text-sm font-semibold text-bg hover:opacity-90 disabled:opacity-40" disabled={busy || !changed} onClick={() => save(form)}>
+          <button type="button" className="rounded-md bg-main px-3 py-1.5 text-[13px] font-medium text-on-main hover:opacity-90 disabled:opacity-40" disabled={busy || !changed} onClick={() => save(form)}>
             <SaveLabel busy={busy} idle="Save workers" />
           </button>
           {suggestionDiffers && (
@@ -100,7 +100,7 @@ export function WorkersSettings({ editable }: { editable: boolean }) {
             </button>
           )}
           <span className="text-xs text-dim">Applies at once; work already running finishes first.</span>
-          {note && (note.ok ? <SavedNote text={note.text} className="basis-full" /> : <span role="status" className="basis-full text-sm text-st-stuck">{note.text}</span>)}
+          {note && (note.ok ? <SavedNote text={note.text} className="basis-full" /> : <span role="status" className="basis-full text-sm text-bad">{note.text}</span>)}
         </div>
       )}
     </SettingsSection>

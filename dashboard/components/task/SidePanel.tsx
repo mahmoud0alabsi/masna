@@ -50,16 +50,16 @@ export function NextForYou({ d }: { d: TaskDetail }) {
               : 'Read the tests below before anything is built.'
           : null;
   return (
-    <section aria-labelledby="next-h" className={`${BOX} ${t.state === 'stuck' ? 'border-st-stuck/50 bg-st-stuck/5' : 'border-st-needs/60 bg-st-needs/5'}`}>
+    <section aria-labelledby="next-h" className={`${BOX} ${t.state === 'stuck' ? 'border-bad/50 bg-bad/5' : 'border-you/60 bg-you/5'}`}>
       <h2 id="next-h" className="text-base font-semibold">
         {t.state === 'plan_review' ? 'This plan waits for your approval' : t.state === 'stuck' ? 'This task is stuck' : t.state === 'test_review' ? 'The tests wait for you' : 'Next for you'}
       </h2>
       {reason && t.state !== 'plan_review' && <p className="text-sm">{reason}</p>}
       {t.state === 'plan_review' && (
-        <p className={`text-xs ${d.need !== null && !Array.isArray(d.need) ? 'text-st-stuck' : 'text-dim'}`}>{whoMayApprove(d.need)}</p>
+        <p className={`text-xs ${d.need !== null && !Array.isArray(d.need) ? 'text-bad' : 'text-dim'}`}>{whoMayApprove(d.need)}</p>
       )}
       {session && actions.length === 0 && blocked && d.approveNote && (
-        <p className="rounded-md border border-st-needs/40 bg-st-needs/10 px-3 py-2 text-xs text-ink">{d.approveNote}</p>
+        <p className="rounded-md border border-you/40 bg-you-bg px-3 py-2 text-xs text-ink">{d.approveNote}</p>
       )}
       {session && actions.length > 0 && <TaskActions detail={d} />}
     </section>
@@ -76,11 +76,11 @@ function PullRequest({ d }: { d: TaskDetail }) {
     <section aria-labelledby="pr-h" className={BOX}>
       <h2 id="pr-h" className={`${H} flex flex-wrap items-baseline gap-x-2`}>
         Pull request
-        <Link href={`/p/${p}/prs/${pr.number}`} className="mono text-xs font-normal text-st-working underline underline-offset-2">
+        <Link href={`/p/${p}/prs/${pr.number}`} className="mono text-xs font-normal text-masna underline underline-offset-2">
           #{pr.number}
         </Link>
         {pr.url && (
-          <a href={pr.url} target="_blank" rel="noreferrer" className="text-xs font-normal text-st-working underline underline-offset-2">
+          <a href={pr.url} target="_blank" rel="noreferrer" className="text-xs font-normal text-masna underline underline-offset-2">
             GitHub
           </a>
         )}
@@ -90,7 +90,7 @@ function PullRequest({ d }: { d: TaskDetail }) {
         {pr.gate ? (
           <>
             Gate: <span className="mono">{pr.gate.tier}</span> risk, {verdict}.{' '}
-            <Link href={`/p/${p}/prs/${pr.number}`} className="text-xs text-st-working underline underline-offset-2">
+            <Link href={`/p/${p}/prs/${pr.number}`} className="text-xs text-masna underline underline-offset-2">
               See why
             </Link>
           </>
@@ -118,7 +118,7 @@ function PullRequest({ d }: { d: TaskDetail }) {
         )
       ) : (
         <>
-          <p className="text-xs text-st-needs">Checks unavailable, showing the last known result.</p>
+          <p className="text-xs text-you">Checks unavailable, showing the last known result.</p>
           <StatusLight tone={CHECK[pr.combined][0]} label={CHECK[pr.combined][1]} className="text-sm" />
         </>
       )}
@@ -141,7 +141,7 @@ function Tests({ d }: { d: TaskDetail }) {
           <p className="mono text-xs">
             {r.counts ? (
               <>
-                <span className="text-st-done">{r.counts.passed} passed</span> · <span className={r.counts.failed ? 'text-st-stuck' : ''}>{r.counts.failed} failed</span> ·{' '}
+                <span className="text-ok">{r.counts.passed} passed</span> · <span className={r.counts.failed ? 'text-bad' : ''}>{r.counts.failed} failed</span> ·{' '}
                 {r.counts.skipped} skipped
               </>
             ) : (
@@ -174,7 +174,7 @@ function ChangedFiles({ d }: { d: TaskDetail }) {
                 {f.path}
               </span>
               <span className="mono shrink-0">
-                <span className="text-st-done">+{f.additions}</span> <span className="text-st-stuck">−{f.deletions}</span>
+                <span className="text-ok">+{f.additions}</span> <span className="text-bad">−{f.deletions}</span>
               </span>
             </li>
           ))}
@@ -211,7 +211,7 @@ function ReviewerNotes({ d }: { d: TaskDetail }) {
               )}
               <p>{f.message.split('\n')[0]}</p>
               {f.challenge && <p className="mt-0.5 text-xs text-dim">Challenger: {f.challenge}</p>}
-              {f.evidence && <pre className="code mt-1 max-h-24 overflow-auto rounded-md bg-raise px-2 py-1 text-xs whitespace-pre-wrap text-dim">{f.evidence}</pre>}
+              {f.evidence && <pre className="code mt-1 max-h-24 overflow-auto rounded-md bg-sunk px-2 py-1 text-xs whitespace-pre-wrap text-dim">{f.evidence}</pre>}
             </li>
           ))}
         </ul>

@@ -8,15 +8,15 @@ import type { ReactNode } from 'react';
 export type Mark = 'done' | 'changed' | 'warn' | 'failed' | 'unverified' | 'skipped' | 'stopped' | 'question' | 'running';
 
 const MARKS: Record<Mark, [LucideIcon, string, string]> = {
-  done: [CircleCheck, 'text-st-done', 'Done'],
-  changed: [GitCompareArrows, 'text-st-needs', 'Changed on purpose'],
-  warn: [CircleAlert, 'text-st-needs', 'Look at this'],
-  failed: [CircleX, 'text-st-stuck', 'Failed'],
-  unverified: [CircleDashed, 'text-st-needs', 'Not verified'],
+  done: [CircleCheck, 'text-ok', 'Done'],
+  changed: [GitCompareArrows, 'text-you', 'Changed on purpose'],
+  warn: [CircleAlert, 'text-you', 'Look at this'],
+  failed: [CircleX, 'text-bad', 'Failed'],
+  unverified: [CircleDashed, 'text-you', 'Not verified'],
   skipped: [CircleSlash, 'text-dim', 'Skipped'],
   stopped: [CircleStop, 'text-dim', 'Stopped'],
   question: [CircleQuestionMark, 'text-dim', 'Question'],
-  running: [LoaderCircle, 'text-st-working animate-spin motion-reduce:animate-none', 'Running'],
+  running: [LoaderCircle, 'text-masna animate-spin motion-reduce:animate-none', 'Running'],
 };
 
 /** A status icon: shape and colour, with the word for screen readers. */
@@ -46,7 +46,7 @@ export function CardHead({ title, note, children }: { title: string; note?: Reac
 export function Fold({ title, note, open, children }: { title: string; note?: ReactNode; open?: boolean; children: ReactNode }) {
   return (
     <details open={open} className={`group ${CARD}`}>
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-3.5 py-3 focus-visible:outline-2 focus-visible:outline-st-working [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-3.5 py-3 rounded-lg [&::-webkit-details-marker]:hidden">
         <h3 className="text-[13px] font-semibold">{title}</h3>
         {note && <span className="mono text-xs text-dim">{note}</span>}
         <ChevronRight aria-hidden className="ml-auto size-4 text-dim transition-transform group-open:rotate-90" />
@@ -57,7 +57,7 @@ export function Fold({ title, note, open, children }: { title: string; note?: Re
 }
 
 export function Stat({ label, value, detail, tone = 'idle', onClick }: { label: string; value: string; detail: string; tone?: 'done' | 'needs' | 'stuck' | 'idle'; onClick?: () => void }) {
-  const ink = { done: 'text-st-done', needs: 'text-st-needs', stuck: 'text-st-stuck', idle: 'text-ink' }[tone];
+  const ink = { done: 'text-ok', needs: 'text-you', stuck: 'text-bad', idle: 'text-ink' }[tone];
   const body = (
     <>
       <span className="text-[11px] text-dim">{label}</span>
@@ -67,7 +67,7 @@ export function Stat({ label, value, detail, tone = 'idle', onClick }: { label: 
   );
   const cls = `flex min-w-0 flex-col gap-0.5 px-2.5 py-2 text-left ${CARD}`;
   return onClick ? (
-    <button type="button" onClick={onClick} className={`${cls} hover:bg-raise focus-visible:outline-2 focus-visible:outline-st-working`}>
+    <button type="button" onClick={onClick} className={`${cls} hover:bg-sunk`}>
       {body}
     </button>
   ) : (

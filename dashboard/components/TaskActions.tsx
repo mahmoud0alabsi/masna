@@ -40,7 +40,7 @@ export function TaskActions({ detail }: { detail: TaskDetail }) {
 
   return (
     <div className="flex flex-col gap-2">
-      {approvalBlocked && detail.approveNote && <p className="rounded-md border border-st-needs/40 bg-st-needs/10 px-3 py-2 text-xs text-ink">{detail.approveNote}</p>}
+      {approvalBlocked && detail.approveNote && <p className="rounded-md border border-you/40 bg-you-bg px-3 py-2 text-xs text-ink">{detail.approveNote}</p>}
       {actions.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {actions.map((a) => (
@@ -51,7 +51,7 @@ export function TaskActions({ detail }: { detail: TaskDetail }) {
               onClick={() => (asksNotes(a) ? setRevising((v) => !v) : a === 'cancel' ? setConfirmCancel(true) : run(a))}
               aria-expanded={asksNotes(a) ? revising : undefined}
               className={`rounded-md px-3 py-1.5 text-sm disabled:opacity-50 ${
-                a === 'approve' || a === 'tests-approve' ? 'bg-teal font-medium text-bg' : a === 'cancel' ? 'border border-line text-dim hover:text-st-stuck' : 'border border-line hover:bg-raise'
+                a === 'approve' || a === 'tests-approve' ? 'bg-main font-medium text-on-main hover:opacity-90' : a === 'cancel' ? 'border border-line-2 text-dim hover:text-bad' : 'border border-line-2 hover:bg-sunk'
               }`}
             >
               {ACTION_LABELS[a]}
@@ -70,14 +70,14 @@ export function TaskActions({ detail }: { detail: TaskDetail }) {
           <label htmlFor={`notes-${t.id}`} className="text-xs text-dim">
             {sendBack === 'tests-revise' ? 'What should change in the tests?' : 'What should change in the plan?'}
           </label>
-          <textarea id={`notes-${t.id}`} value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} className="rounded-md border border-line bg-bg px-2 py-1.5 text-sm" />
-          <button type="submit" disabled={busy || !notes.trim()} className="self-start rounded-md border border-line px-3 py-1.5 text-sm hover:bg-raise disabled:opacity-50">
+          <textarea id={`notes-${t.id}`} value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} className="rounded-md border border-line-2 bg-bg px-2 py-1.5 text-sm" />
+          <button type="submit" disabled={busy || !notes.trim()} className="self-start rounded-md border border-line-2 px-3 py-1.5 text-sm hover:bg-sunk disabled:opacity-50">
             Send back for changes
           </button>
         </form>
       )}
       {result && (
-        <p role="status" className={`break-words text-xs ${result.ok ? 'text-dim' : 'text-st-stuck'}`}>
+        <p role="status" className={`break-words text-xs ${result.ok ? 'text-dim' : 'text-bad'}`}>
           {result.text}
         </p>
       )}

@@ -14,8 +14,8 @@ export interface PrHeading {
   you: boolean;
 }
 
-const NEEDS = 'bg-amber/15 text-st-needs';
-const WORKING = 'bg-st-working/10 text-st-working';
+const NEEDS = 'bg-you-bg text-you';
+const WORKING = 'bg-masna-bg text-masna';
 
 export function prHeading(d: TaskDetail): PrHeading | null {
   const n = d.task.prNumber;
@@ -31,7 +31,7 @@ export function prHeading(d: TaskDetail): PrHeading | null {
     case 'auto_merging':
       return { badge: 'Merging on its own', cls: WORKING, title, text: 'The factory merges it once the checks pass.', action: 'See PR', card: `PR #${n} merges on its own`, you: false };
     case 'ci_failing':
-      return { badge: 'CI failing', cls: 'bg-st-stuck/10 text-st-stuck', title, text: 'It cannot merge until CI passes.', action: 'See PR', card: `CI is failing on PR #${n}`, you: true };
+      return { badge: 'CI failing', cls: 'bg-bad-bg text-bad', title, text: 'It cannot merge until CI passes.', action: 'See PR', card: `CI is failing on PR #${n}`, you: true };
     default:
       return { badge: 'Waiting for checks', cls: WORKING, title, text: 'The gate has not finished with it yet.', action: 'See PR', card: `PR #${n} is waiting for its checks`, you: false };
   }

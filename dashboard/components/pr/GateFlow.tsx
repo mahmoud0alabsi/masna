@@ -5,8 +5,8 @@
 import { ChevronRight, FileDiff, Flag, ListChecks, Sparkles, Scale, type LucideIcon } from 'lucide-react';
 import type { GateStep, GateTone } from '../../lib/gateChain';
 
-const BOX: Record<GateTone, string> = { plain: 'border-line bg-panel', stuck: 'border-st-stuck/60 bg-st-stuck/5', needs: 'border-amber bg-amber/10', done: 'border-st-done/60 bg-st-done/5', off: 'border-dashed border-line bg-transparent' };
-const INK: Record<GateTone, string> = { plain: 'text-dim', stuck: 'text-st-stuck', needs: 'text-st-needs', done: 'text-st-done', off: 'text-dim' };
+const BOX: Record<GateTone, string> = { plain: 'border-line bg-panel', stuck: 'border-bad/60 bg-bad/5', needs: 'border-you bg-you-bg', done: 'border-ok/60 bg-ok/5', off: 'border-dashed border-line bg-transparent' };
+const INK: Record<GateTone, string> = { plain: 'text-dim', stuck: 'text-bad', needs: 'text-you', done: 'text-ok', off: 'text-dim' };
 const ICON: Record<GateStep['kind'], LucideIcon> = { changed: FileDiff, rules: ListChecks, ai: Sparkles, verdict: Scale };
 
 export function GateFlow({ steps, meta }: { steps: GateStep[]; meta: React.ReactNode }) {
@@ -24,7 +24,7 @@ export function GateFlow({ steps, meta }: { steps: GateStep[]; meta: React.React
           return (
             <li key={s.kind} className="contents">
               {i > 0 && <ChevronRight aria-hidden className="size-4 self-center justify-self-center text-dim max-md:rotate-90" />}
-              <div className={`relative flex min-w-0 flex-col gap-1 rounded-lg border px-3.5 py-3 ${BOX[s.tone]} ${s.decided ? 'ring-2 ring-offset-0 ' + (s.tone === 'stuck' ? 'ring-st-stuck/30' : s.tone === 'needs' ? 'ring-amber/30' : 'ring-line') : ''}`}>
+              <div className={`relative flex min-w-0 flex-col gap-1 rounded-lg border px-3.5 py-3 ${BOX[s.tone]} ${s.decided ? 'ring-2 ring-offset-0 ' + (s.tone === 'stuck' ? 'ring-bad/30' : s.tone === 'needs' ? 'ring-you/30' : 'ring-line') : ''}`}>
                 {s.decided && <span className="absolute -top-2.5 right-3 rounded bg-ink px-1.5 py-px text-[0.65rem] font-semibold whitespace-nowrap text-panel">Decided here</span>}
                 <span className={`flex items-center gap-1.5 text-xs font-medium ${INK[s.tone]}`}>
                   <Icon aria-hidden className="size-3.5" />

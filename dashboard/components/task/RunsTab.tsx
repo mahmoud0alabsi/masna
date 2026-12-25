@@ -35,15 +35,15 @@ export function RunsTab({ d, now, onWatch }: { d: TaskDetail; now: number; onWat
                   <div className="min-w-0 flex-1">
                     <p className="text-[13px] font-semibold">{runName(r)}</p>
                     <p className="text-[11.5px] break-words text-dim">{ranWith(r)}</p>
-                    {r.endedAt && !r.ok && !r.stopped && <p className="text-[11.5px] break-words text-st-stuck">{r.summary.slice(0, 140)}</p>}
+                    {r.endedAt && !r.ok && !r.stopped && <p className="text-[11.5px] break-words text-bad">{r.summary.slice(0, 140)}</p>}
                   </div>
                   {isAgentStep(r) && isAgentRun(r) && r.runner !== 'opencode' && (
-                    <button type="button" onClick={() => onWatch(r.id)} className="inline-flex h-5 shrink-0 items-center gap-1 rounded border border-line px-1.5 text-[11px] text-dim hover:bg-raise hover:text-ink focus-visible:outline-2 focus-visible:outline-st-working">
+                    <button type="button" onClick={() => onWatch(r.id)} className="inline-flex h-5 shrink-0 items-center gap-1 rounded border border-line-2 px-1.5 text-[11px] text-dim hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-main">
                       <Eye aria-hidden className="size-3" />
                       {r.endedAt ? 'Replay' : 'Watch'}
                     </button>
                   )}
-                  <span className={`mono w-16 shrink-0 text-right text-xs leading-5 ${!r.endedAt ? 'text-st-working' : ''}`}>{ms === null ? 'stopped' : stepDuration(ms)}</span>
+                  <span className={`mono w-16 shrink-0 text-right text-xs leading-5 ${!r.endedAt ? 'text-masna' : ''}`}>{ms === null ? 'stopped' : stepDuration(ms)}</span>
                   <span className="mono w-11 shrink-0 text-right text-xs leading-5 text-dim">{cost === undefined ? '' : cost === 0 ? 'free' : usd(cost)}</span>
                 </li>
               );

@@ -11,7 +11,7 @@ import type { SettingsView } from '@api/types.ts';
 import { postAction } from '../lib/api';
 import { configChanges, configPatch, type Config } from '../lib/configPatch';
 
-const INPUT = 'h-9 rounded-md border border-line bg-raise px-2.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-st-working/40';
+const INPUT = 'h-9 rounded-md border border-line-2 bg-sunk px-2.5 text-sm';
 
 export const SETTINGS_SECTIONS = [
   { id: 'general', label: 'General' },
@@ -25,9 +25,9 @@ export type SectionId = (typeof SETTINGS_SECTIONS)[number]['id'];
 
 export function SettingsSection({ id, title, children, aside, danger }: { id: string; title: string; children: ReactNode; aside?: ReactNode; danger?: boolean }) {
   return (
-    <section id={id} aria-labelledby={`${id}-h`} className={`scroll-mt-20 max-md:scroll-mt-28 overflow-hidden rounded-xl border bg-panel ${danger ? 'border-st-stuck/40' : 'border-line'}`}>
-      <div className={`flex flex-wrap items-baseline justify-between gap-3 border-b px-6 py-3.5 ${danger ? 'border-st-stuck/30 bg-st-stuck/5' : 'border-line bg-raise/40'}`}>
-        <h2 id={`${id}-h`} tabIndex={-1} className={`text-base font-semibold outline-none ${danger ? 'text-st-stuck' : 'text-ink'}`}>
+    <section id={id} aria-labelledby={`${id}-h`} className={`scroll-mt-20 max-md:scroll-mt-28 overflow-hidden rounded-xl border bg-panel ${danger ? 'border-bad/40' : 'border-line'}`}>
+      <div className={`flex flex-wrap items-baseline justify-between gap-3 border-b px-6 py-3.5 ${danger ? 'border-bad/30 bg-bad/5' : 'border-line bg-sunk/40'}`}>
+        <h2 id={`${id}-h`} tabIndex={-1} className={`text-base font-semibold outline-none ${danger ? 'text-bad' : 'text-ink'}`}>
           {title}
         </h2>
         {aside && <span className="text-sm text-dim">{aside}</span>}
@@ -65,7 +65,7 @@ function Switch({ id, on, onChange, label }: { id?: string; on: boolean; onChang
       aria-checked={on}
       aria-label={label}
       onClick={() => onChange(!on)}
-      className={`relative h-6 w-11 shrink-0 rounded-full p-0 transition-colors focus-visible:outline-2 focus-visible:outline-st-working ${on ? 'bg-st-done' : 'bg-line'}`}
+      className={`relative h-6 w-11 shrink-0 rounded-full p-0 transition-colors focus-visible:outline-2 focus-visible:outline-main ${on ? 'bg-ok' : 'bg-faint'}`}
     >
       <span className={`absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-5' : 'translate-x-0'}`} />
     </button>
@@ -82,7 +82,7 @@ function Segmented<T extends string>({ value, options, onChange, label }: { valu
           role="radio"
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
-          className={`px-3 py-1.5 text-sm ${i > 0 ? 'border-l border-line' : ''} ${value === o.value ? 'bg-raise font-semibold text-ink' : 'text-dim hover:text-ink'}`}
+          className={`px-3 py-1.5 text-sm ${i > 0 ? 'border-l border-line' : ''} ${value === o.value ? 'bg-sunk font-semibold text-ink' : 'text-dim hover:text-ink'}`}
         >
           {o.label}
         </button>
@@ -227,7 +227,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
             </Link>
             .
           </p>
-          {c.agent.handSetImage && <p className="text-xs text-st-needs">This project runs the hand-set image {c.agent.handSetImage}. Saving a toolchain here replaces it with one the factory builds.</p>}
+          {c.agent.handSetImage && <p className="text-xs text-you">This project runs the hand-set image {c.agent.handSetImage}. Saving a toolchain here replaces it with one the factory builds.</p>}
         </Row>
         <Row title="Watch main" hint="After a merge, the factory watches the default branch’s CI. If it breaks, the factory can revert its own clear-cut merges, or hand you a revert PR.">
           <div className="flex flex-wrap items-center gap-2">
@@ -301,7 +301,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
         >
           <Switch id="cfg-delete-branch" label="Delete branch after merge" on={c.deleteBranch} onChange={(v) => setC({ ...c, deleteBranch: v })} />
           {data.repoDeletesBranches && (
-            <p className="text-xs text-st-needs">
+            <p className="text-xs text-you">
               GitHub already deletes every merged branch on this repository (Settings, General, “Automatically delete head branches”), so “Keep it” on a PR has no effect. Turn that off on GitHub to let Masna decide per PR.
             </p>
           )}
@@ -357,7 +357,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
       </SettingsSection>
 
       {(changes.length > 0 || note) && (
-        <div role="region" aria-label="Unsaved changes" className="sticky bottom-4 z-20 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-panel px-5 py-3 shadow-lg">
+        <div role="region" aria-label="Unsaved changes" className="sticky bottom-4 z-20 flex flex-wrap items-center gap-3 rounded-xl bg-panel px-5 py-3 shadow-pop">
           {busy ? (
             <p className="min-w-0 flex-1 text-sm text-dim" role="status">
               Saving to masna.yml…
@@ -365,17 +365,17 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
           ) : changes.length === 0 && note?.ok ? (
             <SavedNote text={note.text} className="min-w-0 flex-1" />
           ) : (
-            <p className={`min-w-0 flex-1 text-sm ${note && !changes.length ? 'text-st-stuck' : ''}`} role="status">
+            <p className={`min-w-0 flex-1 text-sm ${note && !changes.length ? 'text-bad' : ''}`} role="status">
               {changes.length > 0 ? `${changes.length} unsaved change${changes.length === 1 ? '' : 's'}: ${changes.join('; ')}` : note?.text}
             </p>
           )}
-          {note && !note.ok && changes.length > 0 && <p className="basis-full text-sm text-st-stuck">{note.text}</p>}
+          {note && !note.ok && changes.length > 0 && <p className="basis-full text-sm text-bad">{note.text}</p>}
           {changes.length > 0 && (
             <>
-              <button type="button" disabled={busy} onClick={() => { setC(base); setNote(null); }} className="rounded-md border border-line bg-panel px-3 py-1.5 text-sm font-medium hover:bg-raise disabled:opacity-50">
+              <button type="button" disabled={busy} onClick={() => { setC(base); setNote(null); }} className="rounded-md border border-line-2 bg-panel px-3 py-1.5 text-sm font-medium hover:bg-sunk disabled:opacity-50">
                 Discard
               </button>
-              <button type="button" disabled={busy} onClick={save} className="rounded-md bg-ink px-3 py-1.5 text-sm font-semibold text-bg hover:opacity-90 disabled:opacity-50">
+              <button type="button" disabled={busy} onClick={save} className="rounded-md bg-main px-3 py-1.5 text-[13px] font-medium text-on-main hover:opacity-90 disabled:opacity-50">
                 <SaveLabel busy={busy} idle="Save changes" />
               </button>
             </>

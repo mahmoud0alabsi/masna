@@ -6,17 +6,17 @@ import { CheckCircle2, CircleDashed, CircleDot, GitMerge, Loader, TriangleAlert,
 import type { ReactNode } from 'react';
 import type { CheckMark, PrStatus, StatusTone } from '../../lib/prStatus';
 
-const BOX: Record<StatusTone, string> = { needs: 'border-amber/60', stuck: 'border-st-stuck/50', done: 'border-st-done/40', working: 'border-st-working/40', idle: 'border-line' };
-const HEAD: Record<StatusTone, string> = { needs: 'bg-amber/10', stuck: 'bg-st-stuck/10', done: 'bg-st-done/10', working: 'bg-st-working/10', idle: 'bg-raise/50' };
-const INK: Record<StatusTone, string> = { needs: 'text-st-needs', stuck: 'text-st-stuck', done: 'text-st-done', working: 'text-st-working', idle: 'text-dim' };
+const BOX: Record<StatusTone, string> = { needs: 'border-you/60', stuck: 'border-bad/50', done: 'border-ok/40', working: 'border-masna/40', idle: 'border-line' };
+const HEAD: Record<StatusTone, string> = { needs: 'bg-you-bg', stuck: 'bg-bad-bg', done: 'bg-ok-bg', working: 'bg-masna-bg', idle: 'bg-sunk/50' };
+const INK: Record<StatusTone, string> = { needs: 'text-you', stuck: 'text-bad', done: 'text-ok', working: 'text-masna', idle: 'text-dim' };
 const ICON: Record<StatusTone, LucideIcon> = { needs: CircleDot, stuck: TriangleAlert, done: GitMerge, working: Loader, idle: CircleDashed };
 const MARK: Record<CheckMark, { icon: LucideIcon; cls: string; sr: string }> = {
-  ok: { icon: CheckCircle2, cls: 'text-st-done', sr: 'done' },
-  bad: { icon: XCircle, cls: 'text-st-stuck', sr: 'failing' },
-  wait: { icon: CircleDashed, cls: 'text-st-needs', sr: 'waiting' },
+  ok: { icon: CheckCircle2, cls: 'text-ok', sr: 'done' },
+  bad: { icon: XCircle, cls: 'text-bad', sr: 'failing' },
+  wait: { icon: CircleDashed, cls: 'text-you', sr: 'waiting' },
   none: { icon: CircleDashed, cls: 'text-dim', sr: 'unknown' },
 };
-const SMALL = 'inline-flex h-7 shrink-0 items-center rounded-md border border-line bg-panel px-2.5 text-xs font-medium hover:bg-raise';
+const SMALL = 'inline-flex h-7 shrink-0 items-center rounded-md border border-line-2 bg-panel px-2.5 text-xs font-medium hover:bg-sunk';
 
 export function MergeBox({ s, gh, primary, hint, footer }: { s: PrStatus; gh: string | null; primary: ReactNode; hint: string | null; footer: ReactNode }) {
   const Icon = ICON[s.tone];
@@ -44,8 +44,8 @@ export function MergeBox({ s, gh, primary, hint, footer }: { s: PrStatus; gh: st
                     {c.label}
                     <span className="sr-only"> ({m.sr})</span>
                   </span>
-                  <span className={`text-sm ${c.mark === 'bad' ? 'text-st-stuck' : 'text-dim'}`}>{c.text}</span>
-                  {c.detail && <span className="mt-1.5 rounded-md border-l-2 border-st-stuck/60 bg-st-stuck/5 py-1.5 pr-2 pl-2.5">
+                  <span className={`text-sm ${c.mark === 'bad' ? 'text-bad' : 'text-dim'}`}>{c.text}</span>
+                  {c.detail && <span className="mt-1.5 rounded-md border-l-2 border-bad/60 bg-bad/5 py-1.5 pr-2 pl-2.5">
                       <span title={c.detail} className="line-clamp-6 text-xs leading-snug [overflow-wrap:anywhere] text-ink">{c.detail}</span>
                     </span>}
                 </div>
@@ -65,7 +65,7 @@ export function MergeBox({ s, gh, primary, hint, footer }: { s: PrStatus; gh: st
           {hint && <p className="text-center text-xs text-dim">{hint}</p>}
         </div>
       )}
-      <div className="flex flex-col gap-1 border-t border-line bg-raise/30 px-5 py-3 text-xs text-dim">{footer}</div>
+      <div className="flex flex-col gap-1 border-t border-line bg-sunk/30 px-5 py-3 text-xs text-dim">{footer}</div>
     </section>
   );
 }

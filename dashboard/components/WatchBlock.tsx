@@ -8,7 +8,7 @@ export function WatchBlock({ watch, repo }: { watch: MergeWatch; repo: string })
   const run = safeHttp(watch.runUrl);
   return (
     <div className="flex flex-col gap-1.5 text-sm">
-      <span className={`text-xs font-medium ${bad ? 'text-st-stuck' : watch.status === 'clean' ? 'text-st-done' : 'text-st-working'}`}>{WATCH_WORDS[watch.status]}</span>
+      <span className={`text-xs font-medium ${bad ? 'text-bad' : watch.status === 'clean' ? 'text-ok' : 'text-masna'}`}>{WATCH_WORDS[watch.status]}</span>
       <p className="text-ink">{watchSentence(watch)}</p>
       <div className="flex flex-wrap gap-3 text-xs">
         {revert && (

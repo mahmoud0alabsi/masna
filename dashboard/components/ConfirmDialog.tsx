@@ -35,16 +35,16 @@ export function ConfirmDialog({
         onCloseAutoFocus={(e) => {
           e.preventDefault();
           back.current?.focus();
-        }} className="w-[min(28rem,calc(100vw-2rem))] gap-0 border-line bg-panel p-5 text-ink">
+        }} className="w-[min(28rem,calc(100vw-2rem))] gap-0">
         <DialogHeader>
-          <DialogTitle className="text-base font-semibold">{title}</DialogTitle>
-          {body ? <DialogDescription asChild><div className="mt-1 text-sm text-dim">{body}</div></DialogDescription> : <DialogDescription className="sr-only">{confirmLabel}</DialogDescription>}
+          <DialogTitle className="text-[15px] font-semibold">{title}</DialogTitle>
+          {body ? <DialogDescription asChild><div className="mt-1 text-[13px] text-dim">{body}</div></DialogDescription> : <DialogDescription className="sr-only">{confirmLabel}</DialogDescription>}
         </DialogHeader>
         <DialogFooter className="mt-5 gap-2">
-          <Button variant="outline" onClick={onCancel} className="border-line bg-transparent hover:bg-raise">
+          <Button variant="outline" onClick={onCancel}>
             Keep as is
           </Button>
-          <Button autoFocus onClick={onConfirm} className={danger ? 'bg-st-stuck text-on-accent hover:bg-st-stuck/90' : 'bg-teal text-bg hover:bg-teal/90'}>
+          <Button autoFocus variant={danger ? 'destructive' : 'default'} onClick={onConfirm}>
             {confirmLabel}
           </Button>
         </DialogFooter>

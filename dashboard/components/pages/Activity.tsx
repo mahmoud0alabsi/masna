@@ -3,6 +3,7 @@
 import { Check } from 'lucide-react';
 import Link from 'next/link';
 import type { LedgerView } from '@api/types.ts';
+import { pillTab } from '../../lib/chip';
 import { activityItems, byDay, filterActivity, type ActivityItem, type KindFilter, type Part, type Who, type WhoFilter } from '../../lib/activity';
 import { useSession } from '../LiveProvider';
 import { State } from '../State';
@@ -25,14 +26,13 @@ const WHOS: { key: WhoFilter; label: string }[] = [
 
 // The same letters and colours as the workflow cards: You, Agent, Factory, Source.
 export const BADGE: Record<Who, { letter: string; cls: string; label: string }> = {
-  you: { letter: 'Y', cls: 'bg-amber text-on-accent', label: 'You' },
-  agent: { letter: 'A', cls: 'bg-violet text-on-accent', label: 'An agent' },
-  factory: { letter: 'F', cls: 'bg-st-working text-on-accent', label: 'The factory' },
-  source: { letter: 'S', cls: 'bg-st-idle text-on-accent', label: 'GitHub or Linear' },
+  you: { letter: 'Y', cls: 'bg-you text-on-accent', label: 'You' },
+  agent: { letter: 'A', cls: 'bg-agent text-on-accent', label: 'An agent' },
+  factory: { letter: 'F', cls: 'bg-masna text-on-accent', label: 'The factory' },
+  source: { letter: 'S', cls: 'bg-faint text-on-accent', label: 'GitHub or Linear' },
 };
 
-const PILL = 'h-8 rounded-full border px-3.5 text-sm';
-const pill = (on: boolean) => `${PILL} ${on ? 'border-ink bg-ink text-bg' : 'border-line bg-panel text-ink hover:bg-raise'}`;
+const pill = (on: boolean) => pillTab(on);
 
 function Sentence({ parts }: { parts: Part[] }) {
   return (
@@ -61,7 +61,7 @@ function Row({ item }: { item: ActivityItem }) {
       <span
         aria-label={item.good ? `${b.label}, done` : b.label}
         title={b.label}
-        className={`grid size-6 place-items-center rounded-md text-xs font-bold ${item.good ? 'bg-st-done text-on-accent' : b.cls}`}
+        className={`grid size-6 place-items-center rounded-md text-xs font-bold ${item.good ? 'bg-ok text-on-accent' : b.cls}`}
       >
         {item.good ? <Check className="size-3.5" strokeWidth={3} /> : b.letter}
       </span>

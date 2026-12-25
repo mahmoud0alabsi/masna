@@ -11,7 +11,7 @@ import { postAction } from '../../lib/api';
 import { useProjects, useSession } from '../LiveProvider';
 import { State } from '../State';
 
-const FIELD = 'rounded-md border border-line bg-bg px-3 py-2 text-sm';
+const FIELD = 'rounded-md border border-line-2 bg-bg px-3 py-2 text-sm';
 
 /** The steps a task in this project will go through, coloured by who does each one. */
 function WorkflowPath({ project, testFirst }: { project: string; testFirst: string }) {
@@ -25,7 +25,7 @@ function WorkflowPath({ project, testFirst }: { project: string; testFirst: stri
         {chips.map((c, i) => (
           <li key={c.id} className="flex items-center gap-1.5">
             {i > 0 && <span aria-hidden className="text-dim">→</span>}
-            <span className={`rounded-md border border-line bg-raise px-2 py-0.5 font-medium ${TONE[c.actor].chip}`}>{c.label}</span>
+            <span className={`rounded-md border border-line bg-sunk px-2 py-0.5 font-medium ${TONE[c.actor].chip}`}>{c.label}</span>
           </li>
         ))}
       </ol>
@@ -114,17 +114,17 @@ export function NewTaskForm({ fixedProject, onCancel }: { fixedProject?: string;
       </label>
       {project && <WorkflowPath project={project} testFirst={testFirst} />}
       {err && (
-        <p role="alert" className="text-sm text-st-stuck">
+        <p role="alert" className="text-sm text-bad">
           {err}
         </p>
       )}
       <div className="flex justify-end gap-2 border-t border-line pt-4">
         {onCancel && (
-          <button type="button" onClick={onCancel} className="rounded-md border border-line px-4 py-2 text-sm hover:bg-raise">
+          <button type="button" onClick={onCancel} className="rounded-md border border-line-2 px-4 py-2 text-sm hover:bg-sunk">
             Cancel
           </button>
         )}
-        <button type="submit" disabled={busy || !title.trim()} className="rounded-md bg-teal px-4 py-2 text-sm font-medium text-bg hover:opacity-90 disabled:opacity-50">
+        <button type="submit" disabled={busy || !title.trim()} className="rounded-md bg-main px-4 py-2 text-sm font-medium text-on-main hover:opacity-90 disabled:opacity-50">
           {busy ? 'Creating…' : 'Create task'}
         </button>
       </div>

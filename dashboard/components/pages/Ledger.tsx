@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { LedgerView } from '@api/types.ts';
 import { whoOf } from '../../lib/activity';
+import { pillTab } from '../../lib/chip';
 import { eventLabel } from '../../lib/events';
 import { groupEvents, refsOf } from '../../lib/ledgerGroups';
 import { ago } from '../../lib/format';
@@ -18,9 +19,8 @@ import { BADGE } from './Activity';
 
 const PANEL = 'overflow-hidden rounded-xl border border-line bg-panel';
 const HEAD = 'flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3';
-const FIELD = 'h-8 rounded-full border border-line bg-panel px-3 text-sm';
-const PILL = 'h-8 rounded-full border px-3.5 text-sm';
-const pill = (on: boolean) => `${PILL} ${on ? 'border-ink bg-ink text-bg' : 'border-line bg-panel text-ink hover:bg-raise'}`;
+const FIELD = 'h-8 rounded-full border border-line-2 bg-panel px-3 text-sm';
+const pill = (on: boolean) => pillTab(on);
 const GROUP_ROWS = 8;
 const LINK = 'underline underline-offset-2 hover:text-ink';
 const shortError = (m: string) => m.replace(/:\s*\{[\s\S]*$/, '').slice(0, 200);
@@ -148,9 +148,9 @@ export function Ledger() {
 
       <p
         role="status"
-        className={`flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm ${v.ok ? 'border-st-done/40 bg-st-done/10' : 'border-st-stuck/40 bg-st-stuck/10 text-st-stuck'}`}
+        className={`flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm ${v.ok ? 'border-ok/40 bg-ok-bg' : 'border-bad/40 bg-bad-bg text-bad'}`}
       >
-        <span className={`size-2 rounded-full ${v.ok ? 'bg-st-done' : 'bg-st-stuck'}`} aria-hidden />
+        <span className={`size-2 rounded-full ${v.ok ? 'bg-ok' : 'bg-bad'}`} aria-hidden />
         {v.ok ? (
           <>
             <span className="font-semibold">Chain intact</span>
@@ -170,7 +170,7 @@ export function Ledger() {
             <button type="button" aria-pressed={!grouped} onClick={() => setView('flat')} className={pill(!grouped)}>
               Flat list
             </button>
-            <span className="mx-1 h-5 w-px bg-line" aria-hidden />
+            <span className="mx-1 h-5 w-px bg-line-2" aria-hidden />
           </>
         )}
         {!fixed && (
@@ -192,7 +192,7 @@ export function Ledger() {
         )}
       </div>
 
-      {data.filterError && <p className="text-sm text-st-stuck">{data.filterError}</p>}
+      {data.filterError && <p className="text-sm text-bad">{data.filterError}</p>}
 
       {data.events.length === 0 ? (
         <p className={`${PANEL} px-5 py-8 text-center text-dim`}>{heading ? 'No events for this story.' : 'No events yet.'}</p>
@@ -220,12 +220,12 @@ export function Ledger() {
                 ))}
               </ul>
               {g.events.length > GROUP_ROWS && (g.kind === 'pr' || g.kind === 'task') && g.n !== null && (
-                <button type="button" onClick={() => story(g.kind as 'pr' | 'task', g.n!, g.events[0].project)} className="w-full border-t border-line px-5 py-2 text-left text-sm text-dim hover:bg-raise hover:text-ink">
+                <button type="button" onClick={() => story(g.kind as 'pr' | 'task', g.n!, g.events[0].project)} className="w-full border-t border-line-2 px-5 py-2 text-left text-sm text-dim hover:bg-sunk hover:text-ink">
                   Show all {g.events.length}, oldest first
                 </button>
               )}
               {g.events.length > GROUP_ROWS && !(g.kind === 'pr' || g.kind === 'task') && (
-                <button type="button" onClick={() => setView('flat')} className="w-full border-t border-line px-5 py-2 text-left text-sm text-dim hover:bg-raise hover:text-ink">
+                <button type="button" onClick={() => setView('flat')} className="w-full border-t border-line-2 px-5 py-2 text-left text-sm text-dim hover:bg-sunk hover:text-ink">
                   {g.events.length - GROUP_ROWS} more in the flat list
                 </button>
               )}
@@ -253,7 +253,7 @@ export function Ledger() {
         <div className="mt-3 flex flex-col gap-2">
         <p className="flex flex-wrap gap-3 text-xs">
           {['queued', 'running', 'failed', 'done'].map((k) => (
-            <span key={k} className={k === 'failed' && data.jobCounts[k] ? 'text-st-stuck' : k === 'running' && data.jobCounts[k] ? 'text-st-working' : 'text-dim'}>
+            <span key={k} className={k === 'failed' && data.jobCounts[k] ? 'text-bad' : k === 'running' && data.jobCounts[k] ? 'text-masna' : 'text-dim'}>
               <span className="mono">{data.jobCounts[k] ?? 0}</span> {k}
             </span>
           ))}
@@ -280,9 +280,9 @@ export function Ledger() {
                       <span className="mono">{j.kind === 'gate' || j.kind === 'outcome' || j.kind === 'revert' ? ` #${j.prNumber}` : j.kind === 'task' || j.kind === 'learn' ? ` task #${j.prNumber}` : ''}</span>
                     </td>
                     <td className="py-1.5 pr-3 text-xs text-dim">{j.reason}</td>
-                    <td className={`py-1.5 pr-3 text-xs ${j.status === 'failed' ? 'text-st-stuck' : j.status === 'running' ? 'text-st-working' : 'text-dim'}`}>{j.status}</td>
+                    <td className={`py-1.5 pr-3 text-xs ${j.status === 'failed' ? 'text-bad' : j.status === 'running' ? 'text-masna' : 'text-dim'}`}>{j.status}</td>
                     <td className="mono py-1.5 pr-3 text-xs">{j.attempts}</td>
-                    <td className="py-1.5 text-xs text-st-stuck">{j.lastError ? shortError(j.lastError) : ''}</td>
+                    <td className="py-1.5 text-xs text-bad">{j.lastError ? shortError(j.lastError) : ''}</td>
                   </tr>
                 ))}
               </tbody>

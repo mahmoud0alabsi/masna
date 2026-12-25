@@ -18,7 +18,7 @@ import { useNow } from '../useNow';
 import { useRoute } from '../useRoute';
 
 const PAD = 'flex flex-col gap-3 px-6 py-4';
-const BTN = 'rounded-md border border-line px-3 py-1.5 text-sm hover:bg-raise disabled:opacity-50';
+const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-sm hover:bg-sunk disabled:opacity-50';
 const TIER_NAME = { low: 'Low risk', medium: 'Medium risk' } as const;
 const MODE_TEXT: Record<string, string> = {
   observe: 'Observe: the gate decides in shadow and posts nothing.',
@@ -110,7 +110,7 @@ export function Settings() {
             {can?.config ? (
               <div className="flex flex-wrap items-center gap-3">
                 <p className="flex-1 text-xs text-dim">Give the factory its own bot on GitHub, once, for every project.</p>
-                <Link href="/settings#github" className="rounded-md border border-st-working px-3 py-1.5 text-sm text-st-working hover:bg-st-working/10">
+                <Link href="/settings#github" className="rounded-md border border-line-2 px-3 py-1.5 text-[13px] font-medium text-ink hover:bg-sunk">
                   Connect GitHub
                 </Link>
               </div>
@@ -155,7 +155,7 @@ export function Settings() {
           {data.mode !== 'enforce' ? (
             <p className="text-sm text-dim">This project is in {data.mode} mode, so the factory merges nothing. Tier switches take effect once it is in enforce mode.</p>
           ) : k?.on ? (
-            <div className="flex flex-wrap items-center gap-3 rounded-md border border-st-stuck/40 bg-st-stuck/10 p-3 text-sm">
+            <div className="flex flex-wrap items-center gap-3 rounded-md border border-bad/40 bg-bad-bg p-3 text-sm">
               <p className="flex-1">
                 {k.scope === 'env'
                   ? 'Auto-merging is stopped by MASNA_KILL_SWITCH on the server. Every PR needs a person until it is unset.'
@@ -184,11 +184,11 @@ export function Settings() {
           )}
 
           {e.rulesError ? (
-            <p role="alert" className="text-sm text-st-stuck">
+            <p role="alert" className="text-sm text-bad">
               Could not read the branch rules: {shortError(e.rulesError)}. Nothing merges until they can be read.
             </p>
           ) : e.problems?.length ? (
-            <div role="alert" className="text-sm text-st-stuck">
+            <div role="alert" className="text-sm text-bad">
               <p>The branch rules do not match the {s.style ?? 'gate'} style, so nothing merges:</p>
               <ul className="list-disc pl-5">
                 {e.problems.map((x) => (
@@ -236,7 +236,7 @@ export function Settings() {
                               Let it auto-merge
                             </button>
                             {!t.graduates && (
-                              <button type="button" disabled={busy} className={`${BTN} text-st-needs`} onClick={() => tierSwitch(tier, true, true)}>
+                              <button type="button" disabled={busy} className={`${BTN} text-you`} onClick={() => tierSwitch(tier, true, true)}>
                                 Force anyway (recorded)
                               </button>
                             )}
@@ -300,7 +300,7 @@ export function Settings() {
                 <Link href={`/p/${enc}/prs/${w.pr}`} className="hover:underline">
                   <span className="mono text-dim">#{w.pr}</span> {w.title}
                 </Link>
-                <span className="text-xs text-st-stuck">{WATCH_WORDS[w.status]}</span>
+                <span className="text-xs text-bad">{WATCH_WORDS[w.status]}</span>
                 {w.revertPr && (
                   <Link href={`/p/${enc}/prs/${w.revertPr}`} className="text-xs underline underline-offset-2">
                     revert #{w.revertPr}
@@ -331,7 +331,7 @@ export function Settings() {
       </div>
 
       {warnings.length > 0 && (
-        <ul role="alert" className="flex flex-col gap-1 rounded-lg border border-st-stuck/40 bg-st-stuck/10 p-3 text-sm">
+        <ul role="alert" className="flex flex-col gap-1 rounded-lg border border-bad/40 bg-bad-bg p-3 text-sm">
           {warnings.map((w) => (
             <li key={w}>{w}</li>
           ))}
@@ -360,7 +360,7 @@ export function Settings() {
         </ul>
       )}
       {note && (
-        <p role="status" className={`text-sm ${note.ok ? 'text-dim' : 'text-st-stuck'}`}>
+        <p role="status" className={`text-sm ${note.ok ? 'text-dim' : 'text-bad'}`}>
           {note.text}
         </p>
       )}
@@ -390,7 +390,7 @@ export function Settings() {
                 <button
                   type="button"
                   disabled={busy}
-                  className="rounded-md border border-st-stuck px-3 py-1.5 text-sm font-medium text-st-stuck hover:bg-st-stuck/10 disabled:opacity-50"
+                  className="rounded-md border border-bad px-3 py-1.5 text-sm font-medium text-bad hover:bg-bad-bg disabled:opacity-50"
                   onClick={() =>
                     setPending({
                       title: `Stop auto-merging in ${data.project}?`,

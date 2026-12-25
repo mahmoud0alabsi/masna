@@ -15,8 +15,8 @@ export function ActivityStrip({ daily, nowMs }: { daily: (number | null)[]; nowM
                 d === null
                   ? 'h-2 flex-1 rounded-[2px] border border-dashed border-line'
                   : d === 0
-                    ? 'h-[3px] flex-1 rounded-[2px] bg-line'
-                    : 'flex-1 rounded-[2px] bg-st-done/80'
+                    ? 'h-[3px] flex-1 rounded-[2px] bg-line-2'
+                    : 'flex-1 rounded-[2px] bg-ok/80'
               }
               style={d ? { height: `${Math.max(20, (d / max) * 100)}%` } : undefined}
             />

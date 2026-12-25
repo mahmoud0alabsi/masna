@@ -40,7 +40,7 @@ export function TasksMoved({ kind }: { kind: 'tasks' | 'newTask' }) {
         <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel">
           {projects.map((p) => (
             <li key={p.id}>
-              <Link href={`/p/${encodeURIComponent(p.id)}/tasks`} className="flex items-baseline justify-between gap-3 px-5 py-3 hover:bg-raise">
+              <Link href={`/p/${encodeURIComponent(p.id)}/tasks`} className="flex items-baseline justify-between gap-3 px-5 py-3 hover:bg-sunk">
                 <span className="font-medium">{p.id}</span>
                 <span className="code text-xs text-dim">{p.repo}</span>
               </Link>

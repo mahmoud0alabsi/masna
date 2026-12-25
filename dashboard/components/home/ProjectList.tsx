@@ -39,7 +39,7 @@ export function ProjectList({ projects, nowMs }: { projects: ProjectSummary[]; n
           <li key={p.id} className="border-b border-line last:border-b-0">
           <Link
             href={pHref(p.id)}
-            className={`${COLS} relative items-center px-5 py-4 hover:bg-raise before:absolute before:inset-y-0 before:left-0 before:w-[3px] ${st.rank === 0 ? RULE[st.tone] : ''}`}
+            className={`${COLS} relative items-center px-5 py-4 hover:bg-sunk before:absolute before:inset-y-0 before:left-0 before:w-[3px] ${st.rank === 0 ? RULE[st.tone] : ''}`}
           >
             <div className="flex min-w-0 items-center gap-3">
               <Initial id={p.id} />
@@ -48,7 +48,7 @@ export function ProjectList({ projects, nowMs }: { projects: ProjectSummary[]; n
                 <span className="code truncate text-xs text-dim" title={p.repo}>
                   {p.repo}
                 </span>
-                <span className={`text-xs ${p.lastPollOk === false ? 'text-st-stuck' : 'text-dim'}`}>
+                <span className={`text-xs ${p.lastPollOk === false ? 'text-bad' : 'text-dim'}`}>
                   {p.linearTeam ? `Linear ${p.linearTeam} · ` : p.board ? 'GitHub board · ' : ''}
                   {liveText(p.lastPollAt, nowMs, p.lastPollOk !== false)}
                 </span>

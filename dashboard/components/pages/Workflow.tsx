@@ -42,14 +42,14 @@ const VIEW_KEY = 'masna.wf.view';
 
 function ViewSwitch({ mode, onMode }: { mode: WorkflowViewMode; onMode(m: WorkflowViewMode): void }) {
   return (
-    <div role="group" aria-label="How much to show" className="hidden shrink-0 rounded-md border border-line bg-raise p-0.5 md:flex">
+    <div role="group" aria-label="How much to show" className="hidden shrink-0 rounded-md border border-line bg-sunk p-0.5 md:flex">
       {VIEW_MODES.map((v) => (
         <button
           key={v.id}
           type="button"
           aria-pressed={mode === v.id}
           onClick={() => onMode(v.id)}
-          className={`h-8 rounded px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-st-working ${mode === v.id ? 'bg-panel text-ink shadow-sm' : 'text-dim hover:text-ink'}`}
+          className={`h-8 rounded px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-main ${mode === v.id ? 'bg-panel text-ink shadow-sm' : 'text-dim hover:text-ink'}`}
         >
           {v.name}
         </button>
@@ -147,7 +147,7 @@ export function Workflow() {
                 <button
                   type="button"
                   onClick={() => edit(true)}
-                  className="inline-flex h-9 shrink-0 items-center gap-2 rounded-md border border-line bg-panel px-3 text-sm font-medium hover:bg-raise"
+                  className="inline-flex h-9 shrink-0 items-center gap-2 rounded-md border border-line-2 bg-panel px-3 text-sm font-medium hover:bg-sunk"
                   title={canEdit ? 'Pick a preset or change single settings' : 'See the workflow’s settings'}
                 >
                   <SlidersHorizontal aria-hidden className="size-4" />
@@ -163,7 +163,7 @@ export function Workflow() {
                 {wf.name}
               </span>
               {wf.customized.length > 0 && (
-                <span className="rounded-md border border-st-needs/50 px-2 py-0.5 text-xs text-st-needs" title="Settings changed on top of the preset">
+                <span className="rounded-md border border-you/50 px-2 py-0.5 text-xs text-you" title="Settings changed on top of the preset">
                   Changed: {wf.customized.map((k) => LABEL[k].toLowerCase()).join(', ')}
                 </span>
               )}
@@ -183,7 +183,7 @@ export function Workflow() {
         <ProjectRules project={project} />
         <ProjectMemory project={project} />
         {data.policyError && (
-          <p role="alert" className="rounded-md border border-st-needs/50 bg-panel px-3 py-2 text-sm">
+          <p role="alert" className="rounded-md border border-you/50 bg-panel px-3 py-2 text-sm">
             The policy file could not be read, so some gate settings are missing: {data.policyError}
           </p>
         )}

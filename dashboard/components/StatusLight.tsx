@@ -1,11 +1,11 @@
 import type { Tone } from '../lib/projects';
 
 const DOT: Record<Tone, string> = {
-  done: 'bg-st-done',
-  working: 'bg-st-working',
-  needs: 'bg-st-needs',
-  stuck: 'bg-st-stuck',
-  idle: 'bg-st-idle',
+  done: 'bg-ok',
+  working: 'bg-masna',
+  needs: 'bg-you',
+  stuck: 'bg-bad',
+  idle: 'bg-faint',
 };
 
 /** A small coloured light with its words beside it, so the colour is never the only signal. */

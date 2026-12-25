@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { RunTool, TaskDetail } from '@api/types.ts';
+import { CHIP_BASE } from '../../lib/chip';
 import { durationText, usd } from '../../lib/format';
 import { timer } from '../../lib/timeline';
 import { doing, TOOL_WORDS, type FoldedRun, type ToolRow, type WatchRow } from '../../lib/watch';
@@ -20,7 +21,7 @@ const AGENTS: Record<string, string> = { 'claude-code': 'Claude Code', claude: '
 const ROLES: Record<string, string> = { plan: 'Plan', build: 'Build', review: 'Review', challenge: 'Challenge', fix: 'Fix' };
 export const isAgentRun = (r: { runner: string }) => r.runner in AGENTS;
 const ICON: Record<RunTool, LucideIcon> = { read: FileText, edit: Pencil, write: Pencil, run: SquareTerminal, search: Search, other: Wrench };
-const FOCUS = 'focus-visible:outline-2 focus-visible:outline-st-working';
+const FOCUS = 'focus-visible:outline-2 focus-visible:outline-main';
 
 function usePref(key: string, initial: string): [string, (v: string) => void] {
   const [v, setV] = useState(initial);
@@ -46,7 +47,7 @@ function Switch({ on, label, onToggle }: { on: boolean; label: string; onToggle:
   return (
     <button type="button" role="switch" aria-checked={on} onClick={onToggle} className={`inline-flex items-center gap-1.5 rounded text-xs text-dim hover:text-ink ${FOCUS}`}>
       {label}
-      <span aria-hidden className={`relative h-[15px] w-[26px] rounded-full ${on ? 'bg-st-working' : 'bg-line'}`}>
+      <span aria-hidden className={`relative h-[15px] w-[26px] rounded-full ${on ? 'bg-masna' : 'bg-faint'}`}>
         <span className={`absolute top-0.5 size-[11px] rounded-full bg-white ${on ? 'right-0.5' : 'left-0.5'}`} />
       </span>
     </button>
@@ -55,7 +56,7 @@ function Switch({ on, label, onToggle }: { on: boolean; label: string; onToggle:
 
 const Counts = ({ added, removed }: { added?: number; removed?: number }) => (
   <span className="mono whitespace-nowrap">
-    {added ? <b className="text-st-done">+{added}</b> : null} {removed ? <b className="text-st-stuck">−{removed}</b> : null}
+    {added ? <b className="text-ok">+{added}</b> : null} {removed ? <b className="text-bad">−{removed}</b> : null}
   </span>
 );
 
@@ -68,7 +69,7 @@ function Diff({ text }: { text: string }) {
   return (
     <pre className={PRE}>
       {text.split('\n').map((l, i) => (
-        <span key={i} className={`block whitespace-pre ${l.startsWith('+') ? 'bg-st-done/15' : l.startsWith('-') ? 'bg-st-stuck/15' : ''}`}>
+        <span key={i} className={`block whitespace-pre ${l.startsWith('+') ? 'bg-ok-bg' : l.startsWith('-') ? 'bg-bad-bg' : ''}`}>
           {l || ' '}
         </span>
       ))}
@@ -95,7 +96,7 @@ function Fold({ icon: Icon, spin, verb, tone, target, mono, meta, open, onToggle
   return (
     <div>
       {children ? (
-        <button type="button" aria-expanded={open} onClick={onToggle} className={`${cls} hover:bg-raise ${FOCUS}`}>{head}</button>
+        <button type="button" aria-expanded={open} onClick={onToggle} className={`${cls} hover:bg-sunk ${FOCUS}`}>{head}</button>
       ) : (
         <div className={cls}>{head}</div>
       )}
@@ -108,9 +109,9 @@ function Tool({ r, open, onToggle, now }: { r: ToolRow; open: boolean; onToggle:
   const running = r.state === 'running';
   const out = r.tool === 'run' || r.tool === 'other' || r.state === 'failed' ? r.output : undefined;
   const meta = running ? (
-    <span className="mono text-st-working">running · {timer(now - Date.parse(r.at))}</span>
+    <span className="mono text-masna">running · {timer(now - Date.parse(r.at))}</span>
   ) : r.state === 'failed' ? (
-    <span className="text-st-stuck">failed</span>
+    <span className="text-bad">failed</span>
   ) : r.tool === 'edit' || r.tool === 'write' ? (
     <Counts added={r.added} removed={r.removed} />
   ) : r.tool === 'read' || r.tool === 'search' ? (
@@ -151,8 +152,8 @@ function Stream({ rows, showThinking, actionsOnly, now }: { rows: WatchRow[]; sh
         if (r.kind === 'error')
           return (
             <p key={key} className="flex items-start gap-2 px-1.5 py-1 text-[13px]">
-              <X aria-hidden className="mt-0.5 ml-5.5 size-3.5 shrink-0 text-st-stuck" />
-              <span className="min-w-0 whitespace-pre-wrap break-words"><b className="text-st-stuck">Error</b> {r.text}</span>
+              <X aria-hidden className="mt-0.5 ml-5.5 size-3.5 shrink-0 text-bad" />
+              <span className="min-w-0 whitespace-pre-wrap break-words"><b className="text-bad">Error</b> {r.text}</span>
             </p>
           );
         if (r.kind === 'cut') return <p key={key} className="px-1.5 py-2 text-xs text-dim">The log reached its size limit. The rest of this run is not shown.</p>;
@@ -166,7 +167,7 @@ function Stream({ rows, showThinking, actionsOnly, now }: { rows: WatchRow[]; sh
           );
         if (!showThinking) return null;
         return (
-          <Fold key={key} icon={Lightbulb} verb="Thinking" tone="text-violet" target={r.text.split('\n')[0]} open={open} onToggle={onToggle}>
+          <Fold key={key} icon={Lightbulb} verb="Thinking" tone="text-agent" target={r.text.split('\n')[0]} open={open} onToggle={onToggle}>
             <div className={`break-words [&_.text-sm]:text-dim ${SMALL}`}><Markdown text={r.text} /></div>
             <p className="mt-1 text-[11px] text-dim">A summary written by the model. The raw thinking is not available.</p>
           </Fold>
@@ -181,7 +182,7 @@ function Todo({ items }: { items: FoldedRun['todo'] }) {
     <ul className="mt-1.5 flex flex-col gap-1 text-[13px]">
       {items.map((t, i) => (
         <li key={i} className={`flex items-center gap-2 ${t.status === 'doing' ? 'font-semibold' : 'text-dim'}`}>
-          {t.status === 'done' ? <Check aria-hidden className="size-3.5 shrink-0 text-st-done" /> : t.status === 'doing' ? <LoaderCircle aria-hidden className="size-3.5 shrink-0 text-st-working motion-safe:animate-spin" /> : <Circle aria-hidden className="size-3.5 shrink-0" />}
+          {t.status === 'done' ? <Check aria-hidden className="size-3.5 shrink-0 text-ok" /> : t.status === 'doing' ? <LoaderCircle aria-hidden className="size-3.5 shrink-0 text-masna motion-safe:animate-spin" /> : <Circle aria-hidden className="size-3.5 shrink-0" />}
           <span className="sr-only">{t.status === 'done' ? 'Done: ' : t.status === 'doing' ? 'In progress: ' : 'To do: '}</span>
           {t.text}
         </li>
@@ -190,7 +191,7 @@ function Todo({ items }: { items: FoldedRun['todo'] }) {
   );
 }
 
-const PILL = 'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold';
+const PILL = CHIP_BASE;
 
 export function WatchPanel({ d, runId, full, onClose, onFull, onRun }: { d: TaskDetail; runId: number; full: boolean; onClose: () => void; onFull: (full: boolean) => void; onRun: (run: number) => void }) {
   const { feed, error, run } = useRunFeed(d.task.id, runId);
@@ -233,7 +234,7 @@ export function WatchPanel({ d, runId, full, onClose, onFull, onRun }: { d: Task
   // How many of each role so far, so a second fix reads as "Fix 2".
   const seen: Record<string, number> = {};
   const chips = agentRuns.map((r) => ({ r, n: (seen[r.role] = (seen[r.role] ?? 0) + 1) }));
-  const seg = (on: boolean) => `rounded px-2.5 py-1 text-xs ${on ? 'bg-panel font-semibold text-ink shadow-[0_0_0_1px_var(--line)]' : 'text-dim hover:text-ink'}`;
+  const seg = (on: boolean) => `rounded px-2.5 py-1 text-xs ${on ? 'bg-panel font-medium text-ink ring-1 ring-line-2' : 'text-dim hover:text-ink'}`;
 
   const todo = run.todo.length > 0 && (
     <section aria-label="Agent's to-do list" className="shrink-0 rounded-lg border border-line px-3 py-2">
@@ -251,7 +252,7 @@ export function WatchPanel({ d, runId, full, onClose, onFull, onRun }: { d: Task
   const answer = !live && (run.result?.text || meta.summary);
   const said = detail !== 'actions' && run.rows.some((r) => r.kind === 'say' && r.text.trim() === String(answer).trim());
   const banner = answer && !said && (
-    <section aria-label="Result" className={`break-words rounded-lg px-3 py-1 ${SMALL} ${meta.ok ? 'bg-st-done/10' : 'bg-st-stuck/10'}`}>
+    <section aria-label="Result" className={`break-words rounded-lg px-3 py-1 ${SMALL} ${meta.ok ? 'bg-ok-bg' : 'bg-bad-bg'}`}>
       <Markdown text={answer} />
     </section>
   );
@@ -260,19 +261,19 @@ export function WatchPanel({ d, runId, full, onClose, onFull, onRun }: { d: Task
     <div className={`flex min-w-0 flex-col gap-2.5 xl:min-h-0 xl:flex-1 ${full ? 'xl:px-12 xl:pt-4' : 'xl:px-5 xl:pt-3.5'}`}>
       <div className="flex items-center justify-between gap-2">
         {Back}
-        <button type="button" onClick={() => onFull(!full)} title={full ? 'Back to the side panel' : 'Full screen'} aria-label={full ? 'Back to the side panel' : 'Full screen'} className={`hidden size-8 place-items-center rounded-md text-dim hover:bg-raise hover:text-ink xl:grid ${full ? '' : 'mr-9'} ${FOCUS}`}>
+        <button type="button" onClick={() => onFull(!full)} title={full ? 'Back to the side panel' : 'Full screen'} aria-label={full ? 'Back to the side panel' : 'Full screen'} className={`hidden size-8 place-items-center rounded-md text-dim hover:bg-sunk hover:text-ink xl:grid ${full ? '' : 'mr-9'} ${FOCUS}`}>
           {full ? <Minimize2 aria-hidden className="size-4" /> : <Maximize2 aria-hidden className="size-4" />}
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-2.5">
         <h2 className="text-xl font-semibold tracking-tight">{role}</h2>
         {live ? (
-          <span className={`${PILL} bg-st-working/10 text-st-working`}>
-            <span aria-hidden className="size-2 rounded-full bg-st-working motion-safe:animate-pulse" />
+          <span className={`${PILL} bg-masna-bg text-masna`}>
+            <span aria-hidden className="size-2 rounded-full bg-masna motion-safe:animate-pulse" />
             Live · <span className="mono">{timer(took)}</span>
           </span>
         ) : (
-          <span className={`${PILL} ${meta.ok ? 'bg-st-done/10 text-st-done' : 'bg-st-stuck/10 text-st-stuck'}`}>
+          <span className={`${PILL} ${meta.ok ? 'bg-ok-bg text-ok' : 'bg-bad-bg text-bad'}`}>
             {meta.ok ? <Check aria-hidden className="size-3" /> : <X aria-hidden className="size-3" />}
             {meta.ok ? 'Finished in' : 'Failed after'} {durationText(took)}
           </span>
@@ -285,8 +286,8 @@ export function WatchPanel({ d, runId, full, onClose, onFull, onRun }: { d: Task
       {chips.length > 1 && (
         <nav aria-label="Agent runs of this task" className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-line pb-2.5">
           {chips.map(({ r, n }) => (
-            <button key={r.id} type="button" aria-current={r.id === runId ? 'true' : undefined} onClick={() => onRun(r.id)} className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border border-line px-2.5 py-1 text-xs hover:bg-raise ${r.id === runId ? 'bg-raise font-semibold' : ''} ${FOCUS}`}>
-              {!r.endedAt ? <span aria-hidden className="size-2 rounded-full bg-st-working motion-safe:animate-pulse" /> : r.ok ? <Check aria-hidden className="size-3 text-st-done" /> : <X aria-hidden className="size-3 text-st-stuck" />}
+            <button key={r.id} type="button" aria-current={r.id === runId ? 'true' : undefined} onClick={() => onRun(r.id)} className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border border-line-2 px-2.5 py-1 text-xs hover:bg-sunk ${r.id === runId ? 'bg-sunk font-semibold' : ''} ${FOCUS}`}>
+              {!r.endedAt ? <span aria-hidden className="size-2 rounded-full bg-masna motion-safe:animate-pulse" /> : r.ok ? <Check aria-hidden className="size-3 text-ok" /> : <X aria-hidden className="size-3 text-bad" />}
               {ROLES[r.role] ?? r.role}{n > 1 ? ` ${n}` : ''}
             </button>
           ))}
@@ -295,7 +296,7 @@ export function WatchPanel({ d, runId, full, onClose, onFull, onRun }: { d: Task
       {!full && todo}
       {recorded && run.rows.length > 0 && (
         <div className="flex shrink-0 items-center justify-between gap-2">
-          <div role="group" aria-label="How much to show" className="inline-flex rounded-md bg-raise p-0.5">
+          <div role="group" aria-label="How much to show" className="inline-flex rounded-md bg-sunk p-0.5">
             <button type="button" aria-pressed={detail !== 'actions'} onClick={() => setDetail('all')} className={seg(detail !== 'actions')}>Everything</button>
             <button type="button" aria-pressed={detail === 'actions'} onClick={() => setDetail('actions')} className={seg(detail === 'actions')}>Actions only</button>
           </div>
@@ -326,10 +327,10 @@ export function WatchPanel({ d, runId, full, onClose, onFull, onRun }: { d: Task
         {banner}
         {!live && recorded && !thought && run.actions > 0 && <p className="px-1.5 py-2 text-xs text-dim">The model sent no thinking summary for this run.</p>}
       </div>
-      {error && <p className="shrink-0 text-xs text-st-stuck">{error} Trying again.</p>}
+      {error && <p className="shrink-0 text-xs text-bad">{error} Trying again.</p>}
       {live && recorded && (
         <div className="flex shrink-0 items-center gap-2.5 border-t border-line py-3 text-[13px]">
-          <LoaderCircle aria-hidden className="size-3.5 shrink-0 text-st-working motion-safe:animate-spin" />
+          <LoaderCircle aria-hidden className="size-3.5 shrink-0 text-masna motion-safe:animate-spin" />
           <span className="min-w-0 flex-1 truncate">{doing(run)}</span>
           <Switch on={follow} label="Following latest" onToggle={() => setFollow(!follow)} />
         </div>

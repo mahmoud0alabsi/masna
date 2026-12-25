@@ -16,7 +16,7 @@ function Bars() {
   return (
     <span aria-hidden className="flex h-3 items-end gap-0.5">
       {[5, 11, 8].map((h, i) => (
-        <span key={i} className="w-[3px] rounded-[1px] bg-st-working motion-safe:animate-pulse" style={{ height: `${h}px`, animationDelay: `${i * 180}ms` }} />
+        <span key={i} className="w-[3px] rounded-[1px] bg-masna motion-safe:animate-pulse" style={{ height: `${h}px`, animationDelay: `${i * 180}ms` }} />
       ))}
     </span>
   );
@@ -52,7 +52,7 @@ function QueueSummary() {
   );
   const Row = ({ tag, text, time, href }: { tag: string; text: string; time: string; href?: string }) => (
     <div className="flex items-center gap-2 py-1 text-sm">
-      <span className="shrink-0 rounded bg-st-working/15 px-1.5 py-px text-[0.7rem] font-medium text-st-working">{tag}</span>
+      <span className="shrink-0 rounded bg-masna-bg px-1.5 py-px text-[0.7rem] font-medium text-masna">{tag}</span>
       {href ? (
         <Link href={href} className="min-w-0 flex-1 truncate hover:underline">
           {text}
@@ -66,7 +66,7 @@ function QueueSummary() {
   return (
     <div className="w-[22rem]">
       <div className="flex items-center gap-2 px-4 pb-2.5 pt-3 text-sm font-semibold">
-        {running ? <Bars /> : <span aria-hidden className="size-1.5 rounded-full bg-st-idle" />}
+        {running ? <Bars /> : <span aria-hidden className="size-1.5 rounded-full bg-faint" />}
         {running ? `${running} running` : 'Nothing running'}
         <span className="ml-auto text-xs font-normal text-dim">{free === jobs.length + agentSlots ? `all ${free} slots free` : `${free} slot${free === 1 ? '' : 's'} free`}</span>
       </div>
@@ -91,12 +91,12 @@ function QueueSummary() {
         <span className="font-medium text-ink">{data.waiting.length}</span>
       </div>
       {gaveUp > 0 && (
-        <div className="flex justify-between border-t border-line px-4 py-2.5 text-xs text-st-stuck">
+        <div className="flex justify-between border-t border-line px-4 py-2.5 text-xs text-bad">
           <span>Gave up, needs a look</span>
           <span className="font-medium">{gaveUp}</span>
         </div>
       )}
-      <div className="flex items-center justify-between gap-3 border-t border-line bg-raise px-4 py-2.5 text-xs text-dim">
+      <div className="flex items-center justify-between gap-3 border-t border-line bg-sunk px-4 py-2.5 text-xs text-dim">
         <span>
           Last 24h: {done24} job{done24 === 1 ? '' : 's'} done, {failed24} failed
         </span>

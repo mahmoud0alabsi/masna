@@ -31,22 +31,22 @@ const WHO: Record<Item['part'], Who> = {
   request: 'you', plan: 'agent', approve: 'you', build: 'agent', conflicts: 'agent', fix: 'agent', tests: 'factory', 'local-ci': 'factory',
   visual: 'factory', review: 'agent', challenge: 'agent', pr: 'factory', gate: 'factory', merge: 'you', watch: 'factory',
 };
-const WHO_ICON = { you: [User, 'text-amber'], agent: [Sparkles, 'text-violet'], factory: [Factory, 'text-st-working'] } as const;
+const WHO_ICON = { you: [User, 'text-you'], agent: [Sparkles, 'text-agent'], factory: [Factory, 'text-masna'] } as const;
 const TITLE: Record<Item['part'], string> = { ...PART_TITLES, gate: 'Gate', watch: 'Watch main' };
 
 const WORD: Record<StepState, string> = { done: 'done', now: 'now', needs: 'needs you', stuck: 'stuck', todo: 'not yet', warn: 'warning', bad: 'did not pass', skipped: 'skipped' };
 const DOT: Record<StepState, string> = {
-  done: 'bg-st-done text-on-accent',
-  now: 'border-[3px] border-st-working motion-safe:animate-pulse',
-  needs: 'bg-amber text-on-accent',
-  stuck: 'bg-st-stuck text-on-accent',
-  bad: 'bg-st-stuck text-on-accent',
-  warn: 'bg-st-needs text-on-accent',
-  todo: 'border-[1.5px] border-dashed border-st-idle',
-  skipped: 'border-[1.5px] border-dashed border-st-idle text-dim',
+  done: 'bg-ok text-on-accent',
+  now: 'border-[3px] border-masna motion-safe:animate-pulse',
+  needs: 'bg-you text-on-accent',
+  stuck: 'bg-bad text-on-accent',
+  bad: 'bg-bad text-on-accent',
+  warn: 'bg-you text-on-accent',
+  todo: 'border-[1.5px] border-dashed border-faint',
+  skipped: 'border-[1.5px] border-dashed border-faint text-dim',
 };
-const FACT: Partial<Record<StepState, string>> = { now: 'text-st-working font-semibold', needs: 'text-st-needs font-semibold', stuck: 'text-st-stuck font-semibold', bad: 'text-st-stuck', warn: 'text-st-needs' };
-const FOCUS = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-st-working';
+const FACT: Partial<Record<StepState, string>> = { now: 'text-masna font-semibold', needs: 'text-you font-semibold', stuck: 'text-bad font-semibold', bad: 'text-bad', warn: 'text-you' };
+const FOCUS = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-main';
 
 function Dot({ state }: { state: StepState }) {
   const Icon = state === 'done' ? Check : state === 'bad' || state === 'stuck' ? X : state === 'warn' || state === 'skipped' ? Minus : null;
@@ -67,8 +67,8 @@ function Line({ s }: { s: Item }) {
     <>
       <Dot state={s.state} />
       <Icon aria-hidden className={`size-3.5 shrink-0 ${tone}`} />
-      <span className={`shrink-0 font-medium ${s.state === 'now' ? 'text-st-working' : ''}`}>{s.title ?? TITLE[s.part]}</span>
-      <span className={`min-w-0 flex-1 truncate text-right text-xs ${s.note ? 'text-st-needs' : (FACT[s.state] ?? 'text-dim')}`} title={s.note ?? s.fact}>
+      <span className={`shrink-0 font-medium ${s.state === 'now' ? 'text-masna' : ''}`}>{s.title ?? TITLE[s.part]}</span>
+      <span className={`min-w-0 flex-1 truncate text-right text-xs ${s.note ? 'text-you' : (FACT[s.state] ?? 'text-dim')}`} title={s.note ?? s.fact}>
         {off ? (s.state === 'skipped' ? 'skipped' : s.fact) : (s.note ?? s.fact)}
       </span>
       {s.durationMs !== undefined && (
@@ -85,7 +85,7 @@ function Row({ s, onOpen, className }: { s: Item; onOpen(at: string): void; clas
   const cls = `flex w-full items-center gap-2 text-left text-[13px] ${className} ${s.state === 'todo' || s.state === 'skipped' ? 'opacity-60' : ''}`;
   if (!s.at) return <div className={cls}><Line s={s} /></div>;
   return (
-    <button type="button" onClick={() => onOpen(s.at!)} title="Show in the timeline" className={`${cls} hover:bg-raise ${FOCUS}`}>
+    <button type="button" onClick={() => onOpen(s.at!)} title="Show in the timeline" className={`${cls} hover:bg-sunk ${FOCUS}`}>
       <Line s={s} />
     </button>
   );
@@ -93,7 +93,7 @@ function Row({ s, onOpen, className }: { s: Item; onOpen(at: string): void; clas
 
 /** One step in its own box. */
 function Box({ s, onOpen, className = '' }: { s: Item; onOpen(at: string): void; className?: string }) {
-  const tone = s.state === 'now' ? 'border-st-working ring-2 ring-st-working/20' : s.state === 'needs' ? 'border-amber bg-amber/10' : s.state === 'stuck' ? 'border-st-stuck' : s.state === 'todo' || s.state === 'skipped' ? 'border-dashed border-line' : 'border-line';
+  const tone = s.state === 'now' ? 'border-masna ring-2 ring-masna/20' : s.state === 'needs' ? 'border-you bg-you-bg' : s.state === 'stuck' ? 'border-bad' : s.state === 'todo' || s.state === 'skipped' ? 'border-dashed border-line' : 'border-line';
   return (
     <div className={`overflow-hidden rounded-lg border bg-panel ${tone} ${className}`}>
       <Row s={s} onOpen={onOpen} className="h-[34px] px-2.5" />
@@ -101,7 +101,7 @@ function Box({ s, onOpen, className = '' }: { s: Item; onOpen(at: string): void;
   );
 }
 
-const Join = () => <span aria-hidden className="ml-4 block h-2.5 w-0.5 bg-st-idle/50" />;
+const Join = () => <span aria-hidden className="ml-4 block h-2.5 w-0.5 bg-faint/50" />;
 
 /** Boxes one under the other, joined. */
 function Chain({ items }: { items: ReactNode[] }) {
@@ -122,7 +122,7 @@ function Loop({ loop, onOpen }: { loop: Summary['loops'][number]; onOpen(at: str
     <Box
       s={{ part: LOOP_PART[loop.kind], title, state: loop.live ? 'now' : 'done', fact: loop.count > 1 ? `×${loop.count}` : '', at: loop.at }}
       onOpen={onOpen}
-      className={loop.live ? '' : '!border-st-working/60'}
+      className={loop.live ? '' : '!border-masna/60'}
     />
   );
 }
@@ -133,7 +133,7 @@ function WithLoops({ children, loops, onOpen, main, side }: { children: ReactNod
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
       <div className={main}>{children}</div>
-      <ArrowLeftRight aria-label="goes back and forth with" role="img" className="size-4 shrink-0 text-st-working" />
+      <ArrowLeftRight aria-label="goes back and forth with" role="img" className="size-4 shrink-0 text-masna" />
       <div className={`flex flex-col gap-1.5 ${side}`}>
         {loops.map((l) => (
           <Loop key={l.kind} loop={l} onOpen={onOpen} />
@@ -149,11 +149,11 @@ function SummaryView({ summary, tail, live, onOpen }: { summary: Summary; tail: 
   const badge = checkRounds > 1 ? (running ? `round ${checkRounds}` : `ran ${checkRounds} times`) : null;
   const fixing = loops.filter((l) => l.kind === 'fix');
   const box = checks.length > 0 && (
-    <div className={`overflow-hidden rounded-lg border bg-panel ${running ? 'border-st-working ring-2 ring-st-working/20' : 'border-line'}`} role="group" aria-label="Checks">
+    <div className={`overflow-hidden rounded-lg border bg-panel ${running ? 'border-masna ring-2 ring-masna/20' : 'border-line'}`} role="group" aria-label="Checks">
       <p className="flex items-center justify-between px-2.5 py-1.5 text-xs font-semibold text-dim">
         Checks
         {badge && (
-          <span className="inline-flex items-center gap-1 rounded-full border border-st-working px-2 text-[11px] text-st-working">
+          <span className="inline-flex items-center gap-1 rounded-full border border-masna px-2 text-[11px] text-masna">
             <Repeat aria-hidden className="size-3" />
             {badge}
           </span>
@@ -200,9 +200,9 @@ function RoundBox({ round, n, open, onToggle, live, onOpen }: { round: Round; n:
   const passed = checks.filter((s) => s.state === 'done').length;
   const summary = [passed && `${passed} of ${checks.length} checks passed`, missed && `${missed} did not`, round.steps.some((s) => s.part === 'pr') && 'PR updated'].filter(Boolean).join(', ');
   return (
-    <section className={`rounded-xl border p-2 ${round.live ? 'border-st-working' : 'border-dashed border-st-idle/70'}`}>
+    <section className={`rounded-xl border p-2 ${round.live ? 'border-masna' : 'border-dashed border-faint/70'}`}>
       <button type="button" onClick={onToggle} aria-expanded={open} className={`flex w-full items-center gap-2 rounded px-0.5 text-left text-[13px] ${FOCUS}`}>
-        <span className="rounded bg-raise px-1.5 text-[11px] font-bold">{n}</span>
+        <span className="rounded bg-sunk px-1.5 text-[11px] font-bold">{n}</span>
         <span className="min-w-0 flex-1 truncate font-semibold">{round.title}</span>
         <span className="text-xs text-dim">{round.live ? 'now' : clock(round.startAt)}</span>
         <Chevron aria-hidden className="size-3.5 text-dim" />
@@ -230,7 +230,7 @@ function DetailedView({ rounds, tail, finished, live, onOpen }: { rounds: Round[
       {rounds.map((r, i) => (
         <div key={`${r.startAt}-${i}`} className="flex flex-col">
           {r.back && (
-            <p className="flex items-center gap-2 px-2.5 py-1.5 text-[13px] font-semibold text-st-working">
+            <p className="flex items-center gap-2 px-2.5 py-1.5 text-[13px] font-semibold text-masna">
               <Repeat aria-hidden className="size-4 shrink-0" />
               <span className="min-w-0 flex-1">{r.back}</span>
               {r.wait && <span className="text-xs font-normal text-dim">{r.wait}</span>}
@@ -246,7 +246,7 @@ function DetailedView({ rounds, tail, finished, live, onOpen }: { rounds: Round[
         </>
       ) : (
         tail.length > 0 && (
-          <section className="mt-2.5 rounded-xl border border-dashed border-st-idle/70 p-2">
+          <section className="mt-2.5 rounded-xl border border-dashed border-faint/70 p-2">
             <p className="px-0.5 text-[13px] font-semibold">Still ahead</p>
             <div className="mt-2 overflow-hidden rounded-lg border border-line">
               {tail.map((s, i) => (
@@ -304,9 +304,9 @@ export function RunGraph({ stages, rounds, summary, gate, live, onOpen }: {
   const ahead = !finished && !rounds.some((r) => r.steps.some((s) => s.part === 'pr')) ? [pr, ...tail] : tail;
   return (
     <div className="@container mx-auto flex w-full max-w-md flex-col gap-3" aria-label="Workflow run" role="group">
-      <div role="group" aria-label="How much to show" className="flex self-start rounded-md border border-line bg-raise p-0.5">
+      <div role="group" aria-label="How much to show" className="flex self-start rounded-md border border-line bg-sunk p-0.5">
         {VIEWS.map(([id, name]) => (
-          <button key={id} type="button" aria-pressed={view === id} onClick={() => show(id)} className={`h-7 rounded px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-st-working ${view === id ? 'bg-panel text-ink shadow-sm' : 'text-dim hover:text-ink'}`}>
+          <button key={id} type="button" aria-pressed={view === id} onClick={() => show(id)} className={`h-7 rounded px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-main ${view === id ? 'bg-panel text-ink ring-1 ring-line-2' : 'text-dim hover:text-ink'}`}>
             {name}
           </button>
         ))}

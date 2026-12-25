@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { setCrumbTitle } from '../shellEvents';
 import type { TaskDetail } from '@api/types.ts';
+import { CHIP_BASE } from '../../lib/chip';
 import { ago, durationText, usd } from '../../lib/format';
 import { stagesFor, stageTone, taskOutcome } from '../../lib/pipeline';
 import { runRounds, summaryOf } from '../../lib/runRounds';
@@ -40,12 +41,12 @@ const ON_DEMAND_STAGES = new Set(['pr-fixes', 'ci-fixes', 'watch']);
 
 /** What the right-hand panel leads with: where the task is and what that means for you. */
 function focus(t: TaskDetail['task'], at: { title: string } | undefined, outcome: string): { badge: string; cls: string; title: string; text: string } {
-  if (t.state === 'plan_review') return { badge: 'Waiting for you', cls: 'bg-amber/15 text-st-needs', title: 'Approve plan', text: 'Once approved, an agent builds it in a container and opens a PR.' };
-  if (t.state === 'test_review') return { badge: 'Waiting for you', cls: 'bg-amber/15 text-st-needs', title: 'Check the tests', text: 'They were written before any code changed. Once you approve them they are locked and the build starts.' };
-  if (t.state === 'stuck') return { badge: 'Stuck', cls: 'bg-st-stuck/10 text-st-stuck', title: `Stuck at ${at?.title ?? 'a step'}`, text: t.stuckReason ?? 'No reason recorded.' };
-  if (t.state === 'cancelled') return { badge: 'Cancelled', cls: 'bg-raise text-dim', title: 'Cancelled', text: 'The factory stopped working on this task.' };
-  if (t.state === 'done') return { badge: 'Done', cls: 'bg-st-done/10 text-st-done', title: outcome, text: 'Everything below is the record of how it got there.' };
-  return { badge: 'Running', cls: 'bg-st-working/10 text-st-working', title: at?.title ?? 'Running', text: 'The factory is working on it. This page updates on its own.' };
+  if (t.state === 'plan_review') return { badge: 'Waiting for you', cls: 'bg-you-bg text-you', title: 'Approve plan', text: 'Once approved, an agent builds it in a container and opens a PR.' };
+  if (t.state === 'test_review') return { badge: 'Waiting for you', cls: 'bg-you-bg text-you', title: 'Check the tests', text: 'They were written before any code changed. Once you approve them they are locked and the build starts.' };
+  if (t.state === 'stuck') return { badge: 'Stuck', cls: 'bg-bad-bg text-bad', title: `Stuck at ${at?.title ?? 'a step'}`, text: t.stuckReason ?? 'No reason recorded.' };
+  if (t.state === 'cancelled') return { badge: 'Cancelled', cls: 'bg-sunk text-dim', title: 'Cancelled', text: 'The factory stopped working on this task.' };
+  if (t.state === 'done') return { badge: 'Done', cls: 'bg-ok-bg text-ok', title: outcome, text: 'Everything below is the record of how it got there.' };
+  return { badge: 'Running', cls: 'bg-masna-bg text-masna', title: at?.title ?? 'Running', text: 'The factory is working on it. This page updates on its own.' };
 }
 const TAB_LABEL: Record<TaskTab, string> = { timeline: 'Timeline', plan: 'Plan', request: 'Request', proof: 'Proof', runs: 'Runs' };
 
@@ -149,7 +150,7 @@ export function TaskPage() {
               <span>{externalLabel(t)}</span>
             ))}
           {data.linearPending !== undefined && (
-            <span className={data.linearPending ? 'text-st-stuck' : undefined} title={data.linearPending || undefined}>
+            <span className={data.linearPending ? 'text-bad' : undefined} title={data.linearPending || undefined}>
               {data.pendingBoard
                 ? data.linearPending ? 'Not on the board yet: adding the card failed, trying again on the next check' : 'Not on the board yet'
                 : data.linearPending ? 'Not in Linear yet: creating the issue failed, trying again on the next check' : 'Not in Linear yet'}
@@ -204,7 +205,7 @@ export function TaskPage() {
                 <div className="flex w-full items-center gap-2 rounded-lg border border-line bg-panel px-2.5 py-1.5">
                   <Activity aria-hidden className="size-3 shrink-0 text-dim" />
                   <span className="min-w-0 flex-1 truncate text-xs text-dim">{liveText}</span>
-                  <button type="button" onClick={() => watch(liveRun.id)} className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-st-working px-2.5 py-1 text-xs font-semibold text-st-working hover:bg-st-working/10">
+                  <button type="button" onClick={() => watch(liveRun.id)} className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-masna px-2.5 py-1 text-xs font-semibold text-masna hover:bg-masna-bg">
                     <Eye aria-hidden className="size-3" />
                     Watch
                   </button>
@@ -219,16 +220,16 @@ export function TaskPage() {
         <>
         <div className="relative flex flex-col gap-4 xl:flex-1 xl:overflow-y-auto xl:p-6">
           <div className="hidden flex-col gap-2 xl:flex">
-            <span className={`self-start rounded-md px-2 py-0.5 text-xs font-semibold ${f.cls}`}>{f.badge}</span>
+            <span className={`self-start ${CHIP_BASE} ${f.cls}`}>{f.badge}</span>
             <h2 className="text-2xl font-semibold tracking-tight">{f.title}</h2>
             <p className="text-sm text-dim">{f.text}</p>
             {pr && t.prNumber && (
               <div className="flex flex-wrap gap-2">
-                <Link href={`/p/${p}/prs/${t.prNumber}`} className="rounded-md bg-ink px-3 py-1.5 text-xs font-semibold text-panel hover:opacity-90 focus-visible:outline-2 focus-visible:outline-st-working">
+                <Link href={`/p/${p}/prs/${t.prNumber}`} className="rounded-md bg-main px-3 py-1.5 text-xs font-medium text-on-main hover:opacity-90 focus-visible:outline-2 focus-visible:outline-main">
                   {pr.action} #{t.prNumber}
                 </Link>
                 {prLink && (
-                  <a href={prLink} target="_blank" rel="noreferrer" className="rounded-md border border-line px-3 py-1.5 text-xs hover:bg-raise focus-visible:outline-2 focus-visible:outline-st-working">
+                  <a href={prLink} target="_blank" rel="noreferrer" className="rounded-md border border-line-2 px-3 py-1.5 text-xs hover:bg-sunk focus-visible:outline-2 focus-visible:outline-main">
                     Open on GitHub
                   </a>
                 )}

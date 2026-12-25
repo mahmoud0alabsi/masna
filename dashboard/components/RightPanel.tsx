@@ -129,7 +129,7 @@ export function RightPanel({
         <button
           type="button"
           onClick={() => save({ ...state, collapsed: false })}
-          className="grid size-8 place-items-center rounded-md text-dim hover:bg-raise hover:text-ink"
+          className="grid size-8 place-items-center rounded-md text-dim hover:bg-sunk hover:text-ink"
           aria-label={`Show ${label.toLowerCase()}`}
           title={`Show ${label.toLowerCase()}`}
         >
@@ -159,13 +159,13 @@ export function RightPanel({
       >
         <span
           aria-hidden
-          className={`absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 transition-colors group-hover:bg-st-working group-focus-visible:bg-st-working ${dragging ? 'bg-st-working' : 'bg-transparent'}`}
+          className={`absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 transition-colors group-hover:bg-masna group-focus-visible:bg-masna ${dragging ? 'bg-masna' : 'bg-transparent'}`}
         />
       </div>
       <button
         type="button"
         onClick={() => save({ ...state, collapsed: true })}
-        className="absolute right-3 top-3 z-10 grid size-8 place-items-center rounded-md text-dim hover:bg-raise hover:text-ink"
+        className="absolute right-3 top-3 z-10 grid size-8 place-items-center rounded-md text-dim hover:bg-sunk hover:text-ink"
         aria-label={`Hide ${label.toLowerCase()}`}
         title={`Hide ${label.toLowerCase()}`}
       >

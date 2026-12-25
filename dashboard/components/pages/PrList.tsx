@@ -5,6 +5,8 @@ import { useState } from 'react';
 import type { PrFilter, PrListView, PrRow, ProjectHealthView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
 import { approveBlocked } from '../../lib/approve';
+import { PILL_TAB, riskChip } from '../../lib/chip';
+import { Chip } from '../Chip';
 import { ago } from '../../lib/format';
 import type { Tone } from '../../lib/projects';
 import { reasonText, RISK_LABEL, whyItWaits } from '../../lib/reasons';
@@ -43,7 +45,7 @@ export function HealthLine({ health, now }: { health: ProjectHealthView; now: nu
   return (
     <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
       {parts.map((p) => (
-        <span key={p.text} className={p.bad ? 'text-st-stuck' : 'text-dim'}>
+        <span key={p.text} className={p.bad ? 'text-bad' : 'text-dim'}>
           {p.text}
         </span>
       ))}
@@ -82,8 +84,7 @@ function Ci({ r }: { r: PrRow }) {
 }
 
 const COLS = 'md:grid-cols-[1.25rem_minmax(0,1.3fr)_minmax(0,1fr)_4rem_6rem_4.5rem_10rem]';
-const RISK_PILL: Record<string, string> = { high: 'bg-st-stuck/10 text-st-stuck', medium: 'bg-amber/15 text-st-needs', low: 'bg-st-done/10 text-st-done' };
-const BTN = 'relative z-10 inline-flex h-8 items-center rounded-md border border-line bg-panel px-3 text-sm font-medium hover:bg-raise';
+const BTN = 'relative z-10 inline-flex h-8 items-center rounded-md border border-line-2 bg-panel px-3 text-sm font-medium hover:bg-sunk';
 
 const isOpenRow = (r: PrRow) => !r.outcome || r.outcome.state === 'open';
 const blockedOf = (r: PrRow) => approveBlocked({ open: isOpenRow(r), verdict: r.decision.verdict, ci: r.ci });
@@ -107,7 +108,7 @@ function Row({ r, project, now, m }: { r: PrRow; project: string; now: number; m
   const open = isOpenRow(r);
   const blocked = blockedOf(r);
   return (
-    <li className={`relative grid grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-1.5 border-b border-line px-5 py-3.5 last:border-b-0 hover:bg-raise/60 md:items-center ${COLS} ${m.selected ? 'bg-amber/5' : ''}`}>
+    <li className={`relative grid grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-1.5 border-b border-line px-5 py-3.5 last:border-b-0 hover:bg-sunk/60 md:items-center ${COLS} ${m.selected ? 'bg-you/5' : ''}`}>
       <span className="hidden md:block">
         {m.on && blocked === null && (
           <input type="checkbox" checked={m.selected} onChange={m.toggle} aria-label={`Select #${d.prNumber}`} className="relative z-10 size-4 cursor-pointer accent-[var(--color-ink)]" />
@@ -116,7 +117,7 @@ function Row({ r, project, now, m }: { r: PrRow; project: string; now: number; m
       <div className="flex min-w-0 flex-col">
         <Link
           href={`/p/${enc}/prs/${d.prNumber}`}
-          className="truncate font-semibold text-ink after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-st-working"
+          className="truncate font-semibold text-ink after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-masna"
         >
           {d.title}
         </Link>
@@ -138,7 +139,7 @@ function Row({ r, project, now, m }: { r: PrRow; project: string; now: number; m
       <span className="flex flex-wrap items-center gap-x-4 gap-y-1 md:contents">
         <span>
           <span className="sr-only">Risk: </span>
-          <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${RISK_PILL[d.finalTier] ?? 'bg-raise'}`}>{RISK_LABEL[d.finalTier as keyof typeof RISK_LABEL] ?? d.finalTier}</span>
+          <Chip tone={riskChip(d.finalTier)}>{RISK_LABEL[d.finalTier as keyof typeof RISK_LABEL] ?? d.finalTier}</Chip>
         </span>
         <span className="text-sm">
           <span className="sr-only">CI: </span>
@@ -155,7 +156,7 @@ function Row({ r, project, now, m }: { r: PrRow; project: string; now: number; m
           </a>
         )}
         {m.on && open && (d.verdict === 'needs_human' || d.verdict === 'would_auto_merge') ? (
-          <button type="button" onClick={m.approve} disabled={blocked !== null} title={blocked ?? 'Approve and merge'} className={`${BTN} border-amber text-st-needs hover:bg-amber/10 disabled:cursor-not-allowed disabled:border-line disabled:text-dim disabled:hover:bg-panel`}>
+          <button type="button" onClick={m.approve} disabled={blocked !== null} title={blocked ?? 'Approve and merge'} className={`${BTN} border-you text-you hover:bg-you-bg disabled:cursor-not-allowed disabled:border-line disabled:text-dim disabled:hover:bg-panel`}>
             Approve
           </button>
         ) : (
@@ -217,10 +218,10 @@ export function PrList() {
           <HealthLine health={data.health} now={now} />
         </div>
         <div className="flex flex-col items-end gap-1">
-          <button type="button" onClick={pollNow} disabled={data.health.inFlight > 0} className="rounded-md border border-line bg-panel px-3 py-1.5 text-sm font-medium hover:bg-raise disabled:opacity-50">
+          <button type="button" onClick={pollNow} disabled={data.health.inFlight > 0} className="rounded-md border border-line-2 bg-panel px-3 py-1.5 text-sm font-medium hover:bg-sunk disabled:opacity-50">
             {data.health.inFlight ? 'Checking…' : 'Check GitHub now'}
           </button>
-          {note && <span className={`text-xs ${note.ok ? 'text-dim' : 'text-st-stuck'}`}>{note.text}</span>}
+          {note && <span className={`text-xs ${note.ok ? 'text-dim' : 'text-bad'}`}>{note.text}</span>}
         </div>
       </div>
 
@@ -229,9 +230,9 @@ export function PrList() {
           <ToggleGroupItem
             key={f.key}
             value={f.key}
-            className="h-8 rounded-full border border-line bg-panel px-3.5 text-sm text-ink hover:bg-raise data-[state=on]:border-ink data-[state=on]:bg-ink data-[state=on]:text-bg"
+            className={PILL_TAB}
           >
-            {f.label} {data.counts[f.key]}
+            {f.label} <span className="mono text-faint">{data.counts[f.key]}</span>
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
@@ -276,12 +277,12 @@ export function PrList() {
       {session?.can.merge && data.mergeBlocked && data.counts.needs_you > 0 && <p className="text-xs text-dim">Approve and merge is off here. {data.mergeBlocked}</p>}
 
       {chosen.length > 0 && (
-        <div role="region" aria-label="Selected pull requests" className="sticky bottom-4 z-20 mx-auto flex items-center gap-3 rounded-xl border border-line bg-ink py-2 pr-2 pl-4 text-sm text-bg shadow-lg">
+        <div role="region" aria-label="Selected pull requests" className="sticky bottom-4 z-20 mx-auto flex items-center gap-3 rounded-xl bg-main py-2 pr-2 pl-4 text-[13px] text-on-main shadow-pop">
           <span className="font-medium">{plural(chosen.length, 'PR')} selected</span>
-          <button type="button" onClick={() => setPicked(new Set())} className="rounded-md px-2.5 py-1.5 text-bg/80 hover:text-bg">
+          <button type="button" onClick={() => setPicked(new Set())} className="rounded-md px-2.5 py-1.5 text-on-main/80 hover:text-on-main">
             Clear
           </button>
-          <button type="button" onClick={() => setConfirm(chosen.map(itemOf))} className="rounded-md bg-amber px-3 py-1.5 font-semibold text-on-accent hover:opacity-90">
+          <button type="button" onClick={() => setConfirm(chosen.map(itemOf))} className="rounded-md bg-you px-3 py-1.5 font-semibold text-on-accent hover:opacity-90">
             Approve and merge {chosen.length}
           </button>
         </div>

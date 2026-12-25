@@ -26,11 +26,11 @@ type View = 'list' | 'cards';
 function ViewSwitch({ view, onChange }: { view: View; onChange(v: View): void }) {
   return (
     <ToggleGroup type="single" value={view} onValueChange={(v) => v && onChange(v as View)} aria-label="Show projects as" className="rounded-md border border-line p-0.5">
-      <ToggleGroupItem value="list" aria-label="List" className="h-7 gap-1.5 rounded px-2 text-xs text-dim hover:bg-transparent hover:text-ink data-[state=on]:bg-raise data-[state=on]:text-ink">
+      <ToggleGroupItem value="list" aria-label="List" className="h-7 gap-1.5 rounded px-2 text-xs text-dim hover:bg-transparent hover:text-ink data-[state=on]:bg-sunk data-[state=on]:text-ink">
         <Rows3 aria-hidden className="size-3.5" />
         List
       </ToggleGroupItem>
-      <ToggleGroupItem value="cards" aria-label="Cards" className="h-7 gap-1.5 rounded px-2 text-xs text-dim hover:bg-transparent hover:text-ink data-[state=on]:bg-raise data-[state=on]:text-ink">
+      <ToggleGroupItem value="cards" aria-label="Cards" className="h-7 gap-1.5 rounded px-2 text-xs text-dim hover:bg-transparent hover:text-ink data-[state=on]:bg-sunk data-[state=on]:text-ink">
         <LayoutGrid aria-hidden className="size-3.5" />
         Cards
       </ToggleGroupItem>
@@ -99,12 +99,12 @@ export function Home() {
               <span className="mono">
                 {spend.error ? '' : s ? `${usd(s.total.usd)} spent this month` : ''}
               </span>
-              {live && <span className={live.tone === 'stuck' ? 'text-st-stuck' : ''}>{s ? ' · ' : ''}{live.label}</span>}
+              {live && <span className={live.tone === 'stuck' ? 'text-bad' : ''}>{s ? ' · ' : ''}{live.label}</span>}
               {(jc.running ?? 0) + (jc.failed ?? 0) > 0 && (
                 <>
                   {' · '}
                   <Link href="/queue" className="hover:text-ink">
-                    {jc.running ?? 0} jobs running, <span className={jc.failed ? 'text-st-stuck' : ''}>{jc.failed ?? 0} gave up</span>
+                    {jc.running ?? 0} jobs running, <span className={jc.failed ? 'text-bad' : ''}>{jc.failed ?? 0} gave up</span>
                   </Link>
                 </>
               )}
@@ -116,16 +116,16 @@ export function Home() {
                 type="button"
                 disabled={busy}
                 onClick={() => send('poll', '/api/poll', {}, 'Checking every project now.')}
-                className="h-9 rounded-lg border border-line bg-panel px-3.5 text-sm font-medium hover:bg-raise disabled:opacity-50"
+                className="h-9 rounded-lg border border-line-2 bg-panel px-3.5 text-sm font-medium hover:bg-sunk disabled:opacity-50"
               >
                 Check all projects now
               </button>
-              {note?.where === 'poll' && <span className={`text-xs ${note.ok ? 'text-dim' : 'text-st-stuck'}`}>{note.text}</span>}
+              {note?.where === 'poll' && <span className={`text-xs ${note.ok ? 'text-dim' : 'text-bad'}`}>{note.text}</span>}
             </div>
             <div className="flex flex-col items-end gap-1">
               {!enforcing ? null : globalOn ? (
                 can?.killOff ? (
-                  <button type="button" disabled={busy} onClick={() => setConfirm(false)} className="h-9 rounded-lg bg-teal px-3.5 text-sm font-medium text-bg disabled:opacity-50">
+                  <button type="button" disabled={busy} onClick={() => setConfirm(false)} className="h-9 rounded-lg bg-main px-3.5 text-sm font-medium text-on-main disabled:opacity-50">
                     Resume auto-merging
                   </button>
                 ) : (
@@ -135,12 +135,12 @@ export function Home() {
                 <span className="max-w-xs text-right text-xs text-dim">Stopped by the MASNA_KILL_SWITCH env var.</span>
               ) : (
                 can?.killOn && (
-                  <button type="button" disabled={busy} onClick={() => setConfirm(true)} className="h-9 rounded-lg border border-st-stuck/50 bg-panel px-3.5 text-sm font-medium text-st-stuck hover:bg-st-stuck/10 disabled:opacity-50">
+                  <button type="button" disabled={busy} onClick={() => setConfirm(true)} className="h-9 rounded-lg border border-bad/50 bg-panel px-3.5 text-sm font-medium text-bad hover:bg-bad-bg disabled:opacity-50">
                     Stop all auto-merging
                   </button>
                 )
               )}
-              {note?.where === 'kill' && <span className={`text-xs ${note.ok ? 'text-dim' : 'text-st-stuck'}`}>{note.text}</span>}
+              {note?.where === 'kill' && <span className={`text-xs ${note.ok ? 'text-dim' : 'text-bad'}`}>{note.text}</span>}
             </div>
             {projects.length > 0 && <ViewSwitch view={view} onChange={pickView} />}
           </div>
@@ -151,7 +151,7 @@ export function Home() {
             <h2 className="text-base font-semibold">Add your first project</h2>
             <p className="text-sm text-dim">Point the factory at a GitHub repository.</p>
             {can?.config && (
-              <Link href="/settings#projects" className="inline-flex h-8 items-center rounded-md border border-line bg-bg px-3 text-sm font-medium hover:bg-raise">
+              <Link href="/settings#projects" className="inline-flex h-8 items-center rounded-md border border-line-2 bg-bg px-3 text-sm font-medium hover:bg-sunk">
                 Add project
               </Link>
             )}

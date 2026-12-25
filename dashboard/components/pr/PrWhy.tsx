@@ -5,17 +5,17 @@
 import type { ReasonKind, ReasonRow, Seg } from '../../lib/prStatus';
 import { REASON_SOURCE } from '../../lib/prStatus';
 
-const SEG: Record<NonNullable<Seg['tone']>, string> = { file: 'code text-[0.9em] text-ink bg-raise rounded px-1', risk: 'text-st-stuck', bad: 'text-st-stuck', ok: 'text-st-done' };
+const SEG: Record<NonNullable<Seg['tone']>, string> = { file: 'code text-[0.9em] text-ink bg-sunk rounded px-1', risk: 'text-bad', bad: 'text-bad', ok: 'text-ok' };
 const TAG: Record<ReasonKind, string> = {
-  tripwire: 'border-st-stuck/40 bg-st-stuck/10 text-st-stuck',
-  rule: 'border-line bg-raise text-ink',
-  policy: 'border-line bg-raise text-dim',
-  size: 'border-amber/40 bg-amber/10 text-st-needs',
-  ai: 'border-st-working/40 bg-st-working/10 text-st-working',
-  author: 'border-amber/40 bg-amber/10 text-st-needs',
-  ci: 'border-st-stuck/40 bg-st-stuck/10 text-st-stuck',
-  state: 'border-line bg-raise text-dim',
-  other: 'border-line bg-raise text-dim',
+  tripwire: 'border-bad/40 bg-bad-bg text-bad',
+  rule: 'border-line bg-sunk text-ink',
+  policy: 'border-line bg-sunk text-dim',
+  size: 'border-you/40 bg-you-bg text-you',
+  ai: 'border-masna/40 bg-masna-bg text-masna',
+  author: 'border-you/40 bg-you-bg text-you',
+  ci: 'border-bad/40 bg-bad-bg text-bad',
+  state: 'border-line bg-sunk text-dim',
+  other: 'border-line bg-sunk text-dim',
 };
 
 export function PrWhy({ sentence, rows, concerns, policy, riskTone }: { sentence: Seg[]; rows: ReasonRow[]; concerns: string[]; policy: string; riskTone: string }) {

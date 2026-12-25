@@ -29,10 +29,10 @@ function Bar({ total, max }: { total: Total; max: number }) {
   const pct = max ? Math.max(total.usd > 0 ? 3 : 0, (total.usd / max) * 100) : 0;
   return (
     <>
-      <span className="h-2 overflow-hidden rounded-full bg-raise" aria-hidden="true">
-        <span className="block h-full rounded-full bg-st-working" style={{ width: `${pct}%` }} />
+      <span className="h-2 overflow-hidden rounded-full bg-sunk" aria-hidden="true">
+        <span className="block h-full rounded-full bg-masna" style={{ width: `${pct}%` }} />
       </span>
-      <span className={`text-right mono text-sm ${total.unknownCalls ? 'text-st-needs' : ''}`}>{spendText(total)}</span>
+      <span className={`text-right mono text-sm ${total.unknownCalls ? 'text-you' : ''}`}>{spendText(total)}</span>
     </>
   );
 }
@@ -109,7 +109,7 @@ export function Spend() {
                         <span className="sr-only">
                           {dayName(d.day)}: {d.total.calls ? spendText(d.total) : 'nothing'}
                         </span>
-                        <span className={`block w-full rounded-sm ${d.total.calls ? 'bg-st-working group-hover:opacity-80' : 'bg-raise'}`} style={{ height: d.total.calls ? `${Math.max(h, 4)}%` : '3px' }} />
+                        <span className={`block w-full rounded-sm ${d.total.calls ? 'bg-masna group-hover:opacity-80' : 'bg-sunk'}`} style={{ height: d.total.calls ? `${Math.max(h, 4)}%` : '3px' }} />
                       </li>
                     );
                   })}

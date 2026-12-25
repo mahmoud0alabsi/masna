@@ -19,7 +19,7 @@ export function RequestTab({ t, now }: { t: TaskDetail['task']; now: number }) {
         {linear && (
           <>
             {' · '}
-            <a href={linear} target="_blank" rel="noreferrer" className="text-st-working underline underline-offset-2">
+            <a href={linear} target="_blank" rel="noreferrer" className="text-masna underline underline-offset-2">
               {open}
             </a>
           </>

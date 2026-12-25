@@ -84,11 +84,11 @@ export function Login() {
             className="rounded-md border border-line bg-bg px-3 py-2 text-sm"
           />
           {error && (
-            <p id="pw-error" role="alert" className="text-sm text-st-stuck">
+            <p id="pw-error" role="alert" className="text-sm text-bad">
               {error}
             </p>
           )}
-          <button type="submit" disabled={busy} className="rounded-md bg-teal px-3 py-2 text-sm font-medium text-bg disabled:opacity-60">
+          <button type="submit" disabled={busy} className="rounded-md bg-main px-3 py-2 text-sm font-medium text-on-main disabled:opacity-60">
             {busy ? 'Signing in…' : 'Sign in'}
           </button>
         </form>

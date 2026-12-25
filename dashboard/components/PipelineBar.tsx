@@ -4,12 +4,12 @@ import { stageLabel, STATE_WORDS as WORD } from '../lib/pipeline';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 
 const SEG: Record<StageState, string> = {
-  done: 'bg-st-done',
-  now: 'bg-st-working',
-  needs: 'bg-st-needs',
-  stuck: 'bg-st-stuck',
-  skipped: 'border border-dashed border-st-idle bg-transparent',
-  todo: 'bg-st-idle/40',
+  done: 'bg-ok',
+  now: 'bg-masna',
+  needs: 'bg-you',
+  stuck: 'bg-bad',
+  skipped: 'border border-dashed border-faint bg-transparent',
+  todo: 'bg-faint/40',
 };
 
 /** "Build now, 3 of 8 done": the bar's state in words, for screen readers and the mini bar's label. */
@@ -24,20 +24,20 @@ const SHORT: Record<string, string> = { request: 'REQ', plan: 'PLAN', approve: '
 
 /** The top bar of each column, by state. */
 const BAR: Record<StageState, string> = {
-  done: 'border-t-st-done',
-  now: 'border-t-st-working',
-  needs: 'border-t-st-needs',
-  stuck: 'border-t-st-stuck',
-  skipped: 'border-t-st-idle/60 border-dashed',
+  done: 'border-t-ok',
+  now: 'border-t-masna',
+  needs: 'border-t-you',
+  stuck: 'border-t-bad',
+  skipped: 'border-t-faint/60 border-dashed',
   todo: 'border-t-line',
 };
 
 /** The stage name, by state. */
 const NAME: Record<StageState, string> = {
-  done: 'text-st-done',
-  now: 'text-st-working',
-  needs: 'text-st-needs',
-  stuck: 'text-st-stuck',
+  done: 'text-ok',
+  now: 'text-masna',
+  needs: 'text-you',
+  stuck: 'text-bad',
   skipped: 'text-dim',
   todo: 'text-dim',
 };

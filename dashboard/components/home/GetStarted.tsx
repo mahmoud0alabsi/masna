@@ -25,7 +25,7 @@ function CopyCommand({ command }: { command: string }) {
   return (
     <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-line bg-bg py-0.5 pl-2 pr-0.5">
       <code className="code truncate text-xs text-ink">{command}</code>
-      <button type="button" onClick={copy} aria-label={copied ? 'Copied' : `Copy ${command}`} className="grid size-6 shrink-0 place-items-center rounded text-dim hover:bg-raise hover:text-ink">
+      <button type="button" onClick={copy} aria-label={copied ? 'Copied' : `Copy ${command}`} className="grid size-6 shrink-0 place-items-center rounded text-dim hover:bg-sunk hover:text-ink">
         {copied ? <Check aria-hidden className="size-3.5" /> : <Copy aria-hidden className="size-3.5" />}
       </button>
     </span>
@@ -83,7 +83,7 @@ function Step({ step, n, doing }: { step: SetupStep; n: number; doing: Doing }) 
     <li className="flex gap-3">
       <span
         aria-hidden
-        className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold ${done ? 'bg-st-done text-bg' : step.status === 'warn' ? 'border border-st-needs text-st-needs' : 'border border-line text-dim'}`}
+        className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold ${done ? 'bg-ok text-on-accent' : step.status === 'warn' ? 'border border-you text-you' : 'border border-line text-dim'}`}
       >
         {done ? <Check className="size-3" /> : n}
       </span>
@@ -92,7 +92,7 @@ function Step({ step, n, doing }: { step: SetupStep; n: number; doing: Doing }) 
           <span className={`font-medium ${done ? 'text-dim line-through decoration-line' : ''}`}>{step.title}</span>
           <span className="sr-only">{done ? '(done)' : step.status === 'warn' ? '(optional)' : '(to do)'}</span>
           {!done && step.href && !(doing.edit && step.key === 'approver') && (
-            <Link href={step.href} className="inline-flex h-7 items-center rounded-md border border-line bg-bg px-2.5 text-xs font-medium hover:bg-raise">
+            <Link href={step.href} className="inline-flex h-7 items-center rounded-md border border-line-2 bg-bg px-2.5 text-xs font-medium hover:bg-sunk">
               {step.action}
             </Link>
           )}
@@ -182,7 +182,7 @@ export function GetStarted() {
             type="button"
             disabled={busy}
             onClick={() => void load(true)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-bg px-3 text-sm font-medium hover:bg-raise disabled:opacity-50"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-bg px-3 text-sm font-medium hover:bg-sunk disabled:opacity-50"
           >
             <RefreshCw aria-hidden className={`size-3.5 ${busy ? 'animate-spin' : ''}`} />
             {busy ? 'Checking…' : 'Check again'}
@@ -198,14 +198,14 @@ export function GetStarted() {
                   /* storage blocked: hidden for this visit */
                 }
               }}
-              className="h-8 rounded-lg px-3 text-sm text-dim hover:bg-raise hover:text-ink"
+              className="h-8 rounded-lg px-3 text-sm text-dim hover:bg-sunk hover:text-ink"
             >
               Hide
             </button>
           )}
         </div>
       </div>
-      {error && <p className="text-sm text-st-stuck">Could not check: {error}</p>}
+      {error && <p className="text-sm text-bad">Could not check: {error}</p>}
       <ol className="flex flex-col gap-3">
         {steps.map((s, i) => (
           <Step key={s.key} step={s} n={i + 1} doing={doing} />

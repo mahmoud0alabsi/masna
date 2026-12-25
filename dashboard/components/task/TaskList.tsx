@@ -14,7 +14,7 @@ import { doing } from '../../lib/watch';
 import { useRunFeed } from './useRunFeed';
 import { Eye } from 'lucide-react';
 
-const SEG: Record<StageState, string> = { done: 'bg-st-done', now: 'bg-st-working', needs: 'bg-amber', stuck: 'bg-st-stuck', skipped: 'bg-line', todo: 'bg-line' };
+const SEG: Record<StageState, string> = { done: 'bg-ok', now: 'bg-masna', needs: 'bg-you', stuck: 'bg-bad', skipped: 'bg-line-2', todo: 'bg-line-2' };
 const GROUPS: { title: string; has(t: TaskRow): boolean }[] = [
   { title: 'Needs you', has: (t) => t.state === 'plan_review' || t.state === 'test_review' },
   { title: 'Stuck', has: (t) => t.state === 'stuck' },
@@ -35,7 +35,7 @@ function LiveLine({ project, task, run, onWatch }: { project: string; task: numb
         onWatch();
       }}
       title="Watch the agent"
-      className="flex items-center gap-1.5 text-xs text-st-working hover:underline"
+      className="flex items-center gap-1.5 text-xs text-masna hover:underline"
     >
       <Eye aria-hidden className="size-3 shrink-0" />
       <span className="truncate">{doing(feed.run)}</span>
@@ -72,11 +72,11 @@ export function TaskList({ project, current, now, onWatch }: { project: string; 
               {items.map((t) => {
                 const here = t.id === current;
                 return (
-                  <li key={t.id} className={t.liveRun ? `border-b border-line [&>a:first-child]:border-b-0 ${here ? 'bg-raise' : ''}` : undefined}>
+                  <li key={t.id} className={t.liveRun ? `border-b border-line [&>a:first-child]:border-b-0 ${here ? 'bg-sunk' : ''}` : undefined}>
                     <Link
                       href={`/p/${encodeURIComponent(project)}/tasks/${t.id}`}
                       aria-current={here ? 'page' : undefined}
-                      className={`flex flex-col gap-1.5 border-b border-l-4 border-b-line px-4 py-3 hover:bg-raise ${here ? `bg-raise ${t.state === 'plan_review' || t.state === 'test_review' ? 'border-l-amber' : t.state === 'stuck' ? 'border-l-st-stuck' : 'border-l-st-working'}` : 'border-l-transparent'}`}
+                      className={`flex flex-col gap-1.5 border-b border-l-4 border-b-line px-4 py-3 hover:bg-sunk ${here ? `bg-sunk ${t.state === 'plan_review' || t.state === 'test_review' ? 'border-l-you' : t.state === 'stuck' ? 'border-l-bad' : 'border-l-masna'}` : 'border-l-transparent'}`}
                     >
                       <span className="text-sm font-semibold text-ink">{t.title}</span>
                       <span className="text-xs text-dim">

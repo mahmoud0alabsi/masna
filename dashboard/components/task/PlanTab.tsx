@@ -30,7 +30,7 @@ function Approved({ t }: { t: TaskDetail['task'] }) {
 /** Unmerged work on the same files, shown before you approve: merging both may end in a conflict. */
 function Overlaps({ project, list }: { project: string; list: NonNullable<TaskDetail['overlaps']> }) {
   return (
-    <section aria-label="Overlapping work" className="rounded-lg border border-st-needs/40 bg-st-needs/5 px-3.5 py-3">
+    <section aria-label="Overlapping work" className="rounded-lg border border-you/40 bg-you/5 px-3.5 py-3">
       <h3 className="text-[13px] font-semibold">Unmerged work changes the same files</h3>
       <p className="mt-0.5 text-[12.5px] text-dim">Approve now, or merge that work first so this task builds on it.</p>
       <ul className="mt-2 flex flex-col gap-2">
@@ -64,7 +64,7 @@ export function PlanTab({ t, checklist, overlaps }: { t: TaskDetail['task']; che
     <div id="plan" className="flex scroll-mt-20 flex-col gap-3">
       <Approved t={t} />
       {overlaps && <Overlaps project={t.project} list={overlaps} />}
-      {stale && <p className="text-xs text-st-needs">The request changed after this plan was written. The factory writes a new plan before building.</p>}
+      {stale && <p className="text-xs text-you">The request changed after this plan was written. The factory writes a new plan before building.</p>}
 
       {sorted('summary').map((x) => (
         <section key={x.title} aria-label={x.title} className={`px-3.5 py-3 ${CARD}`}>
@@ -74,7 +74,7 @@ export function PlanTab({ t, checklist, overlaps }: { t: TaskDetail['task']; che
       ))}
 
       {sorted('questions').map((x) => (
-        <section key={x.title} aria-label={x.title} className="rounded-lg border border-st-needs/40 bg-st-needs/5 px-3.5 py-3">
+        <section key={x.title} aria-label={x.title} className="rounded-lg border border-you/40 bg-you/5 px-3.5 py-3">
           <h3 className="text-[13px] font-semibold">{x.title}</h3>
           <Markdown text={x.body} />
         </section>

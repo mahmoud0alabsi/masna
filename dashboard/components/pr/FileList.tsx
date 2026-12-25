@@ -8,9 +8,9 @@ import type { PrDetail } from '@api/types.ts';
 type ChangedFile = PrDetail['files'][number];
 
 const STATUS: Record<string, { icon: LucideIcon; cls: string; word: string }> = {
-  added: { icon: FilePlus, cls: 'text-st-done', word: 'Added' },
-  removed: { icon: FileMinus, cls: 'text-st-stuck', word: 'Removed' },
-  renamed: { icon: FileSymlink, cls: 'text-st-working', word: 'Renamed' },
+  added: { icon: FilePlus, cls: 'text-ok', word: 'Added' },
+  removed: { icon: FileMinus, cls: 'text-bad', word: 'Removed' },
+  renamed: { icon: FileSymlink, cls: 'text-masna', word: 'Renamed' },
   modified: { icon: FilePen, cls: 'text-dim', word: 'Changed' },
 };
 
@@ -22,7 +22,7 @@ function Bar({ add, del }: { add: number; del: number }) {
   return (
     <span aria-hidden className="flex gap-px">
       {Array.from({ length: 5 }, (_, i) => (
-        <span key={i} className={`size-2 rounded-[2px] ${i < g ? 'bg-st-done' : i < g + r ? 'bg-st-stuck' : 'bg-line'}`} />
+        <span key={i} className={`size-2 rounded-[2px] ${i < g ? 'bg-ok' : i < g + r ? 'bg-bad' : 'bg-line-2'}`} />
       ))}
     </span>
   );
@@ -39,11 +39,11 @@ export function FileList({ files, flagged, gh }: { files: ChangedFile[]; flagged
         </h2>
         {files.length > 0 && (
           <span className="mono text-xs">
-            <span className="text-st-done">+{add}</span> <span className="text-st-stuck">−{del}</span>
+            <span className="text-ok">+{add}</span> <span className="text-bad">−{del}</span>
           </span>
         )}
         {flagged.size > 0 && (
-          <span className="flex items-center gap-1 text-xs text-st-stuck">
+          <span className="flex items-center gap-1 text-xs text-bad">
             <Flag aria-hidden className="size-3" />
             {flagged.size} set off a tripwire
           </span>
@@ -63,7 +63,7 @@ export function FileList({ files, flagged, gh }: { files: ChangedFile[]; flagged
             const cut = f.path.lastIndexOf('/');
             const flag = flagged.get(f.path);
             return (
-              <li key={f.path} className={`flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-5 py-2 first:border-t-0 ${flag ? 'bg-st-stuck/5' : ''}`}>
+              <li key={f.path} className={`flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-5 py-2 first:border-t-0 ${flag ? 'bg-bad/5' : ''}`}>
                 <st.icon aria-label={st.word} className={`size-4 shrink-0 ${st.cls}`} />
                 <span className="code min-w-0 flex-1 text-xs break-all">
                   {f.previousPath && <span className="text-dim">{f.previousPath} → </span>}
@@ -71,13 +71,13 @@ export function FileList({ files, flagged, gh }: { files: ChangedFile[]; flagged
                   <span className="text-ink">{cut >= 0 ? f.path.slice(cut + 1) : f.path}</span>
                 </span>
                 {flag && (
-                  <span className="inline-flex items-center gap-1 rounded-md border border-st-stuck/40 bg-st-stuck/10 px-1.5 py-px text-xs font-medium text-st-stuck">
+                  <span className="inline-flex items-center gap-1 rounded-md border border-bad/40 bg-bad-bg px-1.5 py-px text-xs font-medium text-bad">
                     <Flag aria-hidden className="size-3" />
                     {flag}
                   </span>
                 )}
                 <span className="mono w-16 text-right text-xs">
-                  <span className="text-st-done">+{f.additions}</span> <span className="text-st-stuck">−{f.deletions}</span>
+                  <span className="text-ok">+{f.additions}</span> <span className="text-bad">−{f.deletions}</span>
                 </span>
                 <Bar add={f.additions} del={f.deletions} />
               </li>

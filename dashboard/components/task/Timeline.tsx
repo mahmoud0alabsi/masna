@@ -1,5 +1,6 @@
 'use client';
 
+import { CHIP_BASE } from '../../lib/chip';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -12,7 +13,7 @@ import { STAGE_TITLES } from '../../lib/pipeline';
 import { useNow } from '../useNow';
 import { lastDuration, stepDuration, timelineGroups, timer, waitText, type TimelineGroup, type TimelineRow, type TimelineWait } from '../../lib/timeline';
 
-const LINK = 'text-xs text-st-working underline underline-offset-2';
+const LINK = 'text-xs text-masna underline underline-offset-2';
 const ORDER_KEY = 'sf-timeline-order';
 const DETAIL_KEY = 'sf-timeline-detail';
 
@@ -41,23 +42,23 @@ type Look = { icon: LucideIcon; node: string; text?: string; big?: boolean };
 const SOLID = 'border-transparent text-panel';
 /** A step's circle on the rail: its kind first, then what it is about. Shape and colour, never colour alone. */
 function look(s: HistoryStep): Look {
-  if (s.kind === 'now') return { icon: LoaderCircle, node: `${SOLID} bg-st-working ring-4 ring-st-working/20`, text: 'font-semibold' };
-  if (s.kind === 'needs') return { icon: TriangleAlert, node: `${SOLID} bg-st-needs`, text: 'font-semibold' };
-  if (s.kind === 'stuck') return { icon: X, node: `${SOLID} bg-st-stuck`, text: 'font-semibold text-st-stuck' };
+  if (s.kind === 'now') return { icon: LoaderCircle, node: `${SOLID} bg-masna ring-4 ring-masna/20`, text: 'font-semibold' };
+  if (s.kind === 'needs') return { icon: TriangleAlert, node: `${SOLID} bg-you`, text: 'font-semibold' };
+  if (s.kind === 'stuck') return { icon: X, node: `${SOLID} bg-bad`, text: 'font-semibold text-bad' };
   if (s.replaced) return { icon: Check, node: 'border-line bg-panel text-dim', text: 'text-dim line-through decoration-dim/60' };
   const byIcon: Partial<Record<HistoryIcon, Look>> = {
-    warn: { icon: TriangleAlert, node: 'border-st-needs bg-panel text-st-needs', text: 'font-semibold' },
-    retry: { icon: RotateCcw, node: 'border-st-needs bg-st-needs/10 text-st-needs' },
-    conflict: { icon: GitBranch, node: 'border-st-needs bg-panel text-st-needs', text: 'font-semibold' },
-    ci: { icon: TriangleAlert, node: 'border-st-needs bg-panel text-st-needs', text: 'font-semibold' },
-    comment: { icon: MessageSquare, node: 'border-st-needs bg-panel text-st-needs', text: 'font-semibold' },
-    edit: { icon: Pencil, node: 'border-st-needs bg-panel text-st-needs', text: 'font-semibold' },
-    person: { icon: User, node: 'border-violet bg-panel text-violet' },
-    pr: { icon: GitPullRequest, node: 'border-st-working bg-panel text-st-working', text: 'font-semibold' },
-    merge: { icon: GitMerge, node: `${SOLID} bg-st-done` },
+    warn: { icon: TriangleAlert, node: 'border-you bg-panel text-you', text: 'font-semibold' },
+    retry: { icon: RotateCcw, node: 'border-you bg-you-bg text-you' },
+    conflict: { icon: GitBranch, node: 'border-you bg-panel text-you', text: 'font-semibold' },
+    ci: { icon: TriangleAlert, node: 'border-you bg-panel text-you', text: 'font-semibold' },
+    comment: { icon: MessageSquare, node: 'border-you bg-panel text-you', text: 'font-semibold' },
+    edit: { icon: Pencil, node: 'border-you bg-panel text-you', text: 'font-semibold' },
+    person: { icon: User, node: 'border-agent bg-panel text-agent' },
+    pr: { icon: GitPullRequest, node: 'border-masna bg-panel text-masna', text: 'font-semibold' },
+    merge: { icon: GitMerge, node: `${SOLID} bg-ok` },
   };
   if (s.icon && byIcon[s.icon]) return byIcon[s.icon]!;
-  if (s.kind === 'done') return { icon: CircleCheck, node: 'border-transparent bg-panel text-st-done', big: true };
+  if (s.kind === 'done') return { icon: CircleCheck, node: 'border-transparent bg-panel text-ok', big: true };
   return { icon: Dot, node: 'border-line bg-panel text-dim' };
 }
 
@@ -77,7 +78,7 @@ function WatchButton({ label, onClick }: { label: string; onClick: () => void })
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex h-5 items-center gap-1 rounded border border-line px-1.5 text-[11px] text-dim hover:bg-raise hover:text-ink focus-visible:outline-2 focus-visible:outline-st-working"
+      className="inline-flex h-5 items-center gap-1 rounded border border-line-2 px-1.5 text-[11px] text-dim hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-main"
     >
       <Eye aria-hidden className="size-3" />
       {label}
@@ -111,7 +112,7 @@ function Row({ row, now, history, onWatch }: { row: TimelineRow; now: number; hi
           </span>
           <span className="flex shrink-0 items-center gap-2">
             {running ? (
-              <span className="mono inline-flex items-center gap-1 text-xs font-semibold text-st-working">
+              <span className="mono inline-flex items-center gap-1 text-xs font-semibold text-masna">
                 <Clock aria-hidden className="size-3" />
                 {`${timer(now - Date.parse(s.at))} so far`}
               </span>
@@ -124,7 +125,7 @@ function Row({ row, now, history, onWatch }: { row: TimelineRow; now: number; hi
                 </span>
               )
             )}
-            {s.replaced && <span className="rounded bg-raise px-1 text-[10.5px] leading-4 font-semibold text-dim">replaced</span>}
+            {s.replaced && <span className="rounded bg-sunk px-1 text-[10.5px] leading-4 font-semibold text-dim">replaced</span>}
             {chip && <span className="min-w-14 rounded border border-line px-1.5 text-center text-[10.5px] leading-4 text-dim">{chip}</span>}
           </span>
         </p>
@@ -136,7 +137,7 @@ function Row({ row, now, history, onWatch }: { row: TimelineRow; now: number; hi
         )}
         {(actor || prior !== undefined || s.links.length > 0 || s.runId) && (
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-dim">
-            {actor && <span className={`font-medium ${actor === 'You' ? 'text-violet' : 'text-ink'}`}>{actor}</span>}
+            {actor && <span className={`font-medium ${actor === 'You' ? 'text-agent' : 'text-ink'}`}>{actor}</span>}
             {prior !== undefined && <span className="mono">{`last time ${stepDuration(prior)}`}</span>}
             {s.links.map((x) => (
               <StepLink key={x.href + x.label} {...x} />
@@ -152,7 +153,7 @@ function Row({ row, now, history, onWatch }: { row: TimelineRow; now: number; hi
 /** Time when no step ran. The span sits in the time column and the rail turns dotted, so it never reads as a step's run time. */
 function Wait({ wait }: { wait: TimelineWait }) {
   const Icon = wait.on === 'you' ? User : wait.on === 'pr' ? GitPullRequest : wait.on === 'unknown' ? CircleHelp : Pause;
-  const tone = wait.on === 'you' ? 'text-violet' : 'text-dim';
+  const tone = wait.on === 'you' ? 'text-agent' : 'text-dim';
   return (
     <li className={`relative z-10 grid h-9 grid-cols-[44px_22px_minmax(0,1fr)] items-center gap-x-2 ${tone}`}>
       <span className="mono text-right font-mono text-[11px] whitespace-nowrap">{wait.span}</span>
@@ -169,8 +170,8 @@ function Wait({ wait }: { wait: TimelineWait }) {
 }
 
 const OUT: Record<TimelineGroup['outcome']['tone'], string> = {
-  done: 'bg-st-done/10 text-st-done', working: 'bg-st-working/10 text-st-working', warn: 'bg-st-needs/15 text-st-needs',
-  needs: 'bg-st-needs/15 text-st-needs', stuck: 'bg-st-stuck/10 text-st-stuck', idle: 'bg-raise text-dim',
+  done: 'bg-ok-bg text-ok', working: 'bg-masna-bg text-masna', warn: 'bg-you-bg text-you',
+  needs: 'bg-you-bg text-you', stuck: 'bg-bad-bg text-bad', idle: 'bg-sunk text-dim',
 };
 
 function spanText(g: TimelineGroup, now: number): string {
@@ -197,11 +198,11 @@ function Group({ g, open, onToggle, newestFirst, now, history, onWatch }: { g: T
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className={`grid w-full grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-x-2 px-2.5 py-2 text-left hover:bg-raise focus-visible:outline-2 focus-visible:outline-st-working ${open ? 'bg-raise' : ''}`}
+        className={`grid w-full grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-x-2 px-2.5 py-2 text-left hover:bg-sunk focus-visible:outline-2 focus-visible:outline-main ${open ? 'bg-sunk' : ''}`}
       >
         <Chev aria-hidden className="size-3.5 text-dim" />
         <span className="truncate text-[13px] font-semibold">{g.title}</span>
-        <span className={`rounded-full px-2 text-[11px] leading-[18px] font-semibold whitespace-nowrap ${OUT[g.outcome.tone]}`}>{g.outcome.text}</span>
+        <span className={`${CHIP_BASE} ${OUT[g.outcome.tone]}`}>{g.outcome.text}</span>
         <span className="mono col-start-2 col-end-4 text-[11.5px] text-dim">{spanText(g, now)}</span>
         {!open && g.summary && <span className="col-start-2 col-end-4 mt-1 text-[12.5px] text-dim">{g.summary}</span>}
       </button>
@@ -211,9 +212,9 @@ function Group({ g, open, onToggle, newestFirst, now, history, onWatch }: { g: T
 }
 
 const CARD_TONE = {
-  now: ['bg-st-working/10', 'bg-st-working', 'text-st-working'],
-  needs: ['bg-st-needs/10', 'bg-st-needs', 'text-st-needs'],
-  stuck: ['bg-st-stuck/10', 'bg-st-stuck', 'text-st-stuck'],
+  now: ['bg-masna-bg', 'bg-masna', 'text-masna'],
+  needs: ['bg-you-bg', 'bg-you', 'text-you'],
+  stuck: ['bg-bad-bg', 'bg-bad', 'text-bad'],
 } as const;
 
 function Card({ tone, icon: Icon, spin, label, title, children, actions }: { tone: keyof typeof CARD_TONE; icon: LucideIcon; spin?: boolean; label: string; title: string; children: ReactNode; actions?: ReactNode }) {
@@ -240,8 +241,8 @@ function NowCard({ head, current, history, groups, now, actions, live, onWatch }
     const rounds = groups.filter((g) => g.title.startsWith('Round')).length;
     const merged = head.state === 'done';
     return (
-      <div className={`flex items-start gap-2.5 rounded-lg px-3 py-2.5 ${merged ? 'bg-st-done/10' : 'bg-raise'}`}>
-        <span aria-hidden className={`grid size-[26px] shrink-0 place-items-center rounded-full text-panel ${merged ? 'bg-st-done' : 'bg-st-idle'}`}>
+      <div className={`flex items-start gap-2.5 rounded-lg px-3 py-2.5 ${merged ? 'bg-ok-bg' : 'bg-sunk'}`}>
+        <span aria-hidden className={`grid size-[26px] shrink-0 place-items-center rounded-full text-panel ${merged ? 'bg-ok' : 'bg-faint'}`}>
           {merged ? <GitMerge className="size-4" /> : <X className="size-4" />}
         </span>
         <div className="min-w-0">
@@ -289,7 +290,7 @@ function NowCard({ head, current, history, groups, now, actions, live, onWatch }
       actions={live && onWatch ? (
         <div className="flex flex-col items-start gap-2">
           <p className="w-full truncate rounded-md border border-line bg-panel px-2.5 py-1.5 text-[13px]">{live.text}</p>
-          <button type="button" onClick={() => onWatch(live.runId)} className="inline-flex items-center gap-1.5 rounded-md bg-st-working px-3 py-1.5 text-xs font-semibold text-on-accent focus-visible:outline-2 focus-visible:outline-ink">
+          <button type="button" onClick={() => onWatch(live.runId)} className="inline-flex items-center gap-1.5 rounded-md bg-masna px-3 py-1.5 text-xs font-semibold text-on-accent focus-visible:outline-2 focus-visible:outline-ink">
             <Eye aria-hidden className="size-3.5" />
             Watch the agent
           </button>
@@ -344,7 +345,7 @@ export function Timeline({ history, now: pageNow, head, upNext = [], actions, li
     const timer = setTimeout(() => {
       const row = box.current?.querySelector(`[data-at="${focus.at}"]`) ?? (g ? box.current?.querySelector(`[data-round="${g.key}"]`) : null);
       row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      row?.animate([{ background: 'color-mix(in srgb, var(--st-working) 18%, transparent)' }, { background: 'transparent' }], { duration: 1600 });
+      row?.animate([{ background: 'color-mix(in srgb, var(--masna) 18%, transparent)' }, { background: 'transparent' }], { duration: 1600 });
     }, 80);
     return () => clearTimeout(timer);
     // Only a new pick moves the view: the history changes while a task runs.
@@ -384,11 +385,11 @@ export function Timeline({ history, now: pageNow, head, upNext = [], actions, li
   if (newestFirst) blocks.reverse();
   const card = <NowCard head={head} current={current} history={history} groups={groups} now={now} actions={actions} live={live} onWatch={onWatch} />;
 
-  const seg = (on: boolean) => `inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs ${on ? 'bg-panel font-semibold text-ink shadow-[0_0_0_1px_var(--line)]' : 'text-dim hover:text-ink'}`;
+  const seg = (on: boolean) => `inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs ${on ? 'bg-panel font-medium text-ink ring-1 ring-line-2' : 'text-dim hover:text-ink'}`;
   return (
     <div ref={box} className="flex flex-col gap-2.5">
       <div className="flex items-center justify-between gap-2">
-        <div role="group" aria-label="How much to show" className="inline-flex rounded-md bg-raise p-0.5">
+        <div role="group" aria-label="How much to show" className="inline-flex rounded-md bg-sunk p-0.5">
           <button type="button" aria-pressed={detail !== 'all'} onClick={() => setDetail('key')} className={seg(detail !== 'all')}>
             Key steps
           </button>
@@ -399,7 +400,7 @@ export function Timeline({ history, now: pageNow, head, upNext = [], actions, li
         <button
           type="button"
           onClick={() => setOrder(newestFirst ? 'oldest' : 'newest')}
-          className="inline-flex items-center gap-1.5 rounded px-1.5 py-1 text-xs text-dim hover:text-ink focus-visible:outline-2 focus-visible:outline-st-working"
+          className="inline-flex items-center gap-1.5 rounded px-1.5 py-1 text-xs text-dim hover:text-ink focus-visible:outline-2 focus-visible:outline-main"
         >
           <ArrowUpDown aria-hidden className="size-3" />
           {newestFirst ? 'Newest first' : 'Oldest first'}

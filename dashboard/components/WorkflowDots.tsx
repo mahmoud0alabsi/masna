@@ -10,20 +10,20 @@ import { pipelineSummary } from './PipelineBar';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from './ui/hover-card';
 
 const DOT: Record<StageState, string> = {
-  done: 'border-st-done bg-st-done text-on-accent',
-  now: 'border-st-working bg-st-working/15 sf-pulse',
-  needs: 'border-st-needs bg-st-needs',
-  stuck: 'border-st-stuck bg-st-stuck',
-  skipped: 'border-dashed border-st-idle bg-transparent',
+  done: 'border-ok bg-ok text-on-accent',
+  now: 'border-masna bg-masna-bg sf-pulse',
+  needs: 'border-you bg-you',
+  stuck: 'border-bad bg-bad',
+  skipped: 'border-dashed border-faint bg-transparent',
   todo: 'border-line bg-panel',
 };
-const LINE: Record<StageState, string> = { done: 'bg-st-done', now: 'bg-line', needs: 'bg-line', stuck: 'bg-line', skipped: 'bg-line', todo: 'bg-line' };
+const LINE: Record<StageState, string> = { done: 'bg-ok', now: 'bg-line-2', needs: 'bg-line-2', stuck: 'bg-line-2', skipped: 'bg-line-2', todo: 'bg-line-2' };
 
 const WORD_TONE: Record<StageState, string> = {
-  done: 'text-st-done',
-  now: 'text-st-working',
-  needs: 'text-st-needs',
-  stuck: 'text-st-stuck',
+  done: 'text-ok',
+  now: 'text-masna',
+  needs: 'text-you',
+  stuck: 'text-bad',
   skipped: 'text-dim',
   todo: 'text-dim',
 };
@@ -36,7 +36,7 @@ function StepsCard({ stages }: { stages: Stage[] }) {
     at >= 0
       ? { text: `${{ now: 'Now at', needs: 'Waiting for you at', stuck: 'Stuck at' }[stages[at].state as 'now' | 'needs' | 'stuck']} ${stages[at].title}`, tone: WORD_TONE[stages[at].state] }
       : done === stages.length
-        ? { text: 'Every step done', tone: 'text-st-done' }
+        ? { text: 'Every step done', tone: 'text-ok' }
         : { text: 'Finished', tone: 'text-ink' };
   return (
     <div className="w-80">
@@ -50,8 +50,8 @@ function StepsCard({ stages }: { stages: Stage[] }) {
         {stages.map((s, i) => {
           const fact = s.fact && s.fact !== 'stuck' ? s.fact : '';
           return (
-            <li key={s.id} className={`relative flex gap-2.5 py-1 ${i === at ? '-mx-2 rounded-md bg-raise px-2' : ''}`}>
-              {i < stages.length - 1 && <span aria-hidden className={`absolute left-[5px] top-[1.15rem] h-[calc(100%-0.6rem)] w-0.5 ${i === at ? 'left-[13px]' : ''} ${s.state === 'done' ? 'bg-st-done/60' : 'bg-line'}`} />}
+            <li key={s.id} className={`relative flex gap-2.5 py-1 ${i === at ? '-mx-2 rounded-md bg-sunk px-2' : ''}`}>
+              {i < stages.length - 1 && <span aria-hidden className={`absolute left-[5px] top-[1.15rem] h-[calc(100%-0.6rem)] w-0.5 ${i === at ? 'left-[13px]' : ''} ${s.state === 'done' ? 'bg-ok/60' : 'bg-line-2'}`} />}
               <span aria-hidden className={`relative mt-[3px] grid size-3 shrink-0 place-items-center rounded-full border-2 ${DOT[s.state]}`}>
                 {s.state === 'done' && <Check className="size-2" strokeWidth={4} />}
               </span>
@@ -74,7 +74,7 @@ export function WorkflowDots({ stages, size = 'md' }: { stages: Stage[]; size?: 
   return (
     <HoverCard openDelay={200}>
       <HoverCardTrigger asChild>
-        <span role="img" tabIndex={0} aria-label={`Workflow: ${pipelineSummary(stages)}`} className="inline-flex shrink-0 items-center rounded focus-visible:outline-2 focus-visible:outline-teal">
+        <span role="img" tabIndex={0} aria-label={`Workflow: ${pipelineSummary(stages)}`} className="inline-flex shrink-0 items-center rounded focus-visible:outline-2 focus-visible:outline-main">
           {stages.map((s, i) => (
             <span key={s.id} aria-hidden className="flex items-center">
               {i > 0 && <span className={`h-0.5 ${gap} ${LINE[stages[i - 1].state]}`} />}

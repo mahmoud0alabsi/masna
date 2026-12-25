@@ -15,7 +15,7 @@ import { useNow } from '../useNow';
 const PANEL = 'overflow-hidden rounded-xl border border-line bg-panel';
 const HEAD = 'flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3';
 const STAT = 'flex flex-col gap-1 rounded-xl border border-line bg-panel px-5 py-4';
-const BTN = 'rounded-md border border-line px-3 py-1.5 text-sm hover:bg-raise disabled:opacity-50';
+const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-sm hover:bg-sunk disabled:opacity-50';
 const LINK = 'underline decoration-line underline-offset-2 hover:decoration-ink';
 
 export const KIND_LABEL: Record<string, string> = {
@@ -94,17 +94,17 @@ export function Queue() {
           <h1 className="text-2xl font-semibold tracking-tight">Queue</h1>
           <p className="mt-1 text-dim">Work the factory runs for every project on this machine.</p>
         </div>
-        <Link href="/settings#workers" className="rounded-md border border-line bg-panel px-3 py-1.5 text-sm font-medium hover:bg-raise">
+        <Link href="/settings#workers" className="rounded-md border border-line-2 bg-panel px-3 py-1.5 text-sm font-medium hover:bg-sunk">
           Change limits
         </Link>
       </div>
       {note && (
-        <p role="status" className={`text-sm ${note.ok ? 'text-st-done' : 'text-st-stuck'}`}>
+        <p role="status" className={`text-sm ${note.ok ? 'text-ok' : 'text-bad'}`}>
           {note.text}
         </p>
       )}
       {data.warnings.length > 0 && (
-        <ul role="alert" className="rounded-xl border border-st-stuck/40 bg-st-stuck/10 px-4 py-3 text-sm">
+        <ul role="alert" className="rounded-xl border border-bad/40 bg-bad-bg px-4 py-3 text-sm">
           {data.warnings.map((w) => (
             <li key={w}>{w}</li>
           ))}
@@ -116,7 +116,7 @@ export function Queue() {
         <Meter label="Agents busy" used={Math.max(busyAgents.length, data.agents.length)} of={s.agents} sub="Building and reviewing tasks: minutes each" />
         <div className={STAT}>
           <span className="text-sm text-dim">Waiting or gave up</span>
-          <span className={`text-3xl font-semibold tracking-tight ${data.counts.failed ? 'text-st-stuck' : stuck ? '' : 'text-st-done'}`}>{stuck}</span>
+          <span className={`text-3xl font-semibold tracking-tight ${data.counts.failed ? 'text-bad' : stuck ? '' : 'text-ok'}`}>{stuck}</span>
           <span className="text-sm text-dim">
             {data.counts.failed ? `${plural(data.counts.failed, 'job')} gave up after 5 tries` : data.waiting.length ? `${data.waiting.length} waiting to run` : 'A job gives up after 5 tries'}
           </span>
@@ -138,7 +138,7 @@ export function Queue() {
           <ul className="divide-y divide-line">
             {data.agents.map((a) => (
               <li key={`a-${a.runId}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-5 py-3 text-sm">
-                <span className="size-2 rounded-full bg-st-working motion-safe:animate-pulse" aria-hidden />
+                <span className="size-2 rounded-full bg-masna motion-safe:animate-pulse" aria-hidden />
                 <span className="flex min-w-0 flex-col">
                   <Link href={`/p/${encodeURIComponent(a.project)}/tasks/${a.taskId}`} className={`truncate font-medium ${LINK}`}>
                     {a.title}
@@ -152,7 +152,7 @@ export function Queue() {
             ))}
             {busyJobs.map((slot) => (
               <li key={`j-${slot.job!.id}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-5 py-3 text-sm">
-                <span className="size-2 rounded-full bg-st-working" aria-hidden />
+                <span className="size-2 rounded-full bg-masna" aria-hidden />
                 <span className="flex min-w-0 flex-col">
                   <span className="font-medium">{KIND_LABEL[slot.job!.kind] ?? slot.job!.kind}</span>
                   <span className="flex gap-2">
@@ -184,7 +184,7 @@ export function Queue() {
                 </span>
                 <span className="flex min-w-0 flex-col">
                   <span className="text-dim">{j.reason}</span>
-                  {j.lastError && <span className="truncate text-xs text-st-stuck">{j.lastError}</span>}
+                  {j.lastError && <span className="truncate text-xs text-bad">{j.lastError}</span>}
                 </span>
                 <span className="text-xs text-dim md:text-right">
                   {inText(j.runAfter, now)}
@@ -197,9 +197,9 @@ export function Queue() {
       )}
 
       {data.failed.length > 0 && (
-        <section aria-labelledby="failed-h" className={`${PANEL} border-st-stuck/40`}>
+        <section aria-labelledby="failed-h" className={`${PANEL} border-bad/40`}>
           <div className={HEAD}>
-            <h2 id="failed-h" className="font-semibold text-st-stuck">
+            <h2 id="failed-h" className="font-semibold text-bad">
               Gave up
             </h2>
             {session?.can.retryJobs && (
@@ -213,7 +213,7 @@ export function Queue() {
               const projects = [...new Set(g.jobs.map((j) => j.project))];
               return (
                 <li key={g.cause} className="flex flex-col gap-1 px-5 py-3 text-sm">
-                  <span className="text-st-stuck">{g.cause}</span>
+                  <span className="text-bad">{g.cause}</span>
                   <span className="text-xs text-dim">
                     {plural(g.jobs.length, 'job')}: {[...new Set(g.jobs.map((j) => KIND_LABEL[j.kind] ?? j.kind))].join(', ')} · {projects.join(', ')} · last {ago(g.jobs[0].updatedAt, now)}
                   </span>
@@ -249,12 +249,12 @@ export function Queue() {
               .map((r) => (
                 <li key={r.kind} className="grid grid-cols-[10rem_minmax(0,1fr)_5rem] items-center gap-4 px-5 py-3 text-sm max-sm:grid-cols-[minmax(0,1fr)_5rem]">
                   <span>{KIND_PLURAL[r.kind] ?? KIND_LABEL[r.kind] ?? r.kind}</span>
-                  <span className="h-2 overflow-hidden rounded-full bg-raise max-sm:hidden" aria-hidden>
-                    <span className="block h-full rounded-full bg-st-working" style={{ width: `${dayMax ? Math.max(2, ((r.done + r.failed) / dayMax) * 100) : 0}%` }} />
+                  <span className="h-2 overflow-hidden rounded-full bg-sunk max-sm:hidden" aria-hidden>
+                    <span className="block h-full rounded-full bg-masna" style={{ width: `${dayMax ? Math.max(2, ((r.done + r.failed) / dayMax) * 100) : 0}%` }} />
                   </span>
                   <span className="text-right mono text-sm">
                     {r.done}
-                    {r.failed > 0 && <span className="text-st-stuck"> +{r.failed} gave up</span>}
+                    {r.failed > 0 && <span className="text-bad"> +{r.failed} gave up</span>}
                   </span>
                 </li>
               ))}
@@ -272,8 +272,8 @@ function Meter({ label, used, of, sub }: { label: string; used: number; of: numb
       <span className="text-3xl font-semibold tracking-tight">
         {used} <span className="text-lg font-medium text-dim">of {of}</span>
       </span>
-      <span className="my-1 h-1.5 overflow-hidden rounded-full bg-raise" aria-hidden>
-        <span className="block h-full rounded-full bg-st-working" style={{ width: `${of ? (used / of) * 100 : 0}%` }} />
+      <span className="my-1 h-1.5 overflow-hidden rounded-full bg-sunk" aria-hidden>
+        <span className="block h-full rounded-full bg-masna" style={{ width: `${of ? (used / of) * 100 : 0}%` }} />
       </span>
       <span className="text-sm text-dim">{sub}</span>
     </div>

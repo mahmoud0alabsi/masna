@@ -28,7 +28,7 @@ export function SavedNote({ text, stamp, className = '' }: { text: string | null
     return () => clearTimeout(t);
   }, [text, stamp]);
   return (
-    <p role="status" className={`inline-flex items-center gap-1.5 text-sm text-st-done transition-opacity duration-500 ${shown && text ? 'opacity-100' : 'opacity-0'} ${className}`}>
+    <p role="status" className={`inline-flex items-center gap-1.5 text-[13px] text-ok transition-opacity duration-500 ${shown && text ? 'opacity-100' : 'opacity-0'} ${className}`}>
       {text && (
         <>
           <CheckCircle2 aria-hidden className="size-4 shrink-0" />

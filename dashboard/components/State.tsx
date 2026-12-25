@@ -6,14 +6,14 @@ export function State({ kind, text, layout, className, children }: { kind: 'load
   if (kind === 'loading') return <Skeleton layout={layout} label={text ?? 'Loading'} className={className} />;
   if (kind === 'error') {
     return (
-      <div role="alert" className="rounded-xl border border-st-stuck/40 bg-st-stuck/10 px-5 py-4 text-sm">
-        <strong className="text-st-stuck">Could not load this.</strong> <span className="text-ink">{text}</span>
+      <div role="alert" className="rounded-lg bg-bad-bg px-4 py-3 text-[13px]">
+        <strong className="font-semibold text-bad">Could not load this.</strong> <span className="text-ink">{text}</span>
         {children}
       </div>
     );
   }
   return (
-    <div className="rounded-xl border border-dashed border-line bg-panel/50 px-5 py-10 text-center text-sm text-dim">
+    <div className="rounded-lg border border-dashed border-line-2 px-5 py-10 text-center text-[13px] text-dim">
       {text}
       {children}
     </div>
