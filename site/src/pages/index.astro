@@ -6,6 +6,8 @@ const media = (file: string) => `${base}/media/${file}`;
 const title = "Masna: agents ship fast, your rules decide what you review";
 const description =
   "Masna plans, builds, tests and reviews each change on your own machine, then sorts every pull request by the risk rules in your repo.";
+// The release workflow gives the file this fixed name, so the link always gets the newest version.
+const macDownload = "https://github.com/mahmoud0alabsi/masna/releases/latest/download/Masna-mac-arm64.dmg";
 // The workflow presets figure: which steps each preset runs, drawn inline so it can move.
 const steps = [["Plan"], ["You", "approve"], ["Build", "and test"], ["CI on your", "machine"], ["Review"], ["Second", "reviewer"], ["Fix", "rounds"], ["Open", "the PR"], ["Fix PR", "comments"], ["Fix failing", "CI"]];
 const colX = (c: number) => 214 + c * 80;
@@ -42,10 +44,11 @@ const rows = presets.map((p, i) => {
     <h1><span class="line l1">Agents ship fast.</span><br><span class="line l2">Your rules decide what you <span style="white-space:nowrap">review.<span class="cursor" aria-hidden="true"></span></span></span></h1>
     <p class="lede rise r1">Masna plans, builds, tests and reviews each change on your own machine, then sorts every pull request by the risk rules in your repo. Low-risk work merges on its own once it has earned it. The rest comes to you with proof.</p>
     <div class="cta rise r2">
-      <a class="btn primary" href="#start">Get started</a>
+      <a class="btn primary" href={macDownload}><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>Download for Mac</a>
+      <a class="btn" href="#start" data-way="terminal">Other ways to install</a>
       <a class="btn" href="https://github.com/mahmoud0alabsi/masna"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8"/></svg>View on GitHub</a>
     </div>
-    <p class="small rise r2">Free and open source. Runs on your laptop with your own Claude or Codex account.</p>
+    <p class="small rise r2">Free and open source, with your own Claude or Codex account. The app is for Apple silicon Macs; Linux and older Macs use the terminal or Docker.</p>
     <div class="machine rise r3" id="machine" role="img" aria-label="Pull requests moving through Masna. Agents plan, build and review, Masna tests, and the gate reads the repo's policy: low-risk pull requests merge on their own and the rest wait for you.">
       <div class="lane" id="lane">
         <div class="track" aria-hidden="true"><span class="track-fill" id="track-fill"></span></div>
@@ -272,15 +275,53 @@ const rows = presets.map((p, i) => {
     <div class="narrow">
       <div class="head" data-reveal>
         <h2>Quick start</h2>
-        <p>You need Node 24 or newer, Docker, git, and a Claude subscription or API key. Setup asks only what it needs and skips what is already done.</p>
+        <p>Every way needs Docker and a Claude subscription or API key. Setup asks only what it needs and skips what is already done.</p>
       </div>
-      <div class="term" data-reveal>
-        <button class="copy" id="copy" type="button">Copy</button>
-<pre id="cmds"><span class="p">$ </span>npm i -g @masna-dev/cli
+      <div class="tabs-row" data-reveal><div class="tabs ways" role="tablist" aria-label="Ways to install Masna">
+        <button role="tab" id="tab-mac" aria-controls="way-mac" aria-selected="true" data-tab="mac"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>Mac app</button>
+        <button role="tab" id="tab-terminal" aria-controls="way-terminal" aria-selected="false" data-tab="terminal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 6.5 5.5 5.5L5 17.5M13 17.5h6.5"/></svg>Terminal</button>
+        <button role="tab" id="tab-docker" aria-controls="way-docker" aria-selected="false" data-tab="docker"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.5 5A2.5 2.5 0 0 0 18 7.5 2.5 2.5 0 0 0 15.5 5H12v2a3 3 0 0 0 3 3h1.5v1.5H15A4.5 4.5 0 0 1 10.5 7V5H4a4 4 0 0 0-4 4v6a4 4 0 0 0 4 4h11a4 4 0 0 0 4-4v-5h2a3 3 0 0 0 3-3V5Z"/></svg>Docker</button>
+      </div></div>
+      <div class="way" id="way-mac" role="tabpanel" aria-labelledby="tab-mac" data-reveal>
+        <div class="way-head">
+          <img src={media("masna-symbol.svg")} alt="" width="72" height="72">
+          <div><h3>Masna for Mac</h3><p>For Apple silicon, M1 or newer. Needs git.</p></div>
+          <a class="btn primary" href={macDownload}><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>Download for Mac</a>
+        </div>
+        <ol>
+          <li><b>Drag it to Applications</b>Open the download and drag Masna across.</li>
+          <li><b>Allow it once</b>Masna is not signed with Apple yet. When macOS stops it, open System Settings, Privacy &amp; Security, and click <strong>Open Anyway</strong>.</li>
+          <li><b>Follow Get started</b>Sign in to Claude, connect GitHub and add your repo. Every step has a button.</li>
+        </ol>
+      </div>
+      <div class="way" id="way-terminal" role="tabpanel" aria-labelledby="tab-terminal" data-reveal>
+        <div class="way-head">
+          <span class="tile terminal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 6.5 5.5 5.5L5 17.5M13 17.5h6.5"/></svg></span>
+          <div><h3>Masna in the terminal</h3><p>Installs with npm, on a Mac or Linux. Needs Node 24 or newer, and git.</p></div>
+        </div>
+        <div class="term">
+          <button class="copy" type="button">Copy</button>
+<pre><span class="p">$ </span>npm i -g @masna-dev/cli
 <span class="p">$ </span>masna setup     <span class="c"># asks only what it needs</span>
 <span class="p">$ </span>masna serve     <span class="c"># dashboard at 127.0.0.1:4600</span></pre>
+        </div>
+        <p class="way-note">Or ask your coding agent to "set up Masna" with the <a href="https://github.com/mahmoud0alabsi/masna#after-you-install">Masna setup skill</a>.</p>
       </div>
-      <p class="agent-line">No Node? <a href="https://github.com/mahmoud0alabsi/masna#with-docker-no-node-needed">Run it with Docker</a>. Or ask your coding agent to "set up Masna" with the <a href="https://github.com/mahmoud0alabsi/masna#quick-start">Masna setup skill</a>.</p>
+      <div class="way" id="way-docker" role="tabpanel" aria-labelledby="tab-docker" data-reveal>
+        <div class="way-head">
+          <span class="tile docker"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.5 5A2.5 2.5 0 0 0 18 7.5 2.5 2.5 0 0 0 15.5 5H12v2a3 3 0 0 0 3 3h1.5v1.5H15A4.5 4.5 0 0 1 10.5 7V5H4a4 4 0 0 0-4 4v6a4 4 0 0 0 4 4h11a4 4 0 0 0 4-4v-5h2a3 3 0 0 0 3-3V5Z"/></svg></span>
+          <div><h3>Masna in Docker</h3><p>Nothing else to install. Run it in any empty folder.</p></div>
+        </div>
+        <div class="term">
+          <button class="copy" type="button">Copy</button>
+<pre><span class="c"># the email you approve plans as</span>
+<span class="p">$ </span>export MASNA_USER=you@example.com
+<span class="p">$ </span>curl -fsSLO https://raw.githubusercontent.com/mahmoud0alabsi/masna/main/compose.yaml
+<span class="p">$ </span>docker compose run --rm --service-ports masna setup
+<span class="p">$ </span>docker compose up -d     <span class="c"># dashboard at 127.0.0.1:4600</span></pre>
+        </div>
+        <p class="way-note">What it mounts, and how to update it: <a href="https://github.com/mahmoud0alabsi/masna/blob/main/docs/docker.md">Run with Docker</a>.</p>
+      </div>
     </div>
   </section>
 </main>
@@ -366,15 +407,38 @@ const rows = presets.map((p, i) => {
     }),
   );
 
-  const copy = document.getElementById("copy") as HTMLButtonElement;
-  copy.addEventListener("click", async () => {
-    const lines = (document.getElementById("cmds") as HTMLElement).innerText;
-    const text = lines.replace(/^\$ /gm, "").replace(/\s+#.*$/gm, "");
-    await navigator.clipboard.writeText(text);
-    copy.textContent = "Copied";
-    copy.classList.add("done");
-    setTimeout(() => { copy.textContent = "Copy"; copy.classList.remove("done"); }, 1800);
+  // The ways to install: one tab each. Without JavaScript all three show, one after the other.
+  const ways = [...document.querySelectorAll<HTMLButtonElement>("[data-tab]")];
+  const showWay = (name: string) =>
+    ways.forEach((t) => {
+      const on = t.dataset.tab === name;
+      t.setAttribute("aria-selected", String(on));
+      t.tabIndex = on ? 0 : -1;
+      (document.getElementById(`way-${t.dataset.tab}`) as HTMLElement).hidden = !on;
+    });
+  ways.forEach((t, i) => {
+    t.addEventListener("click", () => showWay(t.dataset.tab ?? "mac"));
+    t.addEventListener("keydown", (e) => {
+      const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      if (!step) return;
+      const next = ways[(i + step + ways.length) % ways.length];
+      showWay(next.dataset.tab ?? "mac");
+      next.focus();
+    });
   });
+  document.querySelectorAll<HTMLElement>("[data-way]").forEach((a) => a.addEventListener("click", () => showWay(a.dataset.way ?? "mac")));
+  showWay(/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? "terminal" : "mac");
+
+  document.querySelectorAll<HTMLButtonElement>(".copy").forEach((copy) =>
+    copy.addEventListener("click", async () => {
+      const lines = (copy.parentElement?.querySelector("pre") as HTMLElement).innerText;
+      const text = lines.replace(/^#.*\n/gm, "").replace(/^\$ /gm, "").replace(/\s+#.*$/gm, "");
+      await navigator.clipboard.writeText(text);
+      copy.textContent = "Copied";
+      copy.classList.add("done");
+      setTimeout(() => { copy.textContent = "Copy"; copy.classList.remove("done"); }, 1800);
+    }),
+  );
 
   // The header gets its line once the page has scrolled.
   const header = document.querySelector("header") as HTMLElement;
