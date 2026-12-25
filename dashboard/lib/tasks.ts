@@ -53,18 +53,101 @@ export function defaultTaskTab(state: Task['state'], waiting?: string | null): T
 
 export const ACTION_LABELS: Record<TaskAction, string> = { approve: 'Approve plan', revise: 'Ask for changes', retry: 'Retry', cancel: 'Cancel task', 'tests-approve': 'Approve tests', 'tests-revise': 'Ask for other tests' };
 
-const RUNNING = new Set<Task['state']>(['new', 'planning', 'approved', 'building', 'reviewing', 'fixing', 'pr_open']);
+/** Whose turn it is, which is also the colour: you, an agent, Masna's own rules, finished, broken, or nobody. */
+export type Actor = 'you' | 'agent' | 'masna' | 'ok' | 'bad' | 'off';
 
-/** The one thing to do next with a task, for its row in the list. */
-export function nextStep(t: Pick<TaskRow, 'id' | 'project' | 'state' | 'prNumber'>): { label: string; href: string; tone: 'needs' | 'stuck' | 'plain' | 'link' } | null {
-  const base = `/p/${encodeURIComponent(t.project)}`;
-  const page = `${base}/tasks/${t.id}`;
-  if (t.state === 'plan_review') return { label: 'Review plan', href: `${page}?tab=plan`, tone: 'needs' };
-  if (t.state === 'test_review') return { label: 'Check tests', href: page, tone: 'needs' };
-  if (t.state === 'stuck') return { label: 'See why', href: page, tone: 'stuck' };
-  if (RUNNING.has(t.state)) return { label: 'Watch', href: page, tone: 'plain' };
-  if (t.state === 'done' && t.prNumber) return { label: `PR #${t.prNumber}`, href: `${base}/prs/${t.prNumber}`, tone: 'link' };
-  return null;
+/** The groups of the Tasks table, in order. */
+export type TaskGroup = 'needs' | 'working' | 'done' | 'cancelled';
+export const TASK_GROUPS: TaskGroup[] = ['needs', 'working', 'done', 'cancelled'];
+
+type ListTask = Pick<TaskRow, 'state' | 'prNumber'>;
+/** What the list of pull requests says about a task's pull request, when that list is loaded. */
+export type ListPr = { decision: { verdict: string; finalTier?: string }; mergesAlone?: boolean };
+
+/**
+ * Which group a task belongs to. A task needs you when its plan or its tests wait for approval,
+ * when it is stuck, or when its pull request is one the engine marked as waiting for a person
+ * (`waitingPrs`, read from the same items the count of what needs you is made of). The last case
+ * is why the Tasks filter once said 0 while the header said 1: it only looked at the plan.
+ */
+export function taskGroup(t: ListTask, waitingPrs: ReadonlySet<number>): TaskGroup {
+  if (t.state === 'done') return 'done';
+  if (t.state === 'cancelled') return 'cancelled';
+  if (t.state === 'plan_review' || t.state === 'test_review' || t.state === 'stuck') return 'needs';
+  return t.prNumber && waitingPrs.has(t.prNumber) ? 'needs' : 'working';
+}
+
+export type TaskFilter = 'needs' | 'running' | 'stuck' | 'done' | 'cancelled' | 'all' | 'default';
+const WEEK_MS = 7 * 86_400_000;
+
+/** Whether a finished task still counts as recent: the default list and the Inbox show a week of them. */
+export function withinWeek(iso: string, nowMs: number): boolean {
+  return nowMs - Date.parse(iso) <= WEEK_MS;
+}
+
+/** Which tasks a filter shows. With no filter chosen, finished tasks older than a week are left out. */
+export function matchesFilter(t: Pick<TaskRow, 'state' | 'prNumber' | 'updatedAt'>, f: TaskFilter, nowMs: number, waitingPrs: ReadonlySet<number> = new Set()): boolean {
+  const g = taskGroup(t, waitingPrs);
+  switch (f) {
+    case 'needs':
+      return g === 'needs';
+    case 'running':
+      return g === 'working';
+    case 'stuck':
+      return t.state === 'stuck';
+    case 'done':
+    case 'cancelled':
+      return g === f;
+    case 'all':
+      return true;
+    default:
+      return !((g === 'done' || g === 'cancelled') && !withinWeek(t.updatedAt, nowMs));
+  }
+}
+
+/** Whether a task matches what was typed in the search box: its number, title, outside key or pull request. */
+export function matchesSearch(t: Pick<TaskRow, 'id' | 'title' | 'linearKey' | 'prNumber'>, query: string): boolean {
+  const q = query.trim().toLowerCase().replace(/^#/, '');
+  if (!q) return true;
+  return [String(t.id), t.title, t.linearKey ?? '', t.prNumber ? `pr ${t.prNumber}` : '', t.prNumber ? String(t.prNumber) : ''].some((v) => v.toLowerCase().includes(q));
+}
+
+const WORKING_WORDS: Partial<Record<Task['state'], string>> = {
+  new: 'Waiting to start', planning: 'Planning', approved: 'Approved, starting', building: 'Building', reviewing: 'Reviewing', fixing: 'Fixing',
+};
+
+/**
+ * The "Where it is" cell: a few words in the colour of whoever acts, then a quiet detail.
+ * `pr` is the task's pull request as the pull request list has it, when that has loaded.
+ */
+export function whereItIs(
+  t: Pick<TaskRow, 'state' | 'prNumber' | 'mergedBy' | 'stuckReason'>,
+  waitingPrs: ReadonlySet<number>,
+  pr?: ListPr | null,
+): { label: string; actor: Actor; detail: string } {
+  const prText = t.prNumber ? `PR #${t.prNumber}` : '';
+  switch (t.state) {
+    case 'plan_review':
+      return { label: 'Your approval', actor: 'you', detail: 'plan' };
+    case 'test_review':
+      return { label: 'Your approval', actor: 'you', detail: 'tests' };
+    case 'stuck':
+      return { label: 'Stuck', actor: 'bad', detail: t.stuckReason ?? '' };
+    case 'done':
+      if (t.mergedBy === 'factory') return { label: 'Merged by your rules', actor: 'masna', detail: prText };
+      return t.mergedBy === 'person' ? { label: 'Merged by you', actor: 'ok', detail: prText } : { label: 'Marked done', actor: 'ok', detail: prText };
+    case 'cancelled':
+      return { label: 'Cancelled', actor: 'off', detail: prText };
+    case 'pr_open': {
+      const v = pr?.decision.verdict;
+      if (t.prNumber && waitingPrs.has(t.prNumber)) return v === 'blocked' ? { label: 'CI is failing', actor: 'bad', detail: prText } : { label: 'Your review', actor: 'you', detail: prText };
+      if (v === 'would_auto_merge' && pr?.mergesAlone) return { label: 'Merging by your rules', actor: 'masna', detail: prText };
+      if (v === 'pending') return { label: 'Waiting for CI', actor: 'masna', detail: prText };
+      return { label: 'Pull request open', actor: 'masna', detail: prText };
+    }
+    default:
+      return { label: WORKING_WORDS[t.state] ?? t.state, actor: 'agent', detail: '' };
+  }
 }
 
 /** Left out of the chips: the start, the watch after, your own PRs, and the steps that only run inside another. */

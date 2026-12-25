@@ -1,15 +1,15 @@
 // The top bar's trail: every level from All projects down to the page you are on. Each level but the
 // last is a link; the last one is the page itself. Pure, so each page's trail is unit-tested.
 
-import { factoryNav, projectNav, type NavKey } from './nav.ts';
-import type { Route } from './route.ts';
+import { projectNav, type NavKey } from './nav.ts';
+import { inboxHref, prsHref, type Route } from './route.ts';
 
 export interface Crumb {
   label: string;
   /** Absent on the page you are on. */
   href?: string;
   /** The sidebar icon for this level; 'project' shows the project's initial instead. */
-  icon: NavKey | 'project' | 'new';
+  icon: NavKey | 'home' | 'prs' | 'ledger' | 'computer' | 'project' | 'new';
   /** A title shown after the label, such as a PR's title. */
   title?: string;
 }
@@ -19,25 +19,28 @@ const ROOT: Crumb = { label: 'All projects', href: '/', icon: 'home' };
 /** `title` is the PR's or task's title once its page has loaded it. */
 export function crumbs(route: Route | null, project: string | null, title?: string): Crumb[] {
   if (!route) return [];
-  const proj = (p: string): Crumb => ({ label: p, href: `/p/${encodeURIComponent(p)}`, icon: 'project' });
+  // A project's name leads to its Inbox, the project's home.
+  const proj = (p: string): Crumb => ({ label: p, href: inboxHref(p), icon: 'project' });
   const page = (p: string, key: NavKey): Crumb => {
-    const item = projectNav(p, { tasksNeedYou: 0, prsNeedYou: 0 }).find((i) => i.key === key)!;
+    const item = projectNav(p).find((i) => i.key === key)!;
     return { label: item.label, href: item.href, icon: key };
   };
   const here = (c: Crumb, extra?: Partial<Crumb>): Crumb => ({ ...c, href: undefined, ...extra });
-  const factory = (key: NavKey): Crumb[] => {
-    const item = factoryNav().find((i) => i.key === key)!;
-    return [here({ label: item.label, icon: key })];
-  };
+  const prs = (p: string): Crumb => ({ label: 'Pull requests', href: prsHref(p), icon: 'prs' });
   switch (route.kind) {
     case 'home':
       return [here(ROOT)];
-    case 'project':
-      return [ROOT, proj(route.project), here(page(route.project, route.tab))];
+    case 'project': {
+      const p = route.project;
+      // The list of pull requests is reached from Tasks.
+      if (route.tab === 'prs') return [ROOT, proj(p), page(p, 'tasks'), here(prs(p))];
+      const key: NavKey = route.tab === 'spend' || route.tab === 'activity' || route.tab === 'ledger' ? 'insights' : route.tab;
+      return [ROOT, proj(p), here(page(p, key))];
+    }
     case 'insights':
-      return [ROOT, proj(route.project), { label: 'Insights', icon: 'spend' }];
+      return [ROOT, proj(route.project), here(page(route.project, 'insights'))];
     case 'pr':
-      return [ROOT, proj(route.project), page(route.project, 'prs'), { label: `#${route.pr}`, icon: 'prs', title }];
+      return [ROOT, proj(route.project), prs(route.project), { label: `#${route.pr}`, icon: 'prs', title }];
     case 'task':
       return [ROOT, proj(route.project), page(route.project, 'tasks'), { label: `#${route.task}`, icon: 'tasks', title }];
     case 'newTask': {
@@ -49,10 +52,9 @@ export function crumbs(route: Route | null, project: string | null, title?: stri
     case 'ledger':
       return [ROOT, { label: 'Ledger', icon: 'ledger' }];
     case 'queue':
-      return factory('queue');
     case 'factory':
-      // The settings shared by every project: named for where they apply, not for the product.
-      return [{ label: 'This computer', icon: 'factory' }];
+      // The settings shared by every project (the Queue is a section of them): named for where they apply.
+      return [ROOT, { label: 'This computer', icon: 'computer' }];
     default:
       return [];
   }

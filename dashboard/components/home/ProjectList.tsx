@@ -4,7 +4,7 @@ import { usd } from '../../lib/format';
 import { liveText, nowText, runsText } from '../../lib/projects';
 import { Initial } from '../ProjectSwitcher';
 import { StatusLight } from '../StatusLight';
-import { pHref } from './shared';
+import { inboxHref } from '../../lib/route';
 import { RULE, statusOf } from './shared';
 
 const COLS = 'grid grid-cols-1 gap-x-6 gap-y-1 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.4fr)_minmax(0,1.2fr)_9.5rem]';
@@ -14,7 +14,7 @@ export function SevenDays({ p }: { p: ProjectSummary }) {
   return (
     <div className="mono flex flex-col text-sm">
       <span className="text-ink">{w.merged} merged</span>
-      <span className="text-dim">{w.mergedByFactory} by factory</span>
+      <span className="text-dim">{w.mergedByFactory} by your rules</span>
       <span className="text-dim" title={w.spendUsd === null ? 'No price is known for this week’s calls' : undefined}>
         {usd(w.spendUsd)} spent
       </span>
@@ -38,7 +38,7 @@ export function ProjectList({ projects, nowMs }: { projects: ProjectSummary[]; n
         return (
           <li key={p.id} className="border-b border-line last:border-b-0">
           <Link
-            href={pHref(p.id)}
+            href={inboxHref(p.id)}
             className={`${COLS} relative items-center px-5 py-4 hover:bg-sunk before:absolute before:inset-y-0 before:left-0 before:w-[3px] ${st.rank === 0 ? RULE[st.tone] : ''}`}
           >
             <div className="flex min-w-0 items-center gap-3">

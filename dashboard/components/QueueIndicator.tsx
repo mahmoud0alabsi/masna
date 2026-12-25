@@ -100,7 +100,7 @@ function QueueSummary() {
         <span>
           Last 24h: {done24} job{done24 === 1 ? '' : 's'} done, {failed24} failed
         </span>
-        <Link href="/queue" className="font-medium text-ink hover:underline">
+        <Link href="/settings#queue" className="font-medium text-ink hover:underline">
           Open Queue ›
         </Link>
       </div>
@@ -117,8 +117,8 @@ export function QueueIndicator({ active }: { active: boolean }) {
     <HoverCard>
       <HoverCardTrigger asChild>
         <Link
-          href="/queue"
-          aria-label={`Queue: ${label}. Open the Queue page`}
+          href="/settings#queue"
+          aria-label={`Queue: ${label}. Open the Queue`}
           className={`flex h-8 items-center gap-2 whitespace-nowrap rounded-[10px] bg-panel px-3 text-xs font-medium shadow-card focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-masna ${active ? 'text-ink' : 'text-dim hover:text-ink'}`}
         >
           {running > 0 ? <Bars /> : <span aria-hidden className={`size-1.5 rounded-full ${data?.failed ? 'bg-bad' : data?.waiting ? 'bg-you' : 'bg-faint'}`} />}

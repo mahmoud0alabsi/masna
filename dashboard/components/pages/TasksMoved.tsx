@@ -32,7 +32,7 @@ export function TasksMoved({ kind }: { kind: 'tasks' | 'newTask' }) {
         <p className="rounded-xl border border-line bg-panel px-5 py-6 text-dim">
           There are no projects yet. Add one in{' '}
           <Link href="/settings#projects" className="underline underline-offset-2">
-            Factory settings
+            the settings for this computer
           </Link>
           .
         </p>

@@ -5,6 +5,7 @@
 // own facts: what has to be true before it merges, how the gate decided, and what happens to the
 // branch. The button that approves is on the action bar, not here.
 
+import { prPageHref } from '../../lib/route';
 import Link from 'next/link';
 import type { CheckState, PrDetail, TaskDetail } from '@api/types.ts';
 import { findingList } from '../../lib/findings';
@@ -115,7 +116,7 @@ function PullRequest({ d, pr, error, now, sentence, onChanged }: { d: TaskDetail
       {pr.history.length > 1 && (
         <p className="text-xs text-dim">
           The gate decided {pr.history.length} times on this pull request.{' '}
-          <Link href={`/p/${p}/prs/${tp.number}`} className="text-masna underline-offset-2 hover:underline">
+          <Link href={prPageHref(pr.project, tp.number)} className="text-masna underline-offset-2 hover:underline">
             See the earlier decisions
           </Link>
         </p>

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import type { ProjectSummary } from '@api/types.ts';
 import { liveText, nowText, runsText } from '../../lib/projects';
 import { StatusLight } from '../StatusLight';
-import { pHref } from './shared';
+import { inboxHref } from '../../lib/route';
 import { ActivityStrip } from './ActivityStrip';
 import { SevenDays } from './ProjectList';
 import { RULE, statusOf } from './shared';
@@ -16,7 +16,7 @@ export function ProjectCards({ projects, nowMs }: { projects: ProjectSummary[]; 
         return (
           <li key={p.id}>
             <Link
-              href={pHref(p.id)}
+              href={inboxHref(p.id)}
               className={`relative flex h-full flex-col gap-3 overflow-hidden rounded-lg border border-line bg-panel p-4 hover:bg-sunk before:absolute before:inset-y-0 before:left-0 before:w-[3px] ${st.rank === 0 ? RULE[st.tone] : ''}`}
             >
               <div className="flex items-baseline justify-between gap-3">

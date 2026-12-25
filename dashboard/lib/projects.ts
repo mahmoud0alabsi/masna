@@ -1,5 +1,6 @@
 import type { NowKind, ProjectSummary } from '@api/types.ts';
 import { ago } from './format.ts';
+import { needsYouCount } from './nav.ts';
 
 /** The colour family of a status light. Every light also carries a text label. */
 export type Tone = 'done' | 'working' | 'needs' | 'stuck' | 'idle';
@@ -19,9 +20,12 @@ export function projectStatus(p: ProjectSummary, time: (iso: string) => string =
   }
   if (p.signals.brokeMain) return { tone: 'stuck', label: 'Main is broken', rank: 0 };
   if (p.lastPollOk === false) return { tone: 'stuck', label: 'GitHub check failed', rank: 0 };
-  const n = p.signals.needsYou;
-  if (n) return { tone: 'needs', label: n === 1 ? '1 PR needs you' : `${n} PRs need you`, rank: 0 };
+  // The same count as the Inbox badge: plans, tests, stuck tasks and pull requests together.
+  const n = needsYouCount(p);
   const first = p.now[0];
+  if (n === 1 && first?.kind === 'awaiting_approval') return { tone: 'needs', label: `Task #${first.taskId} waits for your approval`, rank: 0 };
+  if (n === 1 && first?.kind === 'stuck') return { tone: 'stuck', label: `Task #${first.taskId} is stuck`, rank: 0 };
+  if (n) return { tone: 'needs', label: n === 1 ? '1 needs you' : `${n} need you`, rank: 0 };
   if (first?.kind === 'awaiting_approval') return { tone: 'needs', label: `Task #${first.taskId} waits for your approval`, rank: 0 };
   if (first?.kind === 'stuck') return { tone: 'stuck', label: `Task #${first.taskId} is stuck`, rank: 0 };
   if (first || p.signals.running) return { tone: 'working', label: 'Working', rank: 1 };

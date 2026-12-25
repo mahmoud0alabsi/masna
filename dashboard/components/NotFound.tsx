@@ -9,7 +9,7 @@ export function NotFound({ what }: { what?: string }) {
         <Link href="/" className="inline-flex h-9 items-center rounded-lg bg-main px-3.5 text-[13px] font-medium text-on-main hover:opacity-90">
           Go to projects
         </Link>
-        <Link href="/queue" className="inline-flex h-9 items-center rounded-lg border border-line-2 bg-panel px-3.5 text-sm font-medium hover:bg-sunk">
+        <Link href="/settings#queue" className="inline-flex h-9 items-center rounded-lg border border-line-2 bg-panel px-3.5 text-sm font-medium hover:bg-sunk">
           Open the queue
         </Link>
       </div>

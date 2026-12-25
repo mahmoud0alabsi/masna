@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { setCrumbTitle } from '../shellEvents';
 import type { PrDetail, Signal } from '@api/types.ts';
@@ -31,6 +32,7 @@ import { ArrowUpRight } from 'lucide-react';
 import { Button } from '../ui/button';
 import { WhyBox } from '../task/WhyBox';
 import { policyWords } from '../../lib/taskHead';
+import { prMovedTo } from '../../lib/route';
 
 const H2 = 'text-[13px] font-[550]';
 const CARD = 'flex flex-col gap-2 rounded-xl bg-sunk p-4 ring-1 ring-line ring-inset';
@@ -50,6 +52,13 @@ export function PrPage() {
   const note = noteFor && noteFor.key === `${project}#${pr}` ? noteFor : null; // a note never follows you to another PR
   const [confirming, setConfirming] = useState(false);
   const prTitle = data?.history[0]?.title;
+  // A pull request a task opened is read on the task's page, which shows all of it.
+  const router = useRouter();
+  // Data only arrives in the browser, so the address can be read while rendering.
+  const movedTo = data && project ? prMovedTo(project, data.taskId, location.search, location.hash) : null;
+  useEffect(() => {
+    if (movedTo) router.replace(movedTo);
+  }, [movedTo, router]);
   useEffect(() => {
     if (prTitle && project && pr) setCrumbTitle(`pr:${project}#${pr}`, prTitle);
   }, [prTitle, project, pr]);
@@ -66,7 +75,7 @@ export function PrPage() {
       <State kind="error" text={error} />
     );
   }
-  if (!data || !pr) return <State kind="loading" text="Loading the PR…" layout="detail" />;
+  if (!data || !pr || movedTo) return <State kind="loading" text="Loading the PR…" layout="detail" />;
 
   const d = data.history[0];
   const mode = projects?.find((p) => p.id === data.project)?.mode;

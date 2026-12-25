@@ -10,6 +10,7 @@ import { Chip } from '../Chip';
 import { ago } from '../../lib/format';
 import type { Tone } from '../../lib/projects';
 import { reasonText, RISK_LABEL, whyItWaits } from '../../lib/reasons';
+import { prHref } from '../../lib/route';
 import { plural, safeHttp } from '../../lib/words';
 import { Graduation } from '../Graduation';
 import { useProjects, useSession } from '../LiveProvider';
@@ -116,7 +117,7 @@ function Row({ r, project, now, m }: { r: PrRow; project: string; now: number; m
       </span>
       <div className="flex min-w-0 flex-col">
         <Link
-          href={`/p/${enc}/prs/${d.prNumber}`}
+          href={prHref(project, d.prNumber, r.taskId)}
           className="truncate font-semibold text-ink after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-masna"
         >
           {d.title}
@@ -193,7 +194,7 @@ export function PrList() {
   const pollNow = async () => {
     if (!session) return;
     const r = await postAction('/api/poll', { project }, session.csrf);
-    setNote({ ok: r.ok, text: r.ok ? 'Checking now.' : (r.error ?? 'The factory refused.') });
+    setNote({ ok: r.ok, text: r.ok ? 'Checking now.' : (r.error ?? 'Masna refused.') });
   };
   const projectRepo = projects?.find((p) => p.id === project)?.repo;
   const anyStale = data.rows.some((r) => r.ci && !r.ciLive);
@@ -213,8 +214,8 @@ export function PrList() {
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight">Pull requests</h1>
-          <p className="text-sm text-dim">Every open PR on {projectRepo ?? 'the repository'} and what the gate decided.</p>
+          <h1 className="sr-only">Pull requests in {data.project}</h1>
+          <p className="text-sm text-dim">Every PR on {projectRepo ?? 'the repository'} and what the gate decided, with or without a task. A PR that a task opened is read on the task’s page.</p>
           <HealthLine health={data.health} now={now} />
         </div>
         <div className="flex flex-col items-end gap-1">

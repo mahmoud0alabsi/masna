@@ -1,4 +1,4 @@
-import { TaskBoard } from '../../../../components/pages/TaskBoard';
+import { Tasks } from '../../../../components/pages/Tasks';
 
 export const dynamicParams = false;
 export function generateStaticParams() {
@@ -6,5 +6,5 @@ export function generateStaticParams() {
 }
 
 export default function Page() {
-  return <TaskBoard />;
+  return <Tasks />;
 }

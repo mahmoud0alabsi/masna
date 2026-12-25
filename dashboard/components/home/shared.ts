@@ -11,5 +11,3 @@ export const RULE: Record<string, string> = {
   needs: 'before:bg-you',
   stuck: 'before:bg-bad',
 };
-
-export const pHref = (id: string, rest = '') => `/p/${encodeURIComponent(id)}${rest}`;

@@ -60,7 +60,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const unknown = project && projects && !projects.some((p) => p.id === project);
   const shownProject = unknown ? null : project;
   // The workflow and a task's run fill the work panel on wide screens: a canvas with panels beside it.
-  const bleed = !unknown && (route?.kind === 'task' || (route?.kind === 'project' && route.tab === 'workflow'));
+  const bleed = !unknown && (route?.kind === 'task' || (route?.kind === 'project' && route.tab === 'workflow' && !route.old));
 
   return (
     // From tablet width up the window itself does not scroll: the work panel does. Phones keep the

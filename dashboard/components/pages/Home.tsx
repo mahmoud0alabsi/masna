@@ -6,20 +6,22 @@ import { useEffect, useState } from 'react';
 import type { LedgerView, SpendView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
 import { usd } from '../../lib/format';
+import { inboxOf } from '../../lib/inbox';
+import { needsYouTotal } from '../../lib/nav';
 import { factoryLive, sortProjects } from '../../lib/projects';
+import { COMPUTER_SETTINGS, insightsHref, QUEUE_SECTION } from '../../lib/route';
 import { readView, VIEW_KEY } from '../../lib/viewPref';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { useLive, useSession } from '../LiveProvider';
 import { GetStarted } from '../home/GetStarted';
+import { InboxList } from '../home/InboxList';
 import { ProjectCards } from '../home/ProjectCards';
 import { ProjectList } from '../home/ProjectList';
-import { pHref } from '../home/shared';
 import { State } from '../State';
 import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group';
 import { useApi } from '../useApi';
+import { useInbox } from '../useInbox';
 import { useNow } from '../useNow';
-
-export { pHref } from '../home/shared';
 
 type View = 'list' | 'cards';
 
@@ -48,6 +50,9 @@ export function Home() {
   const [note, setNote] = useState<{ where: 'kill' | 'poll'; text: string; ok: boolean } | null>(null);
   const [view, setView] = useState<View>('list');
   const nowMs = useNow(15_000);
+  // The same lists as a project's Inbox, for every project at once.
+  const ids = projects ? projects.map((p) => p.id).sort() : null;
+  const inbox = useInbox(ids && ids.length ? ids : null);
   useEffect(() => {
     try {
       setView(readView(localStorage.getItem(VIEW_KEY)));
@@ -74,7 +79,7 @@ export function Home() {
     setBusy(true);
     const r = await postAction(path, body, session.csrf);
     setBusy(false);
-    setNote({ where, ok: r.ok, text: r.ok ? okText : (r.error ?? 'The factory refused.') });
+    setNote({ where, ok: r.ok, text: r.ok ? okText : (r.error ?? 'Masna refused.') });
   };
 
   if (projectsError) return <State kind="error" text={projectsError} />;
@@ -87,15 +92,27 @@ export function Home() {
 
   return (
     <div className="flex flex-col gap-6">
+      <h1 className="sr-only">Inbox, all projects</h1>
+      {/* The Inbox first once there is a project to have one; before that, setup is the page. */}
+      {projects.length > 0 && (
+        <section aria-label="Inbox" className="w-full max-w-3xl">
+          {inbox.error && <State kind="error" text={inbox.error} />}
+          {inbox.sources ? (
+            <InboxList inbox={inboxOf(inbox.sources, nowMs)} needsYou={needsYouTotal(projects)} showProject={projects.length > 1} now={nowMs} doneLimit={3} />
+          ) : (
+            !inbox.error && <State kind="loading" text="Loading the inbox…" layout="rows" />
+          )}
+        </section>
+      )}
       <GetStarted />
       <section aria-labelledby="projects-h" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <div className="flex min-w-0 flex-1 basis-80 flex-col gap-1">
-            <h1 id="projects-h" className="text-2xl font-semibold tracking-tight">
+            <h2 id="projects-h" className="font-display text-xl font-medium tracking-[-0.03em]">
               Projects
-            </h1>
+            </h2>
             <p className="text-dim">
-              Pick a project to see its workflow, tasks and pull requests.{' '}
+              Pick a project to open its inbox, tasks and workflow.{' '}
               <span className="mono">
                 {spend.error ? '' : s ? `${usd(s.total.usd)} spent this month` : ''}
               </span>
@@ -103,7 +120,7 @@ export function Home() {
               {(jc.running ?? 0) + (jc.failed ?? 0) > 0 && (
                 <>
                   {' · '}
-                  <Link href="/queue" className="hover:text-ink">
+                  <Link href={`${COMPUTER_SETTINGS}#${QUEUE_SECTION}`} className="hover:text-ink">
                     {jc.running ?? 0} jobs running, <span className={jc.failed ? 'text-bad' : ''}>{jc.failed ?? 0} gave up</span>
                   </Link>
                 </>
@@ -149,7 +166,7 @@ export function Home() {
         {projects.length === 0 ? (
           <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed border-line bg-panel px-5 py-8">
             <h2 className="text-base font-semibold">Add your first project</h2>
-            <p className="text-sm text-dim">Point the factory at a GitHub repository.</p>
+            <p className="text-sm text-dim">Point Masna at a GitHub repository.</p>
             {can?.config && (
               <Link href="/settings#projects" className="inline-flex h-8 items-center rounded-md border border-line-2 bg-sunk px-3 text-sm font-medium hover:bg-sunk">
                 Add project
@@ -168,7 +185,7 @@ export function Home() {
             {sorted.map((p, i) => (
               <span key={p.id}>
                 {i > 0 && ' · '}
-                <Link href={pHref(p.id, '/spend')} className="underline decoration-line underline-offset-2 hover:text-ink">
+                <Link href={insightsHref(p.id)} className="underline decoration-line underline-offset-2 hover:text-ink">
                   {p.id} <span className="mono">{usd(s.byProject[p.id]?.usd ?? 0)}</span>
                 </Link>
               </span>

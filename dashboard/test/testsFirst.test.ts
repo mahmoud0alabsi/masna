@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { testsSummary } from '../lib/testsFirst.ts';
-import { taskActions, nextStep, workflowChips } from '../lib/tasks.ts';
+import { taskActions, taskGroup, whereItIs, workflowChips } from '../lib/tasks.ts';
 import { problems, activeSteps, summarySteps, type Settings } from '../lib/workflowEdit.ts';
 
 const base = { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: false, testFirst: 'off', testApproval: false, guardTests: true, localCi: false, memory: true, fixPrComments: false, ciFixRounds: 0, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, models: {}, specialists: {} } as Settings;
@@ -14,7 +14,8 @@ test('the summary says whether the tests failed first and are locked', () => {
 
 test('a task waiting on its tests offers to approve or send them back', () => {
   assert.deepEqual(taskActions({ state: 'test_review' }, { tasks: true, approve: true } as never), ['tests-approve', 'tests-revise', 'cancel']);
-  assert.equal(nextStep({ id: 1, project: 'p', state: 'test_review', prNumber: null })?.label, 'Check tests');
+  assert.equal(taskGroup({ state: 'test_review', prNumber: null }, new Set()), 'needs');
+  assert.deepEqual(whereItIs({ state: 'test_review', prNumber: null, stuckReason: null }, new Set()), { label: 'Your approval', actor: 'you', detail: 'tests' });
 });
 
 test('the workflow editor knows the test writer', () => {

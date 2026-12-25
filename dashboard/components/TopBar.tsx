@@ -1,20 +1,21 @@
 'use client';
 
 // The bar above every page, straight on the page background with no fill or line of its own: where you are (a trail you can click back up), what waits for you,
-// what the factory is doing, search, theme and sign-out.
+// what Masna is doing, search, theme and sign-out.
 
-import { Activity, BookText, ChevronLeft, ChevronRight, CircleDollarSign, Factory, GitPullRequest, Layers, LayoutGrid, ListChecks, Menu, Monitor, Moon, Plus, Search, SlidersHorizontal, Sun, Workflow, type LucideIcon } from 'lucide-react';
+import { BookText, ChevronLeft, ChevronRight, GitPullRequest, LayoutGrid, Menu, Monitor, Moon, MonitorCog, Plus, Search, Sun, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { ProjectSummary } from '@api/types.ts';
 import { postAction } from '../lib/api';
-import { needsYou } from '../lib/nav';
+import { needsYouTotal } from '../lib/nav';
 import { crumbs, type Crumb } from '../lib/crumbs';
-import type { Route } from '../lib/route';
+import { inboxHref, type Route } from '../lib/route';
 import { applyTheme, storedChoice, type ThemeChoice } from '../lib/theme';
 import { useSession } from './LiveProvider';
 import { QueueIndicator } from './QueueIndicator';
 import { Initial } from './ProjectSwitcher';
+import { NAV_ICONS } from './Sidebar';
 import { CRUMB_EVENT, crumbTitle, openPalette, THEME_EVENT, type CrumbTitle } from './shellEvents';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from './ui/dropdown-menu';
 
@@ -28,16 +29,11 @@ function useShortcut(): string {
 }
 
 const ICONS: Record<Exclude<Crumb['icon'], 'project'>, LucideIcon> = {
+  ...NAV_ICONS,
   home: LayoutGrid,
-  workflow: Workflow,
-  tasks: ListChecks,
   prs: GitPullRequest,
-  activity: Activity,
-  spend: CircleDollarSign,
-  settings: SlidersHorizontal,
-  queue: Layers,
   ledger: BookText,
-  factory: Factory,
+  computer: MonitorCog,
   new: Plus,
 };
 
@@ -145,9 +141,8 @@ export function TopBar({ route, project, projects, onMenu }: { route: Route | nu
     return () => window.removeEventListener(CRUMB_EVENT, on);
   }, []);
   const c = crumbs(route, project, named && named.key === key ? named.title : undefined);
-  const current = projects?.find((p) => p.id === project);
-  const waiting = current ? needsYou(current) : null;
-  const total = waiting ? waiting.tasks + waiting.prs : 0;
+  // The one count of what waits for you: this project's, or every project's when none is open.
+  const total = needsYouTotal(projects, project);
   return (
     <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 bg-sunk px-3 md:static md:pr-2.5 md:pl-1">
       <button type="button" onClick={onMenu} aria-label="Open menu" className="grid size-9 shrink-0 place-items-center rounded-md text-dim hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-masna md:hidden">
@@ -155,10 +150,10 @@ export function TopBar({ route, project, projects, onMenu }: { route: Route | nu
       </button>
       <Trail items={c} />
       <div className="ml-auto flex shrink-0 items-center gap-2">
-        {project && total > 0 && (
+        {total > 0 && (
           <Link
-            href={waiting!.prs ? `/p/${encodeURIComponent(project)}/prs` : `/p/${encodeURIComponent(project)}/tasks`}
-            title={[waiting!.tasks && `${waiting!.tasks} task${waiting!.tasks === 1 ? '' : 's'}`, waiting!.prs && `${waiting!.prs} pull request${waiting!.prs === 1 ? '' : 's'}`].filter(Boolean).join(' and ') + ' waiting for you'}
+            href={inboxHref(project)}
+            title={`${total} waiting for you${project ? ` in ${project}` : ''}. Open the Inbox`}
             className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[10px] bg-you-bg px-3 text-xs font-semibold text-you hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-masna"
           >
             <span aria-hidden className="size-1.5 rounded-full bg-you" />

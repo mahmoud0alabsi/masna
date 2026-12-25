@@ -15,9 +15,12 @@ const task = (kind: ProjectSummary['now'][number]['kind'], taskId: number) => ({
 describe('project status', () => {
   it('ranks broken main, waiting PRs, approvals and stuck tasks as needing a person', () => {
     assert.deepEqual(projectStatus(mk({ signals: sig({ brokeMain: 1, needsYou: 3 }) })), { tone: 'stuck', label: 'Main is broken', rank: 0 });
-    assert.deepEqual(projectStatus(mk({ signals: sig({ needsYou: 9 }) })), { tone: 'needs', label: '9 PRs need you', rank: 0 });
-    assert.deepEqual(projectStatus(mk({ signals: sig({ needsYou: 1 }) })), { tone: 'needs', label: '1 PR needs you', rank: 0 });
+    assert.deepEqual(projectStatus(mk({ signals: sig({ needsYou: 9 }) })), { tone: 'needs', label: '9 need you', rank: 0 });
+    assert.deepEqual(projectStatus(mk({ signals: sig({ needsYou: 1 }) })), { tone: 'needs', label: '1 needs you', rank: 0 });
     assert.deepEqual(projectStatus(mk({ now: [task('awaiting_approval', 4)] })), { tone: 'needs', label: 'Task #4 waits for your approval', rank: 0 });
+    // The engine's count includes the waiting plan: one thing waits, and the label names it.
+    assert.deepEqual(projectStatus(mk({ signals: sig({ needsYou: 1 }), now: [task('awaiting_approval', 4)] })), { tone: 'needs', label: 'Task #4 waits for your approval', rank: 0 });
+    assert.deepEqual(projectStatus(mk({ signals: sig({ needsYou: 2 }), now: [task('awaiting_approval', 4)] })), { tone: 'needs', label: '2 need you', rank: 0 });
     assert.deepEqual(projectStatus(mk({ now: [task('stuck', 7)] })), { tone: 'stuck', label: 'Task #7 is stuck', rank: 0 });
   });
   it('says working when an agent or a gate job runs, else all clear', () => {

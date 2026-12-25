@@ -1,7 +1,7 @@
 // Every page of the app, parsed from the browser path. Pages read their ids from
 // here, never from Next's params: dynamic routes are exported once with a `_` placeholder.
 
-export type ProjectTab = 'workflow' | 'prs' | 'tasks' | 'activity' | 'settings' | 'spend' | 'ledger';
+export type ProjectTab = 'inbox' | 'workflow' | 'prs' | 'tasks' | 'activity' | 'settings' | 'spend' | 'ledger';
 
 export type Route =
   | { kind: 'home' }
@@ -11,13 +11,14 @@ export type Route =
   | { kind: 'queue' }
   | { kind: 'tasks'; project?: string }
   | { kind: 'newTask'; project?: string }
-  | { kind: 'project'; project: string; tab: ProjectTab }
+  // `old` marks an address from before the Inbox: the bare project address, or /pipeline.
+  | { kind: 'project'; project: string; tab: ProjectTab; old?: 'root' | 'pipeline' }
   | { kind: 'insights'; project: string }
   | { kind: 'pr'; project: string; pr: number }
   | { kind: 'task'; project: string; task: number }
   | { kind: 'notFound' };
 
-const TABS: ProjectTab[] = ['prs', 'tasks', 'activity', 'settings', 'spend', 'ledger'];
+const TABS: ProjectTab[] = ['inbox', 'workflow', 'prs', 'tasks', 'activity', 'settings', 'spend', 'ledger'];
 const NOT_FOUND: Route = { kind: 'notFound' };
 
 const id = (s: string): number | null => (/^[1-9]\d{0,9}$/.test(s) ? Number(s) : null);
@@ -43,8 +44,8 @@ export function parseRoute(path: string): Route {
   }
   if (a !== 'p' || !b) return NOT_FOUND;
   const project = b;
-  if (!c) return { kind: 'project', project, tab: 'workflow' };
-  if (c === 'pipeline' && !d) return { kind: 'project', project, tab: 'workflow' }; // an old link
+  if (!c) return { kind: 'project', project, tab: 'inbox', old: 'root' };
+  if (c === 'pipeline' && !d) return { kind: 'project', project, tab: 'workflow', old: 'pipeline' };
   if (c === 'insights') return d ? NOT_FOUND : { kind: 'insights', project };
   if (!TABS.includes(c as ProjectTab)) return NOT_FOUND;
   if (!d) return { kind: 'project', project, tab: c as ProjectTab };
@@ -74,13 +75,61 @@ export function insightsHref(project: string, tab: InsightsTab = 'spend'): strin
   return `/p/${encodeURIComponent(project)}/insights${tab === 'spend' ? '' : `?tab=${tab}`}`;
 }
 
+const base = (project: string) => `/p/${encodeURIComponent(project)}`;
+
+/** The Inbox: one project's, or every project's (the home page) when none is named. */
+export function inboxHref(project?: string | null): string {
+  return project ? `${base(project)}/inbox` : '/';
+}
+
+export function workflowHref(project: string): string {
+  return `${base(project)}/workflow`;
+}
+
+export function tasksHref(project: string): string {
+  return `${base(project)}/tasks`;
+}
+
+export function taskHref(project: string, task: number): string {
+  return `${base(project)}/tasks/${task}`;
+}
+
+/** The list of pull requests, for the ones no task opened. */
+export function prsHref(project: string): string {
+  return `${base(project)}/prs`;
+}
+
+/**
+ * Where a pull request opens: its task's page when a task opened it (the task page shows the pull
+ * request in full), else the pull request's own page.
+ */
+export function prHref(project: string, pr: number, taskId?: number | null): string {
+  return taskId ? taskHref(project, taskId) : `${base(project)}/prs/${pr}`;
+}
+
+/** Asks for the pull request's own page even when a task opened it (the gate's earlier decisions are only there). */
+export function prPageHref(project: string, pr: number): string {
+  return `${base(project)}/prs/${pr}?view=pr`;
+}
+
+/**
+ * A pull request page that belongs to a task goes to the task's page; null means stay, which is
+ * also what `?view=pr` asks for. The #hash comes along (#files and the like name a tab there); the
+ * query does not, since the pull request page's own filters mean nothing on a task.
+ */
+export function prMovedTo(project: string, taskId: number | null | undefined, search = '', hash = ''): string | null {
+  if (!taskId || new URLSearchParams(search).get('view') === 'pr') return null;
+  return `${taskHref(project, taskId)}${hash}`;
+}
+
 /** Settings for every project on this computer, and its Queue section (the old Queue page). */
 export const COMPUTER_SETTINGS = '/settings';
 export const QUEUE_SECTION = 'queue';
 
 /**
- * Pages that moved: a project's Spend, Activity and Ledger are tabs of Insights, and the Queue is a
- * section of this computer's settings. Returns where an old address goes now, or null for a page
+ * Pages that moved: a project's Spend, Activity and Ledger are tabs of Insights, the Queue is a
+ * section of this computer's settings, the bare project address opens the Inbox (it was the
+ * Workflow page, which now lives at /workflow, as does the older /pipeline). Returns where an old address goes now, or null for a page
  * that did not move. Filters in the query string and the #hash come along, so old links still
  * open what they pointed at.
  */
@@ -91,6 +140,12 @@ export function movedTo(route: Route, search = '', hash = ''): string | null {
     return `${COMPUTER_SETTINGS}${s ? `?${s}` : ''}#${QUEUE_SECTION}`;
   }
   if (route.kind !== 'project') return null;
+  if (route.old) {
+    // An old Workflow link that names a step (?step=gate, ?edit=1, or #gate from the Pipeline days) still opens it.
+    const toWorkflow = route.old === 'pipeline' || q.has('step') || q.has('edit') || hash.length > 1;
+    const s = q.toString();
+    return `${toWorkflow ? workflowHref(route.project) : inboxHref(route.project)}${s ? `?${s}` : ''}${hash}`;
+  }
   const tab = INSIGHTS_TABS.find((t) => t === route.tab);
   if (!tab) return null;
   // The old address decides the tab, whatever a stray ?tab= says.

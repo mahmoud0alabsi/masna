@@ -1,4 +1,4 @@
-import { TaskBoard } from '../../../../../components/pages/TaskBoard';
+import { Tasks } from '../../../../../components/pages/Tasks';
 
 // The project's task list with the New task dialog open.
 export const dynamicParams = false;
@@ -7,5 +7,5 @@ export function generateStaticParams() {
 }
 
 export default function Page() {
-  return <TaskBoard />;
+  return <Tasks />;
 }

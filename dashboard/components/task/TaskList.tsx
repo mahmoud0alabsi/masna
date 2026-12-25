@@ -6,7 +6,9 @@
 import { SkeletonRows } from '../Skeleton';
 import Link from 'next/link';
 import { useState } from 'react';
-import type { TaskRow } from '@api/types.ts';
+import type { OrchestrationView, TaskRow } from '@api/types.ts';
+import { waitingPrs } from '../../lib/inbox';
+import { taskGroup } from '../../lib/tasks';
 import { ago } from '../../lib/format';
 import { taskOutcome } from '../../lib/pipeline';
 import { useApi } from '../useApi';
@@ -17,21 +19,24 @@ import { Ban, Check, CircleAlert, Eye, FileText, GitPullRequest, Sparkles, type 
 type Who = 'you' | 'bad' | 'agent' | 'masna' | 'ok' | 'off';
 const INK: Record<Who, string> = { you: 'text-you', bad: 'text-bad', agent: 'text-agent', masna: 'text-masna', ok: 'text-ok', off: 'text-faint' };
 const DOT: Record<Who, string> = { you: 'bg-you', bad: 'bg-bad', agent: 'bg-agent', masna: 'bg-masna', ok: 'bg-ok', off: 'bg-faint' };
-const GROUPS: { title: string; who: Who; has(t: TaskRow): boolean }[] = [
-  { title: 'Needs you', who: 'you', has: (t) => t.state === 'plan_review' || t.state === 'test_review' },
+type Waiting = ReadonlySet<number>;
+// The same groups as the Inbox and the Tasks table: a task whose pull request waits for you needs you.
+const GROUPS: { title: string; who: Who; has(t: TaskRow, w: Waiting): boolean }[] = [
+  { title: 'Needs you', who: 'you', has: (t, w) => taskGroup(t, w) === 'needs' && t.state !== 'stuck' },
   { title: 'Stuck', who: 'bad', has: (t) => t.state === 'stuck' },
-  { title: 'Running', who: 'agent', has: (t) => !['plan_review', 'test_review', 'stuck', 'done', 'cancelled'].includes(t.state) },
+  { title: 'Agents are working', who: 'agent', has: (t, w) => taskGroup(t, w) === 'working' },
   { title: 'Done', who: 'ok', has: (t) => t.state === 'done' },
   { title: 'Cancelled', who: 'off', has: (t) => t.state === 'cancelled' },
 ];
 
 /** A row's icon and the line over its title: what is asked, or what is happening. Finished tasks have no line. */
-function kind(t: TaskRow): { icon: LucideIcon; who: Who; kicker: string | null } {
+function kind(t: TaskRow, waiting: Waiting): { icon: LucideIcon; who: Who; kicker: string | null } {
   if (t.state === 'plan_review') return { icon: FileText, who: 'you', kicker: 'Approve the plan' };
   if (t.state === 'test_review') return { icon: FileText, who: 'you', kicker: 'Check the tests' };
   if (t.state === 'stuck') return { icon: CircleAlert, who: 'bad', kicker: 'Stuck' };
   if (t.state === 'done') return { icon: Check, who: 'ok', kicker: null };
   if (t.state === 'cancelled') return { icon: Ban, who: 'off', kicker: null };
+  if (t.state === 'pr_open' && t.prNumber && waiting.has(t.prNumber)) return { icon: GitPullRequest, who: 'you', kicker: 'Review and merge' };
   if (t.state === 'pr_open') return { icon: GitPullRequest, who: 'masna', kicker: 'PR open' };
   return { icon: Sparkles, who: 'agent', kicker: taskOutcome(t) };
 }
@@ -58,6 +63,9 @@ function LiveLine({ project, task, run, onWatch }: { project: string; task: numb
 
 export function TaskList({ project, current, now, onWatch }: { project: string; current: number; now: number; onWatch?: (run: number) => void }) {
   const { data } = useApi<TaskRow[]>(`/api/projects/${encodeURIComponent(project)}/tasks`, { project, runs: true });
+  // Which pull requests wait for a person; until this loads, a task counts as waiting only by its own state.
+  const marks = useApi<OrchestrationView>(`/api/projects/${encodeURIComponent(project)}/orchestration`, { project, runs: true, jobs: true });
+  const waiting = waitingPrs(marks.data?.items ?? []);
   const [q, setQ] = useState('');
   if (!data) return <div role="status"><span className="sr-only">Loading tasks</span><SkeletonRows rows={4} bare /></div>;
   const shown = data.filter((t) => !q || `${t.id} ${t.title}`.toLowerCase().includes(q.toLowerCase())).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -74,7 +82,7 @@ export function TaskList({ project, current, now, onWatch }: { project: string; 
         />
       </div>
       {GROUPS.map((g) => {
-        const items = shown.filter(g.has);
+        const items = shown.filter((t) => g.has(t, waiting));
         if (!items.length) return null;
         return (
           <section key={g.title} aria-label={g.title}>
@@ -86,7 +94,7 @@ export function TaskList({ project, current, now, onWatch }: { project: string; 
             <ul className="flex flex-col gap-px">
               {items.map((t) => {
                 const here = t.id === current;
-                const k = kind(t);
+                const k = kind(t, waiting);
                 const quiet = k.kicker === null;
                 return (
                   <li key={t.id} className={`rounded-lg ${here ? 'bg-sunk ring-1 ring-line ring-inset' : 'hover:bg-sunk/60'}`}>

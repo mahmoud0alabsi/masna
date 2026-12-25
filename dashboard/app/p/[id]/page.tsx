@@ -1,11 +1,12 @@
-import { Workflow } from '../../../components/pages/Workflow';
+import { Moved } from '../../../components/pages/Insights';
 
-// Exported once as /p/_; the page reads the real project from the browser URL.
+// The bare project address was the Workflow page. It opens the project's Inbox now (or the
+// Workflow step an old link names). Exported once as /p/_.
 export const dynamicParams = false;
 export function generateStaticParams() {
   return [{ id: '_' }];
 }
 
 export default function Page() {
-  return <Workflow />;
+  return <Moved />;
 }

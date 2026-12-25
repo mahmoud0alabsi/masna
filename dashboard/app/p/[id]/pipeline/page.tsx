@@ -1,12 +1,11 @@
-import { Workflow } from '../../../../components/pages/Workflow';
+import { Moved } from '../../../../components/pages/Insights';
 
-// An old link: /p/<id>/pipeline shows the Workflow screen.
-
+// An older address of the Workflow page.
 export const dynamicParams = false;
 export function generateStaticParams() {
   return [{ id: '_' }];
 }
 
 export default function Page() {
-  return <Workflow />;
+  return <Moved />;
 }

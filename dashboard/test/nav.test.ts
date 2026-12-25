@@ -1,73 +1,114 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ProjectSummary } from '@api/types.ts';
-import { activeKey, factoryNav, needsYou, projectNav, readCollapsed, togglesSidebar } from '../lib/nav.ts';
+import { activeKey, homeNav, needsYouCount, needsYouTotal, projectNav, readCollapsed, runningTasks, togglesSidebar } from '../lib/nav.ts';
+import { parseRoute } from '../lib/route.ts';
 
 describe('sidebar', () => {
-  it('projectNav encodes the id and puts badges only on non-zero counts', () => {
-    const items = projectNav('my app', { tasksNeedYou: 1, prsNeedYou: 0 });
+  it('a project has five pages in order, with addresses that encode its id', () => {
+    const items = projectNav('my app', 0);
     assert.deepEqual(
-      items.map((i) => i.key),
-      ['workflow', 'tasks', 'prs', 'activity', 'spend', 'ledger', 'settings'],
-    );
-    assert.deepEqual(items[0], { key: 'workflow', label: 'Workflow', href: '/p/my%20app' });
-    assert.deepEqual(items[1], { key: 'tasks', label: 'Tasks', href: '/p/my%20app/tasks', badge: { n: 1, tone: 'needs' } });
-    assert.equal(items[2].badge, undefined);
-    assert.equal(items[2].href, '/p/my%20app/prs');
-    assert.equal(items[3].href, '/p/my%20app/activity');
-    assert.equal(items[5].href, '/p/my%20app/ledger');
-  });
-
-  it('factoryNav lists the machine-wide pages', () => {
-    assert.deepEqual(
-      factoryNav().map((i) => [i.key, i.href]),
+      items.map((i) => [i.key, i.label, i.href]),
       [
-        ['home', '/'],
-        ['queue', '/queue'],
-        ['factory', '/settings'],
+        ['inbox', 'Inbox', '/p/my%20app/inbox'],
+        ['tasks', 'Tasks', '/p/my%20app/tasks'],
+        ['workflow', 'Workflow', '/p/my%20app/workflow'],
+        ['insights', 'Insights', '/p/my%20app/insights'],
+        ['settings', 'Settings', '/p/my%20app/settings'],
       ],
     );
+    assert.ok(items.every((i) => i.badge === undefined));
   });
 
-  it('activeKey maps every route', () => {
+  it('only Inbox carries the count of what needs you, and only when something does', () => {
+    const items = projectNav('web', 3);
+    assert.equal(items[0].badge, 3);
+    assert.ok(items.slice(1).every((i) => i.badge === undefined));
+    assert.equal(projectNav('web')[0].badge, undefined);
+  });
+
+  it('Tasks says how many tasks agents are on, and nothing when none', () => {
+    const now = [{ kind: 'awaiting_approval', taskId: 1, since: '' }, { kind: 'building', taskId: 2, since: '' }, { kind: 'stuck', taskId: 3, since: '' }, { kind: 'planning', taskId: 4, since: '' }] as ProjectSummary['now'];
+    assert.equal(runningTasks({ now }), 2);
+    assert.equal(runningTasks({ now: [] }), 0);
+    assert.equal(runningTasks(undefined), 0);
+    assert.equal(projectNav('web', 0, 2)[1].note, '2 running');
+    assert.equal(projectNav('web', 0, 0)[1].note, undefined);
+  });
+
+  it('with no project open: the Inbox of every project and this computer\'s settings', () => {
+    assert.deepEqual(homeNav(2), [
+      { key: 'inbox', label: 'Inbox', href: '/', badge: 2 },
+      { key: 'settings', label: 'Settings', href: '/settings' },
+    ]);
+    assert.equal(homeNav()[0].badge, undefined);
+  });
+
+  it('activeKey maps every route to one of the five items', () => {
+    assert.equal(activeKey({ kind: 'home' }), 'inbox');
+    assert.equal(activeKey({ kind: 'project', project: 'w', tab: 'inbox' }), 'inbox');
+    assert.equal(activeKey({ kind: 'project', project: 'w', tab: 'inbox', old: 'root' }), 'inbox');
     assert.equal(activeKey({ kind: 'project', project: 'w', tab: 'workflow' }), 'workflow');
-    assert.equal(activeKey({ kind: 'project', project: 'w', tab: 'spend' }), 'spend');
-    assert.equal(activeKey({ kind: 'pr', project: 'w', pr: 3 }), 'prs');
+    assert.equal(activeKey({ kind: 'project', project: 'w', tab: 'tasks' }), 'tasks');
     assert.equal(activeKey({ kind: 'task', project: 'w', task: 3 }), 'tasks');
     assert.equal(activeKey({ kind: 'newTask', project: 'w' }), 'tasks');
     assert.equal(activeKey({ kind: 'tasks', project: 'w' }), 'tasks');
     assert.equal(activeKey({ kind: 'tasks' }), null);
-    assert.equal(activeKey({ kind: 'queue' }), 'queue');
-    assert.equal(activeKey({ kind: 'project', project: 'w', tab: 'ledger' }), 'ledger');
-    assert.equal(activeKey({ kind: 'ledger' }), null); // the old all-projects ledger is no longer in the sidebar
-    assert.equal(activeKey({ kind: 'factory' }), 'factory');
-    assert.equal(activeKey({ kind: 'home' }), 'home');
+    // Pull requests left the sidebar: the list and a pull request's page sit under Tasks.
+    assert.equal(activeKey({ kind: 'pr', project: 'w', pr: 3 }), 'tasks');
+    assert.equal(activeKey({ kind: 'project', project: 'w', tab: 'prs' }), 'tasks');
+    assert.equal(activeKey({ kind: 'insights', project: 'w' }), 'insights');
+    for (const tab of ['spend', 'activity', 'ledger'] as const) assert.equal(activeKey({ kind: 'project', project: 'w', tab }), 'insights', tab);
+    // Both settings pages, and the Queue that is a section of one of them.
+    assert.equal(activeKey({ kind: 'project', project: 'w', tab: 'settings' }), 'settings');
+    assert.equal(activeKey({ kind: 'factory' }), 'settings');
+    assert.equal(activeKey({ kind: 'queue' }), 'settings');
+    assert.equal(activeKey({ kind: 'ledger' }), null);
+    assert.equal(activeKey({ kind: 'login' }), null);
     assert.equal(activeKey(null), null);
+  });
+
+  it('every sidebar address parses to a page that highlights its own item', () => {
+    for (const item of [...projectNav('my app', 1), ...homeNav(1)]) assert.equal(activeKey(parseRoute(item.href)), item.key, item.href);
   });
 
   it('readCollapsed is true only for "collapsed"', () => {
     assert.equal(readCollapsed('collapsed'), true);
     for (const v of [null, '', 'open', 'x']) assert.equal(readCollapsed(v), false, String(v));
   });
+});
 
-  it('needsYou counts PRs and plans waiting for approval', () => {
-    // signals.needsYou already holds the two plans: 4 = 2 plans + 2 PRs.
-    const p = {
-      signals: { running: 1, needsYou: 4, brokeMain: 0 },
-      now: [
-        { kind: 'awaiting_approval', taskId: 1, since: '' },
-        { kind: 'building', taskId: 2, since: '' },
-        { kind: 'awaiting_approval', taskId: 3, since: '' },
-      ],
-    } as ProjectSummary;
-    assert.deepEqual(needsYou(p), { tasks: 2, prs: 2 });
+describe('the count of what needs you', () => {
+  const p = (id: string, needsYou: number, now: ProjectSummary['now'] = []) => ({ id, signals: { running: 0, needsYou, brokeMain: 0 }, now }) as ProjectSummary;
+
+  it('is the engine\'s count, whatever kind of thing waits', () => {
+    // One pull request waits and no plan does: the old rule gave the header 1 and the Tasks filter 0.
+    assert.equal(needsYouCount(p('nest-egg', 1)), 1);
+    // Two plans and two pull requests are four things, counted once each.
+    assert.equal(needsYouCount(p('web', 4, [{ kind: 'awaiting_approval', taskId: 1, since: '' }, { kind: 'awaiting_approval', taskId: 3, since: '' }])), 4);
+    assert.equal(needsYouCount(p('web', 0)), 0);
   });
 
-  it('needsYou does not count a waiting plan twice, and counts stuck tasks as tasks', () => {
-    const one = { signals: { running: 0, needsYou: 1, brokeMain: 0 }, now: [{ kind: 'awaiting_approval', taskId: 10, since: '' }] } as ProjectSummary;
-    assert.deepEqual(needsYou(one), { tasks: 1, prs: 0 });
-    const stuck = { signals: { running: 0, needsYou: 2, brokeMain: 0 }, now: [{ kind: 'stuck', taskId: 4, since: '' }] } as ProjectSummary;
-    assert.deepEqual(needsYou(stuck), { tasks: 1, prs: 1 });
+  it('never goes below zero or off the integers, and survives a summary with no signals', () => {
+    assert.equal(needsYouCount(p('web', -2)), 0);
+    assert.equal(needsYouCount(p('web', 2.9)), 2);
+    assert.equal(needsYouCount({} as ProjectSummary), 0);
+  });
+
+  it('for one project is that project\'s count; with no project open, every project\'s', () => {
+    const all = [p('a', 2), p('b', 0), p('c', 3)];
+    assert.equal(needsYouTotal(all, 'a'), 2);
+    assert.equal(needsYouTotal(all, 'b'), 0);
+    assert.equal(needsYouTotal(all, null), 5);
+    assert.equal(needsYouTotal(all), 5);
+    assert.equal(needsYouTotal(all, 'gone'), 0);
+    assert.equal(needsYouTotal(null, 'a'), 0);
+  });
+
+  it('the sidebar badge is that same number', () => {
+    const all = [p('a', 2), p('c', 3)];
+    assert.equal(projectNav('a', needsYouTotal(all, 'a'))[0].badge, needsYouCount(all[0]));
+    assert.equal(homeNav(needsYouTotal(all))[0].badge, 5);
   });
 });
 

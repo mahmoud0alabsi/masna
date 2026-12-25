@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { HistoryStep, TaskRow } from '@api/types.ts';
-import { groupHistory, matchesFilter, STAGE_TITLES, stageLabel, stageOrder, stagesFor, stageTone, taskOutcome, type StageInput } from '../lib/pipeline.ts';
+import { groupHistory, STAGE_TITLES, stageLabel, stageOrder, stagesFor, stageTone, taskOutcome, type StageInput } from '../lib/pipeline.ts';
 
 const base: StageInput = { state: 'new', resumeState: null, fixRounds: 0, fixGrant: 2, prNumber: null, linearKey: null, approvedBy: null };
 const states = (o: Partial<StageInput>) => stagesFor({ ...base, ...o }).map((s) => s.state);
@@ -149,25 +149,5 @@ describe('task outcome', () => {
     assert.equal(taskOutcome(row({ state: 'plan_review' })), 'Waiting for approval');
     assert.equal(taskOutcome(row({ state: 'pr_open' })), 'PR open');
     assert.equal(taskOutcome(row({ state: 'building' })), 'Building');
-  });
-});
-
-describe('task filters', () => {
-  const NOW = Date.parse(t('12:00'));
-  const old = new Date(NOW - 8 * 86_400_000).toISOString();
-  it('picks tasks for each filter', () => {
-    assert.equal(matchesFilter(row({ state: 'plan_review' }), 'needs', NOW), true);
-    assert.equal(matchesFilter(row({ state: 'building' }), 'needs', NOW), false);
-    for (const s of ['new', 'planning', 'approved', 'building', 'reviewing', 'fixing', 'pr_open'] as const) assert.equal(matchesFilter(row({ state: s }), 'running', NOW), true, s);
-    assert.equal(matchesFilter(row({ state: 'stuck' }), 'stuck', NOW), true);
-    assert.equal(matchesFilter(row({ state: 'done' }), 'done', NOW), true);
-    assert.equal(matchesFilter(row({ state: 'cancelled' }), 'cancelled', NOW), true);
-  });
-  it('by default hides finished tasks older than 7 days, and all shows everything', () => {
-    assert.equal(matchesFilter(row({ state: 'done', updatedAt: old }), 'default', NOW), false);
-    assert.equal(matchesFilter(row({ state: 'cancelled', updatedAt: old }), 'default', NOW), false);
-    assert.equal(matchesFilter(row({ state: 'done' }), 'default', NOW), true);
-    assert.equal(matchesFilter(row({ state: 'stuck', updatedAt: old }), 'default', NOW), true);
-    assert.equal(matchesFilter(row({ state: 'done', updatedAt: old }), 'all', NOW), true);
   });
 });

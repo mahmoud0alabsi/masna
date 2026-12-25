@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { describe, it } from 'node:test';
-import { insightsHref, insightsTab, isLoginPage, loginStart, movedTo, parseRoute, safeNext } from '../lib/route.ts';
+import { insightsHref, insightsTab, isLoginPage, loginStart, movedTo, parseRoute, safeNext, inboxHref, prHref, prMovedTo, prPageHref, prsHref, taskHref, tasksHref, workflowHref } from '../lib/route.ts';
 
 describe('routes', () => {
   it('parses every page', () => {
@@ -11,10 +11,11 @@ describe('routes', () => {
     assert.deepEqual(parseRoute('/ledger'), { kind: 'ledger' });
     assert.deepEqual(parseRoute('/tasks'), { kind: 'tasks' });
     assert.deepEqual(parseRoute('/tasks/new'), { kind: 'newTask' });
-    assert.deepEqual(parseRoute('/p/web'), { kind: 'project', project: 'web', tab: 'workflow' });
-    assert.deepEqual(parseRoute('/p/web/'), { kind: 'project', project: 'web', tab: 'workflow' });
-    assert.deepEqual(parseRoute('/p/web/pipeline'), { kind: 'project', project: 'web', tab: 'workflow' }); // an old link
-    for (const tab of ['prs', 'tasks', 'activity', 'settings', 'spend', 'ledger'] as const) assert.deepEqual(parseRoute(`/p/web/${tab}`), { kind: 'project', project: 'web', tab });
+    // The bare project address and /pipeline are old addresses: they parse, marked as old, and movedTo sends them on.
+    assert.deepEqual(parseRoute('/p/web'), { kind: 'project', project: 'web', tab: 'inbox', old: 'root' });
+    assert.deepEqual(parseRoute('/p/web/'), { kind: 'project', project: 'web', tab: 'inbox', old: 'root' });
+    assert.deepEqual(parseRoute('/p/web/pipeline'), { kind: 'project', project: 'web', tab: 'workflow', old: 'pipeline' });
+    for (const tab of ['inbox', 'workflow', 'prs', 'tasks', 'activity', 'settings', 'spend', 'ledger'] as const) assert.deepEqual(parseRoute(`/p/web/${tab}`), { kind: 'project', project: 'web', tab });
     assert.deepEqual(parseRoute('/p/web/insights'), { kind: 'insights', project: 'web' });
     assert.deepEqual(parseRoute('/p/my%20app/insights/'), { kind: 'insights', project: 'my app' });
     assert.deepEqual(parseRoute('/settings'), { kind: 'factory' });
@@ -25,7 +26,7 @@ describe('routes', () => {
   });
 
   it('anything else is not found', () => {
-    for (const p of ['/p/web/prs/abc', '/p/web/prs/0', '/p/web/prs/9/x', '/p', '/nope', '/p/web/wat', '/p/web/insights/spend', '/p/%E0%A4%A'])
+    for (const p of ['/p/web/prs/abc', '/p/web/prs/0', '/p/web/prs/9/x', '/p', '/nope', '/p/web/wat', '/p/web/insights/spend', '/p/web/inbox/3', '/p/web/workflow/x', '/p/web/pipeline/x', '/p/%E0%A4%A'])
       assert.deepEqual(parseRoute(p), { kind: 'notFound' }, p);
   });
 
@@ -70,8 +71,49 @@ describe('insights and the pages that moved into it', () => {
     assert.equal(movedTo({ kind: 'queue' }, '?x=1', '#run-h'), '/settings?x=1#queue');
   });
 
+  it('sends the bare project address to the Inbox, and an old Workflow link to the Workflow page', () => {
+    const at = (p: string, search = '', hash = '') => movedTo(parseRoute(p), search, hash);
+    assert.equal(at('/p/web'), '/p/web/inbox');
+    assert.equal(at('/p/my%20app/'), '/p/my%20app/inbox');
+    assert.equal(at('/p/web', '?x=1'), '/p/web/inbox?x=1');
+    // The Workflow page lived at the bare address: a link that names a step or the editor still opens it.
+    assert.equal(at('/p/web', '?step=gate'), '/p/web/workflow?step=gate');
+    assert.equal(at('/p/web', '?step=build&edit=1'), '/p/web/workflow?step=build&edit=1');
+    assert.equal(at('/p/web', '', '#gate'), '/p/web/workflow#gate');
+    assert.equal(at('/p/web/pipeline'), '/p/web/workflow');
+    assert.equal(at('/p/web/pipeline', '?step=review', '#x'), '/p/web/workflow?step=review#x');
+  });
+
+  it('builds the addresses of a project\'s pages', () => {
+    assert.equal(inboxHref(), '/');
+    assert.equal(inboxHref(null), '/');
+    assert.equal(inboxHref('my app'), '/p/my%20app/inbox');
+    assert.equal(workflowHref('my app'), '/p/my%20app/workflow');
+    assert.equal(tasksHref('web'), '/p/web/tasks');
+    assert.equal(taskHref('web', 17), '/p/web/tasks/17');
+    assert.equal(prsHref('web'), '/p/web/prs');
+    for (const href of [inboxHref('my app'), workflowHref('my app'), tasksHref('web'), taskHref('web', 17), prsHref('web')]) assert.equal(movedTo(parseRoute(href)), null, href);
+  });
+
+  it('a pull request opens on its task\'s page when a task opened it', () => {
+    assert.equal(prHref('web', 31, 17), '/p/web/tasks/17');
+    assert.equal(prHref('my app', 31, null), '/p/my%20app/prs/31');
+    assert.equal(prHref('web', 31), '/p/web/prs/31');
+  });
+
+  it('the pull request page of a task\'s pull request goes to the task, unless its own page was asked for', () => {
+    assert.equal(prMovedTo('web', 17), '/p/web/tasks/17');
+    assert.equal(prMovedTo('my app', 17, '', '#files'), '/p/my%20app/tasks/17#files');
+    assert.equal(prMovedTo('web', 17, '?filter=open'), '/p/web/tasks/17'); // the list's filter means nothing on a task
+    assert.equal(prMovedTo('web', null), null);
+    assert.equal(prMovedTo('web', undefined, '', '#files'), null);
+    assert.equal(prMovedTo('web', 17, '?view=pr'), null);
+    assert.equal(prPageHref('web', 31), '/p/web/prs/31?view=pr');
+    assert.deepEqual(parseRoute('/p/web/prs/31'), { kind: 'pr', project: 'web', pr: 31 });
+  });
+
   it('leaves every other page where it is', () => {
-    for (const p of ['/', '/settings', '/ledger', '/p/web', '/p/web/settings', '/p/web/prs', '/p/web/tasks', '/p/web/insights', '/p/web/prs/9', '/nope'])
+    for (const p of ['/', '/settings', '/ledger', '/p/web/inbox', '/p/web/workflow', '/p/web/settings', '/p/web/prs', '/p/web/tasks', '/p/web/insights', '/p/web/prs/9', '/nope'])
       assert.equal(movedTo(parseRoute(p), '?tab=ledger', '#x'), null, p);
   });
 });

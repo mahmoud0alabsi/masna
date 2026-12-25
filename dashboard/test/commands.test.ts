@@ -42,14 +42,32 @@ describe('palette commands', () => {
 
   it('jump commands cover every project tab and canvas PR with its number as keyword', () => {
     const cs = buildCommands({ projects: [project()], session: session(), current, tasks });
-    for (const tab of ['Workflow', 'Pull requests', 'Tasks', 'Settings', 'Spend']) assert.ok(labels(cs).includes(`web · ${tab}`), tab);
-    for (const gone of ['Orchestration', 'Pipeline']) assert.ok(!labels(cs).includes(`web · ${gone}`), gone);
-    const pr = cs.find((c) => c.label === 'web #41 · Upgrade payment SDK');
+    const href = (label: string) => cs.find((c) => c.label === label)?.href;
+    assert.equal(href('web'), '/p/web/inbox');
+    assert.equal(href('web · Inbox'), '/p/web/inbox');
+    assert.equal(href('web · Tasks'), '/p/web/tasks');
+    assert.equal(href('web · Workflow'), '/p/web/workflow');
+    assert.equal(href('web · Insights'), '/p/web/insights');
+    assert.equal(href('web · Settings'), '/p/web/settings');
+    assert.equal(href('web · Pull requests'), '/p/web/prs');
+    assert.equal(href('Inbox, all projects'), '/');
+    assert.equal(href('Settings for this computer'), '/settings');
+    assert.equal(href('Queue and agents on this computer'), '/settings#queue');
+    for (const gone of ['Orchestration', 'Pipeline', 'Spend', 'Ledger', 'Activity']) assert.ok(!labels(cs).includes(`web · ${gone}`), gone);
+    assert.ok(!labels(cs).some((l) => /factory/i.test(l)));
+    assert.equal(new Set(cs.map((c) => c.id)).size, cs.length); // cmdk keys items by id
+    const pr = cs.find((c) => c.label === 'web PR #41 · Upgrade payment SDK');
     assert.equal(pr?.href, '/p/web/prs/41');
     assert.ok(pr?.keywords?.includes('41'));
     const task = cs.find((c) => c.label === 'task 3 · Dark mode');
     assert.equal(task?.href, '/p/web/tasks/3');
     assert.ok(labels(cs).includes('Re-check web #41'));
+  });
+
+  it('a pull request a task opened jumps to the task\'s page', () => {
+    const items = [...current.items, { id: 'task:9', kind: 'task' as const, stage: 'gate' as const, signal: 'idle' as const, title: 'Dark mode', subtitle: '', task: 9, pr: 41, updatedAt: '' }];
+    const cs = buildCommands({ projects: [project()], session: session(), current: { ...current, items }, tasks });
+    assert.equal(cs.find((c) => c.label === 'web PR #41 · Upgrade payment SDK')?.href, '/p/web/tasks/9');
   });
 
   it('a project already killed offers kill off (not on) when allowed', () => {

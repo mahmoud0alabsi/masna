@@ -194,24 +194,3 @@ export function taskOutcome(t: Pick<TaskRow, 'state' | 'prNumber' | 'mergedBy' |
   if (t.state === 'stuck') return `Stuck: ${t.stuckReason ?? 'unknown reason'}`;
   return NOW_TEXT[t.state] ?? t.state;
 }
-
-export type TaskFilter = 'needs' | 'running' | 'stuck' | 'done' | 'cancelled' | 'all' | 'default';
-const RUNNING: TaskState[] = ['new', 'planning', 'approved', 'building', 'reviewing', 'fixing', 'pr_open'];
-const WEEK_MS = 7 * 86_400_000;
-
-export function matchesFilter(t: Pick<TaskRow, 'state' | 'updatedAt'>, f: TaskFilter, nowMs: number): boolean {
-  switch (f) {
-    case 'needs':
-      return t.state === 'plan_review';
-    case 'running':
-      return RUNNING.includes(t.state);
-    case 'stuck':
-    case 'done':
-    case 'cancelled':
-      return t.state === f;
-    case 'all':
-      return true;
-    default:
-      return !((t.state === 'done' || t.state === 'cancelled') && nowMs - Date.parse(t.updatedAt) > WEEK_MS);
-  }
-}

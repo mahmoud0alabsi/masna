@@ -2,10 +2,11 @@
 
 // Top of the sidebar: the project you are in, and a menu to switch to another one.
 
-import { ChevronsUpDown, FolderOpen, Plus } from 'lucide-react';
+import { ChevronsUpDown, FolderOpen, LayoutGrid, Plus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import type { ProjectSummary } from '@api/types.ts';
-import { needsYou } from '../lib/nav';
+import { needsYouCount } from '../lib/nav';
+import { inboxHref } from '../lib/route';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu';
 
 export function Initial({ id, small, tiny }: { id: string; small?: boolean; tiny?: boolean }) {
@@ -39,10 +40,9 @@ export function ProjectSwitcher({ project, projects, collapsed }: { project: str
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
         {(projects ?? []).map((p) => {
-          const n = needsYou(p);
-          const waiting = n.tasks + n.prs;
+          const waiting = needsYouCount(p);
           return (
-            <DropdownMenuItem key={p.id} onSelect={() => router.push(`/p/${encodeURIComponent(p.id)}`)} className={`gap-2.5 py-2 ${p.id === project ? 'bg-sunk' : ''}`}>
+            <DropdownMenuItem key={p.id} onSelect={() => router.push(inboxHref(p.id))} className={`gap-2.5 py-2 ${p.id === project ? 'bg-sunk' : ''}`}>
               <Initial id={p.id} small />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{p.id}</span>
@@ -57,6 +57,10 @@ export function ProjectSwitcher({ project, projects, collapsed }: { project: str
           );
         })}
         {projects?.length ? <DropdownMenuSeparator /> : null}
+        <DropdownMenuItem onSelect={() => router.push('/')} className={`gap-2.5 py-2 ${project ? 'text-dim' : 'bg-sunk'}`}>
+          <LayoutGrid aria-hidden className="size-4" />
+          All projects
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => router.push('/settings#projects')} className="gap-2.5 py-2 text-dim">
           <Plus aria-hidden className="size-4" />
           Add project

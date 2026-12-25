@@ -1,0 +1,160 @@
+// The Inbox: everything that waits for you, what the agents are doing, and what finished lately,
+// each as one row. Pure: the page fetches the lists and this turns them into rows, so every rule
+// about who waits on whom is unit-tested.
+
+import type { CanvasItem, OrchestrationView, PrRow, ReasonItem, TaskRow } from '@api/types.ts';
+import { whyItWaits } from './reasons.ts';
+import { prHref, taskHref } from './route.ts';
+import { taskGroup, whereItIs, withinWeek, type Actor } from './tasks.ts';
+
+export type InboxIcon = 'review' | 'plan' | 'stuck' | 'agent' | 'gate' | 'done';
+
+export interface InboxRow {
+  key: string;
+  project: string;
+  /** `#17` for a task, `PR #31` for a pull request no task opened. */
+  ref: string;
+  title: string;
+  href: string;
+  /** What is asked or what is happening, in the actor's colour. */
+  kicker: string;
+  actor: Actor;
+  icon: InboxIcon;
+  /** When it last changed. */
+  at: string;
+  /** Since when an agent has been on it, when one is running now. */
+  runningSince?: string;
+  /** Why it waits, or what the agent is: one short line, when the lists say. */
+  reason?: string;
+  /** The gate's risk tier of its pull request, when it has one that was judged. */
+  risk?: string;
+}
+
+export interface Inbox {
+  needs: InboxRow[];
+  working: InboxRow[];
+  done: InboxRow[];
+}
+
+/** One project's lists, as the API returns them. */
+export interface InboxSource {
+  project: string;
+  tasks: TaskRow[];
+  view: Pick<OrchestrationView, 'items' | 'agents'>;
+  /** Every pull request the gate judged here; absent when that list could not be read. */
+  prs?: PrRow[];
+}
+
+/** The pull requests the engine marked as waiting for a person. The Tasks page groups by the same set. */
+export function waitingPrs(items: Pick<CanvasItem, 'kind' | 'signal' | 'pr'>[]): Set<number> {
+  const out = new Set<number>();
+  for (const i of items) if (i.kind === 'pr' && i.signal === 'needs_person' && i.pr !== undefined) out.add(i.pr);
+  return out;
+}
+
+const ROLE_WORDS: Record<string, string> = {
+  plan: 'Planning agent', tests: 'Test writer', build: 'Coding agent', review: 'Review agent', challenge: 'Second reviewer', fix: 'Fixing agent',
+  test: 'Running the tests', install: 'Installing', ci: 'Running your CI', visual: 'Checking the pages', learn: 'Writing down what it learned',
+};
+
+const newest = (a: InboxRow, b: InboxRow) => b.at.localeCompare(a.at);
+const short = (s: string, max = 140) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+const waitsReason = (r: PrRow): string | undefined => {
+  const why = whyItWaits(r as { decision: { verdict: string }; reasons: ReasonItem[]; outcome: { state: string } | null });
+  return why && why !== '—' ? why : undefined;
+};
+
+function projectInbox(src: InboxSource, nowMs: number): Inbox {
+  const { project, tasks, view } = src;
+  const prRow = new Map((src.prs ?? []).map((r) => [r.decision.prNumber, r]));
+  const taskById = new Map(tasks.map((t) => [t.id, t]));
+  const taskOfPr = new Map<number, TaskRow>();
+  for (const t of tasks) if (t.prNumber && !taskOfPr.has(t.prNumber)) taskOfPr.set(t.prNumber, t);
+  const waiting = waitingPrs(view.items);
+  const risk = (pr: number | null | undefined) => (pr ? prRow.get(pr)?.decision.finalTier : undefined);
+  const out: Inbox = { needs: [], working: [], done: [] };
+
+  // Needs you: one row for each thing the engine marked, so the rows and the count come from the same marks.
+  for (const i of view.items) {
+    if (i.signal !== 'needs_person') continue;
+    if (i.kind === 'task' && i.task !== undefined) {
+      const t = taskById.get(i.task);
+      const state = t?.state;
+      const base = { key: `${project}:${i.id}`, project, ref: `#${i.task}`, title: i.title, href: taskHref(project, i.task), at: i.updatedAt, risk: risk(t?.prNumber) };
+      if (state === 'stuck' || (!t && i.subtitle.startsWith('stuck'))) {
+        const why = t?.stuckReason ?? i.subtitle.replace(/^stuck:\s*/, '');
+        out.needs.push({ ...base, kicker: 'Stuck', actor: 'bad', icon: 'stuck', ...(why ? { reason: short(why) } : {}) });
+      } else if (state === 'test_review') {
+        out.needs.push({ ...base, kicker: 'Check the tests', actor: 'you', icon: 'plan' });
+      } else {
+        const n = t?.planFiles?.length ?? 0;
+        out.needs.push({ ...base, kicker: 'Approve the plan', actor: 'you', icon: 'plan', ...(n ? { reason: `Plan touches ${n} file${n === 1 ? '' : 's'}` } : {}) });
+      }
+      continue;
+    }
+    if (i.pr === undefined) continue;
+    const row = prRow.get(i.pr);
+    const task = row?.taskId ?? taskOfPr.get(i.pr)?.id ?? null;
+    const base = {
+      key: `${project}:${i.id}`, project, ref: task ? `#${task}` : `PR #${i.pr}`, title: i.title, href: prHref(project, i.pr, task), at: i.updatedAt, risk: risk(i.pr),
+    };
+    if (i.kind === 'watch') {
+      // After a merge Masna could not tell whether main still passes.
+      out.needs.push({ ...base, kicker: 'Check main after the merge', actor: 'you', icon: 'review', reason: 'The result of CI on main is unclear' });
+    } else if (row?.decision.verdict === 'blocked') {
+      out.needs.push({ ...base, kicker: 'CI is failing', actor: 'bad', icon: 'stuck', reason: 'The pull request cannot merge until CI passes' });
+    } else {
+      const why = row ? waitsReason(row) : undefined;
+      out.needs.push({ ...base, kicker: 'Review and merge', actor: 'you', icon: 'review', ...(why ? { reason: short(why) } : {}) });
+    }
+  }
+
+  // Agents are working: every task on its way that is not in the group above, and pull requests Masna is judging.
+  const agentOf = new Map(view.agents.map((a) => [a.task, a]));
+  for (const t of tasks) {
+    if (taskGroup(t, waiting) !== 'working') continue;
+    const w = whereItIs(t, waiting, t.prNumber ? prRow.get(t.prNumber) : undefined);
+    const agent = agentOf.get(t.id);
+    out.working.push({
+      key: `${project}:task:${t.id}`, project, ref: `#${t.id}`, title: t.title, href: taskHref(project, t.id), at: t.updatedAt, risk: risk(t.prNumber),
+      kicker: w.label, actor: w.actor, icon: w.actor === 'agent' ? 'agent' : 'gate',
+      ...(agent ? { runningSince: agent.startedAt, reason: ROLE_WORDS[agent.role] ?? `${agent.role} agent` } : w.detail ? { reason: w.detail } : {}),
+    });
+  }
+  for (const i of view.items) {
+    if (i.kind !== 'pr' || i.signal !== 'running' || i.pr === undefined || taskOfPr.has(i.pr)) continue;
+    out.working.push({
+      key: `${project}:${i.id}`, project, ref: `PR #${i.pr}`, title: i.title, href: prHref(project, i.pr), at: i.updatedAt, risk: risk(i.pr),
+      kicker: prRow.get(i.pr)?.decision.verdict === 'pending' ? 'Waiting for CI' : 'Masna is checking it', actor: 'masna', icon: 'gate',
+    });
+  }
+
+  // Finished in the last 7 days: tasks, and merged pull requests no task opened.
+  for (const t of tasks) {
+    if (t.state !== 'done' || !withinWeek(t.updatedAt, nowMs)) continue;
+    const w = whereItIs(t, waiting);
+    out.done.push({ key: `${project}:task:${t.id}`, project, ref: `#${t.id}`, title: t.title, href: taskHref(project, t.id), at: t.updatedAt, risk: risk(t.prNumber), kicker: w.label, actor: w.actor, icon: 'done' });
+  }
+  for (const r of src.prs ?? []) {
+    const at = r.outcome?.state === 'merged' ? r.outcome.mergedAt : undefined;
+    if (!at || !withinWeek(at, nowMs) || r.taskId !== null || taskOfPr.has(r.decision.prNumber)) continue;
+    const n = r.decision.prNumber;
+    out.done.push({ key: `${project}:pr:${n}`, project, ref: `PR #${n}`, title: r.decision.title || `PR #${n}`, href: prHref(project, n), at, risk: r.decision.finalTier, kicker: 'Merged', actor: 'ok', icon: 'done' });
+  }
+  return out;
+}
+
+/** The three groups across the given projects, each newest first. */
+export function inboxOf(sources: InboxSource[], nowMs: number): Inbox {
+  const out: Inbox = { needs: [], working: [], done: [] };
+  for (const s of sources) {
+    const one = projectInbox(s, nowMs);
+    out.needs.push(...one.needs);
+    out.working.push(...one.working);
+    out.done.push(...one.done);
+  }
+  out.needs.sort(newest);
+  out.working.sort(newest);
+  out.done.sort(newest);
+  return out;
+}

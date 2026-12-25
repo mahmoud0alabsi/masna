@@ -1,5 +1,6 @@
 // The ⌘K palette's commands: pure, so what a session may do is tested without a browser.
 import type { OrchestrationView, ProjectSummary, SessionView, Task } from '@api/types.ts';
+import { COMPUTER_SETTINGS, inboxHref, insightsHref, prHref, prsHref, QUEUE_SECTION, tasksHref, workflowHref } from './route.ts';
 import { taskActions } from './tasks.ts';
 import type { ThemeChoice } from './theme.ts';
 
@@ -14,36 +15,39 @@ export type Command = {
   confirm?: string;
 };
 
-const TABS: [string, string][] = [
-  ['', 'Workflow'],
-  ['/prs', 'Pull requests'],
-  ['/tasks', 'Tasks'],
-  ['/settings', 'Settings'],
-  ['/spend', 'Spend'],
-  ['/ledger', 'Ledger'],
+/** A project's pages as the sidebar names them, then the list of pull requests that Tasks links to. */
+const PAGES: [string, (p: string) => string, string[]][] = [
+  ['Inbox', inboxHref, ['needs you', 'waiting', 'home']],
+  ['Tasks', tasksHref, []],
+  ['Workflow', workflowHref, ['pipeline', 'steps']],
+  ['Insights', insightsHref, ['spend', 'activity', 'ledger', 'cost']],
+  ['Settings', (p) => `/p/${encodeURIComponent(p)}/settings`, []],
+  ['Pull requests', prsHref, ['prs', 'gate']],
 ];
 
 export function buildCommands(ctx: { projects: ProjectSummary[]; session: SessionView; current?: OrchestrationView; tasks?: Task[] }): Command[] {
   const { projects, session, current } = ctx;
   const can = session.can;
   const out: Command[] = [
-    { id: 'jump:home', group: 'Jump', label: 'Home', keywords: ['projects', 'overview'], href: '/' },
+    { id: 'jump:home', group: 'Jump', label: 'Inbox, all projects', keywords: ['home', 'projects', 'overview', 'needs you'], href: inboxHref() },
+    { id: 'jump:settings', group: 'Jump', label: 'Settings for this computer', keywords: ['masna', 'github', 'app', 'bot', 'credentials', 'tokens', 'projects'], href: COMPUTER_SETTINGS },
+    { id: 'jump:queue', group: 'Jump', label: 'Queue and agents on this computer', keywords: ['jobs', 'workers', 'agents', 'running', 'waiting', 'failed'], href: `${COMPUTER_SETTINGS}#${QUEUE_SECTION}` },
     { id: 'jump:ledger', group: 'Jump', label: 'Ledger, all projects', keywords: ['events', 'audit', 'jobs'], href: '/ledger' },
-    { id: 'jump:queue', group: 'Jump', label: 'Queue and workers', keywords: ['jobs', 'workers', 'agents', 'running', 'waiting', 'failed'], href: '/queue' },
-    { id: 'jump:settings', group: 'Jump', label: 'Settings for this computer', keywords: ['factory', 'github', 'app', 'bot', 'credentials', 'tokens', 'projects'], href: '/settings' },
   ];
 
   for (const p of projects) {
-    const base = `/p/${encodeURIComponent(p.id)}`;
-    out.push({ id: `jump:p:${p.id}`, group: 'Jump', label: p.id, keywords: [p.repo], href: base });
-    for (const [path, name] of TABS) out.push({ id: `jump:p:${p.id}${path}`, group: 'Jump', label: `${p.id} · ${name}`, href: `${base}${path}` });
+    // A project's name alone opens its home, the Inbox.
+    out.push({ id: `jump:p:${p.id}`, group: 'Jump', label: p.id, keywords: [p.repo], href: inboxHref(p.id) });
+    for (const [name, href, keywords] of PAGES) out.push({ id: `jump:p:${p.id}:${name.toLowerCase().replace(' ', '-')}`, group: 'Jump', label: `${p.id} · ${name}`, keywords, href: href(p.id) });
   }
 
   if (current) {
     const base = `/p/${encodeURIComponent(current.project)}`;
+    // A pull request a task opened is read on the task's page.
+    const taskOfPr = new Map(current.items.filter((i) => i.kind === 'task' && i.pr !== undefined && i.task !== undefined).map((i) => [i.pr!, i.task!]));
     for (const i of current.items) {
       if (i.kind !== 'task' && i.pr !== undefined) {
-        out.push({ id: `jump:${i.id}`, group: 'Jump', label: `${current.project} #${i.pr} · ${i.title}`, keywords: [String(i.pr)], href: `${base}/prs/${i.pr}` });
+        out.push({ id: `jump:${i.id}`, group: 'Jump', label: `${current.project} PR #${i.pr} · ${i.title}`, keywords: [String(i.pr)], href: prHref(current.project, i.pr, taskOfPr.get(i.pr)) });
       } else if (i.kind === 'task' && i.task !== undefined) {
         out.push({ id: `jump:${i.id}`, group: 'Jump', label: `task ${i.task} · ${i.title}`, keywords: [String(i.task)], href: `${base}/tasks/${i.task}` });
       }
@@ -80,7 +84,7 @@ export function buildCommands(ctx: { projects: ProjectSummary[]; session: Sessio
         label: `Cancel task #${t.id}`,
         keywords: [String(t.id), t.title],
         post: { path: `/api/tasks/${t.id}/cancel`, body: {} },
-        confirm: `Cancel task #${t.id}? The factory stops working on it. Any open PR stays open.`,
+        confirm: `Cancel task #${t.id}? Masna stops working on it. Any open PR stays open.`,
       });
     }
   }
