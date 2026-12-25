@@ -144,8 +144,8 @@ export function waitText(fromIso: string, toIso: string, next?: HistoryStep, bef
   const span = durationText(gap).replace(/m$/, ' min');
   if (next?.icon === 'person' && next.actor === 'You') return `${span} waiting for you`;
   if (before?.icon === 'pr') return `${span} waiting on the PR`;
-  // A run that was cut off says when it started, not how long it ran, so nothing is claimed about the time.
-  return before?.fact === 'stopped' ? span : `${span} with nothing running`;
+  // A run that was cut off says when it started, not how long it ran: nothing is known about the time after it.
+  return before?.fact === 'stopped' ? null : `${span} with nothing running`;
 }
 
 /** The most recent finished step like this one (same label), for "last time it took". */

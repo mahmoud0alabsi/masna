@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowUpDown, Check, ChevronDown, ChevronRight, CircleCheck, Clock, Dot, Eye, GitBranch, GitMerge, GitPullRequest, LoaderCircle,
-  MessageSquare, Pencil, RotateCcw, TriangleAlert, User, X, type LucideIcon,
+  MessageSquare, Pause, Pencil, RotateCcw, TriangleAlert, User, X, type LucideIcon,
 } from 'lucide-react';
 import type { HistoryIcon, HistoryStep } from '@api/types.ts';
 import { ago, durationText } from '../../lib/format';
@@ -148,15 +148,18 @@ function Row({ row, now, history, onWatch }: { row: TimelineRow; now: number; hi
   );
 }
 
+/** Time when no step ran: a rule across the list that breaks the rail, so it never reads as part of a step. */
 function Wait({ text, inside }: { text: string; inside?: boolean }) {
+  const Icon = text.endsWith('for you') ? User : text.endsWith('the PR') ? GitPullRequest : Pause;
+  const rule = <span aria-hidden className="h-px flex-1 border-t border-dashed border-line" />;
   return (
-    <li className="grid grid-cols-[44px_22px_minmax(0,1fr)] items-center gap-x-2">
-      <span />
-      <span aria-hidden className={`mx-auto h-5 ${inside ? '' : 'border-l-2 border-dashed border-line'}`} />
-      <span className="inline-flex items-center gap-1 text-[11.5px] italic text-dim">
-        <Clock aria-hidden className="size-3" />
+    <li className={`relative z-10 flex items-center gap-2 ${inside ? 'my-1.5 bg-panel py-1 pl-2.5' : 'py-0.5'}`}>
+      {rule}
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-raise px-2.5 py-0.5 text-[11px] font-medium text-dim">
+        <Icon aria-hidden className="size-3" />
         {text}
       </span>
+      {rule}
     </li>
   );
 }
