@@ -80,7 +80,7 @@ describe('timeline times', () => {
     // Something ran in between that the list does not show: it is not idle time either.
     const install = run('19:03:00', 230_000);
     assert.equal(waitText(visual.at, t('19:03:10'), undefined, visual, [visual, install]), null);
-    assert.equal(waitText(t('18:53:00'), t('18:55:00'), undefined, s('18:53:00', 'Visual check stopped before it finished', { fact: 'stopped' })), null);
+    assert.deepEqual(waitText(t('18:53:00'), t('18:55:00'), undefined, s('18:53:00', 'Visual check stopped before it finished', { fact: 'stopped' })), { span: '2 min', label: 'Not recorded, the check was cut off', on: 'unknown' });
   });
 
   it('finds how long the same step took last time', () => {

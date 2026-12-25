@@ -138,7 +138,7 @@ function busy(from: number, to: number, steps: HistoryStep[]): number {
 export interface TimelineWait {
   span: string;
   label: string;
-  on: 'you' | 'pr' | 'idle';
+  on: 'you' | 'pr' | 'idle' | 'unknown';
 }
 
 /**
@@ -151,8 +151,12 @@ export function waitText(fromIso: string, toIso: string, next?: HistoryStep, bef
   const span = durationText(gap).replace(/m$/, ' min');
   if (next?.icon === 'person' && next.actor === 'You') return { span, label: 'Waiting for you', on: 'you' };
   if (before?.icon === 'pr') return { span, label: 'Waiting on the PR', on: 'pr' };
-  // A run that was cut off says when it started, not how long it ran: nothing is known about the time after it.
-  return before?.fact === 'stopped' ? null : { span, label: 'Nothing running', on: 'idle' };
+  // A run that was cut off says when it started, not how long it ran, so the time is not claimed to be idle.
+  if (before?.fact === 'stopped') {
+    const what = before.actor && before.actor !== 'Factory' ? 'agent' : 'check';
+    return { span, label: `Not recorded, the ${what} was cut off`, on: 'unknown' };
+  }
+  return { span, label: 'Nothing running', on: 'idle' };
 }
 
 /** The most recent finished step like this one (same label), for "last time it took". */

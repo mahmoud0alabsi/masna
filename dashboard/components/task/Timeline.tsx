@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  ArrowUpDown, Check, ChevronDown, ChevronRight, CircleCheck, Clock, Dot, Eye, GitBranch, GitMerge, GitPullRequest, LoaderCircle,
+  ArrowUpDown, Check, ChevronDown, ChevronRight, CircleCheck, CircleHelp, Clock, Dot, Eye, GitBranch, GitMerge, GitPullRequest, LoaderCircle,
   MessageSquare, Pause, Pencil, RotateCcw, TriangleAlert, User, X, type LucideIcon,
 } from 'lucide-react';
 import type { HistoryIcon, HistoryStep } from '@api/types.ts';
@@ -151,7 +151,7 @@ function Row({ row, now, history, onWatch }: { row: TimelineRow; now: number; hi
 
 /** Time when no step ran. The span sits in the time column and the rail turns dotted, so it never reads as a step's run time. */
 function Wait({ wait }: { wait: TimelineWait }) {
-  const Icon = wait.on === 'you' ? User : wait.on === 'pr' ? GitPullRequest : Pause;
+  const Icon = wait.on === 'you' ? User : wait.on === 'pr' ? GitPullRequest : wait.on === 'unknown' ? CircleHelp : Pause;
   const tone = wait.on === 'you' ? 'text-violet' : 'text-dim';
   return (
     <li className={`relative z-10 grid h-9 grid-cols-[44px_22px_minmax(0,1fr)] items-center gap-x-2 ${tone}`}>
