@@ -42,7 +42,7 @@ if (!values['skip-engine'] || !fs.existsSync(engineDir)) {
   // The versions in the repo's lockfile, as in the Docker image.
   fs.copyFileSync(path.join(root, 'package-lock.json'), path.join(engineDir, 'package-lock.json'));
   fs.copyFileSync(path.join(root, 'dashboard', 'package.json'), path.join(engineDir, 'dashboard', 'package.json'));
-  run('npm', ['ci', '--omit=dev', '--workspaces=false', '--ignore-scripts', '--no-audit', '--no-fund'], engineDir);
+  run('npm', ['ci', '--omit=dev', '--workspaces=false', '--ignore-scripts', '--no-bin-links', '--no-audit', '--no-fund'], engineDir);
   fs.rmSync(path.join(engineDir, 'package-lock.json'));
   fs.rmSync(path.join(engineDir, 'dashboard', 'package.json'));
 }
@@ -84,6 +84,11 @@ if (values.run) {
   if (!out) throw new Error('nothing was packaged');
   if (values.platform === 'darwin') {
     const bundle = path.join(out, 'Masna.app');
+    // The packager turns a link in the engine into one to this build folder, which other Macs do not
+    // have and codesign refuses. npm makes such links for commands (node_modules/.bin); nothing here runs them.
+    const engine = path.join(bundle, 'Contents', 'Resources', 'engine');
+    const link = fs.readdirSync(engine, { recursive: true, withFileTypes: true }).find((f) => f.isSymbolicLink());
+    if (link) throw new Error(`the engine in the app holds a link: ${path.join(link.parentPath, link.name)}`);
     // No Apple certificate yet. Apple silicon still wants a valid seal: without this ad-hoc one a
     // downloaded copy is called "damaged" and cannot be opened at all.
     if (process.platform === 'darwin') run('codesign', ['--force', '--deep', '--sign', '-', bundle]);
