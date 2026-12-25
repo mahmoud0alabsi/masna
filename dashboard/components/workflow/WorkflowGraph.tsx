@@ -3,7 +3,6 @@
 // The workflow drawn as a graph: the steps as small boxes, the lines between them, and the loops
 // back. Where each one goes is decided in lib/workflowLayout.ts. Phones get the steps as a list.
 
-import { Factory, Sparkles, User } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { PipelineStage, PipelineStageId, PipelineView } from '@api/types.ts';
 import { counts, stepNode, type stepDiff, type StepTone } from '../../lib/workflowGraph';
@@ -13,16 +12,23 @@ import { StepNodeCard, type StepMark } from './StepNodeCard';
 /** Below this the text gets too small to read, so a wider graph scrolls sideways instead. */
 const MIN_SCALE = 0.75;
 
-const ICON: Record<StepTone, { Icon: typeof User; cls: string; who: string }> = {
-  you: { Icon: User, cls: 'text-amber', who: 'you' },
-  agent: { Icon: Sparkles, cls: 'text-violet', who: 'an agent' },
-  factory: { Icon: Factory, cls: 'text-st-working', who: 'the factory' },
-  off: { Icon: Factory, cls: 'text-dim', who: 'nobody' },
+/** Who does a step: the colour of its diamond and the words for its tooltip. */
+const WHO: Record<StepTone, { colour: string; who: string }> = {
+  you: { colour: 'var(--you)', who: 'you' },
+  agent: { colour: 'var(--agent)', who: 'an agent' },
+  factory: { colour: 'var(--masna)', who: 'Masna' },
+  off: { colour: 'var(--faint)', who: 'nobody' },
 };
 
-const RAIL = 'color-mix(in srgb, var(--dim) 42%, var(--bg))';
-const STROKE: Record<EdgeTone, string> = { flow: RAIL, loop: 'var(--st-working)', plan: 'var(--st-needs)', bad: 'var(--st-stuck)' };
-const TEXT: Record<LayoutLabel['tone'], string> = { flow: 'var(--dim)', note: 'var(--dim)', good: 'var(--st-done)', loop: 'var(--st-working)', plan: 'var(--st-needs)', bad: 'var(--st-stuck)' };
+// The way forward is a quiet neutral; only a path that means something is coloured.
+const RAIL = 'var(--faint)';
+const STROKE: Record<EdgeTone, string> = { flow: RAIL, loop: 'var(--masna)', plan: 'var(--you)', bad: 'var(--bad)' };
+const TEXT: Record<LayoutLabel['tone'], string> = { flow: 'var(--dim)', note: 'var(--dim)', good: 'var(--ok)', loop: 'var(--masna)', plan: 'var(--you)', bad: 'var(--bad)' };
+
+/** The actor's mark: a small square stood on its corner. */
+function Diamond({ colour }: { colour: string }) {
+  return <span aria-hidden style={{ background: colour }} className="size-[7px] shrink-0 rotate-45 rounded-[2px]" />;
+}
 
 /** A line through the points with its corners rounded. */
 function path(points: [number, number][], r = 8): string {
@@ -53,7 +59,7 @@ function Line({ e }: { e: LayoutEdge }) {
   const angle = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
   return (
     <g>
-      <path d={path(e.points)} fill="none" stroke={colour} strokeWidth={e.tone === 'flow' ? 2 : 1.5} strokeDasharray={e.tone === 'bad' ? '4 4' : undefined} />
+      <path d={path(e.points)} fill="none" stroke={colour} strokeWidth={1.5} strokeDasharray={e.tone === 'bad' ? '4 4' : undefined} />
       {e.joined ? (
         [e.points[0], e.points[e.points.length - 1]].map(([x, y], i) => <circle key={i} cx={x} cy={y} r={3.5} fill="var(--panel)" stroke={colour} strokeWidth={1.5} />)
       ) : (
@@ -63,15 +69,19 @@ function Line({ e }: { e: LayoutEdge }) {
   );
 }
 
+type Activity = { text: string; kind: 'you' | 'stuck' | 'now' };
+
 /** What a box says about the steps it stands for: what waits for you, else what is stuck, else what moves. */
-function activity(stages: PipelineStage[], forYou: boolean): { text: string; cls: string } | null {
+function activity(stages: PipelineStage[], forYou: boolean): Activity | null {
   const c = stages.map(counts);
   const sum = (k: 'forYou' | 'stuck' | 'waiting') => c.reduce((n, x) => n + x[k], 0);
-  if (forYou && sum('forYou')) return { text: `${sum('forYou')} for you`, cls: 'font-semibold text-st-needs' };
-  if (sum('stuck')) return { text: `${sum('stuck')} stuck`, cls: 'font-semibold text-st-stuck' };
+  if (forYou && sum('forYou')) return { text: `${sum('forYou')} for you`, kind: 'you' };
+  if (sum('stuck')) return { text: `${sum('stuck')} stuck`, kind: 'stuck' };
   const moving = sum('waiting') - sum('stuck') - sum('forYou');
-  return moving > 0 ? { text: `${moving} now`, cls: 'font-medium text-st-working' } : null;
+  return moving > 0 ? { text: `${moving} now`, kind: 'now' } : null;
 }
+
+const ROW_NOW: Record<Activity['kind'], string> = { you: 'text-you', stuck: 'text-bad', now: 'text-masna' };
 
 /** The member to open for a box that stands for several steps: the one with something going on. */
 function opens(stages: PipelineStage[], selected: PipelineStageId): PipelineStageId {
@@ -80,15 +90,17 @@ function opens(stages: PipelineStage[], selected: PipelineStageId): PipelineStag
   return (busy ?? stages.find((s) => s.id === 'review') ?? stages[0]).id;
 }
 
+// The mark sits on the left of the top edge, so it never covers the count badge on the right.
 function Mark({ mark }: { mark: StepMark }) {
   return (
-    <span className={`absolute -top-2 right-2 rounded px-1 text-[10px] font-semibold leading-4 ${mark === 'new' ? 'bg-st-done text-on-accent' : 'border border-st-needs/60 bg-panel text-st-needs'}`}>
+    <span className={`absolute -top-[9px] left-1.5 rounded-full px-1.5 font-mono text-[10.5px] font-medium leading-4 ${mark === 'new' ? 'bg-ok text-on-accent' : 'bg-panel text-you shadow-[inset_0_0_0_1px_var(--you)]'}`}>
       {mark === 'new' ? 'New' : 'Changed'}
     </span>
   );
 }
 
-const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-st-working';
+const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-masna';
+const CARD = 'rounded-[10px] bg-sunk shadow-[inset_0_0_0_1px_var(--line-2)]';
 
 interface BoxProps {
   node: LayoutNode;
@@ -108,13 +120,13 @@ function Box({ node, stages, selected, onSelect, markOf, review }: BoxProps) {
 
   if (node.rows) {
     return (
-      <div style={place} className="absolute rounded-lg border border-line bg-panel shadow-[0_1px_2px_rgb(0_0_0/0.06)]" role="group" aria-label={node.title}>
-        <p style={{ height: GROUP.head }} className="flex items-center px-3 text-xs font-semibold text-dim">
+      <div style={place} className={`absolute overflow-hidden ${CARD}`} role="group" aria-label={node.title}>
+        <p style={{ height: GROUP.head }} className="flex items-center px-3 text-xs text-dim">
           {node.title}
         </p>
         {node.rows.map((row) => {
           const s = stages.get(row.id)!;
-          const { Icon, cls, who } = ICON[s.actor];
+          const { colour, who } = WHO[s.actor];
           const now = activity([s], true);
           const mark = markOf(row.id);
           return (
@@ -125,14 +137,14 @@ function Box({ node, stages, selected, onSelect, markOf, review }: BoxProps) {
               aria-pressed={selected === row.id}
               title={`Done by ${who}`}
               style={{ height: GROUP.row }}
-              className={`relative flex w-full items-center gap-2 border-t border-line px-3 text-left last:rounded-b-lg hover:bg-raise ${FOCUS} ${selected === row.id ? 'bg-raise shadow-[inset_0_0_0_2px_var(--st-working)]' : ''}`}
+              className={`relative flex w-full items-center gap-2 border-t border-line px-3 text-left last:rounded-b-[10px] hover:bg-panel ${FOCUS} focus-visible:-outline-offset-2 ${selected === row.id ? 'bg-panel shadow-[inset_0_0_0_1.5px_var(--masna)]' : ''}`}
             >
-              <Icon aria-hidden className={`size-3.5 shrink-0 ${cls}`} />
-              <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{row.title}</span>
+              <Diamond colour={colour} />
+              <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium">{row.title}</span>
               {mark ? (
-                <span className={`text-[10px] font-semibold ${mark === 'new' ? 'text-st-done' : 'text-st-needs'}`}>{mark === 'new' ? 'New' : 'Changed'}</span>
+                <span className={`font-mono text-[10.5px] font-medium ${mark === 'new' ? 'text-ok' : 'text-you'}`}>{mark === 'new' ? 'New' : 'Changed'}</span>
               ) : (
-                <span className={`text-xs ${now?.cls ?? 'text-dim/70'}`}>{now?.text ?? (node.count ? s.stats.runs : '')}</span>
+                <span className={`font-mono text-[11px] tabular-nums ${now ? `font-medium ${ROW_NOW[now.kind]}` : 'text-faint'}`}>{now?.text ?? (node.count ? s.stats.runs : '')}</span>
               )}
             </button>
           );
@@ -142,26 +154,42 @@ function Box({ node, stages, selected, onSelect, markOf, review }: BoxProps) {
   }
 
   const tone: StepTone = node.key === 'yours' ? 'you' : node.key === 'revert' || node.key === 'byhand' ? 'factory' : node.key === 'checks' || node.key === 'prfix' ? 'agent' : (members[0]?.actor ?? 'factory');
-  const { Icon, cls, who } = ICON[tone];
+  const { colour, who } = WHO[tone];
   const forYou = node.key !== 'merge' || !review;
   const now = node.key === 'revert' || node.key === 'byhand' ? null : activity(members, forYou);
   const count = node.count && !standIn && members.length === 1 ? members[0].stats.runs : null;
   const marks = node.ids.map(markOf).filter(Boolean);
   const mark: StepMark | undefined = standIn ? undefined : marks.length === 0 ? undefined : marks.length === node.ids.length && marks.every((m) => m === 'new') ? 'new' : 'changed';
   const on = !standIn && node.ids.includes(selected);
-  const border = mark === 'new' ? 'border-st-done' : mark === 'changed' ? 'border-st-needs/70 border-dashed' : node.bad ? 'border-st-stuck/60 border-dashed' : now?.cls.includes('needs') ? 'border-amber/70' : node.dashed ? 'border-dashed border-dim/50' : 'border-line';
-  const box = `absolute flex items-center gap-2 rounded-lg border bg-panel px-2.5 text-left ${node.dashed ? '' : 'shadow-[0_1px_2px_rgb(0_0_0/0.06)]'} ${border} ${on ? 'outline-2 outline-offset-2 outline-st-working' : ''}`;
+  // The step that waits for the person is the one solid box on the canvas.
+  const needs = now?.kind === 'you';
+  const look = needs
+    ? 'bg-you text-on-accent shadow-[0_0_26px_-6px_var(--you)]'
+    : mark === 'new'
+      ? 'bg-sunk shadow-[inset_0_0_0_1px_var(--ok)]'
+      : mark === 'changed'
+        ? 'border border-dashed border-you bg-sunk'
+        : node.dashed
+          ? 'border border-dashed border-line-2 bg-panel'
+          : 'bg-sunk shadow-[inset_0_0_0_1px_var(--line-2)]';
+  const box = `absolute flex items-center gap-2 rounded-[10px] px-2.5 text-left text-[13px] font-medium ${look} ${node.bad && !needs ? 'text-bad' : ''} ${on ? 'outline-[1.5px] outline-offset-2 outline-masna' : ''}`;
+  const badge = now ? (now.kind === 'you' ? 'bg-ink text-panel' : 'text-on-accent') : '';
   const body = (
     <>
-      <Icon aria-hidden className={`size-4 shrink-0 ${node.bad ? 'text-st-stuck' : node.key === 'byhand' ? 'text-dim' : cls}`} />
-      <span className={`min-w-0 flex-1 truncate text-[13px] font-semibold ${node.bad ? 'text-st-stuck' : ''}`}>{node.title}</span>
-      {now ? <span className={`shrink-0 text-xs ${now.cls}`}>{now.text}</span> : count ? <span className="shrink-0 text-xs text-dim/70">{count}</span> : null}
+      <Diamond colour={needs ? 'var(--on-accent)' : node.bad ? 'var(--bad)' : colour} />
+      <span className="min-w-0 flex-1 truncate">{node.title}</span>
+      {count ? <span className={`shrink-0 font-mono text-[11px] tabular-nums ${needs ? 'opacity-70' : 'text-faint'}`}>{count}</span> : null}
+      {now && (
+        <span style={now.kind === 'you' ? undefined : { background: now.kind === 'stuck' ? 'var(--bad)' : colour }} className={`absolute -top-[9px] right-1.5 whitespace-nowrap rounded-full px-1.5 font-mono text-[10.5px] font-medium leading-4 ${badge}`}>
+          {now.text}
+        </span>
+      )}
       {mark && <Mark mark={mark} />}
     </>
   );
   if (!members.length) return <div style={place} className={box}>{body}</div>;
   return (
-    <button type="button" style={place} onClick={() => onSelect(node.key === 'yours' || node.key === 'revert' ? node.ids[0] : opens(members, selected))} aria-pressed={on} title={`Done by ${who}`} className={`${box} hover:border-dim ${FOCUS}`}>
+    <button type="button" style={place} onClick={() => onSelect(node.key === 'yours' || node.key === 'revert' ? node.ids[0] : opens(members, selected))} aria-pressed={on} title={`Done by ${who}`} className={`${box} ${needs || mark || node.dashed ? 'hover:brightness-105' : 'hover:shadow-[inset_0_0_0_1px_var(--faint)]'} ${FOCUS}`}>
       {body}
     </button>
   );
@@ -173,8 +201,8 @@ function Drawing({ graph, scale, ...box }: { graph: Layout; scale: number } & Om
     <div style={{ width: graph.width * scale, height: graph.height * scale }} className="mx-auto">
       <div style={{ width: graph.width, height: graph.height, transform: `scale(${scale})` }} className="relative origin-top-left">
         {frame && (
-          <div style={{ left: frame.x, top: frame.y, width: frame.w, height: frame.h }} className="absolute rounded-xl border border-dashed border-dim/40">
-            <span className="absolute left-4 top-3 text-xs font-semibold text-dim">{frame.title}</span>
+          <div style={{ left: frame.x, top: frame.y, width: frame.w, height: frame.h }} className="absolute rounded-[14px] border border-dashed border-line-2">
+            <span className="absolute left-3.5 top-2.5 text-xs font-semibold text-dim">{frame.title}</span>
           </div>
         )}
         <svg aria-hidden width={graph.width} height={graph.height} className="absolute inset-0 overflow-visible">
@@ -183,7 +211,7 @@ function Drawing({ graph, scale, ...box }: { graph: Layout; scale: number } & Om
           ))}
           {graph.labels.map((l) => (
             // The halo in the canvas colour keeps the words readable where they sit on a line.
-            <text key={`${l.text}-${l.x}-${l.y}`} x={l.x} y={l.y} dy="0.35em" textAnchor={l.anchor} fill={TEXT[l.tone]} stroke="var(--bg)" strokeWidth={6} paintOrder="stroke" className="text-[11.5px] font-medium">
+            <text key={`${l.text}-${l.x}-${l.y}`} x={l.x} y={l.y} dy="0.35em" textAnchor={l.anchor} fill={TEXT[l.tone]} stroke="var(--panel)" strokeWidth={8} paintOrder="stroke" className="font-mono text-[11px] font-medium">
               {l.text}
             </text>
           ))}
@@ -211,7 +239,7 @@ export function WorkflowGraph({
   limits: LoopLimits;
   selected: PipelineStageId;
   onSelect(id: PipelineStageId): void;
-  /** Drawn in the canvas's top-left corner. */
+  /** Drawn in the row above the canvas: the view switch and who does what. */
   legend?: ReactNode;
   /** The graph shows unsaved workflow changes. */
   preview?: boolean;
@@ -235,13 +263,13 @@ export function WorkflowGraph({
 
   return (
     <>
-      <div className={`hidden min-w-0 flex-col rounded-xl border bg-bg md:flex xl:flex-1 ${preview ? 'border-dashed border-st-needs/60' : 'border-line'}`} role="group" aria-label="Workflow steps">
-        <div className="flex flex-wrap items-start justify-between gap-2 p-3 pb-0">
+      <div className={`hidden min-w-0 flex-col gap-2.5 rounded-xl bg-sunk p-3 md:flex xl:flex-1 ${preview ? 'border border-dashed border-you' : 'shadow-[inset_0_0_0_1px_var(--line)]'}`} role="group" aria-label="Workflow steps">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           {legend}
           {preview && (
             <div role="status" className="ml-auto flex flex-wrap items-center justify-end gap-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-st-needs/60 bg-panel px-2.5 py-1 font-medium text-st-needs">
-                <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-st-needs motion-reduce:animate-none" />
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-panel px-2.5 py-1 font-medium text-you shadow-[inset_0_0_0_1px_var(--you)]">
+                <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-you motion-reduce:animate-none" />
                 Preview of unsaved changes
               </span>
               {diff && diff.added.size > 0 && (
@@ -258,7 +286,7 @@ export function WorkflowGraph({
                 <span className="flex flex-wrap items-center gap-1.5">
                   <span className="text-dim">Dropped:</span>
                   {diff.removed.map((r) => (
-                    <span key={r.id} className="rounded border border-st-stuck/40 px-1 text-st-stuck line-through decoration-st-stuck/60">
+                    <span key={r.id} className="rounded border border-bad/40 px-1 text-bad line-through decoration-bad/60">
                       {r.title}
                     </span>
                   ))}
@@ -267,7 +295,8 @@ export function WorkflowGraph({
             </div>
           )}
         </div>
-        <div ref={canvas} className="min-w-0 flex-1 overflow-x-auto py-2">
+        {/* The side padding leaves room for a loop label that runs past the last box. */}
+        <div ref={canvas} className="sf-dots min-w-0 flex-1 overflow-x-auto rounded-[10px] px-4 py-2 shadow-[inset_0_0_0_1px_var(--line)]">
           <Drawing graph={graph} scale={scale} stages={stages} selected={selected} onSelect={onSelect} markOf={markOf} review={review} />
         </div>
       </div>

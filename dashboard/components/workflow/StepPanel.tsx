@@ -25,7 +25,7 @@ export function StepPanel({ s, project, repo, days, now, mine }: { s: PipelineSt
   return (
     <section aria-labelledby="step-h" className="flex flex-col gap-5 p-5 xl:p-6">
       <header className="flex flex-col gap-2">
-        <span className={`self-start rounded-md px-2 py-0.5 text-xs font-semibold ${s.on ? `${t.chip} bg-raise` : 'bg-raise text-dim'}`}>
+        <span className={`self-start rounded-md px-2 py-0.5 text-xs font-semibold ${s.on ? `${t.chip} bg-sunk` : 'bg-sunk text-dim'}`}>
           {s.on ? (s.actor === 'you' ? 'Your step' : `${t.label} step`) : 'Off in this project'}
         </span>
         <h2 id="step-h" className="text-2xl font-semibold tracking-tight">

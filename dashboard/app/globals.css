@@ -328,7 +328,7 @@ select option {
 
 /* The dotted canvas behind a workflow graph. A utility, so xl:sf-dots works. */
 @utility sf-dots {
-  background-color: var(--bg);
-  background-image: radial-gradient(var(--grid) 1px, transparent 1.2px);
-  background-size: 18px 18px;
+  background-color: var(--panel);
+  background-image: radial-gradient(var(--grid) 1px, transparent 1px);
+  background-size: 22px 22px;
 }

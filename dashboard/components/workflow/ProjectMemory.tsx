@@ -12,7 +12,7 @@ export function ProjectMemory({ project }: { project: string }) {
   const { data } = useApi<MemoryView>(`/api/projects/${encodeURIComponent(project)}/memory`, { project });
   if (!data || !data.on || data.state === 'unknown') return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-line bg-panel px-3 py-2 text-sm">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl bg-sunk px-3.5 py-2.5 text-sm shadow-[inset_0_0_0_1px_var(--line)]">
       <span className="font-medium">Shared memory</span>
       <span className="text-dim">
         {data.state === 'present' ? (

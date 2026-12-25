@@ -26,10 +26,10 @@ import { WorkflowGraph } from '../workflow/WorkflowGraph';
 
 function Legend() {
   return (
-    <ul className="flex gap-3 rounded-lg border border-line bg-panel/95 px-2.5 py-1.5 text-xs shadow-sm" aria-label="Who does each step">
+    <ul className="ml-auto flex flex-wrap gap-4 text-xs text-dim" aria-label="Who does each step">
       {(['you', 'agent', 'factory'] as const).map((k) => (
         <li key={k} className="flex items-center gap-1.5">
-          <span aria-hidden className={`size-2 rounded-sm ${TONE[k].dot}`} />
+          <span aria-hidden className={`size-[7px] rounded-full ${TONE[k].dot}`} />
           {TONE[k].label}
         </li>
       ))}
@@ -42,14 +42,14 @@ const VIEW_KEY = 'masna.wf.view';
 
 function ViewSwitch({ mode, onMode }: { mode: WorkflowViewMode; onMode(m: WorkflowViewMode): void }) {
   return (
-    <div role="group" aria-label="How much to show" className="hidden shrink-0 rounded-md border border-line bg-sunk p-0.5 md:flex">
+    <div role="group" aria-label="How much to show" className="hidden shrink-0 gap-0.5 rounded-lg bg-panel p-0.5 shadow-[inset_0_0_0_1px_var(--line)] md:flex">
       {VIEW_MODES.map((v) => (
         <button
           key={v.id}
           type="button"
           aria-pressed={mode === v.id}
           onClick={() => onMode(v.id)}
-          className={`h-8 rounded px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-main ${mode === v.id ? 'bg-panel text-ink shadow-sm' : 'text-dim hover:text-ink'}`}
+          className={`h-7 rounded-md px-2.5 text-[13px] font-medium focus-visible:outline-2 focus-visible:outline-masna ${mode === v.id ? 'bg-sunk text-ink shadow-[0_0_0_1px_var(--line-2)]' : 'text-dim hover:text-ink'}`}
         >
           {v.name}
         </button>
@@ -135,14 +135,13 @@ export function Workflow() {
 
   return (
     <div className="flex w-full flex-col gap-4 xl:min-h-0 xl:flex-1 xl:flex-row xl:gap-0">
-      <section aria-labelledby="wf-h" className="sf-dots flex min-w-0 flex-col gap-4 rounded-xl border border-line p-4 xl:flex-1 xl:overflow-auto xl:rounded-none xl:border-0 xl:p-6">
+      <section aria-labelledby="wf-h" className="flex min-w-0 flex-col gap-4 rounded-xl border border-line p-4 xl:flex-1 xl:overflow-auto xl:rounded-none xl:border-0 xl:p-6">
         <header className="flex flex-col gap-1.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h1 id="wf-h" className="text-xl font-semibold tracking-tight">
               Workflow
             </h1>
             <div className="flex flex-wrap items-center gap-3">
-              <ViewSwitch mode={mode} onMode={show} />
               {wf && !editing && (
                 <button
                   type="button"
@@ -187,7 +186,7 @@ export function Workflow() {
             The policy file could not be read, so some gate settings are missing: {data.policyError}
           </p>
         )}
-        <WorkflowGraph view={shown} mode={mode} limits={{ fixRounds: settings?.fixRounds ?? 0, ciFixRounds: settings?.ciFixRounds ?? 0 }} selected={selected.id} onSelect={pick} legend={<Legend />} preview={Boolean(draft)} diff={diff} />
+        <WorkflowGraph view={shown} mode={mode} limits={{ fixRounds: settings?.fixRounds ?? 0, ciFixRounds: settings?.ciFixRounds ?? 0 }} selected={selected.id} onSelect={pick} legend={<><ViewSwitch mode={mode} onMode={show} /><Legend /></>} preview={Boolean(draft)} diff={diff} />
       </section>
         <RightPanel id="workflow" expand={expand} label={editing ? 'Edit workflow' : 'Selected step'} defaultWidth={416} className="rounded-xl border border-line bg-panel xl:overflow-y-auto xl:rounded-none xl:border-0 xl:border-l">
           {editing && wf ? (
