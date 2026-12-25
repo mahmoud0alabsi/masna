@@ -107,7 +107,7 @@ table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size
 .term pre { margin: 0; font-size: 14.5px; line-height: 1.9; overflow-x: auto; }
 .term .p { color: #5ea6f5; user-select: none; } .term .c { color: #8c96a3; }
 .copy { position: absolute; top: 14px; right: 14px; font: 600 13px "Instrument Sans", sans-serif; background: #262d37; color: #eef1f5; border: 0; border-radius: 8px; padding: 6px 12px; cursor: pointer; }
-:root[data-os="linux"] .for-mac, :root:not([data-os="linux"]) .for-linux { display: none; }
+:root[data-os] .for-mac, :root:not([data-os="linux"]) .for-linux, :root:not([data-os="windows"]) .for-windows { display: none; }
 .ways button { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .ways svg { width: 16px; height: 16px; }
 .way { border: 1px solid var(--line); background: var(--panel); border-radius: 18px; padding: 28px; }
@@ -124,6 +124,7 @@ table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size
 :root[data-theme="dark"] .tile.terminal { box-shadow: 0 0 0 1px var(--line); }
 .tile.docker { background: #1d63ed; }
 .way h3 { font-size: 23px; letter-spacing: -.02em; line-height: 1.25; margin: 0; }
+.beta { margin-left: 6px; padding: 2px 8px; border-radius: 6px; background: var(--raise); font-size: 13px; font-weight: 600; letter-spacing: 0; vertical-align: 3px; color: var(--dim); }
 .way-head p { margin: 3px 0 0; font-size: 15px; line-height: 1.45; color: var(--dim); }
 .way ol { list-style: none; counter-reset: step; margin: 26px 0 0; padding: 26px 0 0; border-top: 1px solid var(--line); display: grid; gap: 18px; }
 .way li { counter-increment: step; position: relative; padding-left: 42px; font-size: 15.5px; line-height: 1.5; color: var(--dim); }
@@ -138,6 +139,7 @@ table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size
   .ways button { padding: 8px 9px; font-size: 14px; }
   .ways svg { display: none; }
   .way-head { flex-wrap: wrap; gap: 14px; }
+  .way h3 { font-size: 20px; }
   .way-head > img, .tile { width: 56px; height: 56px; border-radius: 13px; }
   .tile svg { width: 30px; height: 30px; }
   .way .term { padding-top: 56px; }
