@@ -134,18 +134,25 @@ function busy(from: number, to: number, steps: HistoryStep[]): number {
   return total;
 }
 
+/** Time between two steps in which none ran: how long, what it was, and whether it was you. */
+export interface TimelineWait {
+  span: string;
+  label: string;
+  on: 'you' | 'pr' | 'idle';
+}
+
 /**
  * A wait worth showing between two steps or rounds: a minute or more with nothing running. `steps` is
  * the whole history, so a step's own run time (and that of steps folded or hidden) is not counted.
  */
-export function waitText(fromIso: string, toIso: string, next?: HistoryStep, before?: HistoryStep, steps: HistoryStep[] = next ? [next] : []): string | null {
+export function waitText(fromIso: string, toIso: string, next?: HistoryStep, before?: HistoryStep, steps: HistoryStep[] = next ? [next] : []): TimelineWait | null {
   const gap = ms(toIso) - ms(fromIso) - busy(ms(fromIso), ms(toIso), steps);
   if (!(gap >= 60_000)) return null;
   const span = durationText(gap).replace(/m$/, ' min');
-  if (next?.icon === 'person' && next.actor === 'You') return `${span} waiting for you`;
-  if (before?.icon === 'pr') return `${span} waiting on the PR`;
+  if (next?.icon === 'person' && next.actor === 'You') return { span, label: 'Waiting for you', on: 'you' };
+  if (before?.icon === 'pr') return { span, label: 'Waiting on the PR', on: 'pr' };
   // A run that was cut off says when it started, not how long it ran: nothing is known about the time after it.
-  return before?.fact === 'stopped' ? null : `${span} with nothing running`;
+  return before?.fact === 'stopped' ? null : { span, label: 'Nothing running', on: 'idle' };
 }
 
 /** The most recent finished step like this one (same label), for "last time it took". */

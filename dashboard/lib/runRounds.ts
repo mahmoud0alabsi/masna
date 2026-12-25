@@ -150,7 +150,7 @@ export function runRounds(d: RunInput): Round[] {
       startAt: c.startAt,
       steps: stepsOf(c),
       ...(prev ? { back: backOf(c, prev, c.kind === 'conflict' && cuts[i - 1].kind === 'conflict') } : {}),
-      ...(wait ? { wait } : {}),
+      ...(wait ? { wait: `${wait.span} ${wait.on === 'idle' ? 'with nothing running' : wait.label[0].toLowerCase() + wait.label.slice(1)}` } : {}),
       live: last && !finished && task.state !== 'pr_open',
     });
   });

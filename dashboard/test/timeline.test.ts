@@ -65,9 +65,9 @@ describe('timeline rounds', () => {
 
 describe('timeline times', () => {
   it('shows a wait of a minute or more, and says what it waited on', () => {
-    assert.equal(waitText(t('16:53:36'), t('17:18:47'), undefined, s('16:53:36', 'PR', { icon: 'pr' })), '25 min waiting on the PR');
-    assert.equal(waitText(t('16:48:03'), t('16:50:02'), s('16:50:02', 'Plan approved', { actor: 'You', icon: 'person' })), '1 min waiting for you');
-    assert.equal(waitText(t('17:20:38'), t('17:21:40')), '1 min with nothing running');
+    assert.deepEqual(waitText(t('16:53:36'), t('17:18:47'), undefined, s('16:53:36', 'PR', { icon: 'pr' })), { span: '25 min', label: 'Waiting on the PR', on: 'pr' });
+    assert.deepEqual(waitText(t('16:48:03'), t('16:50:02'), s('16:50:02', 'Plan approved', { actor: 'You', icon: 'person' })), { span: '1 min', label: 'Waiting for you', on: 'you' });
+    assert.deepEqual(waitText(t('17:20:38'), t('17:21:40')), { span: '1 min', label: 'Nothing running', on: 'idle' });
     assert.equal(waitText(t('17:20:38'), t('17:21:10')), null);
   });
 

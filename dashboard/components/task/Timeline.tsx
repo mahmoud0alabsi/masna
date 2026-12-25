@@ -10,7 +10,7 @@ import type { HistoryIcon, HistoryStep } from '@api/types.ts';
 import { ago, durationText } from '../../lib/format';
 import { STAGE_TITLES } from '../../lib/pipeline';
 import { useNow } from '../useNow';
-import { lastDuration, stepDuration, timelineGroups, timer, waitText, type TimelineGroup, type TimelineRow } from '../../lib/timeline';
+import { lastDuration, stepDuration, timelineGroups, timer, waitText, type TimelineGroup, type TimelineRow, type TimelineWait } from '../../lib/timeline';
 
 const LINK = 'text-xs text-st-working underline underline-offset-2';
 const ORDER_KEY = 'sf-timeline-order';
@@ -109,9 +109,23 @@ function Row({ row, now, history, onWatch }: { row: TimelineRow; now: number; hi
             <span className="sr-only">{KIND_WORD[s.kind]}: </span>
             {s.text}
           </span>
-          <span className="flex shrink-0 items-center gap-1">
+          <span className="flex shrink-0 items-center gap-2">
+            {running ? (
+              <span className="mono inline-flex items-center gap-1 text-xs font-semibold text-st-working">
+                <Clock aria-hidden className="size-3" />
+                {`${timer(now - Date.parse(s.at))} so far`}
+              </span>
+            ) : (
+              s.durationMs !== undefined && (
+                <span className="mono inline-flex items-center gap-1 text-xs text-dim">
+                  <Clock aria-hidden className="size-3" />
+                  <span className="sr-only">Ran for </span>
+                  {stepDuration(s.durationMs)}
+                </span>
+              )
+            )}
             {s.replaced && <span className="rounded bg-raise px-1 text-[10.5px] leading-4 font-semibold text-dim">replaced</span>}
-            {chip && <span className="rounded border border-line px-1.5 text-[10.5px] leading-4 text-dim">{chip}</span>}
+            {chip && <span className="min-w-14 rounded border border-line px-1.5 text-center text-[10.5px] leading-4 text-dim">{chip}</span>}
           </span>
         </p>
         {s.note && <p className="text-xs text-dim">{s.note}</p>}
@@ -120,23 +134,10 @@ function Row({ row, now, history, onWatch }: { row: TimelineRow; now: number; hi
             Same {row.repeats.length === 1 ? 'once' : `${row.repeats.length} times`} before, at {row.repeats.map(clock).join(', ')}
           </p>
         )}
-        {(actor || s.durationMs !== undefined || running || s.links.length > 0 || s.runId) && (
+        {(actor || prior !== undefined || s.links.length > 0 || s.runId) && (
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-dim">
             {actor && <span className={`font-medium ${actor === 'You' ? 'text-violet' : 'text-ink'}`}>{actor}</span>}
-            {running ? (
-              <span className="mono inline-flex items-center gap-1 font-semibold text-st-working">
-                <Clock aria-hidden className="size-3" />
-                {`${timer(now - Date.parse(s.at))} so far`}
-                {prior !== undefined && <span className="font-normal text-dim">{`· last time ${stepDuration(prior)}`}</span>}
-              </span>
-            ) : (
-              s.durationMs !== undefined && (
-                <span className="mono inline-flex items-center gap-1">
-                  <Clock aria-hidden className="size-3" />
-                  {stepDuration(s.durationMs)}
-                </span>
-              )
-            )}
+            {prior !== undefined && <span className="mono">{`last time ${stepDuration(prior)}`}</span>}
             {s.links.map((x) => (
               <StepLink key={x.href + x.label} {...x} />
             ))}
@@ -148,18 +149,21 @@ function Row({ row, now, history, onWatch }: { row: TimelineRow; now: number; hi
   );
 }
 
-/** Time when no step ran: a rule across the list that breaks the rail, so it never reads as part of a step. */
-function Wait({ text, inside }: { text: string; inside?: boolean }) {
-  const Icon = text.endsWith('for you') ? User : text.endsWith('the PR') ? GitPullRequest : Pause;
-  const rule = <span aria-hidden className="h-px flex-1 border-t border-dashed border-line" />;
+/** Time when no step ran. The span sits in the time column and the rail turns dotted, so it never reads as a step's run time. */
+function Wait({ wait }: { wait: TimelineWait }) {
+  const Icon = wait.on === 'you' ? User : wait.on === 'pr' ? GitPullRequest : Pause;
+  const tone = wait.on === 'you' ? 'text-violet' : 'text-dim';
   return (
-    <li className={`relative z-10 flex items-center gap-2 ${inside ? 'my-1.5 bg-panel py-1 pl-2.5' : 'py-0.5'}`}>
-      {rule}
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-raise px-2.5 py-0.5 text-[11px] font-medium text-dim">
-        <Icon aria-hidden className="size-3" />
-        {text}
+    <li className={`relative z-10 grid h-9 grid-cols-[44px_22px_minmax(0,1fr)] items-center gap-x-2 ${tone}`}>
+      <span className="mono text-right font-mono text-[11px] whitespace-nowrap">{wait.span}</span>
+      <span aria-hidden className="relative grid h-full place-items-center">
+        <span className="absolute inset-y-0 left-[8px] w-1.5 bg-panel" />
+        <span className="absolute inset-y-0 left-[10px] border-l-2 border-dotted border-dim/50" />
+        <span className="relative grid size-4 place-items-center rounded-full bg-panel">
+          <Icon className="size-2.5" />
+        </span>
       </span>
-      {rule}
+      <span className="text-xs">{wait.label}</span>
     </li>
   );
 }
@@ -182,7 +186,7 @@ function Group({ g, open, onToggle, newestFirst, now, history, onWatch }: { g: T
   g.rows.forEach((r, i) => {
     const before = g.rows[i - 1];
     const wait = before ? waitText(before.step.at, r.step.at, r.step, before.step, history) : null;
-    if (wait) items.push(<Wait key={`w${i}`} text={wait} inside />);
+    if (wait) items.push(<Wait key={`w${i}`} wait={wait} />);
     items.push(<Row key={`${r.step.at}-${i}`} row={r} now={now} history={history} onWatch={onWatch} />);
   });
   if (newestFirst) items.reverse();
@@ -360,7 +364,7 @@ export function Timeline({ history, now: pageNow, head, upNext = [], actions, li
     if (wait) {
       blocks.push(
         <ol key={`gap-${g.key}`}>
-          <Wait text={wait} />
+          <Wait wait={wait} />
         </ol>,
       );
     }
