@@ -29,7 +29,7 @@ export function ProjectMemory({ project }: { project: string }) {
         </a>
       )}
       {data.pr && (
-        <a href={data.pr.url} target="_blank" rel="noreferrer" className={`${LINK} text-st-needs`}>
+        <a href={data.pr.url} target="_blank" rel="noreferrer" className={`${LINK} text-you`}>
           New notes wait in PR #{data.pr.number}
         </a>
       )}

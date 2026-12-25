@@ -93,22 +93,6 @@
   --on-accent: #ffffff;
 }
 
-/* The names the components used before the redesign, pointing at the new tokens, so nothing
-   breaks while the components move over. They go once no component reads them. */
-:root {
-  --raise: var(--sunk);
-  --teal: var(--main);
-  --amber: var(--you);
-  --violet: var(--agent);
-  --coral: var(--bad);
-  --green: var(--ok);
-  --st-done: var(--ok);
-  --st-working: var(--masna);
-  --st-needs: var(--you);
-  --st-stuck: var(--bad);
-  --st-idle: var(--faint);
-}
-
 /* shadcn/ui reads these names; they all point at the control-room tokens above. */
 :root {
   --background: var(--bg);
@@ -119,13 +103,13 @@
   --popover-foreground: var(--ink);
   --primary: var(--main);
   --primary-foreground: var(--on-main);
-  --secondary: var(--raise);
+  --secondary: var(--sunk);
   --secondary-foreground: var(--ink);
-  --muted: var(--raise);
+  --muted: var(--sunk);
   --muted-foreground: var(--dim);
-  --accent: var(--raise);
+  --accent: var(--sunk);
   --accent-foreground: var(--ink);
-  --destructive: var(--coral);
+  --destructive: var(--bad);
   --border: var(--line);
   --input: var(--line);
   --ring: var(--main);
@@ -138,12 +122,7 @@
   --color-line: var(--line);
   --color-ink: var(--ink);
   --color-dim: var(--dim);
-  --color-teal: var(--teal);
-  --color-amber: var(--amber);
-  --color-coral: var(--coral);
-  --color-green: var(--green);
   --color-on-accent: var(--on-accent);
-  --color-raise: var(--raise);
   --color-sunk: var(--sunk);
   --color-line-2: var(--line-2);
   --color-faint: var(--faint);
@@ -161,13 +140,7 @@
   --color-bad-bg: var(--bad-bg);
   --shadow-pop: var(--pop-shadow);
   --shadow-card: var(--card-shadow);
-  --color-violet: var(--violet);
   --color-grid: var(--grid);
-  --color-st-done: var(--st-done);
-  --color-st-working: var(--st-working);
-  --color-st-needs: var(--st-needs);
-  --color-st-stuck: var(--st-stuck);
-  --color-st-idle: var(--st-idle);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -234,7 +207,7 @@ body {
 }
 
 :focus-visible {
-  outline: 2px solid var(--teal);
+  outline: 2px solid var(--main);
   outline-offset: 2px;
 }
 /* The palette's search box is the whole dialog's focus; no second ring around it. */

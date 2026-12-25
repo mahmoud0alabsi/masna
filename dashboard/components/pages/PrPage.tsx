@@ -172,7 +172,7 @@ export function PrPage() {
       />
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_21rem] lg:items-start">
-        <aside className="flex min-w-0 flex-col gap-5 lg:sticky lg:top-20 lg:order-2">
+        <aside className="flex min-w-0 flex-col gap-5 lg:sticky lg:top-6 lg:order-2">
           <MergeBox
             s={status}
             gh={gh}

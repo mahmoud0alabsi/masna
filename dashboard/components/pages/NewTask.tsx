@@ -11,7 +11,7 @@ import { postAction } from '../../lib/api';
 import { useProjects, useSession } from '../LiveProvider';
 import { State } from '../State';
 
-const FIELD = 'rounded-md border border-line-2 bg-bg px-3 py-2 text-sm';
+const FIELD = 'rounded-md border border-line-2 bg-sunk px-3 py-2 text-sm';
 
 /** The steps a task in this project will go through, coloured by who does each one. */
 function WorkflowPath({ project, testFirst }: { project: string; testFirst: string }) {
@@ -64,7 +64,7 @@ export function NewTaskForm({ fixedProject, onCancel }: { fixedProject?: string;
           </Link>
           {session.desktop ? '.' : ', or in a terminal:'}
         </p>
-        {!session.desktop && <pre className="code overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs">masna project set {fixedProject ?? '<id>'} --pipeline on --stack node</pre>}
+        {!session.desktop && <pre className="code overflow-x-auto rounded-md border border-line bg-sunk p-3 text-xs">masna project set {fixedProject ?? '<id>'} --pipeline on --stack node</pre>}
       </div>
     );
   }

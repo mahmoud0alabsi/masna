@@ -12,7 +12,7 @@ import { TONE } from './StepNodeCard';
 
 const LINK = 'underline decoration-line underline-offset-2 hover:decoration-ink';
 const H3 = 'text-sm font-semibold';
-const BTN = 'inline-flex h-7 items-center rounded-md border border-line bg-panel px-2.5 text-xs font-medium hover:bg-raise';
+const BTN = 'inline-flex h-7 items-center rounded-md border border-line bg-panel px-2.5 text-xs font-medium hover:bg-sunk';
 
 function href(project: string, kind: 'task' | 'pr', ref: number) {
   return `/p/${encodeURIComponent(project)}/${kind === 'task' ? 'tasks' : 'prs'}/${ref}`;
@@ -55,7 +55,7 @@ export function StepPanel({ s, project, repo, days, now, mine }: { s: PipelineSt
                     <Link href={href(project, i.kind, i.ref)} className="break-words text-sm font-medium hover:underline">
                       {i.title}
                     </Link>
-                    <span className={`text-xs ${i.stuck ? 'text-st-stuck' : 'text-dim'}`}>
+                    <span className={`text-xs ${i.stuck ? 'text-bad' : 'text-dim'}`}>
                       {ref(i.kind, i.ref)} · {i.stuck ? `stuck: ${i.stuck}` : [i.note, i.since ? ago(i.since, now) : ''].filter(Boolean).join(', ')}
                     </span>
                   </div>
@@ -64,13 +64,13 @@ export function StepPanel({ s, project, repo, days, now, mine }: { s: PipelineSt
                       <a href={`${prUrl(repo, i.ref)}/files`} target="_blank" rel="noreferrer" className={BTN}>
                         Diff
                       </a>
-                      <Link href={href(project, i.kind, i.ref)} className={`${BTN} border-amber text-st-needs hover:bg-amber/10`} title="Review it, then approve and merge">
+                      <Link href={href(project, i.kind, i.ref)} className={`${BTN} border-you text-you hover:bg-you/10`} title="Review it, then approve and merge">
                         Review
                       </Link>
                     </span>
                   )}
                   {s.id === 'approve' && i.kind === 'task' && (
-                    <Link href={`${href(project, 'task', i.ref)}?tab=plan`} className={`${BTN} shrink-0 border-amber bg-amber text-on-accent hover:bg-amber`}>
+                    <Link href={`${href(project, 'task', i.ref)}?tab=plan`} className={`${BTN} shrink-0 border-you bg-you text-on-accent hover:bg-you`}>
                       Review plan
                     </Link>
                   )}
@@ -127,9 +127,9 @@ export function StepPanel({ s, project, repo, days, now, mine }: { s: PipelineSt
               </div>
             )}
             {s.stats.stuck > 0 && (
-              <div className="rounded-md border border-st-stuck/50 px-3 py-2">
-                <dt className="text-xs text-st-stuck">got stuck</dt>
-                <dd className="text-xl font-semibold tabular-nums text-st-stuck">{s.stats.stuck}</dd>
+              <div className="rounded-md border border-bad/50 px-3 py-2">
+                <dt className="text-xs text-bad">got stuck</dt>
+                <dd className="text-xl font-semibold tabular-nums text-bad">{s.stats.stuck}</dd>
               </div>
             )}
           </dl>
@@ -143,7 +143,7 @@ export function StepPanel({ s, project, repo, days, now, mine }: { s: PipelineSt
                 {s.recent.map((r, i) => (
                   <li key={`${r.kind}-${r.ref}-${i}`} className="flex items-baseline gap-2">
                     <span
-                      className={`size-1.5 shrink-0 translate-y-[-1px] rounded-full ${r.ok === null ? 'bg-line' : r.ok ? 'bg-st-done' : 'bg-st-stuck'}`}
+                      className={`size-1.5 shrink-0 translate-y-[-1px] rounded-full ${r.ok === null ? 'bg-line' : r.ok ? 'bg-ok' : 'bg-bad'}`}
                       role="img"
                       aria-label={r.ok === null ? 'no result yet' : r.ok ? 'succeeded' : 'failed'}
                     />

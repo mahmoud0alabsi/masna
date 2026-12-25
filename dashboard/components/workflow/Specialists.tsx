@@ -8,8 +8,8 @@ import { useState } from 'react';
 import type { WorkflowView } from '@api/types.ts';
 import { addSpecialist, LEVELS, pathSpecialists, removeSpecialist, specialistNameProblem, specialistRows, toggleSpecialist, type Draft, type Level } from '../../lib/workflowEdit';
 
-const INPUT = 'w-full rounded-md border border-line bg-bg px-2.5 py-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-st-working/40 disabled:opacity-50';
-const BTN = 'h-8 rounded-md border border-line px-3 text-sm font-medium hover:bg-raise disabled:pointer-events-none disabled:opacity-50';
+const INPUT = 'w-full rounded-md border border-line bg-sunk px-2.5 py-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-masna/40 disabled:opacity-50';
+const BTN = 'h-8 rounded-md border border-line px-3 text-sm font-medium hover:bg-sunk disabled:pointer-events-none disabled:opacity-50';
 const COLUMNS = 'grid grid-cols-[minmax(0,1fr)_repeat(3,2.75rem)] items-start gap-x-1';
 const LEVEL_NAME: Record<Level, string> = { high: 'High', medium: 'Med', low: 'Low' };
 
@@ -69,14 +69,14 @@ export function Specialists({ view, d, setD, disabled }: { view: WorkflowView; d
                 <span key={level} className="flex h-5 items-center justify-center">
                   {cell === 'policy' ? (
                     <span role="img" aria-label={`${label}: required by your policy file`} title="Required by your policy file">
-                      <Lock aria-hidden className="size-3.5 text-st-done" />
+                      <Lock aria-hidden className="size-3.5 text-ok" />
                     </span>
                   ) : cell === 'none' ? (
                     <span aria-hidden className="text-dim" title="Set this one in the policy file">
                       –
                     </span>
                   ) : (
-                    <input type="checkbox" className="size-4 accent-st-done" aria-label={label} checked={cell === 'on'} disabled={disabled} onChange={() => setD(toggleSpecialist(view, d, level, r.id))} />
+                    <input type="checkbox" className="size-4 accent-ok" aria-label={label} checked={cell === 'on'} disabled={disabled} onChange={() => setD(toggleSpecialist(view, d, level, r.id))} />
                   )}
                 </span>
               );
@@ -86,10 +86,10 @@ export function Specialists({ view, d, setD, disabled }: { view: WorkflowView; d
       </ul>
 
       {adding ? (
-        <div className="flex flex-col gap-2 rounded-md border border-line bg-raise/40 p-2.5">
+        <div className="flex flex-col gap-2 rounded-md border border-line bg-sunk/40 p-2.5">
           <input autoFocus aria-label="Specialist name" placeholder="Name, for example Payments" className={INPUT} value={name} disabled={disabled} onChange={(e) => setName(e.target.value)} />
           <textarea aria-label="What it looks for" placeholder="What should it check? For example: money rounding and double charges." rows={2} maxLength={2000} className={INPUT} value={focus} disabled={disabled} onChange={(e) => setFocus(e.target.value)} />
-          {problem && <p className="text-xs text-st-needs">{problem}</p>}
+          {problem && <p className="text-xs text-you">{problem}</p>}
           <div className="flex gap-2">
             <button type="button" className={BTN} disabled={disabled || !ready} onClick={add}>
               Add
@@ -100,7 +100,7 @@ export function Specialists({ view, d, setD, disabled }: { view: WorkflowView; d
           </div>
         </div>
       ) : (
-        <button type="button" disabled={disabled} onClick={() => setAdding(true)} className="inline-flex items-center gap-1 self-start text-sm font-medium text-st-working hover:underline disabled:pointer-events-none disabled:opacity-50">
+        <button type="button" disabled={disabled} onClick={() => setAdding(true)} className="inline-flex items-center gap-1 self-start text-sm font-medium text-masna hover:underline disabled:pointer-events-none disabled:opacity-50">
           <Plus aria-hidden className="size-3.5" />
           Add your own reviewer
         </button>
@@ -109,7 +109,7 @@ export function Specialists({ view, d, setD, disabled }: { view: WorkflowView; d
       <div className="flex flex-col gap-1 text-xs text-dim">
         {required && (
           <p className="flex items-center gap-1.5">
-            <Lock aria-hidden className="size-3 shrink-0 text-st-done" />
+            <Lock aria-hidden className="size-3 shrink-0 text-ok" />
             Your policy file requires this one, so you cannot untick it here.
           </p>
         )}

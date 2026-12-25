@@ -13,9 +13,9 @@ import { useSession } from '../LiveProvider';
 import { useApi } from '../useApi';
 import { useNow } from '../useNow';
 
-const BTN = 'inline-flex h-8 items-center gap-1.5 rounded-md border border-line-2 bg-bg px-3 text-sm font-medium hover:bg-sunk disabled:opacity-50 disabled:hover:bg-bg';
+const BTN = 'inline-flex h-8 items-center gap-1.5 rounded-md border border-line-2 bg-sunk px-3 text-sm font-medium hover:bg-sunk disabled:opacity-50 disabled:hover:bg-bg';
 const PRIMARY = 'inline-flex h-8 items-center gap-1.5 rounded-md bg-main px-3 text-[13px] font-medium text-on-main hover:opacity-90 disabled:opacity-50';
-const INPUT = 'h-8 min-w-0 rounded-md border border-line-2 bg-bg px-2.5 text-sm';
+const INPUT = 'h-8 min-w-0 rounded-md border border-line-2 bg-sunk px-2.5 text-sm';
 
 const active = (w: SetupWorkView | null) => w?.build?.status === 'running' || Boolean(w?.signIn && !['done', 'failed'].includes(w.signIn.status));
 
@@ -73,7 +73,7 @@ function BuildProgress({ build }: { build: ImageBuildView }) {
   const now = useNow(1000);
   const { title, detail } = buildLabel(build);
   return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-md border border-line bg-bg px-3 py-2">
+    <div className="flex min-w-0 flex-col gap-1 rounded-md border border-line bg-sunk px-3 py-2">
       <p role="status" className="flex items-center gap-2 text-sm font-medium">
         <Spinner />
         {title}
@@ -88,7 +88,7 @@ function DockerLog({ text }: { text: string }) {
   return (
     <details className="w-full min-w-0 text-xs">
       <summary className="cursor-pointer text-dim hover:text-ink">What Docker said</summary>
-      <pre className="code mt-1.5 max-h-56 overflow-auto rounded-md border border-line bg-bg p-2.5 whitespace-pre-wrap break-words" tabIndex={0}>
+      <pre className="code mt-1.5 max-h-56 overflow-auto rounded-md border border-line bg-sunk p-2.5 whitespace-pre-wrap break-words" tabIndex={0}>
         {text}
       </pre>
     </details>
@@ -163,7 +163,7 @@ function CodeForm({ url, checking, error, reload, cancel }: { url: string; check
   };
   const waiting = busy || checking;
   return (
-    <form onSubmit={submit} className="flex min-w-0 flex-col gap-3 rounded-md border border-line bg-bg px-3 py-3">
+    <form onSubmit={submit} className="flex min-w-0 flex-col gap-3 rounded-md border border-line bg-sunk px-3 py-3">
       <div className="flex flex-col items-start gap-1.5">
         <span className="text-sm">1. Sign in to Claude in your browser. It gives you a code.</span>
         <a href={url} target="_blank" rel="noreferrer" className={BTN}>
@@ -336,7 +336,7 @@ export function PolicyForm({ project, onReady, terminal }: { project: string; on
   }
   if (data.state === 'waiting' && data.pr) {
     return (
-      <div className="flex min-w-0 flex-col items-start gap-2 rounded-md border border-line bg-bg px-3 py-3">
+      <div className="flex min-w-0 flex-col items-start gap-2 rounded-md border border-line bg-sunk px-3 py-3">
         <p role="status" className="text-sm font-medium">
           Waiting for you to merge pull request #{data.pr.number}
         </p>

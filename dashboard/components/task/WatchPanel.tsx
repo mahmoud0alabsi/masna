@@ -60,7 +60,7 @@ const Counts = ({ added, removed }: { added?: number; removed?: number }) => (
   </span>
 );
 
-const PRE = 'mt-1 max-h-72 overflow-auto rounded-md border border-line bg-bg px-2.5 py-2 font-mono text-[11.5px] leading-[1.6]';
+const PRE = 'mt-1 max-h-72 overflow-auto rounded-md border border-line bg-sunk px-2.5 py-2 font-mono text-[11.5px] leading-[1.6]';
 
 // Markdown a size down, for what is folded away under a row.
 const SMALL = '[&_.text-sm]:text-[13px]';

@@ -13,7 +13,7 @@ const C: Components = {
   a: ({ node: _n, href, ...p }) =>
     href ? <a href={href} target="_blank" rel="noreferrer" className="text-masna underline underline-offset-2" {...p} /> : <span {...p} />,
   code: ({ node: _n, className, ...p }) => <code className={`code rounded bg-sunk px-1 py-0.5 text-[0.85em] ${className ?? ''}`} {...p} />,
-  pre: ({ node: _n, ...p }) => <pre className="my-3 overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs [&_code]:bg-transparent [&_code]:p-0" {...p} />,
+  pre: ({ node: _n, ...p }) => <pre className="my-3 overflow-x-auto rounded-md border border-line bg-sunk p-3 text-xs [&_code]:bg-transparent [&_code]:p-0" {...p} />,
   blockquote: ({ node: _n, ...p }) => <blockquote className="my-2 border-l-2 border-line pl-3 text-dim" {...p} />,
   table: ({ node: _n, ...p }) => (
     <div className="my-3 overflow-x-auto">

@@ -117,7 +117,7 @@ export function Settings() {
             ) : (
               <>
                 <p className="text-xs text-dim">To give it its own bot identity for every project, run this once and install the App it creates:</p>
-                <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 code text-xs">masna github-app create</pre>
+                <pre className="overflow-x-auto rounded-md border border-line bg-sunk p-2 code text-xs">masna github-app create</pre>
               </>
             )}
           </>
@@ -134,7 +134,7 @@ export function Settings() {
           {!can?.config && (
             <>
               <p className="text-xs text-dim">To let graduated tiers merge on their own:</p>
-              <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 code text-xs">masna project set {data.project} --mode enforce</pre>
+              <pre className="overflow-x-auto rounded-md border border-line bg-sunk p-2 code text-xs">masna project set {data.project} --mode enforce</pre>
             </>
           )}
         </div>

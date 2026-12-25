@@ -21,9 +21,9 @@ import { useSession } from '../LiveProvider';
 import { SaveLabel } from '../Saving';
 import { Specialists } from './Specialists';
 
-const INPUT = 'h-9 rounded-md border border-line bg-bg px-2.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-st-working/40 disabled:opacity-50';
-const BTN = 'h-9 rounded-md border border-line px-3 text-sm font-medium hover:bg-raise disabled:pointer-events-none disabled:opacity-50';
-const PRIMARY = 'h-9 rounded-md bg-st-working px-4 text-sm font-semibold text-on-accent hover:opacity-90 disabled:pointer-events-none disabled:opacity-40';
+const INPUT = 'h-9 rounded-md border border-line bg-sunk px-2.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-masna/40 disabled:opacity-50';
+const BTN = 'h-9 rounded-md border border-line px-3 text-sm font-medium hover:bg-sunk disabled:pointer-events-none disabled:opacity-50';
+const PRIMARY = 'h-9 rounded-md bg-masna px-4 text-sm font-semibold text-on-accent hover:opacity-90 disabled:pointer-events-none disabled:opacity-40';
 
 export const LABEL: Record<SettingKey, string> = {
   buildTasks: 'Build tasks', planApproval: 'Plan approval', review: 'Review', challenger: 'Challenger', fixRounds: 'Fix rounds',
@@ -47,7 +47,7 @@ function Switch({ id, on, set, disabled, label }: { id: string; on: boolean; set
       aria-label={label}
       disabled={disabled}
       onClick={() => set(!on)}
-      className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50 ${on ? 'bg-st-done' : 'bg-line'}`}
+      className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50 ${on ? 'bg-ok' : 'bg-line'}`}
     >
       <span aria-hidden className={`absolute top-0.5 size-4 rounded-full bg-panel shadow-sm transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
     </button>
@@ -63,8 +63,8 @@ function Setting({ k, hint, children, changed, from, inline, reset }: { k: Setti
           {LABEL[k]}
         </label>
         {changed && (
-          <span className="inline-flex items-center gap-1 text-xs text-st-needs">
-            <span aria-hidden className="size-1.5 rounded-full bg-st-needs" />
+          <span className="inline-flex items-center gap-1 text-xs text-you">
+            <span aria-hidden className="size-1.5 rounded-full bg-you" />
             changed
           </span>
         )}
@@ -194,7 +194,7 @@ function ProviderModel({ row, view, settings, inherit, set, disabled, label }: {
           onKeyDown={(e) => e.key === 'Enter' && type((e.target as HTMLInputElement).value)}
         />
       )}
-      {wrong && <p className="text-xs text-st-needs">{wrong}</p>}
+      {wrong && <p className="text-xs text-you">{wrong}</p>}
     </div>
   );
 }
@@ -202,7 +202,7 @@ function ProviderModel({ row, view, settings, inherit, set, disabled, label }: {
 function Group({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
   return (
     <section className="overflow-hidden rounded-lg border border-line">
-      <div className="flex items-center justify-between gap-3 border-b border-line bg-raise/50 px-4 py-2.5">
+      <div className="flex items-center justify-between gap-3 border-b border-line bg-sunk/50 px-4 py-2.5">
         <h3 className="text-sm font-semibold">{title}</h3>
         {aside}
       </div>
@@ -342,15 +342,15 @@ export function WorkflowEditor({
 
       <div className={`flex flex-1 flex-col gap-6 px-5 pt-5 pb-6 transition-opacity xl:px-6 ${busy ? 'pointer-events-none opacity-60' : ''}`}>
         {locked && (
-          <div role="alert" className="flex gap-3 rounded-lg border border-st-needs/50 bg-st-needs/5 px-3.5 py-3 text-sm">
-            <Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-st-needs" />
+          <div role="alert" className="flex gap-3 rounded-lg border border-you/50 bg-you/5 px-3.5 py-3 text-sm">
+            <Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-you" />
             <div className="flex min-w-0 flex-col gap-1">
               <p className="font-medium">Locked while tasks are on their way to a pull request</p>
               <p className="text-dim">Let these reach a PR, or cancel them, then change the workflow.</p>
               <ul className="mt-1 flex flex-col gap-0.5">
                 {view.lockedBy.map((t) => (
                   <li key={t.id} className="min-w-0">
-                    <Link href={`/p/${encodeURIComponent(project)}/tasks/${t.id}`} className="text-st-working underline underline-offset-2">
+                    <Link href={`/p/${encodeURIComponent(project)}/tasks/${t.id}`} className="text-masna underline underline-offset-2">
                       #{t.id} {t.title}
                     </Link>{' '}
                     <span className="text-dim">({t.state.replace('_', ' ')})</span>
@@ -360,11 +360,11 @@ export function WorkflowEditor({
             </div>
           </div>
         )}
-        {!canEdit && !locked && <p className="rounded-lg border border-line bg-raise px-3.5 py-3 text-sm text-dim">You can see this workflow but not change it.</p>}
+        {!canEdit && !locked && <p className="rounded-lg border border-line bg-sunk px-3.5 py-3 text-sm text-dim">You can see this workflow but not change it.</p>}
 
         <fieldset disabled={off} className="flex flex-col gap-3">
           <legend className="mb-2 text-sm font-semibold">Preset</legend>
-          <div role="radiogroup" aria-label="Preset" className="flex gap-1 rounded-lg border border-line bg-bg p-1">
+          <div role="radiogroup" aria-label="Preset" className="flex gap-1 rounded-lg border border-line bg-sunk p-1">
             {view.presets.map((p) => {
               const on = p.id === d.preset;
               return (
@@ -386,21 +386,21 @@ export function WorkflowEditor({
                   }}
                   tabIndex={on ? 0 : -1}
                   data-preset={p.id}
-                  className={`relative flex-auto rounded-md px-2.5 py-1.5 text-center whitespace-nowrap text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-st-working/50 ${on ? 'bg-panel text-ink shadow-sm ring-1 ring-line' : 'text-dim hover:text-ink'}`}
+                  className={`relative flex-auto rounded-md px-2.5 py-1.5 text-center whitespace-nowrap text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-masna/50 ${on ? 'bg-panel text-ink shadow-sm ring-1 ring-line' : 'text-dim hover:text-ink'}`}
                 >
                   <span className="block">{p.name}</span>
-                  {p.id === view.preset && <span aria-label="(in use)" title="In use now" className="absolute top-1 right-1 size-1.5 rounded-full bg-st-done" />}
+                  {p.id === view.preset && <span aria-label="(in use)" title="In use now" className="absolute top-1 right-1 size-1.5 rounded-full bg-ok" />}
                 </button>
               );
             })}
           </div>
-          <div className="flex flex-col gap-1 rounded-lg border border-line bg-raise/40 px-3.5 py-3">
+          <div className="flex flex-col gap-1 rounded-lg border border-line bg-sunk/40 px-3.5 py-3">
             <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
               {presetName}
               {d.preset === view.preset ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-st-done/15 px-2 text-xs font-medium text-st-done">in use</span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-ok/15 px-2 text-xs font-medium text-ok">in use</span>
               ) : (
-                <span className="rounded-full bg-st-working/15 px-2 text-xs font-medium text-st-working">switching from {view.name}</span>
+                <span className="rounded-full bg-masna/15 px-2 text-xs font-medium text-masna">switching from {view.name}</span>
               )}
             </p>
             <p className="text-sm text-dim">{view.presets.find((p) => p.id === d.preset)!.summary}</p>
@@ -531,7 +531,7 @@ export function WorkflowEditor({
               </Setting>
             ) : (
               (Object.keys(view.policySpecialists?.byTier ?? {}).length > 0 || (view.policySpecialists?.byPath.length ?? 0) > 0) && (
-                <p className="px-4 py-3 text-sm text-st-needs">Review is off, so no specialist reviewer runs, not even the ones your policy file requires.</p>
+                <p className="px-4 py-3 text-sm text-you">Review is off, so no specialist reviewer runs, not even the ones your policy file requires.</p>
               )
             )}
           </Group>
@@ -579,8 +579,8 @@ export function WorkflowEditor({
                     <label htmlFor={`wf-provider-${step}`} className="flex flex-wrap items-center gap-x-2 text-sm font-medium">
                       {info.name}
                       {changedHere && (
-                        <span className="inline-flex items-center gap-1 text-xs font-normal text-st-needs">
-                          <span aria-hidden className="size-1.5 rounded-full bg-st-needs" />
+                        <span className="inline-flex items-center gap-1 text-xs font-normal text-you">
+                          <span aria-hidden className="size-1.5 rounded-full bg-you" />
                           changed
                         </span>
                       )}
@@ -609,7 +609,7 @@ export function WorkflowEditor({
 
         {canEdit && <AgentKeys view={view} desktop={Boolean(session?.desktop)} onSaved={onKeySaved} />}
 
-        <section aria-labelledby="wf-sum-h" className="flex flex-col gap-2 rounded-lg border border-line bg-raise/50 px-3.5 py-3">
+        <section aria-labelledby="wf-sum-h" className="flex flex-col gap-2 rounded-lg border border-line bg-sunk/50 px-3.5 py-3">
           <h3 id="wf-sum-h" className="text-sm font-semibold">
             {steps.length ? 'A task here goes through' : s.reviewOwnPrs ? 'No tasks are built' : 'Nothing runs'}
           </h3>
@@ -631,14 +631,14 @@ export function WorkflowEditor({
 
       <footer className="sticky bottom-0 flex flex-col gap-2 border-t border-line bg-panel/95 px-5 py-3 backdrop-blur xl:px-6">
         {bad.length > 0 && (
-          <ul role="alert" className="flex flex-col gap-0.5 text-sm text-st-stuck">
+          <ul role="alert" className="flex flex-col gap-0.5 text-sm text-bad">
             {bad.map((b) => (
               <li key={b}>{b}</li>
             ))}
           </ul>
         )}
         {error && (
-          <p role="alert" className="text-sm text-st-stuck">
+          <p role="alert" className="text-sm text-bad">
             {error}
           </p>
         )}

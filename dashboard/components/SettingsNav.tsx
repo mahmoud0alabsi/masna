@@ -85,7 +85,7 @@ export function SettingsNav({ sections }: { sections: NavSection[] }) {
   return (
     <>
       <nav aria-label="Settings sections" className="hidden md:block">
-        <ul className="sticky top-20 flex flex-col gap-0.5 border-l border-line">
+        <ul className="sticky top-6 flex flex-col gap-0.5 border-l border-line">
           {sections.map((s) => {
             const on = s.id === active;
             return (
@@ -107,7 +107,7 @@ export function SettingsNav({ sections }: { sections: NavSection[] }) {
           })}
         </ul>
       </nav>
-      <nav aria-label="Settings sections" className="sticky top-14 z-20 -mx-4 border-b border-line bg-bg/95 px-4 py-2 backdrop-blur md:hidden">
+      <nav aria-label="Settings sections" className="sticky top-14 z-20 -mx-4 border-b border-line bg-panel/95 px-4 py-2 backdrop-blur md:hidden">
         <ul ref={pills} className="relative flex gap-1.5 overflow-x-auto">
           {sections.map((s) => {
             const on = s.id === active;

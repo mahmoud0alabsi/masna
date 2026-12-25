@@ -149,7 +149,7 @@ export function TopBar({ route, project, projects, onMenu }: { route: Route | nu
   const waiting = current ? needsYou(current) : null;
   const total = waiting ? waiting.tasks + waiting.prs : 0;
   return (
-    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 bg-bg px-3 md:static md:pr-2.5 md:pl-1">
+    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 bg-sunk px-3 md:static md:pr-2.5 md:pl-1">
       <button type="button" onClick={onMenu} aria-label="Open menu" className="grid size-9 shrink-0 place-items-center rounded-md text-dim hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-masna md:hidden">
         <Menu aria-hidden className="size-5" />
       </button>

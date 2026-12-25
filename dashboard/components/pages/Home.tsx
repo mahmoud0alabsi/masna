@@ -151,11 +151,11 @@ export function Home() {
             <h2 className="text-base font-semibold">Add your first project</h2>
             <p className="text-sm text-dim">Point the factory at a GitHub repository.</p>
             {can?.config && (
-              <Link href="/settings#projects" className="inline-flex h-8 items-center rounded-md border border-line-2 bg-bg px-3 text-sm font-medium hover:bg-sunk">
+              <Link href="/settings#projects" className="inline-flex h-8 items-center rounded-md border border-line-2 bg-sunk px-3 text-sm font-medium hover:bg-sunk">
                 Add project
               </Link>
             )}
-            {!session?.desktop && <code className="code rounded-md border border-line bg-bg px-3 py-2 text-sm text-ink">masna project add &lt;id&gt; --repo owner/name</code>}
+            {!session?.desktop && <code className="code rounded-md border border-line bg-sunk px-3 py-2 text-sm text-ink">masna project add &lt;id&gt; --repo owner/name</code>}
           </div>
         ) : view === 'cards' ? (
           <ProjectCards projects={sorted} nowMs={nowMs} />

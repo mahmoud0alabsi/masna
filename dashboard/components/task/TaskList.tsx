@@ -57,7 +57,7 @@ export function TaskList({ project, current, now, onWatch }: { project: string; 
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search tasks"
           aria-label="Search tasks"
-          className="w-full rounded-md border border-line bg-bg px-3 py-2 text-sm"
+          className="w-full rounded-md border border-line bg-sunk px-3 py-2 text-sm"
         />
       </div>
       {GROUPS.map((g) => {

@@ -81,7 +81,7 @@ export function Login() {
             required
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? 'pw-error' : undefined}
-            className="rounded-md border border-line bg-bg px-3 py-2 text-sm"
+            className="rounded-md border border-line bg-sunk px-3 py-2 text-sm"
           />
           {error && (
             <p id="pw-error" role="alert" className="text-sm text-bad">

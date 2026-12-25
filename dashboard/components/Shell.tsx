@@ -75,7 +75,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <Dialog open={drawer} onOpenChange={setDrawer}>
         <DialogContent
           showCloseButton={false}
-          className="top-0 left-0 h-full max-w-64 translate-x-0 translate-y-0 gap-0 rounded-none border-0 border-r border-line bg-bg p-0 sm:max-w-64 data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100"
+          className="top-0 left-0 h-full max-w-64 translate-x-0 translate-y-0 gap-0 rounded-none border-0 border-r border-line bg-sunk p-0 sm:max-w-64 data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100"
         >
           <DialogTitle className="sr-only">Menu</DialogTitle>
           <Sidebar route={route} project={shownProject} projects={projects} collapsed={false} onNavigate={() => setDrawer(false)} />

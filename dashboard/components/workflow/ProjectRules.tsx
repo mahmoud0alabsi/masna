@@ -39,7 +39,7 @@ export function ProjectRules({ project }: { project: string }) {
             Agents follow <span className="mono">{data.path}</span>
             {data.reviewed ? ' and the reviewer checks each change against it.' : '. Agent review is off, so nothing checks changes against it.'}
           </span>
-          {data.tooLong && <span className="text-st-needs">It is too long: agents only get the first part.</span>}
+          {data.tooLong && <span className="text-you">It is too long: agents only get the first part.</span>}
           {data.url && (
             <a href={data.url} target="_blank" rel="noreferrer" className={LINK}>
               Open on GitHub
@@ -60,14 +60,14 @@ export function ProjectRules({ project }: { project: string }) {
             )}
           </span>
           {!data.cannotDraft && session?.can.tasks && (
-            <button type="button" onClick={write} disabled={busy} className="h-8 rounded-md border border-line px-3 text-sm font-medium hover:bg-raise disabled:opacity-50">
+            <button type="button" onClick={write} disabled={busy} className="h-8 rounded-md border border-line px-3 text-sm font-medium hover:bg-sunk disabled:opacity-50">
               {busy ? 'Creating…' : 'Draft it'}
             </button>
           )}
         </>
       )}
       {err && (
-        <span role="alert" className="text-st-stuck">
+        <span role="alert" className="text-bad">
           {err}
         </span>
       )}

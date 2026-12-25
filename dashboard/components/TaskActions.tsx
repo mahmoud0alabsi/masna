@@ -70,7 +70,7 @@ export function TaskActions({ detail }: { detail: TaskDetail }) {
           <label htmlFor={`notes-${t.id}`} className="text-xs text-dim">
             {sendBack === 'tests-revise' ? 'What should change in the tests?' : 'What should change in the plan?'}
           </label>
-          <textarea id={`notes-${t.id}`} value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} className="rounded-md border border-line-2 bg-bg px-2 py-1.5 text-sm" />
+          <textarea id={`notes-${t.id}`} value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} className="rounded-md border border-line-2 bg-sunk px-2 py-1.5 text-sm" />
           <button type="submit" disabled={busy || !notes.trim()} className="self-start rounded-md border border-line-2 px-3 py-1.5 text-sm hover:bg-sunk disabled:opacity-50">
             Send back for changes
           </button>

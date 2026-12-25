@@ -108,7 +108,7 @@ function Card({ t, showProject, now, tone }: { t: TaskRow; showProject: boolean;
   const p = encodeURIComponent(t.project);
   const linear = safeHttp(t.linearUrl);
   return (
-    <li className={`relative flex flex-col gap-1.5 rounded-md border border-l-2 border-line bg-bg p-2.5 text-sm hover:bg-sunk/50 ${tone}`}>
+    <li className={`relative flex flex-col gap-1.5 rounded-md border border-l-2 border-line bg-sunk p-2.5 text-sm hover:bg-sunk/50 ${tone}`}>
       <span className="mono flex items-center justify-between gap-2 text-xs text-dim">
         <span>
           #{t.id}

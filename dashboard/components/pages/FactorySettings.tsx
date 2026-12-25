@@ -33,7 +33,7 @@ const NAV = [
 ];
 const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-sm hover:bg-sunk disabled:opacity-50';
 const PRIMARY = 'rounded-md bg-main px-3 py-1.5 text-[13px] font-medium text-on-main hover:opacity-90 disabled:opacity-50';
-const INPUT = 'rounded-md border border-line-2 bg-bg px-2 py-1.5 text-sm';
+const INPUT = 'rounded-md border border-line-2 bg-sunk px-2 py-1.5 text-sm';
 const short = (m: string) => m.replace(/:\s*\{[\s\S]*$/, '').slice(0, 200);
 
 type Pending = { title: string; body: string; label: string; danger?: boolean; run: () => Promise<void> } | null;
@@ -255,7 +255,7 @@ export function FactorySettings() {
         ) : (
           <>
             <p className="text-sm">The factory uses each project’s token, so what it does shows under that token’s account.</p>
-            <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 code text-xs">masna github-app create</pre>
+            <pre className="overflow-x-auto rounded-md border border-line bg-sunk p-2 code text-xs">masna github-app create</pre>
           </>
         )}
         </div>
