@@ -12,6 +12,7 @@ export type Route =
   | { kind: 'tasks'; project?: string }
   | { kind: 'newTask'; project?: string }
   | { kind: 'project'; project: string; tab: ProjectTab }
+  | { kind: 'insights'; project: string }
   | { kind: 'pr'; project: string; pr: number }
   | { kind: 'task'; project: string; task: number }
   | { kind: 'notFound' };
@@ -44,6 +45,7 @@ export function parseRoute(path: string): Route {
   const project = b;
   if (!c) return { kind: 'project', project, tab: 'workflow' };
   if (c === 'pipeline' && !d) return { kind: 'project', project, tab: 'workflow' }; // an old link
+  if (c === 'insights') return d ? NOT_FOUND : { kind: 'insights', project };
   if (!TABS.includes(c as ProjectTab)) return NOT_FOUND;
   if (!d) return { kind: 'project', project, tab: c as ProjectTab };
   if (c === 'prs') {
@@ -58,6 +60,45 @@ export function parseRoute(path: string): Route {
   return NOT_FOUND;
 }
 
+/** Insights is one page per project with three tabs; the open tab is kept in the address as `?tab=`. */
+export const INSIGHTS_TABS = ['spend', 'activity', 'ledger'] as const;
+export type InsightsTab = (typeof INSIGHTS_TABS)[number];
+
+/** The tab an address asks for. Anything unknown opens the first tab instead of an empty page. */
+export function insightsTab(value: string | null | undefined): InsightsTab {
+  return INSIGHTS_TABS.find((t) => t === value) ?? 'spend';
+}
+
+/** The first tab needs no `?tab=`, so the plain address stays the one people share. */
+export function insightsHref(project: string, tab: InsightsTab = 'spend'): string {
+  return `/p/${encodeURIComponent(project)}/insights${tab === 'spend' ? '' : `?tab=${tab}`}`;
+}
+
+/** Settings for every project on this computer, and its Queue section (the old Queue page). */
+export const COMPUTER_SETTINGS = '/settings';
+export const QUEUE_SECTION = 'queue';
+
+/**
+ * Pages that moved: a project's Spend, Activity and Ledger are tabs of Insights, and the Queue is a
+ * section of this computer's settings. Returns where an old address goes now, or null for a page
+ * that did not move. Filters in the query string and the #hash come along, so old links still
+ * open what they pointed at.
+ */
+export function movedTo(route: Route, search = '', hash = ''): string | null {
+  const q = new URLSearchParams(search);
+  if (route.kind === 'queue') {
+    const s = q.toString();
+    return `${COMPUTER_SETTINGS}${s ? `?${s}` : ''}#${QUEUE_SECTION}`;
+  }
+  if (route.kind !== 'project') return null;
+  const tab = INSIGHTS_TABS.find((t) => t === route.tab);
+  if (!tab) return null;
+  // The old address decides the tab, whatever a stray ?tab= says.
+  q.delete('tab');
+  const rest = q.toString();
+  const base = insightsHref(route.project, tab);
+  return `${base}${rest ? `${base.includes('?') ? '&' : '?'}${rest}` : ''}${hash}`;
+}
 
 /** Where to go after signing in: only a page on this site (never another site, never the API). */
 export function safeNext(next: string | null): string {

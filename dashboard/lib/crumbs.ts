@@ -34,6 +34,8 @@ export function crumbs(route: Route | null, project: string | null, title?: stri
       return [here(ROOT)];
     case 'project':
       return [ROOT, proj(route.project), here(page(route.project, route.tab))];
+    case 'insights':
+      return [ROOT, proj(route.project), { label: 'Insights', icon: 'spend' }];
     case 'pr':
       return [ROOT, proj(route.project), page(route.project, 'prs'), { label: `#${route.pr}`, icon: 'prs', title }];
     case 'task':
@@ -49,7 +51,8 @@ export function crumbs(route: Route | null, project: string | null, title?: stri
     case 'queue':
       return factory('queue');
     case 'factory':
-      return factory('factory');
+      // The settings shared by every project: named for where they apply, not for the product.
+      return [{ label: 'This computer', icon: 'factory' }];
     default:
       return [];
   }

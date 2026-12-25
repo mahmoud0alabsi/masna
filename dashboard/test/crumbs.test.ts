@@ -16,13 +16,16 @@ describe('top bar trail', () => {
   it('a project page ends at the page, not a link', () => {
     assert.deepEqual(show(crumbs({ kind: 'project', project: 'a b', tab: 'spend' }, 'a b')), ['All projects→/', 'a b→/p/a%20b', 'Spend']);
   });
+  it('Insights is one page of a project', () => {
+    assert.deepEqual(show(crumbs({ kind: 'insights', project: 'a b' }, 'a b')), ['All projects→/', 'a b→/p/a%20b', 'Insights']);
+  });
   it('a task and a new task sit under Tasks', () => {
     assert.deepEqual(show(crumbs({ kind: 'task', project: 'p', task: 3 }, 'p')), ['All projects→/', 'p→/p/p', 'Tasks→/p/p/tasks', '#3']);
     assert.deepEqual(show(crumbs({ kind: 'newTask' }, 'p')), ['All projects→/', 'p→/p/p', 'Tasks→/p/p/tasks', 'New task']);
   });
   it('factory pages stand alone; home is just All projects', () => {
     assert.deepEqual(show(crumbs({ kind: 'queue' }, 'p')), ['Queue']);
-    assert.deepEqual(show(crumbs({ kind: 'factory' }, null)), ['Factory settings']);
+    assert.deepEqual(show(crumbs({ kind: 'factory' }, null)), ['This computer']);
     assert.deepEqual(show(crumbs({ kind: 'home' }, null)), ['All projects']);
   });
 });

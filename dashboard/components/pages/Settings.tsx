@@ -1,5 +1,8 @@
 'use client';
 
+// A project's settings. The section list also carries this computer's settings, which apply to
+// every project, so the two pages read as one Settings area.
+
 import Link from 'next/link';
 import { useState } from 'react';
 import type { SettingsView } from '@api/types.ts';
@@ -8,7 +11,8 @@ import { ago } from '../../lib/format';
 import { BROKE_STATUSES, enforceEventText, plural, WATCH_WORDS } from '../../lib/words';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { Graduation } from '../Graduation';
-import { SettingsNav } from '../SettingsNav';
+import { COMPUTER_SECTIONS, SettingsNav, type NavGroup } from '../SettingsNav';
+import { COMPUTER_SETTINGS } from '../../lib/route';
 import { ProjectConfig, Row, SETTINGS_SECTIONS, SettingsSection } from '../ProjectConfig';
 import { useSession } from '../LiveProvider';
 import { State } from '../State';
@@ -17,8 +21,8 @@ import { useHashTarget } from '../useHashTarget';
 import { useNow } from '../useNow';
 import { useRoute } from '../useRoute';
 
-const PAD = 'flex flex-col gap-3 px-6 py-4';
-const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-sm hover:bg-sunk disabled:opacity-50';
+const PAD = 'flex flex-col gap-3 px-5 py-4 text-[13px]';
+const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-[13px] font-medium hover:bg-line disabled:opacity-50';
 const TIER_NAME = { low: 'Low risk', medium: 'Medium risk' } as const;
 const MODE_TEXT: Record<string, string> = {
   observe: 'Observe: the gate decides in shadow and posts nothing.',
@@ -52,7 +56,7 @@ export function Settings() {
     setBusy(true);
     const r = await postAction(path, body, session.csrf);
     setBusy(false);
-    setNote({ ok: r.ok, text: r.ok ? (r.note ?? okText) : `${r.title ? `${r.title}: ` : ''}${r.error ?? 'The factory refused.'}` });
+    setNote({ ok: r.ok, text: r.ok ? (r.note ?? okText) : `${r.title ? `${r.title}: ` : ''}${r.error ?? 'Masna refused.'}` });
   };
   const tierSwitch = (tier: 'low' | 'medium', on: boolean, force = false) =>
     setPending({
@@ -84,15 +88,15 @@ export function Settings() {
     <div className={PAD}>
         {gh.via === 'app' ? (
           gh.installed ? (
-            <p className="text-sm">
-              The factory acts here as <span className="code">{gh.bot}</span>: its reads, comments, branches, commits, PRs and merges show as the bot, not as you.
+            <p className="text-[13px]">
+              Masna acts here as <span className="code">{gh.bot}</span>: its reads, comments, branches, commits, PRs and merges show as the bot, not as you.
             </p>
           ) : (
-            <div className="flex flex-wrap items-center gap-3 text-sm">
+            <div className="flex flex-wrap items-center gap-3 text-[13px]">
               <p className="flex-1">
                 {gh.installed === false
-                  ? `The factory’s App ${gh.bot ?? ''} is not installed on ${data.repo} yet, so the factory cannot read or write it.`
-                  : `Could not check the factory’s App on ${data.repo}: ${shortError(gh.error ?? '')}`}
+                  ? `Masna’s App ${gh.bot ?? ''} is not installed on ${data.repo} yet, so Masna cannot read or write it.`
+                  : `Could not check Masna’s App on ${data.repo}: ${shortError(gh.error ?? '')}`}
               </p>
               {gh.installUrl && (
                 <a href={gh.installUrl} target="_blank" rel="noreferrer" className={BTN}>
@@ -103,21 +107,21 @@ export function Settings() {
           )
         ) : (
           <>
-            <p className="text-sm">
-              The factory uses the tokens in <span className="code">{data.tokenEnv}</span>
+            <p className="text-[13px]">
+              Masna uses the tokens in <span className="code">{data.tokenEnv}</span>
               {data.writeTokenEnv ? <> and <span className="code">{data.writeTokenEnv}</span></> : null}, so what it does shows under that token’s account.
             </p>
             {can?.config ? (
               <div className="flex flex-wrap items-center gap-3">
-                <p className="flex-1 text-xs text-dim">Give the factory its own bot on GitHub, once, for every project.</p>
-                <Link href="/settings#github" className="rounded-md border border-line-2 px-3 py-1.5 text-[13px] font-medium text-ink hover:bg-sunk">
+                <p className="flex-1 text-xs text-dim">Give Masna its own bot on GitHub, once, for every project.</p>
+                <Link href={`${COMPUTER_SETTINGS}#github`} className={BTN}>
                   Connect GitHub
                 </Link>
               </div>
             ) : (
               <>
                 <p className="text-xs text-dim">To give it its own bot identity for every project, run this once and install the App it creates:</p>
-                <pre className="overflow-x-auto rounded-md border border-line bg-sunk p-2 code text-xs">masna github-app create</pre>
+                <pre className="overflow-x-auto rounded-md border border-line bg-panel p-2 code text-xs">masna github-app create</pre>
               </>
             )}
           </>
@@ -129,21 +133,21 @@ export function Settings() {
 
       {!e ? (
         <div className={PAD}>
-          <h3 className="font-semibold">Auto-merge</h3>
-          <p className="text-sm">This project does not use enforce mode, so the factory merges nothing. The gate’s graduation report below shows how close each tier is.</p>
+          <h3 className="text-[13.5px] font-medium">Auto-merge</h3>
+          <p className="text-[13px]">This project does not use enforce mode, so Masna merges nothing. The gate’s graduation report below shows how close each tier is.</p>
           {!can?.config && (
             <>
               <p className="text-xs text-dim">To let graduated tiers merge on their own:</p>
-              <pre className="overflow-x-auto rounded-md border border-line bg-sunk p-2 code text-xs">masna project set {data.project} --mode enforce</pre>
+              <pre className="overflow-x-auto rounded-md border border-line bg-panel p-2 code text-xs">masna project set {data.project} --mode enforce</pre>
             </>
           )}
         </div>
       ) : (
         <div className={PAD}>
-          <h3 className="font-semibold">Auto-merge</h3>
+          <h3 className="text-[13.5px] font-medium">Auto-merge</h3>
           <p className="text-xs text-dim">
             {[
-              s.style === 'reviews' ? 'Reviews style (GitHub auto-merge)' : 'Gate style (the factory merges)',
+              s.style === 'reviews' ? 'Reviews style (GitHub auto-merge)' : 'Gate style (Masna merges)',
               s.identity === 'app' ? 'signs in as a GitHub App' : `signs in with the token in ${s.tokenEnv ?? data.tokenEnv}`,
               s.mergeMethod ? `${s.mergeMethod} merges` : null,
               s.ciChecks?.length ? `CI that must pass: ${s.ciChecks.join(', ')}` : 'no CI listed',
@@ -153,9 +157,9 @@ export function Settings() {
           </p>
 
           {data.mode !== 'enforce' ? (
-            <p className="text-sm text-dim">This project is in {data.mode} mode, so the factory merges nothing. Tier switches take effect once it is in enforce mode.</p>
+            <p className="text-[13px] text-dim">This project is in {data.mode} mode, so Masna merges nothing. Tier switches take effect once it is in enforce mode.</p>
           ) : k?.on ? (
-            <div className="flex flex-wrap items-center gap-3 rounded-md border border-bad/40 bg-bad-bg p-3 text-sm">
+            <div className="flex flex-wrap items-center gap-3 rounded-lg bg-bad-bg px-4 py-3">
               <p className="flex-1">
                 {k.scope === 'env'
                   ? 'Auto-merging is stopped by MASNA_KILL_SWITCH on the server. Every PR needs a person until it is unset.'
@@ -171,7 +175,7 @@ export function Settings() {
                 ))}
             </div>
           ) : (
-            <div className="flex flex-wrap items-center gap-3 text-sm">
+            <div className="flex flex-wrap items-center gap-3 text-[13px]">
               <p className="flex-1">
                 Auto-merging is on
                 {e.on.length === 0
@@ -184,11 +188,11 @@ export function Settings() {
           )}
 
           {e.rulesError ? (
-            <p role="alert" className="text-sm text-bad">
+            <p role="alert" className="text-[13px] text-bad">
               Could not read the branch rules: {shortError(e.rulesError)}. Nothing merges until they can be read.
             </p>
           ) : e.problems?.length ? (
-            <div role="alert" className="text-sm text-bad">
+            <div role="alert" className="text-[13px] text-bad">
               <p>The branch rules do not match the {s.style ?? 'gate'} style, so nothing merges:</p>
               <ul className="list-disc pl-5">
                 {e.problems.map((x) => (
@@ -206,7 +210,7 @@ export function Settings() {
                 const on = e.on.includes(tier);
                 const policyHuman = e.policyAuto && e.policyAuto[tier] !== 'auto';
                 return (
-                  <li key={tier} className="grid gap-2 p-3 text-sm sm:grid-cols-[8rem_1fr_auto] sm:items-center">
+                  <li key={tier} className="grid gap-2 p-3 text-[13px] sm:grid-cols-[8rem_1fr_auto] sm:items-center">
                     <span className="font-medium">{TIER_NAME[tier]}</span>
                     <span className="flex flex-col gap-0.5">
                       <span>
@@ -247,14 +251,14 @@ export function Settings() {
                   </li>
                 );
               })}
-            <li className="grid gap-2 p-3 text-sm sm:grid-cols-[8rem_1fr]">
+            <li className="grid gap-2 p-3 text-[13px] sm:grid-cols-[8rem_1fr]">
               <span className="font-medium">High risk</span>
               <span className="text-dim">High risk always needs a person.</span>
             </li>
           </ul>
 
           {e.dropBacks.length > 0 && (
-            <div className="text-sm">
+            <div className="text-[13px]">
               <h3 className="text-xs font-semibold">Dropped back</h3>
               <ul className="list-disc pl-5">
                 {e.dropBacks.map((d) => (
@@ -270,8 +274,8 @@ export function Settings() {
             </div>
           )}
           {e.recent.length > 0 && (
-            <details className="text-sm">
-              <summary className="cursor-pointer text-sm text-dim hover:text-ink">Recent enforcement ({e.recent.length})</summary>
+            <details className="text-[13px]">
+              <summary className="cursor-pointer text-[13px] text-dim hover:text-ink">Recent enforcement ({e.recent.length})</summary>
               <ul className="mt-1 flex flex-col gap-0.5">
                 {e.recent.map((ev) => (
                   <li key={ev.seq}>
@@ -286,15 +290,15 @@ export function Settings() {
 
       {data.graduation && (
         <div className={PAD}>
-          <h3 className="font-semibold">Towards real auto-merge</h3>
+          <h3 className="text-[13.5px] font-medium">Towards real auto-merge</h3>
           <Graduation tiers={data.graduation.tiers} missedAutomation={data.graduation.missedAutomation} />
         </div>
       )}
 
       {reverts.length > 0 && (
         <div className={PAD}>
-          <h3 className="font-semibold">Recent reverts</h3>
-          <ul className="flex flex-col divide-y divide-line text-sm">
+          <h3 className="text-[13.5px] font-medium">Recent reverts</h3>
+          <ul className="flex flex-col divide-y divide-line text-[13px]">
             {reverts.map((w) => (
               <li key={`${w.pr}-${w.mergeSha}`} className="flex flex-wrap items-baseline gap-x-3 py-1.5">
                 <Link href={`/p/${enc}/prs/${w.pr}`} className="hover:underline">
@@ -316,22 +320,25 @@ export function Settings() {
 
     </>
   );
-  const sections = [
-    ...SETTINGS_SECTIONS.filter((x) => can?.config || x.id === 'gate' || x.id === 'github'),
-    { id: 'danger', label: 'Danger zone', danger: true },
+  const groups: NavGroup[] = [
+    {
+      label: data.project,
+      sections: [...SETTINGS_SECTIONS.filter((x) => can?.config || x.id === 'gate' || x.id === 'github'), { id: 'danger', label: 'Danger zone', danger: true }],
+    },
+    { label: 'This computer', href: COMPUTER_SETTINGS, sections: COMPUTER_SECTIONS.map((x) => ({ ...x, href: `${COMPUTER_SETTINGS}#${x.id}` })) },
   ];
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-6">
+    <div className="flex max-w-5xl flex-col gap-4">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-        <p className="mt-1 text-dim">
-          Saved to <code className="code text-sm">masna.yml</code> for {data.repo}. {MODE_TEXT[data.mode] ?? data.mode}
+        <h1 className="sr-only">Settings for {data.project}</h1>
+        <p className="text-[13px] text-dim">
+          Saved to <code className="code">masna.yml</code> for {data.repo}. {MODE_TEXT[data.mode] ?? data.mode}
         </p>
       </div>
 
       {warnings.length > 0 && (
-        <ul role="alert" className="flex flex-col gap-1 rounded-lg border border-bad/40 bg-bad-bg p-3 text-sm">
+        <ul role="alert" className="flex flex-col gap-1 rounded-lg bg-bad-bg px-4 py-3 text-[13px]">
           {warnings.map((w) => (
             <li key={w}>{w}</li>
           ))}
@@ -343,11 +350,11 @@ export function Settings() {
                   disabled={busy}
                   className={BTN}
                   onClick={async () => {
-                    await send(`/api/projects/${enc}/config`, { patch: { enforce: { identity: 'app' } } }, 'Enforce mode now merges as the factory’s bot.');
+                    await send(`/api/projects/${enc}/config`, { patch: { enforce: { identity: 'app' } } }, 'Enforce mode now merges as Masna’s bot.');
                     reload();
                   }}
                 >
-                  Merge as the factory’s bot instead of {data.config.enforce.tokenEnv}
+                  Merge as Masna’s bot instead of {data.config.enforce.tokenEnv}
                 </button>
               )}
               {h.failedJobs > 0 && can?.retryJobs && (
@@ -360,15 +367,15 @@ export function Settings() {
         </ul>
       )}
       {note && (
-        <p role="status" className={`text-sm ${note.ok ? 'text-dim' : 'text-bad'}`}>
+        <p role="status" className={`text-[13px] ${note.ok ? 'text-dim' : 'text-bad'}`}>
           {note.text}
         </p>
       )}
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[11rem_minmax(0,1fr)] md:gap-6">
-        <SettingsNav sections={sections} />
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[190px_minmax(0,1fr)] md:gap-7">
+        <SettingsNav groups={groups} />
 
-        <div className="flex min-w-0 flex-col gap-6">
+        <div className="flex min-w-0 flex-col gap-4">
           {can?.config && session ? (
             <ProjectConfig data={data} csrf={session.csrf} onSaved={reload} slots={{ gate: gateBlock, github: githubBlock }} />
           ) : (
@@ -385,12 +392,12 @@ export function Settings() {
           <SettingsSection id="danger" title="Danger zone" danger>
             <Row title="Stop auto-merging" hint="Every PR in this project then needs a person, until you resume it. Use it when something looks wrong.">
               {k?.on ? (
-                <p className="text-sm text-dim">Auto-merging is already stopped. Resume it under Gate and auto-merge.</p>
+                <p className="text-[13px] text-dim">Auto-merging is already stopped. Resume it under Gate and auto-merge.</p>
               ) : e && data.mode === 'enforce' && can?.killOn ? (
                 <button
                   type="button"
                   disabled={busy}
-                  className="rounded-md border border-bad px-3 py-1.5 text-sm font-medium text-bad hover:bg-bad-bg disabled:opacity-50"
+                  className="rounded-md border border-bad px-3 py-1.5 text-[13px] font-medium text-bad hover:bg-bad-bg disabled:opacity-50"
                   onClick={() =>
                     setPending({
                       title: `Stop auto-merging in ${data.project}?`,
@@ -404,7 +411,7 @@ export function Settings() {
                   Stop auto-merging
                 </button>
               ) : (
-                <p className="text-sm text-dim">Nothing to stop: in {data.mode} mode the factory merges nothing here.</p>
+                <p className="text-[13px] text-dim">Nothing to stop: in {data.mode} mode Masna merges nothing here.</p>
               )}
             </Row>
           </SettingsSection>

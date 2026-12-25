@@ -11,7 +11,8 @@ import type { SettingsView } from '@api/types.ts';
 import { postAction } from '../lib/api';
 import { configChanges, configPatch, type Config } from '../lib/configPatch';
 
-const INPUT = 'h-9 rounded-md border border-line-2 bg-sunk px-2.5 text-sm';
+// Fields sit on a sunk section card, so they take the panel colour to stand out from it.
+const INPUT = 'h-9 rounded-md border border-line-2 bg-panel px-2.5 text-[13px]';
 
 export const SETTINGS_SECTIONS = [
   { id: 'general', label: 'General' },
@@ -25,12 +26,12 @@ export type SectionId = (typeof SETTINGS_SECTIONS)[number]['id'];
 
 export function SettingsSection({ id, title, children, aside, danger }: { id: string; title: string; children: ReactNode; aside?: ReactNode; danger?: boolean }) {
   return (
-    <section id={id} aria-labelledby={`${id}-h`} className={`scroll-mt-20 max-md:scroll-mt-28 overflow-hidden rounded-xl border bg-panel ${danger ? 'border-bad/40' : 'border-line'}`}>
-      <div className={`flex flex-wrap items-baseline justify-between gap-3 border-b px-6 py-3.5 ${danger ? 'border-bad/30 bg-bad/5' : 'border-line bg-sunk/40'}`}>
-        <h2 id={`${id}-h`} tabIndex={-1} className={`text-base font-semibold outline-none ${danger ? 'text-bad' : 'text-ink'}`}>
+    <section id={id} aria-labelledby={`${id}-h`} className={`scroll-mt-28 overflow-hidden rounded-xl border bg-sunk md:scroll-mt-6 ${danger ? 'border-bad/40' : 'border-line'}`}>
+      <div className={`flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b px-5 pt-3.5 pb-3 ${danger ? 'border-bad/30' : 'border-line'}`}>
+        <h2 id={`${id}-h`} tabIndex={-1} className={`text-[13px] font-semibold outline-none ${danger ? 'text-bad' : 'text-ink'}`}>
           {title}
         </h2>
-        {aside && <span className="text-sm text-dim">{aside}</span>}
+        {aside && <span className="text-xs text-dim">{aside}</span>}
       </div>
       <div className="flex flex-col divide-y divide-line">{children}</div>
     </section>
@@ -40,16 +41,16 @@ export function SettingsSection({ id, title, children, aside, danger }: { id: st
 /** One setting: what it is on the left, the control on the right. */
 export function Row({ title, hint, htmlFor, children }: { title: string; hint?: ReactNode; htmlFor?: string; children: ReactNode }) {
   return (
-    <div className="grid gap-3 px-6 py-4 md:grid-cols-[17rem_minmax(0,1fr)] md:gap-6">
+    <div className="grid gap-3 px-5 py-3.5 text-[13px] lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-6">
       <div className="flex flex-col gap-1">
         {htmlFor ? (
-          <label htmlFor={htmlFor} className="font-semibold">
+          <label htmlFor={htmlFor} className="text-[13.5px] font-medium">
             {title}
           </label>
         ) : (
-          <span className="font-semibold">{title}</span>
+          <span className="text-[13.5px] font-medium">{title}</span>
         )}
-        {hint && <p className="text-sm text-dim">{hint}</p>}
+        {hint && <p className="text-dim">{hint}</p>}
       </div>
       <div className="flex min-w-0 flex-col items-start gap-2">{children}</div>
     </div>
@@ -74,15 +75,15 @@ function Switch({ id, on, onChange, label }: { id?: string; on: boolean; onChang
 
 function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex flex-wrap overflow-hidden rounded-md border border-line">
-      {options.map((o, i) => (
+    <div role="radiogroup" aria-label={label} className="inline-flex flex-wrap gap-0.5 rounded-lg border border-line-2 p-0.5">
+      {options.map((o) => (
         <button
           key={o.value}
           type="button"
           role="radio"
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
-          className={`px-3 py-1.5 text-sm ${i > 0 ? 'border-l border-line' : ''} ${value === o.value ? 'bg-sunk font-semibold text-ink' : 'text-dim hover:text-ink'}`}
+          className={`rounded-md px-3 py-1 text-[13px] font-medium ${value === o.value ? 'bg-panel text-ink ring-1 ring-line-2 ring-inset' : 'text-dim hover:text-ink'}`}
         >
           {o.label}
         </button>
@@ -116,7 +117,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
     // Keep the bar busy until the saved settings are back, so the old values never flash.
     if (r.ok) await onSaved();
     setBusy(false);
-    setNote({ ok: r.ok, text: r.ok ? (r.note ?? 'Saved.') : (r.error ?? 'The factory refused.') });
+    setNote({ ok: r.ok, text: r.ok ? (r.note ?? 'Saved.') : (r.error ?? 'Masna refused.') });
   };
   const custom = c.agent.baseImage !== null;
   const agent = (a: Partial<Config['agent']>) => setC({ ...c, agent: { ...c.agent, ...a } });
@@ -132,20 +133,20 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
           hint={
             scope === 'mine'
               ? data.prScope.login
-                ? `Only PRs opened by ${data.prScope.login}${data.prScope.bot ? ` or ${data.prScope.bot}` : ''}, and PRs from factory tasks. Anyone else's is left to people.`
-                : 'The factory does not know your GitHub login yet, so it works on every PR. Set your GitHub username below, or connect a GitHub App you own.'
+                ? `Only PRs opened by ${data.prScope.login}${data.prScope.bot ? ` or ${data.prScope.bot}` : ''}, and PRs from Masna’s tasks. Anyone else's is left to people.`
+                : 'Masna does not know your GitHub login yet, so it works on every PR. Set your GitHub username below, or connect a GitHub App you own.'
               : 'Every PR on the repository, including collaborators’ and bots’ such as Dependabot.'
           }
         >
           <select id="cfg-prs" className={INPUT} value={scope} onChange={(e) => setC({ ...c, prs: e.target.value as 'mine' | 'all' })}>
-            <option value="mine">Yours and the factory’s</option>
+            <option value="mine">Yours and Masna’s</option>
             <option value="all">Every PR on the repository</option>
           </select>
         </Row>
         <Row
           title="Your GitHub username"
           htmlFor="cfg-login"
-          hint="The account you comment and open PRs from on this repository. Masna acts on its comments and the repository owner’s. Empty uses the factory’s."
+          hint="The account you comment and open PRs from on this repository. Masna acts on its comments and the repository owner’s. Empty uses Masna’s."
         >
           <input
             id="cfg-login"
@@ -178,7 +179,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
       </SettingsSection>
 
       <SettingsSection id="workflow" title="Workflow steps">
-        <Row title="Task pipeline" hint="The factory plans, builds and opens PRs for tasks from the dashboard or Linear. You approve each plan before any code is written.">
+        <Row title="Task pipeline" hint="Masna plans, builds and opens PRs for tasks from the dashboard or Linear. You approve each plan before any code is written.">
           <Switch label="Task pipeline" on={c.pipeline} onChange={(v) => setC({ ...c, pipeline: v })} />
         </Row>
         <Row title="Build" htmlFor="cfg-stack" hint="The toolchain the agents and tests run with, and how long one run may take.">
@@ -197,7 +198,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
               ))}
               <option value="__custom">Your own base image…</option>
             </select>
-            <span className="flex items-center gap-1.5 text-sm text-dim">
+            <span className="flex items-center gap-1.5 text-[13px] text-dim">
               <input
                 aria-label="Time limit per run, minutes"
                 type="number"
@@ -227,11 +228,11 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
             </Link>
             .
           </p>
-          {c.agent.handSetImage && <p className="text-xs text-you">This project runs the hand-set image {c.agent.handSetImage}. Saving a toolchain here replaces it with one the factory builds.</p>}
+          {c.agent.handSetImage && <p className="text-xs text-you">This project runs the hand-set image {c.agent.handSetImage}. Saving a toolchain here replaces it with one Masna builds.</p>}
         </Row>
-        <Row title="Watch main" hint="After a merge, the factory watches the default branch’s CI. If it breaks, the factory can revert its own clear-cut merges, or hand you a revert PR.">
+        <Row title="Watch main" hint="After a merge, Masna watches the default branch’s CI. If it breaks, Masna can revert its own clear-cut merges, or hand you a revert PR.">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="flex items-center gap-1.5 text-sm text-dim">
+            <span className="flex items-center gap-1.5 text-[13px] text-dim">
               <input
                 aria-label="Watch hours"
                 type="number"
@@ -263,22 +264,22 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
 
       <SettingsSection id="gate" title="Gate and auto-merge">
         {slots.gate}
-        <Row title="Merges as" htmlFor="cfg-ident" hint="The factory’s bot (its GitHub App) is recommended: GitHub then lets only the bot post a passing gate check.">
+        <Row title="Merges as" htmlFor="cfg-ident" hint="Masna’s bot (its GitHub App) is recommended: GitHub then lets only the bot post a passing gate check.">
           <select id="cfg-ident" className={INPUT} value={c.enforce.identity} onChange={(e) => enforce({ identity: e.target.value as 'app' | 'token' })}>
-            <option value="app">The factory’s bot</option>
+            <option value="app">Masna’s bot</option>
             <option value="token">A token in an environment variable</option>
           </select>
           {c.enforce.identity === 'token' && (
             <input aria-label="Token variable" className={`${INPUT} code`} placeholder="MY_MERGE_TOKEN" value={c.enforce.tokenEnv ?? ''} onChange={(e) => enforce({ tokenEnv: e.target.value })} />
           )}
         </Row>
-        <Row title="Style" hint="Gate: GitHub requires only the factory’s check, and the factory merges. Reviews: GitHub’s required approvals stay on, and the factory turns on GitHub auto-merge.">
+        <Row title="Style" hint="Gate: GitHub requires only Masna’s check, and Masna merges. Reviews: GitHub’s required approvals stay on, and Masna turns on GitHub auto-merge.">
           <Segmented
             label="Style"
             value={c.enforce.style ?? 'gate'}
             onChange={(v) => enforce({ style: v })}
             options={[
-              { value: 'gate', label: 'The factory merges' },
+              { value: 'gate', label: 'Masna merges' },
               { value: 'reviews', label: 'GitHub auto-merge' },
             ]}
           />
@@ -359,20 +360,20 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
       {(changes.length > 0 || note) && (
         <div role="region" aria-label="Unsaved changes" className="sticky bottom-4 z-20 flex flex-wrap items-center gap-3 rounded-xl bg-panel px-5 py-3 shadow-pop">
           {busy ? (
-            <p className="min-w-0 flex-1 text-sm text-dim" role="status">
+            <p className="min-w-0 flex-1 text-[13px] text-dim" role="status">
               Saving to masna.yml…
             </p>
           ) : changes.length === 0 && note?.ok ? (
             <SavedNote text={note.text} className="min-w-0 flex-1" />
           ) : (
-            <p className={`min-w-0 flex-1 text-sm ${note && !changes.length ? 'text-bad' : ''}`} role="status">
+            <p className={`min-w-0 flex-1 text-[13px] ${note && !changes.length ? 'text-bad' : ''}`} role="status">
               {changes.length > 0 ? `${changes.length} unsaved change${changes.length === 1 ? '' : 's'}: ${changes.join('; ')}` : note?.text}
             </p>
           )}
-          {note && !note.ok && changes.length > 0 && <p className="basis-full text-sm text-bad">{note.text}</p>}
+          {note && !note.ok && changes.length > 0 && <p className="basis-full text-[13px] text-bad">{note.text}</p>}
           {changes.length > 0 && (
             <>
-              <button type="button" disabled={busy} onClick={() => { setC(base); setNote(null); }} className="rounded-md border border-line-2 bg-panel px-3 py-1.5 text-sm font-medium hover:bg-sunk disabled:opacity-50">
+              <button type="button" disabled={busy} onClick={() => { setC(base); setNote(null); }} className="rounded-md border border-line-2 bg-panel px-3 py-1.5 text-[13px] font-medium hover:bg-line disabled:opacity-50">
                 Discard
               </button>
               <button type="button" disabled={busy} onClick={save} className="rounded-md bg-main px-3 py-1.5 text-[13px] font-medium text-on-main hover:opacity-90 disabled:opacity-50">

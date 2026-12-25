@@ -30,7 +30,7 @@ export function buildCommands(ctx: { projects: ProjectSummary[]; session: Sessio
     { id: 'jump:home', group: 'Jump', label: 'Home', keywords: ['projects', 'overview'], href: '/' },
     { id: 'jump:ledger', group: 'Jump', label: 'Ledger, all projects', keywords: ['events', 'audit', 'jobs'], href: '/ledger' },
     { id: 'jump:queue', group: 'Jump', label: 'Queue and workers', keywords: ['jobs', 'workers', 'agents', 'running', 'waiting', 'failed'], href: '/queue' },
-    { id: 'jump:settings', group: 'Jump', label: 'Factory settings', keywords: ['github', 'app', 'bot', 'credentials', 'tokens', 'projects'], href: '/settings' },
+    { id: 'jump:settings', group: 'Jump', label: 'Settings for this computer', keywords: ['factory', 'github', 'app', 'bot', 'credentials', 'tokens', 'projects'], href: '/settings' },
   ];
 
   for (const p of projects) {

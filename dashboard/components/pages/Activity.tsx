@@ -1,16 +1,18 @@
 'use client';
 
-import { Check } from 'lucide-react';
+// The Activity tab of Insights: what happened in the project, in plain sentences, newest first.
+
 import Link from 'next/link';
 import type { LedgerView } from '@api/types.ts';
 import { pillTab } from '../../lib/chip';
+import { insightsHref } from '../../lib/route';
 import { activityItems, byDay, filterActivity, type ActivityItem, type KindFilter, type Part, type Who, type WhoFilter } from '../../lib/activity';
 import { useSession } from '../LiveProvider';
 import { State } from '../State';
 import { useApi } from '../useApi';
 import { useNow } from '../useNow';
 import { useQueryParam } from '../useQuery';
-import { useRoute } from '../useRoute';
+import { BLOCK, BLOCK_TITLE } from './Spend';
 
 const KINDS: { key: KindFilter; label: string }[] = [
   { key: 'everything', label: 'Everything' },
@@ -21,15 +23,15 @@ const KINDS: { key: KindFilter; label: string }[] = [
 const WHOS: { key: WhoFilter; label: string }[] = [
   { key: 'you', label: 'By you' },
   { key: 'agents', label: 'By agents' },
-  { key: 'factory', label: 'By the factory' },
+  { key: 'factory', label: 'By Masna' },
 ];
 
-// The same letters and colours as the workflow cards: You, Agent, Factory, Source.
-export const BADGE: Record<Who, { letter: string; cls: string; label: string }> = {
-  you: { letter: 'Y', cls: 'bg-you text-on-accent', label: 'You' },
-  agent: { letter: 'A', cls: 'bg-agent text-on-accent', label: 'An agent' },
-  factory: { letter: 'F', cls: 'bg-masna text-on-accent', label: 'The factory' },
-  source: { letter: 'S', cls: 'bg-faint text-on-accent', label: 'GitHub or Linear' },
+// Who did it, as a coloured dot beside the name: the colours of the workflow's three lanes.
+export const WHO: Record<Who, { dot: string; label: string }> = {
+  you: { dot: 'bg-you', label: 'You' },
+  agent: { dot: 'bg-agent', label: 'Agent' },
+  factory: { dot: 'bg-masna', label: 'Masna' },
+  source: { dot: 'bg-faint', label: 'GitHub or Linear' },
 };
 
 const pill = (on: boolean) => pillTab(on);
@@ -51,25 +53,23 @@ function Sentence({ parts }: { parts: Part[] }) {
 }
 
 function Row({ item }: { item: ActivityItem }) {
-  const b = BADGE[item.who];
+  const w = WHO[item.who];
   const time = new Date(item.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   return (
-    <li className="grid grid-cols-[4.5rem_1.5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1 border-t border-line px-5 py-3 sm:grid-cols-[4.5rem_1.5rem_minmax(0,1fr)_auto]">
-      <time dateTime={item.ts} title={new Date(item.ts).toLocaleString()} className="pt-0.5 text-sm whitespace-nowrap text-dim tabular-nums">
+    <li className="grid grid-cols-[4.25rem_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5 border-t border-line px-4 py-2.5 text-[13px] sm:grid-cols-[4.25rem_7.5rem_minmax(0,1fr)_auto]">
+      <time dateTime={item.ts} title={new Date(item.ts).toLocaleString()} className="mono text-xs whitespace-nowrap text-faint">
         {time}
       </time>
-      <span
-        aria-label={item.good ? `${b.label}, done` : b.label}
-        title={b.label}
-        className={`grid size-6 place-items-center rounded-md text-xs font-bold ${item.good ? 'bg-ok text-on-accent' : b.cls}`}
-      >
-        {item.good ? <Check className="size-3.5" strokeWidth={3} /> : b.letter}
+      <span className="flex items-center gap-2 text-dim max-sm:col-start-2">
+        {/* A finished step is green; otherwise the dot is the colour of who did it. */}
+        <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${item.good ? 'bg-ok' : w.dot}`} />
+        <span className="truncate">{w.label}</span>
       </span>
-      <p className="min-w-0 pt-0.5 text-sm leading-relaxed break-words">
+      <p className="min-w-0 leading-relaxed break-words max-sm:col-start-2">
         <Sentence parts={item.parts} />
       </p>
       {item.link && (
-        <Link href={item.link.href} className="col-start-3 text-sm text-dim hover:text-ink hover:underline sm:col-start-auto sm:pt-0.5">
+        <Link href={item.link.href} className="text-xs text-dim hover:text-ink hover:underline max-sm:col-start-2">
           {item.link.label}
         </Link>
       )}
@@ -77,17 +77,14 @@ function Row({ item }: { item: ActivityItem }) {
   );
 }
 
-export function Activity() {
-  const route = useRoute();
-  const project = route?.kind === 'project' ? route.project : null;
-  const enc = project ? encodeURIComponent(project) : '';
+export function Activity({ project, onLedger }: { project: string; onLedger?: () => void }) {
+  const enc = encodeURIComponent(project);
   const { session } = useSession();
   const now = useNow(60_000);
   const [kind, setKind] = useQueryParam('show', 'everything');
   const [who, setWho] = useQueryParam('by', 'anyone');
-  const { data, error } = useApi<LedgerView>(project ? `/api/ledger?project=${enc}` : null, { project: project ?? undefined, jobs: true });
+  const { data, error } = useApi<LedgerView>(`/api/ledger?project=${enc}`, { project, jobs: true });
 
-  if (!route || !project) return <State kind="loading" layout="list" />;
   if (error && !data) return <State kind="error" text={error} />;
   if (!data) return <State kind="loading" text="Loading activity…" layout="list" />;
 
@@ -96,12 +93,7 @@ export function Activity() {
   const days = byDay(shown, now);
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Activity</h1>
-        <p className="text-sm text-dim">Everything that happened in {project}, newest first.</p>
-      </div>
-
+    <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <div role="group" aria-label="Show" className="flex flex-wrap gap-1.5">
           {KINDS.map((k) => (
@@ -122,10 +114,10 @@ export function Activity() {
       {days.length === 0 ? (
         <State kind="empty" text={all.length ? 'Nothing matches these filters.' : `Nothing has happened in ${project} yet.`} />
       ) : (
-        <div className="overflow-hidden rounded-xl border border-line bg-panel">
+        <div className={BLOCK}>
           {days.map((d, i) => (
             <section key={d.label} aria-label={d.label} className={i > 0 ? 'border-t border-line' : ''}>
-              <h2 className="px-5 pt-4 pb-2 text-sm font-semibold">{d.label}</h2>
+              <h2 className={`px-4 pt-3.5 pb-2.5 ${BLOCK_TITLE}`}>{d.label}</h2>
               <ul>
                 {d.items.map((item) => (
                   <Row key={item.id} item={item} />
@@ -135,9 +127,18 @@ export function Activity() {
           ))}
         </div>
       )}
-      <p className="text-xs text-dim">
+      <p className="text-xs text-faint">
         Shows the latest {data.events.length} entries. The{' '}
-        <Link href={`/p/${enc}/ledger`} className="underline underline-offset-2 hover:text-ink">
+        <Link
+          href={insightsHref(project, 'ledger')}
+          onClick={(e) => {
+            // Already on Insights: switch the tab in place instead of loading the page again.
+            if (!onLedger) return;
+            e.preventDefault();
+            onLedger();
+          }}
+          className="underline underline-offset-2 hover:text-ink"
+        >
           ledger
         </Link>{' '}
         keeps the full, tamper-evident record.

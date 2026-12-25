@@ -71,7 +71,7 @@ function describe(e: LedgerEvent, base: string, me: string | null): Omit<Activit
   const t = p.task ?? p.taskId;
   switch (e.type) {
     case 'config.workers_changed':
-      return { who: 'you', kind: 'settings', parts: [`${person(p.by)} set workers to `, { b: `${plural(p.jobs, 'job')} and ${plural(p.agents, 'agent')}` }, ' at once'], link: { href: '/settings', label: 'Factory settings' } };
+      return { who: 'you', kind: 'settings', parts: [`${person(p.by)} set workers to `, { b: `${plural(p.jobs, 'job')} and ${plural(p.agents, 'agent')}` }, ' at once'], link: { href: '/settings', label: 'This computer' } };
     case 'config.changed':
       return { who: 'you', kind: 'settings', parts: [`${person(p.by)} changed `, { b: fieldList(p.fields) }], link: settings };
     case 'github_app.created':

@@ -1,10 +1,11 @@
 'use client';
 
-// The factory's own settings: who it is on GitHub, the credentials it reads (names only),
+// Masna's own settings: who it is on GitHub, the credentials it reads (names only),
 // who approves plans, the global kill switch and its projects.
 
 import Link from 'next/link';
-import { SettingsNav } from '../SettingsNav';
+import { COMPUTER_SECTIONS, SettingsNav, type NavGroup } from '../SettingsNav';
+import { QueueSection } from './Queue';
 import { inlineCode } from '../../lib/sectionSpy';
 import { useState } from 'react';
 import type { FactoryView } from '@api/types.ts';
@@ -22,18 +23,10 @@ import { useNow } from '../useNow';
 import { CLAUDE_TOKEN } from '../../lib/setup';
 import { ApproverForm, ClaudeSignIn, KeyForm, useSetupWork } from '../home/SetupActions';
 
-const PAD = 'flex flex-col gap-3 px-6 py-4';
-const NAV = [
-  { id: 'github', label: 'GitHub bot' },
-  { id: 'you', label: 'You' },
-  { id: 'workers', label: 'Workers' },
-  { id: 'credentials', label: 'Credentials' },
-  { id: 'projects', label: 'Projects' },
-  { id: 'stop', label: 'Stop everything', danger: true },
-];
-const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-sm hover:bg-sunk disabled:opacity-50';
+const PAD = 'flex flex-col gap-3 px-5 py-4 text-[13px]';
+const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-[13px] font-medium hover:bg-line disabled:opacity-50';
 const PRIMARY = 'rounded-md bg-main px-3 py-1.5 text-[13px] font-medium text-on-main hover:opacity-90 disabled:opacity-50';
-const INPUT = 'rounded-md border border-line-2 bg-sunk px-2 py-1.5 text-sm';
+const INPUT = 'rounded-md border border-line-2 bg-panel px-2.5 py-1.5 text-[13px]';
 const short = (m: string) => m.replace(/:\s*\{[\s\S]*$/, '').slice(0, 200);
 
 type Pending = { title: string; body: string; label: string; danger?: boolean; run: () => Promise<void> } | null;
@@ -55,11 +48,11 @@ export function ConnectGitHub({ csrf, onDone }: { csrf: string; onDone: () => vo
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm">
-        Give the factory its own bot on GitHub. It then reads, comments, pushes, opens PRs and merges as that bot on every project, never as you. You do this once; it works on your personal repos and on any organisation you install it on.
+      <p className="text-[13px]">
+        Give Masna its own bot on GitHub. It then reads, comments, pushes, opens PRs and merges as that bot on every project, never as you. You do this once; it works on your personal repos and on any organisation you install it on.
       </p>
       <div className="grid gap-2 sm:grid-cols-[10rem_1fr] sm:items-center">
-        <label htmlFor="bot-name" className="text-sm font-medium">
+        <label htmlFor="bot-name" className="text-[13px] font-medium">
           Bot name
         </label>
         <div className="flex flex-col gap-1">
@@ -68,7 +61,7 @@ export function ConnectGitHub({ csrf, onDone }: { csrf: string; onDone: () => vo
             {badName ? '2 to 34 letters, digits, spaces, dots, dashes or underscores.' : 'Shown on GitHub as <name>[bot]. Must be unused on GitHub; you can rename it later.'}
           </span>
         </div>
-        <label htmlFor="bot-org" className="text-sm font-medium">
+        <label htmlFor="bot-org" className="text-[13px] font-medium">
           Owned by
         </label>
         <input id="bot-org" className={INPUT} value={org} onChange={(e) => setOrg(e.target.value)} placeholder="your account (or an organisation you administer)" />
@@ -81,22 +74,22 @@ export function ConnectGitHub({ csrf, onDone }: { csrf: string; onDone: () => vo
             Connect GitHub
           </a>
         )}
-        <span className="text-xs text-dim">GitHub asks you to confirm, then brings you back here to install it. The key stays on this machine.</span>
+        <span className="text-xs text-dim">GitHub asks you to confirm, then brings you back here to install it. The key stays on this computer.</span>
       </div>
 
-      <details open={existing} onToggle={(e) => setExisting((e.target as HTMLDetailsElement).open)} className="text-sm">
+      <details open={existing} onToggle={(e) => setExisting((e.target as HTMLDetailsElement).open)} className="text-[13px]">
         <summary className="cursor-pointer text-dim">Use an App that already exists</summary>
         <div className="mt-2 grid gap-2 sm:grid-cols-[10rem_1fr] sm:items-center">
-          <label htmlFor="app-id" className="text-sm font-medium">
+          <label htmlFor="app-id" className="text-[13px] font-medium">
             App ID
           </label>
           <input id="app-id" className={INPUT} inputMode="numeric" value={appId} onChange={(e) => setAppId(e.target.value)} placeholder="123456 (on the App’s settings page)" />
-          <label htmlFor="app-key" className="text-sm font-medium">
+          <label htmlFor="app-key" className="text-[13px] font-medium">
             Private key file
           </label>
           <input id="app-key" className={`${INPUT} code`} value={keyFile} onChange={(e) => setKeyFile(e.target.value)} placeholder="~/Downloads/my-app.2026-12-17.private-key.pem" />
         </div>
-        <p className="mt-1 text-xs text-dim">The path of the .pem file on this machine, never the key itself. The factory checks it with GitHub before saving.</p>
+        <p className="mt-1 text-xs text-dim">The path of the .pem file on this computer, never the key itself. Masna checks it with GitHub before saving.</p>
         <button
           type="button"
           className={`${BTN} mt-2`}
@@ -112,7 +105,7 @@ export function ConnectGitHub({ csrf, onDone }: { csrf: string; onDone: () => vo
           Connect this App
         </button>
         {note && (
-          <p role="status" className={`mt-1 text-sm ${note.ok ? 'text-dim' : 'text-bad'}`}>
+          <p role="status" className={`mt-1 text-[13px] ${note.ok ? 'text-dim' : 'text-bad'}`}>
             {note.text}
           </p>
         )}
@@ -143,7 +136,7 @@ export function FactorySettings() {
     setBusy(true);
     const r = await postAction(path, body, session.csrf);
     setBusy(false);
-    setNote({ ok: r.ok, text: r.ok ? (r.note ?? okText) : `${r.title ? `${r.title}: ` : ''}${r.error ?? 'The factory refused.'}` });
+    setNote({ ok: r.ok, text: r.ok ? (r.note ?? okText) : `${r.title ? `${r.title}: ` : ''}${r.error ?? 'Masna refused.'}` });
     if (r.ok) reload();
     return r.ok;
   };
@@ -151,36 +144,42 @@ export function FactorySettings() {
   const needed = data.credentials.filter((c) => c.needed);
   const unused = data.credentials.filter((c) => !c.needed);
 
+  const groups: NavGroup[] = [
+    { label: 'This computer', sections: [...COMPUTER_SECTIONS, ...(data.kill ? [{ id: 'stop', label: 'Stop everything', danger: true }] : [])] },
+    // The way back to a project's own settings.
+    ...(data.projects.length ? [{ label: 'Project settings', sections: data.projects.map((p) => ({ id: `p-${p.id}`, label: p.id, href: `/p/${encodeURIComponent(p.id)}/settings` })) }] : []),
+  ];
+
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-6">
+    <div className="flex max-w-5xl flex-col gap-4">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Factory settings</h1>
-        <p className="mt-1 text-dim">
-          Apply to every project on this machine. Saved to <span className="code text-sm break-all">{data.configFile ?? `${data.home}/masna.yml`}</span>.
+        <h1 className="sr-only">Settings for this computer</h1>
+        <p className="text-[13px] text-dim">
+          These apply to every project on this computer. Saved to <span className="code break-all">{data.configFile ?? `${data.home}/masna.yml`}</span>.
           {session?.version && <> Masna {session.version}{session.inContainer ? ', from its Docker image' : ''}.</>}
         </p>
       </div>
       {note && (
-        <p role="status" className={`text-sm ${note.ok ? 'text-dim' : 'text-bad'}`}>
+        <p role="status" className={`text-[13px] ${note.ok ? 'text-dim' : 'text-bad'}`}>
           {note.text}
         </p>
       )}
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[11rem_minmax(0,1fr)] md:gap-6">
-        <SettingsNav sections={NAV.filter((x) => x.id !== 'stop' || data.kill)} />
-        <div className="flex min-w-0 flex-col gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[190px_minmax(0,1fr)] md:gap-7">
+        <SettingsNav groups={groups} />
+        <div className="flex min-w-0 flex-col gap-4">
 
       <SettingsSection id="github" title="GitHub bot">
         <div className={PAD}>
         {app ? (
           <>
             {app.error ? (
-              <p role="alert" className="text-sm text-bad">
-                The factory has GitHub App {app.slug ?? app.appId}, but GitHub did not answer for it: {short(app.error)}
+              <p role="alert" className="text-[13px] text-bad">
+                Masna has GitHub App {app.slug ?? app.appId}, but GitHub did not answer for it: {short(app.error)}
               </p>
             ) : (
-              <p className="text-sm">
-                The factory acts on GitHub as <span className="code font-medium">{app.slug}[bot]</span>
+              <p className="text-[13px]">
+                Masna acts on GitHub as <span className="code font-medium">{app.slug}[bot]</span>
                 {app.owner ? (
                   <>
                     {' '}
@@ -197,7 +196,7 @@ export function FactorySettings() {
                 </a>
               )}
               {app.settingsUrl && (
-                <a href={app.settingsUrl} target="_blank" rel="noreferrer" className={BTN} title="Rename the bot or change its picture on GitHub; the factory picks the new name up by itself.">
+                <a href={app.settingsUrl} target="_blank" rel="noreferrer" className={BTN} title="Rename the bot or change its picture on GitHub; Masna picks the new name up by itself.">
                   Rename the bot or change its picture
                 </a>
               )}
@@ -212,7 +211,7 @@ export function FactorySettings() {
                   onClick={() =>
                     setPending({
                       title: 'Stop using this GitHub App?',
-                      body: 'The factory goes back to each project’s tokens, so what it does shows under their account. The App and its key file stay, so you can connect it again.',
+                      body: 'Masna goes back to each project’s tokens, so what it does shows under their account. The App and its key file stay, so you can connect it again.',
                       label: 'Stop using it',
                       danger: true,
                       run: async () => void (await send('/api/factory/app/disconnect', {}, 'Disconnected.')),
@@ -230,8 +229,8 @@ export function FactorySettings() {
                 Give the bot Masna’s picture, so its comments and PRs are easy to spot: download it, then on GitHub open <strong>Rename the bot or change its picture</strong>, and under <em>Display information</em> upload it and set the badge background to <span className="mono">#14171c</span>.
               </p>
             </div>
-            {app.source === 'environment' && <p className="text-xs text-dim">Set by MASNA_APP_ID and MASNA_APP_PRIVATE_KEY in the factory’s environment, so it is changed there.</p>}
-            <ul className="divide-y divide-line rounded-md border border-line text-sm">
+            {app.source === 'environment' && <p className="text-xs text-dim">Set by MASNA_APP_ID and MASNA_APP_PRIVATE_KEY in Masna’s environment, so it is changed there.</p>}
+            <ul className="divide-y divide-line rounded-md border border-line text-[13px]">
               {data.github.projects.map((p) => (
                 <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                   <Link href={`/p/${encodeURIComponent(p.id)}/settings`} className="mono hover:underline">
@@ -254,8 +253,8 @@ export function FactorySettings() {
           <ConnectGitHub csrf={session!.csrf} onDone={reload} />
         ) : (
           <>
-            <p className="text-sm">The factory uses each project’s token, so what it does shows under that token’s account.</p>
-            <pre className="overflow-x-auto rounded-md border border-line bg-sunk p-2 code text-xs">masna github-app create</pre>
+            <p className="text-[13px]">Masna uses each project’s token, so what it does shows under that token’s account.</p>
+            <pre className="overflow-x-auto rounded-md border border-line bg-panel p-2 code text-xs">masna github-app create</pre>
           </>
         )}
         </div>
@@ -263,13 +262,13 @@ export function FactorySettings() {
 
       <SettingsSection id="you" title="You">
         <div className={PAD}>
-        <p className="text-sm">
+        <p className="text-[13px]">
           {data.actor ? (
             <>
-              Plans you approve here are signed as <span className="code">{data.actor}</span>. It comes from MASNA_USER, or your git user.email.
+              Plans you approve here are signed as <span className="code break-all">{data.actor}</span>. It comes from MASNA_USER, or your git user.email.
             </>
           ) : (
-            'The factory does not know who you are, so plans cannot be approved here. Say which email you approve plans as.'
+            'Masna does not know who you are, so plans cannot be approved here. Say which email you approve plans as.'
           )}
         </p>
         {!data.actor && edit && <ApproverForm onSaved={reload} />}
@@ -281,14 +280,16 @@ export function FactorySettings() {
 
       <WorkersSettings editable={Boolean(session?.can.config)} />
 
-      <SettingsSection id="credentials" title="Credentials" aside="Names only; values stay on this machine">
-        <p className="border-b border-line px-6 py-3 text-xs text-dim">
+      <QueueSection />
+
+      <SettingsSection id="credentials" title="Credentials" aside="Names only; values stay on this computer">
+        <p className="px-5 py-3 text-xs text-dim">
           {edit ? 'Save the missing ones here. They go in ' : 'Put the missing ones in '}
-          <span className="code break-all">{data.home}/.env</span>{edit ? '' : <>, one <span className="code">NAME=value</span> per line, then restart the factory</>}. That file stays on this machine, only you can read it, and variables exported in your shell win over it. Only names are shown here; values never leave the factory.
+          <span className="code break-all">{data.home}/.env</span>{edit ? '' : <>, one <span className="code">NAME=value</span> per line, then restart Masna</>}. That file stays on this computer, only you can read it, and variables exported in your shell win over it. Only names are shown here; values never leave Masna.
         </p>
-        <ul className="divide-y divide-line text-sm">
+        <ul className="divide-y divide-line text-[13px]">
           {needed.map((c) => (
-            <li key={c.name} className="grid gap-x-6 gap-y-2 px-6 py-4 md:grid-cols-[17rem_minmax(0,1fr)]">
+            <li key={c.name} className="grid gap-x-6 gap-y-2 px-5 py-3.5 lg:grid-cols-[17rem_minmax(0,1fr)]">
               <span className="flex flex-col gap-0.5">
                 <span className="code font-medium">{c.name}</span>
                 <span className="text-dim">
@@ -301,17 +302,17 @@ export function FactorySettings() {
                 {edit && !c.set && c.canSave && (c.name === CLAUDE_TOKEN ? <ClaudeSignIn {...setup} onSaved={reload} /> : <KeyForm name={c.name} onSaved={reload} />)}
                 {c.howTo && (
                   <details className="text-xs text-dim" open={!c.set}>
-                    <summary className="cursor-pointer">How to make it with only the access the factory needs</summary>
-                    <p className="mt-1">{inlineCode(c.howTo).map((p, i) => (p.code ? <code key={i} className="code rounded bg-sunk px-1 py-0.5 text-ink">{p.text}</code> : <span key={i}>{p.text}</span>))}</p>
+                    <summary className="cursor-pointer">How to make it with only the access Masna needs</summary>
+                    <p className="mt-1">{inlineCode(c.howTo).map((p, i) => (p.code ? <code key={i} className="code rounded bg-panel px-1 py-0.5 text-ink">{p.text}</code> : <span key={i}>{p.text}</span>))}</p>
                   </details>
                 )}
               </span>
             </li>
           ))}
-          {needed.length === 0 && <li className="px-6 py-4 text-dim">Nothing is needed yet.</li>}
+          {needed.length === 0 && <li className="px-5 py-4 text-dim">Nothing is needed yet.</li>}
         </ul>
         {unused.length > 0 && (
-          <details className="border-t border-line px-6 py-3 text-sm">
+          <details className="px-5 py-3 text-[13px]">
             <summary className="cursor-pointer text-xs text-dim">Not needed now ({unused.length})</summary>
             <ul className="mt-1 flex flex-col gap-0.5">
               {unused.map((c) => (
@@ -326,7 +327,7 @@ export function FactorySettings() {
 
       <SettingsSection id="projects" title="Projects">
         <div className={PAD}>
-        <ul className="divide-y divide-line rounded-md border border-line text-sm">
+        <ul className="divide-y divide-line rounded-md border border-line text-[13px]">
           {data.projects.map((p) => (
             <li key={p.id} className="flex flex-wrap items-center gap-x-3 px-3 py-2">
               <Link href={`/p/${encodeURIComponent(p.id)}/settings`} className="mono hover:underline">
@@ -365,14 +366,14 @@ export function FactorySettings() {
             </button>
           </form>
         )}
-        {edit && <p className="text-xs text-dim">New projects start in observe mode: the factory judges their PRs and writes nothing to GitHub until you change it on the project’s Settings page.</p>}
+        {edit && <p className="text-xs text-dim">New projects start in observe mode: Masna judges their PRs and writes nothing to GitHub until you change it on the project’s Settings page.</p>}
         </div>
       </SettingsSection>
 
       {data.kill && (
         <SettingsSection id="stop" title="Stop everything" danger>
           <Row title="Auto-merging, every project" hint="Sends every PR, in every project, to a person until you resume it.">
-          <div className="flex flex-col items-start gap-3 text-sm">
+          <div className="flex flex-col items-start gap-3 text-[13px]">
             <p>
               {data.kill.on
                 ? data.kill.scope === 'env'
@@ -391,7 +392,7 @@ export function FactorySettings() {
                   <button
                     type="button"
                     disabled={busy}
-                    className="rounded-md border border-bad px-3 py-1.5 text-sm text-bad hover:bg-bad-bg"
+                    className="rounded-md border border-bad px-3 py-1.5 text-[13px] font-medium text-bad hover:bg-bad-bg"
                     onClick={() =>
                       setPending({
                         title: 'Stop auto-merging everywhere?',

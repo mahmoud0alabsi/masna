@@ -1,9 +1,12 @@
 'use client';
 
-// The section menu beside a settings page. It marks the section on screen as you scroll, and
-// jumps smoothly when you pick one. Wide screens get a sticky list; phones get a row of pills
+// The section list beside a settings page. Settings is one area with two groups: the open
+// project, and this computer (what applies to every project). The group of the page you are on
+// marks the section on screen as you scroll and jumps smoothly when you pick one; the other group's
+// entries are links to the other page. Wide screens get a sticky list; phones get a row of pills
 // under the top bar.
 
+import Link from 'next/link';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { activeSection } from '../lib/sectionSpy';
 
@@ -11,7 +14,26 @@ export interface NavSection {
   id: string;
   label: string;
   danger?: boolean;
+  /** Set when the section is on another page; without it the entry jumps within this page. */
+  href?: string;
 }
+
+export interface NavGroup {
+  label: string;
+  /** The page the group lives on, when it is not this one. Phones show the whole group as one pill. */
+  href?: string;
+  sections: NavSection[];
+}
+
+/** The settings of every project on this computer, as entries for a project's settings page. */
+export const COMPUTER_SECTIONS = [
+  { id: 'github', label: 'GitHub bot' },
+  { id: 'you', label: 'You' },
+  { id: 'workers', label: 'Workers' },
+  { id: 'queue', label: 'Queue' },
+  { id: 'credentials', label: 'Credentials' },
+  { id: 'projects', label: 'Projects' },
+] as const;
 
 const LINE = 120;
 
@@ -44,9 +66,20 @@ function useActive(ids: string[]): [string | null, (id: string) => void] {
     window.addEventListener('touchstart', unpin, { passive: true });
     window.addEventListener('keydown', unpin);
     const hash = decodeURIComponent(location.hash.slice(1));
-    if (hash && list.includes(hash)) setActive(hash);
-    else measure();
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    if (hash && list.includes(hash)) {
+      // A link to a section (such as the old Queue address): mark it, and put its top at the top
+      // of the panel. Sections that load their own data change height a moment later, so the
+      // jump is repeated once they have settled, unless the reader has scrolled away by then.
+      pinned.current = hash;
+      setActive(hash);
+      const jump = () => {
+        if (pinned.current === hash) document.getElementById(hash)?.scrollIntoView({ block: 'start' });
+      };
+      timers.push(setTimeout(jump, 350), setTimeout(jump, 1200));
+    } else measure();
     return () => {
+      timers.forEach(clearTimeout);
       if (frame) cancelAnimationFrame(frame);
       document.removeEventListener('scroll', onScroll, { capture: true });
       window.removeEventListener('resize', onScroll);
@@ -62,8 +95,12 @@ function useActive(ids: string[]): [string | null, (id: string) => void] {
   return [active, pick];
 }
 
-export function SettingsNav({ sections }: { sections: NavSection[] }) {
-  const [active, pick] = useActive(sections.map((s) => s.id));
+const ITEM = 'block rounded-[7px] px-2.5 py-1.5 text-[13px] font-medium';
+const PILL = 'block rounded-[7px] px-[11px] py-1.5 text-[13px] font-medium whitespace-nowrap';
+
+export function SettingsNav({ groups }: { groups: NavGroup[] }) {
+  const here = groups.flatMap((g) => g.sections.filter((s) => !s.href));
+  const [active, pick] = useActive(here.map((s) => s.id));
   const pills = useRef<HTMLUListElement>(null);
   // Keep the phone row's current pill in view as the page scrolls.
   useEffect(() => {
@@ -82,47 +119,60 @@ export function SettingsNav({ sections }: { sections: NavSection[] }) {
     history.replaceState(null, '', `#${id}`);
     el.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
   };
+  // Phones: this page's sections as pills, then one pill for each other page.
+  const phone: NavSection[] = groups.flatMap((g) => (g.href ? [{ id: `go-${g.label}`, label: g.label, href: g.href }] : g.sections));
   return (
     <>
       <nav aria-label="Settings sections" className="hidden md:block">
-        <ul className="sticky top-6 flex flex-col gap-0.5 border-l border-line">
-          {sections.map((s) => {
-            const on = s.id === active;
-            return (
-              <li key={s.id}>
-                <a
-                  href={`#${s.id}`}
-                  onClick={(e) => go(e, s.id)}
-                  aria-current={on ? 'location' : undefined}
-                  className={`-ml-px block border-l-2 py-1.5 pr-3 pl-4 text-sm transition-colors ${
-                    on
-                      ? `${s.danger ? 'border-bad text-bad' : 'border-ink text-ink'} font-medium`
-                      : `border-transparent ${s.danger ? 'text-bad/80 hover:text-bad' : 'text-dim hover:text-ink'} hover:border-line`
-                  }`}
-                >
-                  {s.label}
-                </a>
-              </li>
-            );
-          })}
-        </ul>
+        {/* The work panel scrolls, not the window: the list sticks 24px under the panel's top edge (the
+            panel's own padding), and scrolls by itself when it is taller than the panel. The padding
+            and matching negative margin leave room for focus rings. */}
+        <div className="sticky top-6 -m-1 flex max-h-[calc(100vh-7.5rem)] flex-col gap-3 overflow-y-auto p-1">
+          {groups.map((g) => (
+            <div key={g.label} role="group" aria-labelledby={`set-${g.label}`}>
+              <p id={`set-${g.label}`} className="truncate px-2.5 pb-1 text-xs font-semibold text-faint">
+                {g.label}
+              </p>
+              <ul className="flex flex-col gap-px">
+                {g.sections.map((s) => {
+                  const on = !s.href && s.id === active;
+                  const tone = on ? (s.danger ? 'bg-bad-bg text-bad' : 'bg-sunk text-ink') : s.danger ? 'text-bad/80 hover:text-bad' : 'text-dim hover:text-ink';
+                  return (
+                    <li key={s.href ?? s.id}>
+                      {s.href ? (
+                        <Link href={s.href} className={`${ITEM} truncate ${tone}`}>
+                          {s.label}
+                        </Link>
+                      ) : (
+                        <a href={`#${s.id}`} onClick={(e) => go(e, s.id)} aria-current={on ? 'location' : undefined} className={`${ITEM} ${tone}`}>
+                          {s.label}
+                        </a>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
       </nav>
+      {/* On a phone the window scrolls under the 56px header, so the row sticks just below it. */}
       <nav aria-label="Settings sections" className="sticky top-14 z-20 -mx-4 border-b border-line bg-panel/95 px-4 py-2 backdrop-blur md:hidden">
-        <ul ref={pills} className="relative flex gap-1.5 overflow-x-auto">
-          {sections.map((s) => {
-            const on = s.id === active;
+        <ul ref={pills} className="relative flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
+          {phone.map((s) => {
+            const on = !s.href && s.id === active;
+            const tone = on ? (s.danger ? 'bg-bad-bg text-bad' : 'bg-sunk text-ink ring-1 ring-line ring-inset') : s.danger ? 'text-bad' : 'text-dim hover:text-ink';
             return (
-              <li key={s.id} className="shrink-0">
-                <a
-                  href={`#${s.id}`}
-                  onClick={(e) => go(e, s.id)}
-                  aria-current={on ? 'location' : undefined}
-                  className={`block rounded-[7px] px-[11px] py-1.5 text-[13px] font-medium whitespace-nowrap ${
-                    on ? (s.danger ? 'bg-bad-bg text-bad' : 'bg-sunk text-ink ring-1 ring-line ring-inset') : s.danger ? 'text-bad' : 'text-dim hover:text-ink'
-                  }`}
-                >
-                  {s.label}
-                </a>
+              <li key={s.href ?? s.id} className="shrink-0">
+                {s.href ? (
+                  <Link href={s.href} className={`${PILL} ${tone}`}>
+                    {s.label} <span aria-hidden>›</span>
+                  </Link>
+                ) : (
+                  <a href={`#${s.id}`} onClick={(e) => go(e, s.id)} aria-current={on ? 'location' : undefined} className={`${PILL} ${tone}`}>
+                    {s.label}
+                  </a>
+                )}
               </li>
             );
           })}
