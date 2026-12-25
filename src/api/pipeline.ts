@@ -1,6 +1,7 @@
 // The Pipeline tab: the stages a project's work goes through, each with what it does, this
 // project's settings for it, what sits there now, and the last 30 days.
 
+import { locksTests } from '../workflow/workflow.ts';
 import { AGENT_KINDS, AGENT_NAME, isAgentKind } from '../agents/kinds.ts';
 import { agentFor, agentSettings, stepSetup, enforceSettings, prScope, workerSettings, workflowOf, yourLogin, type ProjectConfig } from '../config.ts';
 import { MODEL_CHOICES, PRESET_INFO, PRESET_SETTINGS, PRESETS, stagesOf, workflowLockReason, type ModelStep } from '../workflow/workflow.ts';
@@ -25,7 +26,7 @@ const runnerName = (r: string) => (isAgentKind(r) ? AGENT_NAME[r] : AGENT_NAME['
 
 /** The stage a task's state sits on (a stuck task sits where it will resume). */
 const STAGE_OF: Partial<Record<TaskState, PipelineStageId>> = {
-  new: 'request', planning: 'plan', plan_review: 'approve', approved: 'build', building: 'build', reviewing: 'review', fixing: 'fix', pr_open: 'pr',
+  new: 'request', planning: 'plan', plan_review: 'approve', approved: 'build', building: 'build', test_review: 'write-tests', reviewing: 'review', fixing: 'fix', pr_open: 'pr',
 };
 export function stageOfTask(t: Pick<Task, 'state' | 'resumeState'> & { findings?: Task['findings'] }): PipelineStageId | null {
   const state = t.state === 'stuck' ? t.resumeState : t.state;
@@ -98,7 +99,8 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   // Runs come newest first, so the first open one per task is what it is doing now.
   const openRole = new Map<number, string>();
   for (const r of runs) if (!r.ended_at && !openRole.has(Number(r.task_id))) openRole.set(Number(r.task_id), r.role);
-  const stageNow = (t: Task) => (t.state === 'reviewing' ? (CHECK_OF[openRole.get(t.id) ?? ''] ?? 'review') : stageOfTask(t));
+  const stageNow = (t: Task) =>
+    t.state === 'reviewing' ? (CHECK_OF[openRole.get(t.id) ?? ''] ?? 'review') : t.state === 'building' && openRole.get(t.id) === 'tests' ? 'write-tests' : stageOfTask(t);
   const tasksAt = (id: PipelineStageId) => tasks.filter((t) => t.source !== 'pr' && stageNow(t) === id).map(taskItem);
   const runStats = (roles: string[], ownPrs = false) => {
     const mine = runs.filter((r) => roles.includes(r.role) && r.ended_at && (r.source === 'pr') === ownPrs);
@@ -183,6 +185,22 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
       const id = Number(payload(e).task);
       return { kind: 'task' as const, ref: id, title: tasks.find((t) => t.id === id)?.title ?? `Task #${id}`, at: e.ts, ok: true, note: String(payload(e).by ?? '').split('@')[0] };
     }),
+  });
+
+  const writes = locksTests(wf.settings.testFirst);
+  const writing = runStats(['tests']);
+  stages.push({
+    id: 'write-tests', title: 'Write tests', path: 'task', actor: 'agent', on: taskOn && writes, off: !taskOn ? taskOff : writes ? null : 'Off in this workflow.',
+    does: 'Before the build, a separate agent writes tests for the planned behaviour. Masna checks they fail on the old code, then locks them: the builder can run them but not change them.',
+    config: [
+      { label: 'Test-first', value: wf.settings.testFirst, edit: edit('cfg-workflow') },
+      { label: 'Your approval', value: wf.settings.testApproval ? 'before the build' : 'not asked', edit: edit('cfg-workflow') },
+      modelRow('tests'),
+    ],
+    now: tasksAt('write-tests'),
+    stats: { ...writing, stuck: stuckCount('write-tests'), label: 'test runs written' },
+    breakdown: [],
+    recent: writing.recent,
   });
 
   const build = runStats(['build']);

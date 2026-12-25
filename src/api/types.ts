@@ -302,10 +302,26 @@ export interface TaskDetail {
   linearPending?: string;
   /** With linearPending: the missing counterpart is a GitHub board card. */
   pendingBoard?: boolean;
+  /** Test-first tasks: what was written before the code, and what waits for you. */
+  tests?: TaskTests;
   /** The workflow this task runs under (not the project's current one, which may have changed since). */
   workflow: TaskWorkflowView;
   /** While the plan waits for you: unmerged tasks that touch the same files. Absent when there are none. */
   overlaps?: Overlap[];
+}
+
+export interface TaskTests {
+  phase: 'none' | 'written' | 'locked' | 'skipped';
+  /** Whether the tests failed on the old code, as they should. */
+  red?: 'failed' | 'unverified' | 'passed';
+  /** Why none were written. */
+  note?: string;
+  cases: { name: string; file?: string; hidden?: boolean }[];
+  /** The locked files with their contents (the hidden ones are for your eyes only). */
+  files: { path: string; hidden: boolean; content: string }[];
+  /** Locked files an agent changed, which were put back. */
+  restored: string[];
+  waiting?: { why: 'approval' | 'not_red' | 'dispute'; disputes?: { test: string; reason: string }[] };
 }
 
 export interface EnforceViewJson {
@@ -539,7 +555,7 @@ export interface QueueView {
 }
 
 export type PipelineStageId =
-  | 'request' | 'plan' | 'approve' | 'build' | 'tests' | 'local-ci' | 'visual' | 'review' | 'specialists' | 'challenge' | 'fix'
+  | 'request' | 'plan' | 'approve' | 'write-tests' | 'build' | 'tests' | 'local-ci' | 'visual' | 'review' | 'specialists' | 'challenge' | 'fix'
   | 'pr' | 'pr-fixes' | 'conflicts' | 'ci-fixes' | 'own-pr-review' | 'gate' | 'merge' | 'watch';
 
 /** A task or PR sitting at a stage now. */

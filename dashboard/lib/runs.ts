@@ -8,7 +8,7 @@ type Run = TaskDetail['runs'][number];
 const NAMES: Record<string, string> = { plan: 'Plan', build: 'Build', test: 'Tests', review: 'Review', fix: 'Fix', install: 'Install', ci: 'Local CI', visual: 'Screenshots', challenge: 'Challenge' };
 const WITH: Record<string, string> = { 'claude-code': 'Claude Code', claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', docker: 'Docker', act: 'act' };
 /** Steps an agent does; the rest are the factory's own checks. */
-const AGENT_ROLES = new Set(['plan', 'build', 'review', 'fix', 'challenge']);
+const AGENT_ROLES = new Set(['plan', 'tests', 'build', 'review', 'fix', 'challenge']);
 
 export const runName = (r: Run) => NAMES[r.role === 'test' && r.runner === 'act' ? 'ci' : r.role] ?? r.role;
 export const isAgentStep = (r: Run) => AGENT_ROLES.has(r.role);

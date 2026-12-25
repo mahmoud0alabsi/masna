@@ -14,10 +14,10 @@ import { State } from '../State';
 const FIELD = 'rounded-md border border-line bg-bg px-3 py-2 text-sm';
 
 /** The steps a task in this project will go through, coloured by who does each one. */
-function WorkflowPath({ project }: { project: string }) {
+function WorkflowPath({ project, testFirst }: { project: string; testFirst: string }) {
   const { data } = useApi<PipelineView>(`/api/projects/${encodeURIComponent(project)}/pipeline`, { project });
   if (!data) return null;
-  const chips = workflowChips(data.stages);
+  const chips = workflowChips(data.stages, testFirst);
   return (
     <div className="flex flex-col gap-1.5">
       <p className="text-sm text-dim">It will run this workflow</p>
@@ -42,6 +42,7 @@ export function NewTaskForm({ fixedProject, onCancel }: { fixedProject?: string;
   const [picked, setProject] = useState('');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
+  const [testFirst, setTestFirst] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const project = fixedProject ?? picked;
@@ -73,7 +74,7 @@ export function NewTaskForm({ fixedProject, onCancel }: { fixedProject?: string;
     if (!title.trim()) return;
     setBusy(true);
     setErr(null);
-    const r = await postAction('/api/tasks', { project, title, body }, session.csrf);
+    const r = await postAction('/api/tasks', { project, title, body, testFirst }, session.csrf);
     setBusy(false);
     if (r.ok && r.id) router.push(`/p/${encodeURIComponent(project)}/tasks/${r.id}`);
     else setErr(r.error ?? 'The factory refused.');
@@ -101,7 +102,17 @@ export function NewTaskForm({ fixedProject, onCancel }: { fixedProject?: string;
         Details <span className="font-normal text-dim">What it is for, what done looks like, anything to avoid.</span>
         <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={20000} rows={6} className={FIELD} />
       </label>
-      {project && <WorkflowPath project={project} />}
+      <label className="flex flex-col gap-1 text-sm font-medium">
+        Test first <span className="font-normal text-dim">For this task only.</span>
+        <select value={testFirst} onChange={(e) => setTestFirst(e.target.value)} className={FIELD}>
+          <option value="">As the project’s workflow says</option>
+          <option value="off">Off</option>
+          <option value="same-agent">The builder writes tests first</option>
+          <option value="separate">A separate agent writes them, then they are locked</option>
+          <option value="hidden">Locked, and some are hidden from the builder</option>
+        </select>
+      </label>
+      {project && <WorkflowPath project={project} testFirst={testFirst} />}
       {err && (
         <p role="alert" className="text-sm text-st-stuck">
           {err}

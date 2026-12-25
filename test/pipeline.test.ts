@@ -137,6 +137,7 @@ async function setup(
       treeHash: async () => 'tree1',
       treeOf: async () => opts.treeOf ?? 'tree1',
       changedSince: async () => opts.changedByTests ?? [],
+      restorePaths: async () => {},
       publish: async (o) => {
         if (publishFailures > 0) {
           publishFailures--;
@@ -804,7 +805,8 @@ describe('task pipeline: proof of work', () => {
 });
 
 describe('task pipeline under a workflow', () => {
-  const wf = (preset: 'standard' | 'careful' | 'fast', overrides = {}) => resolveWorkflow({ preset, overrides });
+  // Careful writes tests first; these tests are about its other steps (test-first has its own file).
+  const wf = (preset: 'standard' | 'careful' | 'fast', overrides = {}) => resolveWorkflow({ preset, overrides: { testFirst: 'off', ...overrides } });
   const PLAN_BILLING = `### What will change\nFix rounding.\n## Steps\n1. Fix it\n\n${fence({ files: ['src/billing/total.ts'], steps: ['Fix it'] })}`;
 
   it('a task keeps the workflow it was created with, and the ledger names it', async () => {

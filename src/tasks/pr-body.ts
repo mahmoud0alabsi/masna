@@ -40,6 +40,8 @@ export interface PrBodyInput {
   localCi?: LocalCiResult | null;
   /** The rendered Proof of work section, or null when it could not be made. */
   proof?: string | null;
+  /** Tests written before the code: how many, whether they failed then and pass now. */
+  testFirst?: { tests: number; hidden: number; red: boolean; pass: boolean } | null;
   /** Link to lines of a file at the pushed commit. */
   blob?: (file: string, lines?: [number, number]) => string;
 }
@@ -116,6 +118,11 @@ function proofLine(i: PrBodyInput): string | null {
     const on = i.testedCommit ? ` on \`${short(i.testedCommit)}\`` : i.testedCommit === null ? ', not on this commit' : '';
     const added = r.changedTests.names.length ? ` (${r.changedTests.names.length} new or changed)` : '';
     parts.push(`**Tests** ${r.ok ? '✅' : '❌'} ${counts}${on}${added}`);
+  }
+  const first = i.testFirst;
+  if (first) {
+    const hidden = first.hidden ? `, ${first.hidden} hidden from the builder` : '';
+    parts.push(`**Written first** ${first.pass ? '✅' : '❌'} ${plural(first.tests, 'test')}${hidden}: ${first.red ? 'failed before the change, ' : 'not seen failing first, '}${first.pass ? 'pass now' : 'still failing'}, unchanged since`);
   }
   const ci = i.localCi;
   if (ci && !ci.note) {

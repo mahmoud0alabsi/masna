@@ -63,6 +63,7 @@ export const DEFAULT_LINEAR_STATES: Record<TaskState, string> = {
   new: 'Todo',
   planning: 'Todo',
   plan_review: 'Plan review',
+  test_review: 'Plan review',
   approved: 'Approved',
   building: 'In Progress',
   reviewing: 'In Progress',

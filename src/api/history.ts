@@ -12,11 +12,11 @@ import { eventText } from './views.ts';
 
 /** The stage a task state belongs to. */
 const STAGE_OF_STATE: Record<TaskState, StageId> = {
-  new: 'plan', planning: 'plan', plan_review: 'plan', approved: 'build', building: 'build', reviewing: 'review', fixing: 'review',
+  new: 'plan', planning: 'plan', plan_review: 'plan', approved: 'build', building: 'build', test_review: 'build', reviewing: 'review', fixing: 'review',
   pr_open: 'pr', done: 'merge', cancelled: 'request', stuck: 'plan',
 };
-const STAGE_OF_ROLE: Record<AgentRole, StageId> = { plan: 'plan', build: 'build', review: 'review', challenge: 'challenge', fix: 'review', test: 'build', install: 'build', ci: 'local-ci', visual: 'build' };
-const ROLE_WORD: Record<AgentRole, string> = { plan: 'Plan', build: 'Build', review: 'Review', challenge: 'Challenger', fix: 'Fix', test: 'Test', install: 'Install', ci: 'Local CI', visual: 'Visual check' };
+const STAGE_OF_ROLE: Record<AgentRole, StageId> = { plan: 'plan', tests: 'build', build: 'build', review: 'review', challenge: 'challenge', fix: 'review', test: 'build', install: 'build', ci: 'local-ci', visual: 'build' };
+const ROLE_WORD: Record<AgentRole, string> = { plan: 'Plan', tests: 'Tests writer', build: 'Build', review: 'Review', challenge: 'Challenger', fix: 'Fix', test: 'Test', install: 'Install', ci: 'Local CI', visual: 'Visual check' };
 const RUNNERS: Record<string, string> = { claude: 'Claude Code', ...AGENT_NAME };
 
 const stageOf = (s: unknown, fallback: StageId): StageId => (typeof s === 'string' && s in STAGE_OF_STATE ? STAGE_OF_STATE[s as TaskState] : fallback);
@@ -105,6 +105,27 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
       const by = person(pl.by, viewer);
       return step('approve', 'Plan approved', { actor: by, icon: 'person', part: 'approve', fact: by === 'Factory' ? 'started alone' : `by ${by === 'You' ? 'you' : by}` });
     }
+    case 'task.tests_written': {
+      const n = Number(pl.files ?? 0) + Number(pl.hidden ?? 0);
+      const red = pl.red === 'failed' ? ', failing on the old code as they should' : pl.red === 'passed' ? ', but they already pass' : ', not checked: the tests failed before';
+      return step('build', `Tests written first in ${plural(n, 'file')}${red}`, { part: 'build', fact: plural(n, 'file'), ...(pl.red === 'passed' ? { result: 'bad' as const } : {}) });
+    }
+    case 'task.tests_skipped':
+      return step('build', 'No tests written first', { kind: 'info', note: String(pl.reason ?? '') });
+    case 'task.tests_waiting':
+      return step('build', pl.why === 'not_red' ? 'The new tests already pass: yours to decide' : 'Tests ready for your approval', { kind: 'info', icon: 'person' });
+    case 'task.tests_disputed': {
+      const d = Array.isArray(pl.disputes) ? (pl.disputes as { test?: string; reason?: string }[]) : [];
+      return step('build', 'The agent says a locked test is wrong', { kind: 'info', icon: 'warn', note: d.map((x) => `${x.test}: ${x.reason}`).join('; ').slice(0, 300) });
+    }
+    case 'task.tests_approved':
+      return step('build', 'Tests approved', { actor: person(pl.by, viewer), icon: 'person' });
+    case 'task.tests_kept':
+      return step('build', 'Tests kept as they are', { actor: person(pl.by, viewer), icon: 'person' });
+    case 'task.tests_revise':
+      return step('build', 'Changes asked for on the tests', { kind: 'info', actor: person(pl.by, viewer), icon: 'person' });
+    case 'task.tests_restored':
+      return step('build', 'Locked tests put back', { kind: 'info', icon: 'warn', note: Array.isArray(pl.files) ? (pl.files as unknown[]).join(', ') : '' });
     case 'task.building':
       return step('build', 'Building started', { kind: 'info', quiet: true, starts: 'build' });
     case 'task.built':
@@ -203,7 +224,7 @@ const roleOf = (r: AgentRun): AgentRole => (r.role === 'test' && r.runner === 'a
 const CHIP: Partial<Record<AgentRole, string>> = { test: 'Tests', ci: 'Local CI', fix: 'Fix', install: 'Build' };
 
 const PART_OF_ROLE: Partial<Record<AgentRole, RunPart>> = {
-  plan: 'plan', build: 'build', test: 'tests', ci: 'local-ci', visual: 'visual', review: 'review', challenge: 'challenge', fix: 'fix',
+  plan: 'plan', tests: 'build', build: 'build', test: 'tests', ci: 'local-ci', visual: 'visual', review: 'review', challenge: 'challenge', fix: 'fix',
 };
 
 function fromRun(r: AgentRun): HistoryStep {
@@ -241,7 +262,7 @@ function fromRun(r: AgentRun): HistoryStep {
 
 /** The event an agent run produced, which the two share one step for: the run lends it who, how long and the log. */
 const RESULT_OF: Partial<Record<AgentRole, string[]>> = {
-  plan: ['task.planned'], build: ['task.built'], challenge: ['task.debated'], review: ['task.review_blocked', 'task.pr_reviewed'],
+  plan: ['task.planned'], tests: ['task.tests_written'], build: ['task.built'], challenge: ['task.debated'], review: ['task.review_blocked', 'task.pr_reviewed'],
   fix: ['task.fixed', 'task.conflict_resolved', 'task.ci_fixed'],
 };
 const PAIR_MS = 5_000;
@@ -257,8 +278,11 @@ function current(task: Task, runs: AgentRun[]): HistoryStep | null {
     case 'plan_review':
       return s('approve', 'needs', 'Waiting for a person to approve the plan', 'approve');
     case 'approved':
-    case 'building':
       return s('build', 'now', 'Building', 'build');
+    case 'building':
+      return s('build', 'now', runs.some((r) => r.taskId === task.id && r.role === 'tests' && !r.endedAt) ? 'Writing the tests first' : 'Building', 'build');
+    case 'test_review':
+      return s('build', 'needs', 'Waiting for you to check the tests', 'build');
     case 'reviewing':
       if (runs.some((r) => r.taskId === task.id && roleOf(r) === 'ci' && !r.endedAt)) return s('local-ci', 'now', 'Running your CI locally', 'local-ci');
       if (runs.some((r) => r.taskId === task.id && r.role === 'visual' && !r.endedAt)) return s('review', 'now', 'Opening the changed screens', 'visual');

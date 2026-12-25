@@ -2,6 +2,7 @@
 // and queues the next step when the new state moves on its own.
 //
 //   new → planning → plan_review ⇢ (a person approves) → approved → building
+//   building/fixing ⇢ test_review (test-first: you approve the tests, or settle a disputed one)
 //       → reviewing ⇄ fixing (≤ fixGrant rounds) → pr_open → done
 //
 //   pr_open ⇄ fixing (CI fails: ≤ ci_fix_rounds pushes of a fix, then stuck for a person); also on
@@ -12,13 +13,13 @@
 
 import { lensesFor } from './lenses.ts';
 import { RunRecorder, runEventsFile } from '../agents/run-log.ts';
-import type { RunEventBody } from '../api/types.ts';
+import type { RunEventBody, TaskTests } from '../api/types.ts';
 import { BRANCH_PREFIX, PROOF_BRANCH } from '../names.ts';
 import { githubAccess, type GitHubAccess, type TokenKind } from '../hosts/identity.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { IMAGES_DIR, type AgentRunner, type ExecResult, type SandboxRun } from '../agents/runner.ts';
-import { buildPrompt, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseDeviations, parseFinalCall, lensPrompt, parsePlan, parseReview, parseViews, planPrompt, reviewPrompt, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
+import { buildPrompt, parseDisputes, parsePlanTests, parseTestCases, parseTestCheck, testCheckPrompt, testsPrompt, type TestRules, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseDeviations, parseFinalCall, lensPrompt, parsePlan, parseReview, parseViews, planPrompt, reviewPrompt, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
 import { debateSummary, mergeDebate } from './debate.ts';
 import { AGENT_NAME, isFreeOpenCodeModel } from '../agents/kinds.ts';
 import { agentSettings, enforceSettings, projectWorkspace, stepSetup, workflowOf, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
@@ -41,9 +42,11 @@ import { needsPersonKey } from '../board/sync.ts';
 import type { Tracker } from './wiring.ts';
 import type { Policy } from '../policy.ts';
 import { approveTask, cancelTask, reviseTask, type ApprovalResult } from './actions.ts';
-import { planIsLowRisk, publicName, requiredApprovers, type Actor } from './approvals.ts';
+import { checkApproval, planIsLowRisk, publicName, requiredApprovers, type Actor } from './approvals.ts';
 import { hashText, type TaskStore } from './store.ts';
-import { AGENT_CONFIG_PATHS, classifyFindings, modelFor, PRESET_INFO, type ModelStep } from '../workflow/workflow.ts';
+import * as lock from './test-lock.ts';
+import { emptyTestState, type TestState } from './test-lock.ts';
+import { AGENT_CONFIG_PATHS, classifyFindings, locksTests, modelFor, PRESET_INFO, type ModelStep } from '../workflow/workflow.ts';
 import { AUTOMATIC_STATES, BUILD_SLOT_STATES, type AgentRole, type Deviation, type Finding, type PrComment, type Task, type TaskState, type UiView } from './types.ts';
 
 export const RETRY_DELAY_MS = 60_000;
@@ -131,7 +134,7 @@ export interface PipelineDeps {
   /** `kind` picks the agent for the challenger; other roles use the project's settings. */
   runnerFor: (p: ProjectConfig, role: AgentRole, kind?: AgentKind) => AgentRunner;
   sandbox: { available(): Promise<boolean>; run(o: SandboxRun): Promise<ExecResult> };
-  workspace: Pick<Workspace, 'fetchPr' | 'clone' | 'reset' | 'diff' | 'commitAll' | 'push' | 'fetchBranch' | 'isAncestor' | 'resetTo' | 'head' | 'treeHash' | 'treeOf' | 'changedSince' | 'publish' | 'pushPrBranch' | 'mergeDefault'>;
+  workspace: Pick<Workspace, 'fetchPr' | 'clone' | 'reset' | 'diff' | 'commitAll' | 'push' | 'fetchBranch' | 'isAncestor' | 'resetTo' | 'head' | 'treeHash' | 'treeOf' | 'changedSince' | 'restorePaths' | 'publish' | 'pushPrBranch' | 'mergeDefault'>;
   writerFor: (p: ProjectConfig, token: string) => Pick<GitHubWriter, 'createPullRequest' | 'updatePullRequest' | 'setDraft' | 'branchProtected' | 'upsertComment' | 'replyToReviewComment' | 'postComment' | 'resolveReviewThreads'>;
   /** People's comments on a PR (inline, reviews, conversation) that Masna may act on (fix_pr_comments): yours, or writers'. */
   prFeedback?: (p: ProjectConfig, pr: number, token: string) => Promise<PrComment[]>;
@@ -230,7 +233,7 @@ export class Pipeline {
 
   private dirs(p: ProjectConfig, task: Task) {
     const base = path.join(projectWorkspace(this.d.cfg, p.id), 'tasks', String(task.id));
-    return { base, repo: path.join(base, 'repo'), runs: path.join(base, 'runs') };
+    return { base, repo: path.join(base, 'repo'), runs: path.join(base, 'runs'), vault: path.join(base, 'locked-tests'), hidden: path.join(base, 'hidden-tests') };
   }
 
   /** Writes the task's new state to Linear or the board; their trouble never stops the pipeline. */
@@ -324,7 +327,7 @@ export class Pipeline {
   private async agent(p: ProjectConfig, task: Task, role: AgentRole, prompt: string, readOnly: boolean, kind?: AgentKind, step?: ModelStep, images?: { dir: string; files: string[] }, label = ''): Promise<string> {
     const { repo, runs } = this.dirs(p, task);
     // Agent and model come from the workflow the task started with.
-    const modelStep: ModelStep = step ?? (role === 'plan' || role === 'build' || role === 'review' || role === 'challenge' ? role : 'fix');
+    const modelStep: ModelStep = step ?? (role === 'plan' || role === 'tests' || role === 'build' || role === 'review' || role === 'challenge' ? role : 'fix');
     const { settings } = await this.d.store.workflow(task.id);
     const setup = stepSetup(p, settings, modelStep);
     const runner = this.d.runnerFor(p, role, kind ?? setup.kind);
@@ -339,7 +342,10 @@ export class Pipeline {
       if (e.type === 'result') ended = true;
       events?.add(e);
     };
-    const r = await runner.run({ role, prompt, workdir: repo, timeoutMs: this.timeoutMs(p), readOnly, model, onEvent, ...(images ? { images } : {}) });
+    await this.holdLock(p, task);
+    const locked = readOnly ? [] : lock.lockMounts(repo, Object.keys((await this.testState(task.id)).files));
+    const r = await runner.run({ role, prompt, workdir: repo, timeoutMs: this.timeoutMs(p), readOnly, model, onEvent, ...(images ? { images } : {}), ...(locked.length ? { locked } : {}) });
+    await this.holdLock(p, task);
     if (r.timedOut) events?.add({ type: 'error', text: `Stopped: it ran past the ${agentSettings(p).timeoutMinutes} minute limit.` });
     else if (!r.ok && !ended) events?.add({ type: 'error', text: r.output.slice(0, 2000) });
     const usage = r.usage || model || modelStep !== role ? { ...(r.usage ?? {}), ...(model && !r.usage?.model ? { model } : {}), ...(modelStep !== role ? { step: modelStep } : {}) } : null;
@@ -381,12 +387,18 @@ export class Pipeline {
   }
 
   /** Runs a repo command (install/test) in the sandbox and records it. */
-  private async command(p: ProjectConfig, task: Task, role: 'install' | 'test', cmd: string): Promise<{ ok: boolean; output: string; code: number }> {
-    const runId = await this.d.store.startRun({ taskId: task.id, role, runner: 'docker', startedAt: new Date().toISOString() });
-    const r = await this.d.sandbox.run({ workdir: this.dirs(p, task).repo, command: ['sh', '-c', cmd], env: {}, timeoutMs: this.timeoutMs(p), network: true });
+  /** `record: false` leaves it out of the task's runs: the test writer's own checks, where a failure is the expected result. */
+  private async command(p: ProjectConfig, task: Task, role: 'install' | 'test', cmd: string, record = true): Promise<{ ok: boolean; output: string; code: number }> {
+    const runId = record ? await this.d.store.startRun({ taskId: task.id, role, runner: 'docker', startedAt: new Date().toISOString() }) : null;
+    await this.holdLock(p, task);
+    const { repo } = this.dirs(p, task);
+    const state = await this.testState(task.id);
+    const mounts = lock.lockMounts(repo, [...Object.keys(state.files), ...Object.keys(state.hidden)]);
+    const r = await this.d.sandbox.run({ workdir: repo, command: ['sh', '-c', cmd], env: {}, timeoutMs: this.timeoutMs(p), network: true, ...(mounts.length ? { mounts } : {}) });
+    await this.holdLock(p, task);
     const output = stripAnsi(`${r.stdout}\n${r.stderr}`).trim();
     const ok = r.code === 0 && !r.timedOut;
-    await this.d.store.finishRun(runId, { exitCode: r.code, ok, summary: output.slice(-500), usage: null, transcriptPath: null });
+    if (runId !== null) await this.d.store.finishRun(runId, { exitCode: r.code, ok, summary: output.slice(-500), usage: null, transcriptPath: null });
     return { ok, output, code: r.code };
   }
 
@@ -408,6 +420,9 @@ export class Pipeline {
       throw new StepError(`the plan agent's answer had ${(e as Error).message}`);
     }
     await this.d.store.setExtras(task.id, { planSteps: plan.steps, planPages: plan.pages, deviations: [] });
+    // A new plan starts its tests over.
+    await this.d.store.setCursor(`plan_tests:${task.id}`, JSON.stringify(parsePlanTests(output)));
+    await this.setTestState(task.id, emptyTestState());
     const t = await this.d.store.transition(
       task.id,
       ['planning'],
@@ -468,16 +483,265 @@ export class Pipeline {
       const r = await this.command(p, task, 'install', policy.pipeline.installCommand);
       if (!r.ok) throw new StepError(`install command failed: ${r.output.slice(-300)}`);
     }
+    const { settings } = await this.d.store.workflow(task.id);
+    if (locksTests(settings.testFirst) && !(await this.writeTests(p, task, policy))) return;
+    const state = await this.testState(task.id);
     const extras = await this.d.store.extras(task.id);
-    const visual = Boolean(policy.proof.screenshots) && (await this.d.store.workflow(task.id)).settings.screenshots;
-    const built = await this.agent(p, task, 'build', buildPrompt(task, extras.planSteps, visual), false);
+    const visual = Boolean(policy.proof.screenshots) && settings.screenshots;
+    const built = await this.agent(p, task, 'build', buildPrompt(task, extras.planSteps, visual, await this.testRules(task.id)), false);
     // Without a usable list from the builder, the check opens the plan's pages as they load.
     const listed = visual ? parseViews(built) : null;
     if (visual) await this.setViews(task.id, listed?.length ? listed : extras.planPages.map((x) => ({ path: x, steps: [] })));
     await this.d.store.setExtras(task.id, { deviations: parseDeviations(built) });
+    if (await this.disputed(p, task, built, 'building')) return;
     const diff = await this.d.workspace.diff(repo);
-    if (!diff.files.length) throw new StuckError('the build agent made no changes');
+    if (!diff.files.some((f) => !(f in state.files))) throw new StuckError('the build agent made no changes');
     await this.moved(p, await this.d.store.transition(task.id, ['building'], 'reviewing', { attempts: 0 }, { type: 'task.built', payload: { files: diff.files.length } }));
+  }
+
+  // --- test-first ---------------------------------------------------------------
+
+  private async testState(taskId: number): Promise<TestState> {
+    const saved = await this.d.store.getCursor(`test_lock:${taskId}`);
+    return saved ? { ...emptyTestState(), ...JSON.parse(saved) } : emptyTestState();
+  }
+
+  private setTestState(taskId: number, state: TestState): Promise<void> {
+    return this.d.store.setCursor(`test_lock:${taskId}`, JSON.stringify(state));
+  }
+
+  private async planTests(taskId: number): Promise<ReturnType<typeof parsePlanTests>> {
+    const saved = await this.d.store.getCursor(`plan_tests:${taskId}`);
+    return saved ? JSON.parse(saved) : { cases: [], changes: [] };
+  }
+
+  /** Puts back locked tests an agent or a test run changed, and remembers that it did. */
+  private async holdLock(p: ProjectConfig, task: Task): Promise<void> {
+    const state = await this.testState(task.id);
+    if (!Object.keys(state.files).length) return;
+    const { repo, vault } = this.dirs(p, task);
+    if (!fs.existsSync(repo)) return;
+    const back = lock.restore(repo, vault, state.files);
+    if (!back.length) return;
+    this.d.log(`[${p.id}] task ${task.id}: put locked tests back: ${back.join(', ')}`);
+    await this.setTestState(task.id, { ...state, restored: [...new Set([...state.restored, ...back])] });
+    await this.d.store.ledger.recordEvent(p.id, 'task.tests_restored', { task: task.id, files: back });
+  }
+
+  /** Takes the working copy's version of the locked tests as the new one (your commits, or a merge of main). */
+  private async relock(p: ProjectConfig, task: Task): Promise<void> {
+    const state = await this.testState(task.id);
+    if (!Object.keys(state.files).length) return;
+    const { repo, vault } = this.dirs(p, task);
+    await this.setTestState(task.id, { ...state, files: lock.keep(repo, vault, Object.keys(state.files)) });
+  }
+
+  private async testRules(taskId: number): Promise<TestRules | undefined> {
+    const { settings } = await this.d.store.workflow(taskId);
+    if (settings.testFirst === 'off') return undefined;
+    if (settings.testFirst === 'same-agent') return { locked: [], writeFirst: true };
+    const state = await this.testState(taskId);
+    return { locked: Object.keys(state.files), ...(state.kept ? { kept: state.kept } : {}) };
+  }
+
+  /**
+   * Another agent writes the tests, Masna checks they fail on the code as it is, and locks them.
+   * False when the task now waits for you.
+   */
+  private async writeTests(p: ProjectConfig, task: Task, policy: Policy): Promise<boolean> {
+    let state = await this.testState(task.id);
+    if (state.phase === 'locked' || state.phase === 'skipped') return true;
+    const planned = await this.planTests(task.id);
+    const cmd = policy.pipeline.testCommand;
+    const skip = async (note: string) => {
+      await this.setTestState(task.id, { ...state, phase: 'skipped', note });
+      await this.d.store.ledger.recordEvent(p.id, 'task.tests_skipped', { task: task.id, reason: note });
+      return true;
+    };
+    if (!cmd) return skip('the policy has no test_command, so new tests could not be checked');
+    if (!planned.cases.length && planned.noTests) return skip(planned.noTests);
+    const { repo, vault, hidden } = this.dirs(p, task);
+    const { settings } = await this.d.store.workflow(task.id);
+    const wantHidden = settings.testFirst === 'hidden';
+    // Back to the clean commit: an earlier try's tests are staged, and a plain reset would keep them.
+    await this.d.workspace.resetTo(repo, await this.d.workspace.head(repo));
+    for (const d of [vault, hidden]) fs.rmSync(d, { recursive: true, force: true });
+    const before = await this.d.workspace.treeHash(repo);
+    const first = await this.command(p, task, 'test', cmd, false);
+    const baseline = { ok: first.ok, counts: parseTestCounts(first.output) };
+    let feedback = state.rewrite;
+    let checked = false;
+    for (let attempt = 1; ; attempt++) {
+      await this.d.workspace.resetTo(repo, await this.d.workspace.head(repo));
+      const out = await this.agent(p, task, 'tests', testsPrompt(task, { hidden: wantHidden, command: cmd, cases: planned.cases, feedback }), false);
+      const changed = await this.d.workspace.changedSince(repo, before);
+      // Only tests and what tests use; an existing test may gain cases but lose nothing.
+      const { patch } = await this.d.workspace.diff(repo);
+      const weakened = lock.weakenedTests(patch, planned.changes).map((w) => w.file);
+      const undo = changed.filter((f) => !lock.isTestSupportPath(f) || weakened.includes(f) || !lock.isPlainFile(repo, f));
+      if (undo.length) await this.d.workspace.restorePaths(repo, before, undo);
+      const files = changed.filter((f) => !undo.includes(f));
+      const cases = parseTestCases(out);
+      const created = new Set(lock.patchFiles(patch).filter((f) => f.created).map((f) => f.path));
+      const secret = wantHidden ? files.filter((f) => created.has(f) && (/holdout/i.test(path.basename(f)) || cases.some((c) => c.hidden && c.file === f))) : [];
+      const seen = files.filter((f) => !secret.includes(f));
+      let problem: string | null = null;
+      let red: TestState['red'] = 'unverified';
+      if (!seen.length) problem = 'You wrote no test files. Add tests for the behaviours in the plan.';
+      else {
+        // The red check runs the tests the builder will see, without the hidden ones.
+        const vaulted = lock.keep(repo, hidden, secret);
+        lock.remove(repo, secret);
+        const run = await this.command(p, task, 'test', cmd, false);
+        lock.restore(repo, hidden, vaulted);
+        if (baseline.ok) red = run.ok ? 'passed' : 'failed';
+        if (red === 'passed') problem = 'Every test passes on the code as it is, so these tests prove nothing about the change. Test behaviour that does not exist yet (or, for a bug, that is wrong now).';
+        else if (wantHidden && !secret.length) problem = 'You wrote no hidden tests. Add new files with "holdout" in the name.';
+      }
+      if (!problem && settings.review === 'debate' && !checked) {
+        checked = true;
+        const found = await this.checkTests(p, task);
+        if (found.length) problem = `Another reviewer found these problems:\n${found.map((f) => `- ${f}`).join('\n')}`;
+      }
+      if (problem && attempt < 2) {
+        feedback = problem;
+        continue;
+      }
+      if (!seen.length) throw new StepError('the test writer wrote no tests');
+      const known = cases.map((c) => ({ ...c, hidden: Boolean(c.file && secret.includes(c.file)) }));
+      // The hidden files leave the working copy before any agent can read them.
+      const kept = { files: lock.keep(repo, vault, seen), hidden: lock.keep(repo, hidden, secret) };
+      lock.remove(repo, secret);
+      const waits = red === 'passed' ? 'not_red' : settings.testApproval ? 'approval' : null;
+      state = {
+        ...state, ...kept, cases: known, baseline, red, rewrite: undefined,
+        phase: waits ? 'written' : 'locked',
+        waiting: waits ? { why: waits, resume: 'building' } : undefined,
+      };
+      await this.setTestState(task.id, state);
+      await this.d.store.ledger.recordEvent(p.id, 'task.tests_written', { task: task.id, files: seen.length, hidden: secret.length, red });
+      if (!waits) return true;
+      await this.moved(p, await this.d.store.transition(task.id, ['building'], 'test_review', { attempts: 0 }, { type: 'task.tests_waiting', payload: { why: waits } }));
+      return false;
+    }
+  }
+
+  /** The second reviewer reads the tests before they are locked (debate workflows). Its trouble stops nothing. */
+  private async checkTests(p: ProjectConfig, task: Task): Promise<string[]> {
+    const { repo } = this.dirs(p, task);
+    const tree = await this.d.workspace.treeHash(repo);
+    const diff = await this.d.workspace.diff(repo);
+    try {
+      return parseTestCheck(await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'challenge', testCheckPrompt(task, diff.patch), true)));
+    } catch (e) {
+      this.d.log(`[${p.id}] task ${task.id}: the check of the tests failed: ${(e as Error).message}`);
+      return [];
+    } finally {
+      const changed = await this.d.workspace.changedSince(repo, tree);
+      if (changed.length) await this.d.workspace.restorePaths(repo, tree, changed);
+    }
+  }
+
+  /** A writing agent said a locked test is wrong: the task waits for you. */
+  private async disputed(p: ProjectConfig, task: Task, output: string, resume: 'building' | 'fixing'): Promise<boolean> {
+    const state = await this.testState(task.id);
+    const disputes = parseDisputes(output);
+    if (state.phase !== 'locked' || !Object.keys(state.files).length || !disputes.length) return false;
+    await this.setTestState(task.id, { ...state, waiting: { why: 'dispute', resume, disputes } });
+    await this.moved(p, await this.d.store.transition(task.id, [resume], 'test_review', { attempts: 0 }, { type: 'task.tests_disputed', payload: { disputes } }));
+    return true;
+  }
+
+  /** You asked for other tests on a task that already has a PR: the writer changes them, then they lock again. */
+  private async rewriteTests(p: ProjectConfig, task: Task): Promise<void> {
+    const state = await this.testState(task.id);
+    if (!state.rewrite) return;
+    const { policy } = await this.d.loadPolicy(p);
+    const cmd = policy.pipeline.testCommand;
+    if (!cmd) return;
+    const { repo, vault } = this.dirs(p, task);
+    const before = await this.d.workspace.treeHash(repo);
+    // Unlocked while the writer works.
+    await this.setTestState(task.id, { ...state, files: {} });
+    let done = false;
+    try {
+      await this.agent(p, task, 'tests', testsPrompt(task, { hidden: false, command: cmd, cases: (await this.planTests(task.id)).cases, feedback: state.rewrite }), false);
+      const changed = await this.d.workspace.changedSince(repo, before);
+      const undo = changed.filter((f) => !lock.isTestSupportPath(f) || (fs.existsSync(path.join(repo, f)) && !lock.isPlainFile(repo, f)));
+      if (undo.length) await this.d.workspace.restorePaths(repo, before, undo);
+      const files = [...new Set([...Object.keys(state.files), ...changed.filter((f) => !undo.includes(f))])];
+      await this.setTestState(task.id, { ...state, files: lock.keep(repo, vault, files), rewrite: undefined, waiting: undefined });
+      done = true;
+    } finally {
+      if (!done) await this.setTestState(task.id, state);
+    }
+  }
+
+  /** The test-first side of a task for the dashboard and the CLI, or null when it has none. */
+  async testView(taskId: number): Promise<TaskTests | null> {
+    const task = await this.d.store.get(taskId);
+    const state = await this.testState(taskId);
+    if (!task || state.phase === 'none') return null;
+    const p = this.d.cfg.projects.find((x) => x.id === task.project);
+    const dirs = p ? this.dirs(p, task) : null;
+    const read = (dir: string, f: string) => {
+      try {
+        return fs.readFileSync(path.join(dir, f), 'utf8').slice(0, 20_000);
+      } catch {
+        return '';
+      }
+    };
+    // Read from the kept copies, never the working copy an agent can write to.
+    const files = dirs
+      ? [
+          ...Object.keys(state.files).map((f) => ({ path: f, hidden: false, content: read(dirs.vault, f) })),
+          ...Object.keys(state.hidden).map((f) => ({ path: f, hidden: true, content: read(dirs.hidden, f) })),
+        ]
+      : [];
+    return {
+      phase: state.phase, cases: state.cases, files, restored: state.restored,
+      ...(state.red ? { red: state.red } : {}), ...(state.note ? { note: state.note } : {}),
+      ...(task.state === 'test_review' && state.waiting ? { waiting: { why: state.waiting.why, ...(state.waiting.disputes ? { disputes: state.waiting.disputes } : {}) } } : {}),
+    };
+  }
+
+  /** You accept the tests as they are: the first approval, or keeping them after a dispute. */
+  async approveTests(taskId: number, actor: Actor, note = ''): Promise<ApprovalResult> {
+    return this.answerTests(taskId, actor, async (task, state) => {
+      const why = state.waiting!.why;
+      await this.setTestState(task.id, { ...state, phase: 'locked', waiting: undefined, ...(why === 'dispute' ? { kept: note.trim() || 'the tests are right.' } : {}) });
+      return { to: state.waiting!.resume, type: why === 'dispute' ? 'task.tests_kept' : 'task.tests_approved' };
+    });
+  }
+
+  /** You ask the test writer to change the tests. Before a PR exists the build starts over on the new ones. */
+  async reviseTests(taskId: number, notes: string, actor: Actor): Promise<ApprovalResult> {
+    return this.answerTests(taskId, actor, async (task, state) => {
+      const why = notes.trim() || state.waiting!.disputes?.map((d) => `${d.test}: ${d.reason}`).join('\n') || 'Write better tests.';
+      if (task.branch) {
+        await this.setTestState(task.id, { ...state, rewrite: why, waiting: undefined });
+        return { to: 'fixing' as const, type: 'task.tests_revise' };
+      }
+      await this.setTestState(task.id, { ...state, phase: 'none', files: {}, hidden: {}, rewrite: why, waiting: undefined });
+      return { to: 'building' as const, type: 'task.tests_revise' };
+    });
+  }
+
+  private async answerTests(taskId: number, actor: Actor, act: (task: Task, state: TestState) => Promise<{ to: 'building' | 'fixing'; type: string }>): Promise<ApprovalResult> {
+    const task = await this.d.store.get(taskId);
+    if (!task) return { ok: false, need: [], reason: 'no such task' };
+    const state = await this.testState(taskId);
+    if (task.state !== 'test_review' || !state.waiting) return { ok: false, need: [], reason: `the task is ${task.state.replace('_', ' ')}, not waiting on its tests` };
+    const p = this.project(task);
+    const policy = await this.policyFor(p);
+    if ('error' in policy) return { ok: false, need: [], reason: policy.error };
+    const check = checkApproval(policy, task.planFiles, actor);
+    if (!check.ok) return { ok: false, need: check.need, reason: check.need.length ? `this needs approval from ${check.need.join(' or ')}` : 'the approver could not be identified' };
+    const { to, type } = await act(task, state);
+    const t = await this.d.store.transition(taskId, ['test_review'], to, { attempts: 0 }, { type, payload: { by: check.who } });
+    if (!t) return { ok: false, need: [], reason: 'the task changed; reload and try again' };
+    await this.moved(p, t);
+    return { ok: true, task: t };
   }
 
   private async review(p: ProjectConfig, task: Task): Promise<void> {
@@ -487,12 +751,30 @@ export class Pipeline {
     const { repo } = this.dirs(p, task);
     await this.adopt(p, task, repo);
     const cmd = policy.pipeline.testCommand ?? null;
+    await this.holdLock(p, task);
     const treeBefore = await this.proofStep(p, task, 'tree hash', () => this.d.workspace.treeHash(repo), null);
     const started = Date.now();
-    const tests = cmd ? await this.command(p, task, 'test', cmd) : { ok: true, output: 'No test_command in the policy.', code: 0 };
-    const seconds = (Date.now() - started) / 1000;
-    const testedTree = await this.proofStep(p, task, 'tree hash', () => this.d.workspace.treeHash(repo), null);
+    let tests = cmd ? await this.command(p, task, 'test', cmd) : { ok: true, output: 'No test_command in the policy.', code: 0 };
+    let seconds = (Date.now() - started) / 1000;
+    let testedTree = await this.proofStep(p, task, 'tree hash', () => this.d.workspace.treeHash(repo), null);
     const changedByTests = treeBefore ? await this.proofStep(p, task, 'test changes', () => this.d.workspace.changedSince(repo, treeBefore), []) : [];
+    // Hidden tests join only for their own run, and leave before anything reads the working copy.
+    const testState = await this.testState(task.id);
+    const secret = Object.keys(testState.hidden);
+    let hiddenFailed = false;
+    let counted = tests.output;
+    if (cmd && secret.length && tests.ok) {
+      lock.restore(repo, this.dirs(p, task).hidden, testState.hidden);
+      try {
+        const all = await this.command(p, task, 'test', cmd);
+        seconds = (Date.now() - started) / 1000;
+        testedTree = await this.proofStep(p, task, 'tree hash', () => this.d.workspace.treeHash(repo), null);
+        hiddenFailed = !all.ok;
+        counted = all.output;
+      } finally {
+        lock.remove(repo, secret);
+      }
+    }
     const diff = await this.d.workspace.diff(repo);
     const baseSha = await this.d.store.getCursor(`proof_base:${task.id}`);
     const whole = baseSha ? await this.proofStep(p, task, 'whole diff', () => this.d.workspace.diff(repo, baseSha), diff) : diff;
@@ -529,6 +811,7 @@ export class Pipeline {
     }
     const findings = [...review.findings];
     if (!tests.ok) findings.unshift({ severity: 'blocking', priority: 5, message: `Tests failed:\n${tests.output.slice(-1500)}` });
+    findings.unshift(...(await this.testFindings(p, task, whole.patch, { hiddenFailed, counts: cmd && tests.ok && !hiddenFailed ? parseTestCounts(counted) : null })));
     for (const j of local?.jobs ?? []) {
       if (j.ok !== false) continue;
       findings.unshift({
@@ -547,7 +830,7 @@ export class Pipeline {
     if (checklist) findings.push(...checklistFindings(checklist));
     const receipt: Receipt | null = testedTree
       ? {
-          command: cmd, ok: tests.ok, exitCode: tests.code, seconds, counts: cmd ? parseTestCounts(tests.output) : null,
+          command: cmd, ok: tests.ok && !hiddenFailed, exitCode: hiddenFailed ? 1 : tests.code, seconds, counts: cmd && !hiddenFailed ? parseTestCounts(counted) : null,
           changedTests: changedTests(whole.patch), tail: tests.output.split('\n').slice(-40).join('\n'), testedTree, changedByTests,
         }
       : null;
@@ -592,6 +875,32 @@ export class Pipeline {
         payload: { reason: 'fix limit', pr: pr.prNumber },
       }),
     );
+  }
+
+  /** For the PR: the tests written before the code, when they were and still stand. */
+  private async writtenFirst(taskId: number, receipt: Receipt | null): Promise<{ tests: number; hidden: number; red: boolean; pass: boolean } | null> {
+    const state = await this.testState(taskId);
+    if (state.phase !== 'locked') return null;
+    return { tests: state.cases.length || Object.keys(state.files).length, hidden: state.cases.filter((c) => c.hidden).length, red: state.red === 'failed', pass: Boolean(receipt?.ok) };
+  }
+
+  /** What the tests themselves say about the change, apart from whether they pass. */
+  private async testFindings(p: ProjectConfig, task: Task, patch: string, run: { hiddenFailed: boolean; counts: ReturnType<typeof parseTestCounts> }): Promise<Finding[]> {
+    const { settings } = await this.d.store.workflow(task.id);
+    const state = await this.testState(task.id);
+    const locked = [...Object.keys(state.files), ...Object.keys(state.hidden)];
+    const out: Finding[] = [];
+    if (settings.guardTests) out.push(...lock.guardFindings(patch, [...locked, ...state.yours, ...(await this.planTests(task.id)).changes]));
+    if (run.hiddenFailed) {
+      // The builder learns which behaviours are checked, never the test code or its output.
+      const names = state.cases.filter((c) => c.hidden).map((c) => `- ${c.name}`);
+      out.push({ severity: 'blocking', priority: 5, message: `A hidden test failed: the change does not yet handle at least one of these behaviours. Make the code right for every input, not only the visible tests'.${names.length ? `\n${names.join('\n')}` : ''}` });
+    }
+    const short = lock.missingTests(state.baseline?.counts ?? null, run.counts, lock.addedTestCount(patch, Object.keys(state.files)));
+    if (short && state.phase === 'locked') out.push({ severity: 'blocking', priority: 5, message: `The new tests did not all run: ${short}. Check the test settings.` });
+    if (state.restored.length) out.push({ severity: 'minor', priority: 3, message: `An agent tried to change locked tests (${state.restored.join(', ')}); Masna put them back.` });
+    if (state.phase === 'skipped') out.push({ severity: 'minor', priority: 2, message: `No tests were written before the change: ${state.note}.` });
+    return out;
   }
 
   /**
@@ -859,12 +1168,13 @@ ${debateSummary(name, r.counts, note)}` };
     if (isConflictFix(task)) return this.resolveConflict(p, task);
     await this.requireDocker();
     await this.adopt(p, task, this.dirs(p, task).repo);
+    await this.rewriteTests(p, task);
     const extras = await this.d.store.extras(task.id);
     // Review comments from a person on the PR are the PR-comments step; the reviewer's findings are Fix.
     const step: ModelStep = task.findings.some((f) => f.author) ? 'pr_comments' : 'fix';
     const { policy } = await this.d.loadPolicy(p);
     const visual = Boolean(policy.proof.screenshots) && (await this.d.store.workflow(task.id)).settings.screenshots;
-    const output = await this.agent(p, task, 'fix', fixPrompt(task, task.findings, extras.planSteps, visual ? await this.views(task.id) : undefined), false, undefined, step);
+    const output = await this.agent(p, task, 'fix', fixPrompt(task, task.findings, extras.planSteps, visual ? await this.views(task.id) : undefined, await this.testRules(task.id)), false, undefined, step);
     const views = visual ? parseViews(output) : null;
     if (views?.length) await this.setViews(task.id, views);
     const fixed = parseDeviations(output);
@@ -878,6 +1188,7 @@ ${debateSummary(name, r.counts, note)}` };
       }
       await this.d.store.setCursor(notesKey, JSON.stringify(notes));
     }
+    if (await this.disputed(p, task, output, 'fixing')) return;
     // Latest reason per step wins.
     const merged = new Map(extras.deviations.map((d) => [d.step, d]));
     for (const d of fixed) merged.set(d.step, d);
@@ -892,7 +1203,13 @@ ${debateSummary(name, r.counts, note)}` };
     if (!token) return;
     const remote = await this.d.workspace.fetchBranch({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch: task.branch, token });
     if (remote && !(await this.d.workspace.isAncestor(repo, remote))) {
+      const before = await this.d.workspace.treeHash(repo);
       await this.d.workspace.resetTo(repo, remote);
+      // Your commits are yours to make: what you changed in the tests becomes the locked version.
+      const yours = (await this.d.workspace.changedSince(repo, before)).filter(lock.isTestSupportPath);
+      const state = await this.testState(task.id);
+      if (yours.length) await this.setTestState(task.id, { ...state, yours: [...new Set([...state.yours, ...yours])] });
+      await this.relock(p, task);
       await this.d.store.update(task.id, {}, { type: 'task.adopted', payload: { branch: task.branch, sha: remote } });
     }
   }
@@ -957,6 +1274,14 @@ ${debateSummary(name, r.counts, note)}` };
     }
     const { repo } = this.dirs(p, task);
     const branch = task.branch ?? branchName(task);
+    // Hidden tests join the repository once the change is ready; a draft keeps them out, so a retry cannot read them.
+    const state = await this.testState(task.id);
+    if (!draft && Object.keys(state.hidden).length) {
+      const { hidden, vault } = this.dirs(p, task);
+      lock.restore(repo, hidden, state.hidden);
+      const added = lock.keep(repo, vault, Object.keys(state.hidden));
+      await this.setTestState(task.id, { ...state, files: { ...state.files, ...added }, hidden: {} });
+    }
     const diff = await this.d.workspace.diff(repo);
     if (diff.files.length) {
       const author = await this.access(p).author().catch(() => undefined);
@@ -985,7 +1310,7 @@ ${debateSummary(name, r.counts, note)}` };
     const body = renderPrBody({
       task, approver: this.approverName(task), draft, review, findings, addressed, deviations: parts.deviations,
       planSteps: extras.planSteps.length, planFiles: task.planFiles.length, receipt: parts.receipt, testedCommit: commit,
-      shots: parts.shots, localCi: parts.localCi, proof, blob: (f, lines) => blobUrl(p.apiUrl, p.repo, pushed, f, lines),
+      shots: parts.shots, localCi: parts.localCi, proof, testFirst: await this.writtenFirst(task.id, parts.receipt), blob: (f, lines) => blobUrl(p.apiUrl, p.repo, pushed, f, lines),
     });
     if (task.prNumber) {
       await writer.updatePullRequest(task.prNumber, { body });
@@ -1372,19 +1697,24 @@ ${debateSummary(name, r.counts, note)}` };
     const remote = await this.d.workspace.fetchBranch({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch: task.branch, token });
     if (!remote) throw new StuckError(`the branch ${task.branch} is no longer on ${p.repo}`);
     await this.d.workspace.resetTo(repo, remote);
+    await this.relock(p, task);
     const names = [...new Set(task.findings.map((f) => `\`${f.ci}\``))].join(', ');
     const output = await this.agent(p, task, 'fix', ciFixPrompt(task, task.findings), false, undefined, 'ci_fix');
     const summary = output.replace(/```json[\s\S]*$/, '').trim().slice(0, 1200);
     const notFixable = output.split('\n').map((l) => l.trim()).find((l) => l.startsWith(CI_NOT_FIXABLE));
     const diff = await this.d.workspace.diff(repo);
     const guarded = diff.files.filter((f) => f.startsWith('.github/') || f === p.policyPath);
+    // Nothing reviews a CI fix, so the guard on existing tests is checked here.
+    const weakened = (await this.d.store.workflow(task.id)).settings.guardTests ? lock.weakenedTests(diff.patch, (await this.planTests(task.id)).changes) : [];
     const why = notFixable
       ? `the fix agent says it cannot be fixed in the code: ${notFixable.slice(CI_NOT_FIXABLE.length).trim() || 'no reason given'}`
       : !diff.files.length
         ? 'the fix agent found nothing to change'
         : guarded.length
           ? `the fix changed ${guarded.join(', ')}, which Masna never changes on its own`
-          : null;
+          : weakened.length
+            ? `the fix weakened tests that were already there (${[...new Set(weakened.map((w) => w.file))].join(', ')})`
+            : null;
     if (why) {
       await this.d.workspace.resetTo(repo, remote);
       return this.ciHandOff(p, task, `CI fails (${names}) and ${why}.`, summary);
@@ -1504,6 +1834,14 @@ ${debateSummary(name, r.counts, note)}` };
     await this.d.workspace.resetTo(repo, remote);
     const merged = await this.d.workspace.mergeDefault({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch: defaultBranch, token });
     let summary = '';
+    const lockedTests = Object.keys((await this.testState(task.id)).files);
+    const clash = merged.conflicts.filter((f) => lockedTests.includes(f));
+    if (clash.length) {
+      await this.d.workspace.resetTo(repo, remote);
+      return this.conflictHandOff(p, task, defaultBranch, `The PR conflicts with ${defaultBranch} in locked tests (${clash.join(', ')}), which only you change.`, '');
+    }
+    // What the default branch changed in a locked test is the new locked version.
+    await this.relock(p, task);
     if (merged.conflicts.length) {
       const before = await this.d.workspace.treeHash(repo);
       const output = await this.agent(p, task, 'fix', conflictPrompt(task, merged.conflicts, defaultBranch), false, undefined, 'conflict');

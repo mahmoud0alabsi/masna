@@ -4,7 +4,7 @@ import type { PipelineItem, PipelineStage, PipelineStageId, PipelineView } from 
 import { applyWorkflow, defaultStep, stepDiff, stepNode } from '../lib/workflowGraph.ts';
 
 const ACTOR: Record<PipelineStageId, PipelineStage['actor']> = {
-  request: 'you', plan: 'agent', approve: 'you', build: 'agent', tests: 'factory', 'local-ci': 'factory', visual: 'factory', review: 'agent', specialists: 'agent', challenge: 'agent', fix: 'agent', pr: 'factory', 'pr-fixes': 'agent', conflicts: 'agent', 'ci-fixes': 'agent', 'own-pr-review': 'agent', gate: 'factory', merge: 'factory', watch: 'factory',
+  request: 'you', plan: 'agent', approve: 'you', 'write-tests': 'agent', build: 'agent', tests: 'factory', 'local-ci': 'factory', visual: 'factory', review: 'agent', specialists: 'agent', challenge: 'agent', fix: 'agent', pr: 'factory', 'pr-fixes': 'agent', conflicts: 'agent', 'ci-fixes': 'agent', 'own-pr-review': 'agent', gate: 'factory', merge: 'factory', watch: 'factory',
 };
 /** The steps every workflow draws; the optional ones are added where a test needs them. */
 const IDS: PipelineStageId[] = ['request', 'plan', 'approve', 'build', 'review', 'pr', 'gate', 'merge', 'watch'];
@@ -41,7 +41,7 @@ describe('workflow graph', () => {
 
   const full = (): PipelineView => ({ ...view(), stages: ALL.map((id) => stage(id)) });
   const SET = {
-    standard: { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, localCi: false, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, models: {} },
+    standard: { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, testFirst: 'off', testApproval: false, guardTests: true, localCi: false, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, models: {} },
   } as const;
   const S = (over: Partial<Record<string, unknown>> = {}) => ({ ...SET.standard, ...over }) as any;
   const ids = (v: PipelineView) => v.stages.map((s) => s.id);

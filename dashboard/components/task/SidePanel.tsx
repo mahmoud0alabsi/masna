@@ -8,6 +8,7 @@ import { taskActions, whoMayApprove } from '../../lib/tasks';
 import { useSession } from '../LiveProvider';
 import { StatusLight } from '../StatusLight';
 import { TaskActions } from '../TaskActions';
+import { TestsFirst } from './TestsFirst';
 
 const BOX = 'flex flex-col gap-2 rounded-lg border border-line bg-panel p-4';
 const H = 'text-sm font-semibold';
@@ -41,11 +42,17 @@ export function NextForYou({ d }: { d: TaskDetail }) {
       ? 'The plan waits for approval.'
       : t.state === 'stuck'
         ? `The task is stuck: ${t.stuckReason ?? 'no reason recorded'}.`
-        : null;
+        : t.state === 'test_review'
+          ? d.tests?.waiting?.why === 'dispute'
+            ? 'The builder says a test is wrong. Approve keeps the test as it is; or ask for other tests.'
+            : d.tests?.waiting?.why === 'not_red'
+              ? 'The new tests already pass on the old code, so they may not test the change.'
+              : 'Read the tests below before anything is built.'
+          : null;
   return (
     <section aria-labelledby="next-h" className={`${BOX} ${t.state === 'stuck' ? 'border-st-stuck/50 bg-st-stuck/5' : 'border-st-needs/60 bg-st-needs/5'}`}>
       <h2 id="next-h" className="text-base font-semibold">
-        {t.state === 'plan_review' ? 'This plan waits for your approval' : t.state === 'stuck' ? 'This task is stuck' : 'Next for you'}
+        {t.state === 'plan_review' ? 'This plan waits for your approval' : t.state === 'stuck' ? 'This task is stuck' : t.state === 'test_review' ? 'The tests wait for you' : 'Next for you'}
       </h2>
       {reason && t.state !== 'plan_review' && <p className="text-sm">{reason}</p>}
       {t.state === 'plan_review' && (
@@ -234,6 +241,7 @@ function Limits({ d }: { d: TaskDetail }) {
 export function SidePanel({ d }: { d: TaskDetail }) {
   return (
     <aside aria-label="Task details" className="flex flex-col gap-4">
+      <TestsFirst d={d} />
       <PullRequest d={d} />
       <Tests d={d} />
       <ChangedFiles d={d} />

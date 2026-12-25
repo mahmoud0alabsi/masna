@@ -22,6 +22,10 @@ export function TaskActions({ detail }: { detail: TaskDetail }) {
   const approvalBlocked = t.state === 'plan_review' && !detail.canApproveHere;
   if (approvalBlocked) actions = actions.filter((a) => a !== 'approve' && a !== 'revise');
 
+  // The notes box serves both kinds of "send it back": the plan's and the tests'.
+  const asksNotes = (a: TaskAction) => a === 'revise' || a === 'tests-revise';
+  const sendBack: TaskAction = t.state === 'test_review' ? 'tests-revise' : 'revise';
+
   const run = async (a: TaskAction) => {
     setBusy(true);
     setResult(null);
@@ -44,10 +48,10 @@ export function TaskActions({ detail }: { detail: TaskDetail }) {
               key={a}
               type="button"
               disabled={busy}
-              onClick={() => (a === 'revise' ? setRevising((v) => !v) : a === 'cancel' ? setConfirmCancel(true) : run(a))}
-              aria-expanded={a === 'revise' ? revising : undefined}
+              onClick={() => (asksNotes(a) ? setRevising((v) => !v) : a === 'cancel' ? setConfirmCancel(true) : run(a))}
+              aria-expanded={asksNotes(a) ? revising : undefined}
               className={`rounded-md px-3 py-1.5 text-sm disabled:opacity-50 ${
-                a === 'approve' ? 'bg-teal font-medium text-bg' : a === 'cancel' ? 'border border-line text-dim hover:text-st-stuck' : 'border border-line hover:bg-raise'
+                a === 'approve' || a === 'tests-approve' ? 'bg-teal font-medium text-bg' : a === 'cancel' ? 'border border-line text-dim hover:text-st-stuck' : 'border border-line hover:bg-raise'
               }`}
             >
               {ACTION_LABELS[a]}
@@ -60,11 +64,11 @@ export function TaskActions({ detail }: { detail: TaskDetail }) {
           className="flex flex-col gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            if (notes.trim()) void run('revise');
+            if (notes.trim()) void run(sendBack);
           }}
         >
           <label htmlFor={`notes-${t.id}`} className="text-xs text-dim">
-            What should change in the plan?
+            {sendBack === 'tests-revise' ? 'What should change in the tests?' : 'What should change in the plan?'}
           </label>
           <textarea id={`notes-${t.id}`} value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} className="rounded-md border border-line bg-bg px-2 py-1.5 text-sm" />
           <button type="submit" disabled={busy || !notes.trim()} className="self-start rounded-md border border-line px-3 py-1.5 text-sm hover:bg-raise disabled:opacity-50">

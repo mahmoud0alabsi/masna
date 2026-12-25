@@ -13,7 +13,7 @@ export interface Draft {
   settings: Settings;
 }
 
-const KEYS: SettingKey[] = ['buildTasks', 'planApproval', 'review', 'challenger', 'fixRounds', 'blockAt', 'screenshots', 'localCi', 'fixPrComments', 'ciFixRounds', 'fixOwnPrCi', 'reviewOwnPrs', 'maxReviewLines', 'models', 'specialists'];
+const KEYS: SettingKey[] = ['buildTasks', 'planApproval', 'review', 'challenger', 'fixRounds', 'blockAt', 'screenshots', 'testFirst', 'testApproval', 'guardTests', 'localCi', 'fixPrComments', 'ciFixRounds', 'fixOwnPrCi', 'reviewOwnPrs', 'maxReviewLines', 'models', 'specialists'];
 
 export type Agent = 'claude-code' | 'codex' | 'opencode';
 export type Models = Settings['models'];
@@ -22,6 +22,7 @@ export type ModelStep = Exclude<keyof Models, 'default'>;
 /** Agent steps in the order a task meets them, with what each does. */
 export const MODEL_STEPS: { id: ModelStep; name: string; hint: string }[] = [
   { id: 'plan', name: 'Plan', hint: 'writes the plan' },
+  { id: 'tests', name: 'Write tests', hint: 'writes the tests before the build' },
   { id: 'build', name: 'Build', hint: 'writes the code' },
   { id: 'review', name: 'Review', hint: 'reviews the change' },
   { id: 'challenge', name: 'Challenge the review', hint: 'argues with the reviewer' },
@@ -69,12 +70,16 @@ export function setModel(d: Draft, step: ModelStep | 'default', model: string | 
   return { ...d, settings: { ...d.settings, models } };
 }
 
+/** A separate agent writes the tests before the build, and they are locked. */
+export const writesFirst = (s: Pick<Settings, 'testFirst'>): boolean => s.testFirst === 'separate' || s.testFirst === 'hidden';
+
 /** Steps that are on under these settings: their models matter. */
 export function activeSteps(s: Settings): ModelStep[] {
   const task = s.buildTasks;
   const review = s.review !== 'off';
   return MODEL_STEPS.map((x) => x.id).filter((id) => {
     if (id === 'plan' || id === 'build' || id === 'conflict') return task;
+    if (id === 'tests') return task && writesFirst(s);
     if (id === 'review') return review && (task || s.reviewOwnPrs);
     if (id === 'challenge') return s.review === 'debate' && (task || s.reviewOwnPrs);
     if (id === 'fix') return task && review && s.fixRounds > 0;
@@ -201,6 +206,7 @@ export function problems(s: Settings, v?: ViewAgents): string[] {
   if (!s.buildTasks && !s.fixOwnPrCi && s.ciFixRounds > 0) out.push('Fixing failing CI needs building tasks on, or fixing CI on your PRs: set it to 0.');
   if (s.fixOwnPrCi && s.ciFixRounds === 0) out.push('Fixing CI on your PRs needs at least 1 CI fix round.');
   if (!s.buildTasks && s.localCi) out.push('Local CI runs on what the factory builds, so it needs building tasks on.');
+  if (s.testApproval && !writesFirst(s)) out.push('Approving tests needs a separate test writer: change Test first or turn approval off.');
   if (s.review === 'off' && s.fixRounds > 0) out.push('Fix rounds need review on: set them to 0 or turn review on.');
   return out;
 }
@@ -210,7 +216,10 @@ const rounds = (n: number) => `${n} fix round${n === 1 ? '' : 's'}`;
 /** What a task goes through under these settings, step by step; empty when no tasks are built. */
 export function summarySteps(s: Settings): string[] {
   if (!s.buildTasks) return [];
-  const steps = ['plan', s.planApproval === 'always' ? 'you approve' : 'you approve (low-risk plans start on their own)', 'build'];
+  const steps = ['plan', s.planApproval === 'always' ? 'you approve' : 'you approve (low-risk plans start on their own)'];
+  if (writesFirst(s)) steps.push(s.testFirst === 'hidden' ? 'tests written first, some hidden' : 'tests written first');
+  if (s.testApproval && writesFirst(s)) steps.push('you approve the tests');
+  steps.push(s.testFirst === 'same-agent' ? 'build, tests first' : 'build');
   if (s.screenshots) steps.push('visual check');
   if (s.review !== 'off') {
     const added = LEVELS.some((level) => s.specialists?.[level]?.length);

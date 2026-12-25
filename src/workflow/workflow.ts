@@ -24,6 +24,15 @@ export const severityLabel = (s: Severity): string => `P${s} ${SEVERITY_NAMES[s]
 
 export type PlanApproval = 'always' | 'skip-low-risk';
 export type ReviewMode = 'off' | 'single' | 'debate';
+/**
+ * Tests written before the code. same-agent: the builder is asked to write them first (nothing enforces
+ * it). separate: another agent writes them, Masna checks they fail, then locks them. hidden: separate,
+ * plus tests the builder never sees.
+ */
+export const TEST_FIRST_MODES = ['off', 'same-agent', 'separate', 'hidden'] as const;
+export type TestFirstMode = (typeof TEST_FIRST_MODES)[number];
+/** Whether a separate agent writes the tests and they are locked. */
+export const locksTests = (mode: TestFirstMode): boolean => mode === 'separate' || mode === 'hidden';
 
 /** Which specialists a workflow adds at each risk level, and the ones you described yourself. */
 export type Specialists = Partial<Record<Tier, string[]>> & { custom?: Record<string, string> };
@@ -37,6 +46,12 @@ export interface WorkflowSettings {
   review: ReviewMode;
   /** The challenger's agent; null means the other one from the reviewer. */
   challenger: AgentKind | null;
+  /** Who writes the tests before the code, and whether the builder can see and change them. */
+  testFirst: TestFirstMode;
+  /** You approve the new tests before anything is built (needs a separate test writer). */
+  testApproval: boolean;
+  /** Deleting, editing or skipping an existing test blocks, unless the approved plan said so. */
+  guardTests: boolean;
   /** Fix rounds after a blocking review before the task stops as Stuck. Retry grants this many again. */
   fixRounds: number;
   /** The lowest severity that blocks: 4 means P4 and P5 block, 5 means only P5. */
@@ -62,10 +77,11 @@ export interface WorkflowSettings {
 }
 
 /** Agent steps that can each run on their own model. */
-export const MODEL_STEPS = ['plan', 'build', 'review', 'challenge', 'fix', 'pr_comments', 'ci_fix', 'conflict'] as const;
+export const MODEL_STEPS = ['plan', 'tests', 'build', 'review', 'challenge', 'fix', 'pr_comments', 'ci_fix', 'conflict'] as const;
 export type ModelStep = (typeof MODEL_STEPS)[number];
 export const MODEL_STEP_NAMES: Record<ModelStep, string> = {
   plan: 'Plan',
+  tests: 'Write tests',
   build: 'Build',
   review: 'Review',
   challenge: 'Challenge the review',
@@ -116,6 +132,7 @@ export function stepRuns(s: WorkflowSettings, step: ModelStep): boolean {
   const task = s.buildTasks;
   const review = s.review !== 'off';
   if (step === 'plan' || step === 'build' || step === 'conflict') return task;
+  if (step === 'tests') return task && locksTests(s.testFirst);
   if (step === 'review') return review && (task || s.reviewOwnPrs);
   if (step === 'challenge') return s.review === 'debate' && (task || s.reviewOwnPrs);
   if (step === 'fix') return task && review && s.fixRounds > 0;
@@ -202,6 +219,9 @@ const STANDARD: WorkflowSettings = {
   planApproval: 'always',
   review: 'single',
   challenger: null,
+  testFirst: 'off',
+  testApproval: false,
+  guardTests: true,
   fixRounds: 2,
   blockAt: 4,
   screenshots: true,
@@ -217,14 +237,14 @@ const STANDARD: WorkflowSettings = {
 
 export const PRESET_SETTINGS: Record<PresetName, WorkflowSettings> = {
   standard: STANDARD,
-  careful: { ...STANDARD, review: 'debate', fixRounds: 3, fixPrComments: true, ciFixRounds: 3, localCi: true },
+  careful: { ...STANDARD, review: 'debate', testFirst: 'separate', fixRounds: 3, fixPrComments: true, ciFixRounds: 3, localCi: true },
   fast: { ...STANDARD, planApproval: 'skip-low-risk', fixRounds: 1, blockAt: 5, screenshots: false, ciFixRounds: 1 },
   'review-only': { ...STANDARD, buildTasks: false, review: 'debate', fixRounds: 0, screenshots: false, reviewOwnPrs: true, ciFixRounds: 0 },
 };
 
 export const PRESET_INFO: Record<PresetName, { name: string; summary: string }> = {
   standard: { name: 'Standard', summary: 'Plan, your approval, build, one review, up to 2 fix rounds, then a PR. Failing CI gets up to 2 fix rounds.' },
-  careful: { name: 'Careful', summary: 'Two reviewers that argue, the repo\'s CI run locally before the PR, up to 3 fix rounds, fixes for review comments on the PR, and up to 3 for failing CI.' },
+  careful: { name: 'Careful', summary: 'Tests written first and locked, two reviewers that argue, the repo\'s CI run locally before the PR, up to 3 fix rounds, fixes for review comments on the PR, and up to 3 for failing CI.' },
   fast: { name: 'Fast', summary: 'Low-risk plans start without waiting for you, one fix round, only critical findings block, one round for failing CI.' },
   'review-only': { name: 'Review only', summary: 'No building: the factory reviews the pull requests you open yourself.' },
 };
@@ -252,6 +272,9 @@ export const YAML_KEYS: Record<keyof WorkflowSettings, string> = {
   planApproval: 'plan_approval',
   review: 'review',
   challenger: 'challenger',
+  testFirst: 'test_first',
+  testApproval: 'test_approval',
+  guardTests: 'guard_tests',
   fixRounds: 'fix_rounds',
   blockAt: 'block_at',
   screenshots: 'screenshots',
@@ -281,9 +304,16 @@ export function checkSetting<K extends keyof WorkflowSettings>(key: K, v: unknow
     case 'fixPrComments':
     case 'fixOwnPrCi':
     case 'reviewOwnPrs':
+    case 'testApproval':
+    case 'guardTests':
       if (v === 'on') return true as WorkflowSettings[K];
       if (v === 'off') return false as WorkflowSettings[K];
       if (typeof v !== 'boolean') bad('on or off');
+      return v as WorkflowSettings[K];
+    case 'testFirst':
+      // YAML reads a bare `off` as false in some versions.
+      if (v === false) return 'off' as WorkflowSettings[K];
+      if (!(TEST_FIRST_MODES as readonly unknown[]).includes(v)) bad(TEST_FIRST_MODES.join(', '));
       return v as WorkflowSettings[K];
     case 'planApproval':
       if (v !== 'always' && v !== 'skip-low-risk') bad('always or skip-low-risk');
@@ -329,6 +359,7 @@ export function workflowProblems(s: WorkflowSettings): string[] {
   if (!s.buildTasks && !s.fixOwnPrCi && s.ciFixRounds > 0) out.push('fixing failing CI needs building tasks on, or fixing CI on your own PRs: set CI fix rounds to 0');
   if (s.fixOwnPrCi && s.ciFixRounds === 0) out.push('fixing CI on your own PRs needs CI fix rounds above 0');
   if (!s.buildTasks && s.localCi) out.push('local CI runs on what the factory builds, so it needs building tasks on');
+  if (s.testApproval && !locksTests(s.testFirst)) out.push('approving tests needs a separate test writer: set test_first to separate or hidden');
   if (s.review === 'off' && s.fixRounds > 0) out.push('fix rounds need review on: set fix rounds to 0 or turn review on');
   return out;
 }
@@ -345,9 +376,20 @@ export function resolveWorkflow(w: WorkflowConfig | undefined): ResolvedWorkflow
 export function workflowHash(preset: PresetName, s: WorkflowSettings): string {
   // Settings at their empty value are left out, so a workflow's hash stays the same when a new setting arrives.
   const empty = (v: object | undefined) => !Object.keys(v ?? {}).length;
-  const keys = SETTING_KEYS.filter((k) => !((k === 'models' || k === 'specialists') && empty(s[k])));
+  const unset = (k: keyof WorkflowSettings) =>
+    ((k === 'models' || k === 'specialists') && empty(s[k])) || (k === 'testFirst' && s[k] === 'off') || (k === 'testApproval' && !s[k]) || (k === 'guardTests' && s[k]);
+  const keys = SETTING_KEYS.filter((k) => !unset(k));
   const canonical = JSON.stringify([preset, ...keys.map((k) => [k, k === 'models' ? Object.fromEntries(Object.entries(s.models).sort()) : k === 'specialists' ? checkSpecialists(s.specialists) : s[k]])]);
   return crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 12);
+}
+
+/** One task's own choice of who writes its tests first, on top of the project's workflow. */
+export function withTestFirst(w: ResolvedWorkflow, mode: unknown): ResolvedWorkflow {
+  if (mode === undefined || mode === null || mode === '') return w;
+  const testFirst = checkSetting('testFirst', mode);
+  const settings = { ...w.settings, testFirst, testApproval: w.settings.testApproval && locksTests(testFirst) };
+  const base = PRESET_SETTINGS[w.preset];
+  return { preset: w.preset, settings, customized: SETTING_KEYS.filter((k) => !sameSetting(settings[k], base[k])), hash: workflowHash(w.preset, settings) };
 }
 
 /** Keeps only overrides that differ from the preset, so "customized" always means something changed. */
@@ -406,7 +448,7 @@ export function validateWorkflow(w: WorkflowConfig | undefined): void {
 // ---- The stage catalogue ----
 
 export type StageId =
-  | 'plan' | 'approve' | 'build' | 'review' | 'challenge' | 'fix' | 'screenshots' | 'local-ci' | 'pr' | 'pr-fixes' | 'ci-fixes'
+  | 'plan' | 'approve' | 'tests' | 'build' | 'review' | 'challenge' | 'fix' | 'screenshots' | 'local-ci' | 'pr' | 'pr-fixes' | 'ci-fixes'
   | 'own-pr-review' | 'own-pr-ci' | 'gate' | 'merge' | 'watch';
 
 export interface StageInfo {
@@ -422,6 +464,7 @@ export interface StageInfo {
 export const STAGES: readonly StageInfo[] = [
   { id: 'plan', name: 'Plan', path: 'task' },
   { id: 'approve', name: 'Approve the plan', path: 'task' },
+  { id: 'tests', name: 'Write tests', path: 'task' },
   { id: 'build', name: 'Build', path: 'task' },
   { id: 'screenshots', name: 'Visual check', path: 'task' },
   { id: 'review', name: 'Review', path: 'task' },
@@ -450,6 +493,7 @@ export function stagesOf(s: WorkflowSettings): StageState[] {
   const on: Record<StageId, [boolean, string?]> = {
     plan: [task],
     approve: [task, task && s.planApproval === 'skip-low-risk' ? 'Low-risk plans start without waiting; owned paths still wait for their approvers.' : undefined],
+    tests: [task && locksTests(s.testFirst), !task ? undefined : s.testFirst === 'hidden' ? 'Some tests stay hidden from the builder.' : s.testFirst === 'same-agent' ? 'The builder is asked to write its tests first; nothing is locked.' : undefined],
     build: [task],
     review: [task && s.review !== 'off'],
     challenge: [task && s.review === 'debate'],

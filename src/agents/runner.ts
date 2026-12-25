@@ -147,7 +147,10 @@ export interface AgentResult {
 
 /** Where an agent container finds the pictures of RunOptions.images. */
 export const IMAGES_DIR = '/masna/screens';
-const imageMounts = (o: RunOptions) => (o.images ? { mounts: [{ host: o.images.dir, container: IMAGES_DIR, readOnly: true }] } : {});
+const extraMounts = (o: RunOptions) => {
+  const mounts = [...(o.images ? [{ host: o.images.dir, container: IMAGES_DIR, readOnly: true }] : []), ...(o.locked ?? [])];
+  return mounts.length ? { mounts } : {};
+};
 
 export interface RunOptions {
   role: AgentRole;
@@ -159,6 +162,8 @@ export interface RunOptions {
   model?: string | null;
   /** Pictures the agent may look at: a host folder, mounted read-only at IMAGES_DIR, and the files in it. */
   images?: { dir: string; files: string[] };
+  /** Files of the working copy the agent may read and not change, mounted over it. */
+  locked?: { host: string; container: string; readOnly: true }[];
   /** Told what the agent is doing while it works (secrets already blanked). */
   onEvent?: (event: RunEventBody) => void;
 }
@@ -246,7 +251,7 @@ export class ClaudeCodeRunner implements AgentRunner {
           /* not JSON */
         }
       });
-      const r = await this.sb.run({ workdir: o.workdir, command, env, timeoutMs: o.timeoutMs, network: true, input: o.prompt, onStdout: feed.onStdout, ...imageMounts(o) });
+      const r = await this.sb.run({ workdir: o.workdir, command, env, timeoutMs: o.timeoutMs, network: true, input: o.prompt, onStdout: feed.onStdout, ...extraMounts(o) });
       feed.done(r.stdout);
       return r;
     };
@@ -308,7 +313,7 @@ export class CodexRunner implements AgentRunner {
       if (ev.type === 'turn.completed' && ev.usage) usage = { inputTokens: ev.usage.input_tokens, outputTokens: ev.usage.output_tokens, ...(o.model ? { model: o.model } : {}) };
       if (ev.type === 'error' || ev.type === 'turn.failed') error = String(ev.message ?? ev.error?.message ?? 'Codex failed');
     });
-    const r = await this.sb.run({ workdir: o.workdir, command, env, timeoutMs: o.timeoutMs, network: true, input: o.prompt, onStdout: feed.onStdout, ...imageMounts(o) });
+    const r = await this.sb.run({ workdir: o.workdir, command, env, timeoutMs: o.timeoutMs, network: true, input: o.prompt, onStdout: feed.onStdout, ...extraMounts(o) });
     feed.done(r.stdout);
     const ok = r.code === 0 && !r.timedOut && !error && output !== '';
     return { ok, exitCode: r.code, output: output || error || hide(r.stderr.slice(0, 2000)), usage, timedOut: r.timedOut, raw: hide(`${r.stdout}\n--- stderr ---\n${r.stderr}`) };
@@ -350,7 +355,7 @@ export class OpenCodeRunner implements AgentRunner {
       OPENCODE_DISABLE_AUTOUPDATE: '1',
       ...(o.readOnly ? { OPENCODE_CONFIG_CONTENT: openCodeReadOnly(Boolean(o.images)) } : {}),
     };
-    const r = await this.sb.run({ workdir: o.workdir, command, env, timeoutMs: o.timeoutMs, network: true, input: o.prompt, readOnlyWorkdir: o.readOnly, ...imageMounts(o) });
+    const r = await this.sb.run({ workdir: o.workdir, command, env, timeoutMs: o.timeoutMs, network: true, input: o.prompt, readOnlyWorkdir: o.readOnly, ...extraMounts(o) });
 
     // One step is one model call; the answer is what the last step that said anything said.
     let texts: string[] = [];

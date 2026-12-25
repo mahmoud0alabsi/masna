@@ -11,7 +11,7 @@ import type { WorkflowView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
 import {
   AGENT_NAME, activeSteps, customized, dirty, draftOf, LATER, MODEL_STEPS, pickPreset, presetSettings, problems, same, setModel, setSetting, stepAgent, stepModel, summarySteps, workflowPatch,
-  isProvider, listedProviders, missingKeys, modelAgent, modelGroups, pickProvider, typedModelProblem,
+  isProvider, listedProviders, missingKeys, modelAgent, modelGroups, pickProvider, typedModelProblem, writesFirst,
   type Agent, type Draft, type ModelStep, type SettingKey, type Settings,
 } from '../../lib/workflowEdit';
 import { CLAUDE_TOKEN } from '../../lib/setup';
@@ -27,7 +27,14 @@ const PRIMARY = 'h-9 rounded-md bg-st-working px-4 text-sm font-semibold text-on
 
 export const LABEL: Record<SettingKey, string> = {
   buildTasks: 'Build tasks', planApproval: 'Plan approval', review: 'Review', challenger: 'Challenger', fixRounds: 'Fix rounds',
-  blockAt: 'Blocks at', screenshots: 'Visual check', localCi: 'Local CI', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review', models: 'Models', specialists: 'Specialist reviewers',
+  blockAt: 'Blocks at', screenshots: 'Visual check', testFirst: 'Test first', testApproval: 'Approve the tests', guardTests: 'Guard existing tests', localCi: 'Local CI', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review', models: 'Models', specialists: 'Specialist reviewers',
+};
+
+const TEST_FIRST_HINT: Record<Settings['testFirst'], string> = {
+  off: 'Tests are written along with the code, or not at all.',
+  'same-agent': 'The builder is told to write failing tests first. Nothing enforces it.',
+  separate: 'Another agent writes the tests from your request and the plan. They must fail first, and the builder cannot change them.',
+  hidden: 'As above, and some tests are kept from the builder and only run on the result.',
 };
 
 function Switch({ id, on, set, disabled, label }: { id: string; on: boolean; set: (v: boolean) => void; disabled: boolean; label?: string }) {
@@ -414,6 +421,34 @@ export function WorkflowEditor({
                     <option value="always">Always wait for you</option>
                     <option value="skip-low-risk">Low-risk plans start on their own</option>
                   </select>
+                </Setting>
+                <Setting k="testFirst" reset={back('testFirst')} hint={TEST_FIRST_HINT[s.testFirst]} changed={ch('testFirst')} from={presetName}>
+                  <select
+                    id="wf-testFirst"
+                    className={`${INPUT} w-full`}
+                    value={s.testFirst}
+                    onChange={(e) => {
+                      const next = e.target.value as Settings['testFirst'];
+                      // Approval only means something with a separate writer.
+                      setD((d) => {
+                        const out = setSetting(d, 'testFirst', next);
+                        return writesFirst(out.settings) ? out : setSetting(out, 'testApproval', false);
+                      });
+                    }}
+                  >
+                    <option value="off">Off</option>
+                    <option value="same-agent">The builder writes tests first</option>
+                    <option value="separate">A separate agent writes them, then they are locked</option>
+                    <option value="hidden">Locked, and some are hidden from the builder</option>
+                  </select>
+                </Setting>
+                {writesFirst(s) && (
+                  <Setting k="testApproval" reset={back('testApproval')} hint="The task waits for you to read the tests before anything is built." changed={ch('testApproval')} from={presetName} inline>
+                    <Switch id="wf-testApproval" on={s.testApproval} set={(v) => set('testApproval', v)} disabled={off} />
+                  </Setting>
+                )}
+                <Setting k="guardTests" reset={back('guardTests')} hint="Blocks a change that deletes, skips or weakens a test that was already there, unless the plan says it should change." changed={ch('guardTests')} from={presetName} inline>
+                  <Switch id="wf-guardTests" on={s.guardTests} set={(v) => set('guardTests', v)} disabled={off} />
                 </Setting>
                 <Setting k="screenshots" reset={back('screenshots')} hint="When a change touches the UI, opens the changed screens before the review and sends anything newly cut off back to be fixed. Needs proof.screenshots in the policy." changed={ch('screenshots')} from={presetName} inline>
                   <Switch id="wf-screenshots" on={s.screenshots} set={(v) => set('screenshots', v)} disabled={off} />

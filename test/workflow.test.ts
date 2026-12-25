@@ -24,7 +24,7 @@ describe('workflows', () => {
     assert.equal(w.preset, 'standard');
     assert.deepEqual(w.customized, []);
     assert.deepEqual(w.settings, {
-      buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4,
+      buildTasks: true, planApproval: 'always', review: 'single', challenger: null, testFirst: 'off', testApproval: false, guardTests: true, fixRounds: 2, blockAt: 4,
       screenshots: true, localCi: false, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, models: {},
       specialists: {},
     });
@@ -88,7 +88,7 @@ describe('workflows', () => {
     }
     const on = (preset: keyof typeof PRESET_SETTINGS) => stagesOf(PRESET_SETTINGS[preset]).filter((s) => s.on && !s.locked).map((s) => s.id);
     assert.deepEqual(on('standard'), ['plan', 'approve', 'build', 'screenshots', 'review', 'fix', 'pr', 'ci-fixes']);
-    assert.deepEqual(on('careful'), ['plan', 'approve', 'build', 'screenshots', 'review', 'challenge', 'fix', 'local-ci', 'pr', 'pr-fixes', 'ci-fixes']);
+    assert.deepEqual(on('careful'), ['plan', 'approve', 'tests', 'build', 'screenshots', 'review', 'challenge', 'fix', 'local-ci', 'pr', 'pr-fixes', 'ci-fixes']);
     assert.match(stagesOf(PRESET_SETTINGS.fast).find((s) => s.id === 'ci-fixes')!.note!, /Up to 1 round, then the PR is yours/);
     assert.equal(stagesOf({ ...PRESET_SETTINGS.standard, ciFixRounds: 0 }).find((s) => s.id === 'ci-fixes')!.on, false);
     assert.equal(stagesOf(PRESET_SETTINGS.standard).find((s) => s.id === 'own-pr-ci')!.on, false, 'off unless you switch it on');

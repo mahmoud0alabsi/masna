@@ -41,6 +41,7 @@ const ON_DEMAND_STAGES = new Set(['pr-fixes', 'ci-fixes', 'watch']);
 /** What the right-hand panel leads with: where the task is and what that means for you. */
 function focus(t: TaskDetail['task'], at: { title: string } | undefined, outcome: string): { badge: string; cls: string; title: string; text: string } {
   if (t.state === 'plan_review') return { badge: 'Waiting for you', cls: 'bg-amber/15 text-st-needs', title: 'Approve plan', text: 'Once approved, an agent builds it in a container and opens a PR.' };
+  if (t.state === 'test_review') return { badge: 'Waiting for you', cls: 'bg-amber/15 text-st-needs', title: 'Check the tests', text: 'They were written before any code changed. Once you approve them they are locked and the build starts.' };
   if (t.state === 'stuck') return { badge: 'Stuck', cls: 'bg-st-stuck/10 text-st-stuck', title: `Stuck at ${at?.title ?? 'a step'}`, text: t.stuckReason ?? 'No reason recorded.' };
   if (t.state === 'cancelled') return { badge: 'Cancelled', cls: 'bg-raise text-dim', title: 'Cancelled', text: 'The factory stopped working on this task.' };
   if (t.state === 'done') return { badge: 'Done', cls: 'bg-st-done/10 text-st-done', title: outcome, text: 'Everything below is the record of how it got there.' };
@@ -119,7 +120,7 @@ export function TaskPage() {
     <WatchPanel d={data} runId={watching} full={full} onClose={stopWatching} onFull={(f) => setFull(f ? '1' : '')} onRun={watch} />
   );
   const running = liveRun && stages.find((s) => s.state === 'now');
-  const actionsInTimeline = activeTab === 'timeline' && (t.state === 'plan_review' || t.state === 'stuck');
+  const actionsInTimeline = activeTab === 'timeline' && (t.state === 'plan_review' || t.state === 'test_review' || t.state === 'stuck');
 
   return (
     <div className="flex w-full flex-col gap-5 xl:min-h-0 xl:flex-1 xl:flex-row xl:gap-0">

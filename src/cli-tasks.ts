@@ -18,6 +18,7 @@ const STATE_LABEL: Record<TaskState, string> = {
   new: 'Queued',
   planning: 'Planning',
   plan_review: 'Waiting for approval',
+  test_review: 'Waiting on its tests',
   approved: 'Approved, waiting to build',
   building: 'Building',
   reviewing: 'Reviewing',
@@ -33,13 +34,16 @@ export const stateLabel = (s: TaskState): string => STATE_LABEL[s] ?? s;
 export type TaskCommand =
   | { kind: 'new'; project: string; title: string; body: string }
   | { kind: 'list'; project: string | undefined }
-  | { kind: 'show' | 'approve' | 'retry' | 'cancel'; id: number }
+  | { kind: 'show' | 'approve' | 'retry' | 'cancel' | 'tests' | 'tests-approve'; id: number }
+  | { kind: 'tests-revise'; id: number; notes: string }
   | { kind: 'revise'; id: number; notes: string };
 
-export const TASK_USAGE = `usage: masna task new <project> <title> [--body TEXT]
+export const TASK_USAGE = `usage: masna task new <project> <title> [--body TEXT] [--test-first off|same-agent|separate|hidden]
        masna task list [project]
        masna task show|approve|retry|cancel <id>
-       masna task revise <id> <notes>`;
+       masna task revise <id> <notes>
+       masna task tests|tests-approve <id>
+       masna task tests-revise <id> <notes>`;
 
 export function parseTaskCommand(sub: string | undefined, rest: string[], body = ''): TaskCommand {
   const id = () => {
@@ -59,7 +63,15 @@ export function parseTaskCommand(sub: string | undefined, rest: string[], body =
     case 'approve':
     case 'retry':
     case 'cancel':
+    case 'tests':
+    case 'tests-approve':
       return { kind: sub, id: id() };
+    case 'tests-revise': {
+      const n = id();
+      const notes = rest.slice(1).join(' ').trim();
+      if (!notes) throw new Error('task tests-revise needs notes: what the tests should check differently');
+      return { kind: 'tests-revise', id: n, notes };
+    }
     case 'revise': {
       const n = id();
       const notes = rest.slice(1).join(' ').trim();
@@ -310,6 +322,9 @@ export const WORKFLOW_FLAGS: Record<string, keyof WorkflowSettings> = {
   'fix-pr-comments': 'fixPrComments',
   'ci-fix-rounds': 'ciFixRounds',
   'fix-own-pr-ci': 'fixOwnPrCi',
+  'test-first': 'testFirst',
+  'test-approval': 'testApproval',
+  'guard-tests': 'guardTests',
   'review-own-prs': 'reviewOwnPrs',
   'max-review-lines': 'maxReviewLines',
 };

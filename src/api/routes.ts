@@ -5,6 +5,7 @@
 import { setupView } from './setup.ts';
 import type http from 'node:http';
 import type { Actions } from './actions.ts';
+import type { TaskActionName } from './actions.ts';
 import { header, readBody, sameOrigin } from './http.ts';
 import type { ActionResult, SessionView } from './types.ts';
 import { factoryView } from './factory-settings.ts';
@@ -81,7 +82,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     if (path === '/api/setup/key') return answer(await actions.saveKey(body.name, body.value));
     if (path === '/api/setup/policy') return answer(await actions.openPolicyPr(body.project, body.install, body.test));
     if (path === '/api/setup/approver') return answer(await actions.setApprover(body.email));
-    if (path === '/api/tasks') return answer(await actions.createTask(str(body.project), str(body.title), str(body.body)));
+    if (path === '/api/tasks') return answer(await actions.createTask(str(body.project), str(body.title), str(body.body), str(body.testFirst)));
     let m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)\/recheck$/.exec(path);
     if (m) return answer(await actions.recheck(m[1], Number(m[2])));
     m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)\/merge$/.exec(path);
@@ -96,8 +97,8 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     if (m) return answer(await actions.editConfig(m[1], body.patch));
     m = /^\/api\/projects\/([^/]+)\/tier$/.exec(path);
     if (m) return answer(await actions.tier(m[1], str(body.tier), body.on === true, body.force === true));
-    m = /^\/api\/tasks\/(\d+)\/(approve|revise|retry|cancel)$/.exec(path);
-    if (m) return answer(await actions.taskAction(Number(m[1]), m[2] as 'approve' | 'revise' | 'retry' | 'cancel', str(body.planHash), str(body.notes)));
+    m = /^\/api\/tasks\/(\d+)\/(approve|revise|retry|cancel|tests-approve|tests-revise)$/.exec(path);
+    if (m) return answer(await actions.taskAction(Number(m[1]), m[2] as TaskActionName, str(body.planHash), str(body.notes)));
     notFound();
     return true;
   }

@@ -23,37 +23,41 @@ Each step, in order:
    (move the issue to Approved or comment `/approve`; `/revise <notes>` asks for a new plan). The
    Fast workflow lets plans that touch only low-risk files start on their own. Paths your policy
    gives approvers always wait for them.
-4. **Build.** The builder agent (Claude Code by default, or Codex or OpenCode) makes the change in its own Docker
+4. **Write tests** (when [test first](workflows.md#test-first) is `separate` or `hidden`). A test
+   writer agent writes tests for the behaviour in your request and the plan. Masna runs them: they must
+   fail on the old code. Then they are locked, so the later agents cannot change them. With
+   `test_approval` on, you read them first.
+5. **Build.** The builder agent (Claude Code by default, or Codex or OpenCode) makes the change in its own Docker
    container, which sees only that task's working copy and the one credential it needs. GitHub and
    Linear tokens never enter a container. Masna then runs your `install_command` and `test_command`
    itself; failing tests are a blocking finding.
-5. **Local CI** (Careful). Your repository's own GitHub Actions jobs run on your machine with
+6. **Local CI** (Careful). Your repository's own GitHub Actions jobs run on your machine with
    [act](https://github.com/nektos/act) before any agent reviews the change. A failing job goes
    straight back to be fixed. Workflow files come from the commit the task started from, so a change
    cannot make its own CI easier. Jobs that need secrets or macOS/Windows runners are left to GitHub.
    When the change touches the UI, the [visual check](#visual-check) opens the changed screens here, so
    the reviewer sees them too.
-6. **Review.** A reviewer agent grades each finding from P1 (nitpick) to P5 (critical) and points at
+7. **Review.** A reviewer agent grades each finding from P1 (nitpick) to P5 (critical) and points at
    the lines and evidence. Findings at or above the workflow's `block_at` send the change back.
    [Specialist reviewers](merge-gate.md#specialist-reviewers) named by your policy run after it.
    Before a reviewer runs, the change's own agent config (`.claude`, `.codex`, `.cursor`,
    `.mcp.json`, `opencode.json`, ...) is moved aside, so a change cannot set its reviewer's instructions.
-7. **Challenge** (Careful, Review only). A second reviewer, from the other vendor by default,
+8. **Challenge** (Careful, Review only). A second reviewer, from the other vendor by default,
    confirms, refutes (quoting the code) or downgrades each finding, and may add P4/P5 findings it can
    prove. The reviewer makes the final call; the PR shows each finding as agreed, downgraded,
    contested or added.
-8. **Fix.** A fix agent works through the blocking findings, then the change is tested and reviewed
+9. **Fix.** A fix agent works through the blocking findings, then the change is tested and reviewed
    again, up to the workflow's fix rounds. After that the task opens a draft PR and stops as
    **Stuck**; Retry grants as many rounds again.
-9. **Pull request.** Masna pushes a `masna/*` branch and opens a PR as its bot, titled with the task's
+10. **Pull request.** Masna pushes a `masna/*` branch and opens a PR as its bot, titled with the task's
    title. Its description puts what you need to decide first (see [The PR description](#the-pr-description)),
    with the plan, the full review and the **Proof of work** folded underneath: the test receipt, the
    plan's steps checked one by one against the diff, and before/after screenshots of UI changes.
-10. **CI fix.** If CI fails on its PR, Masna reads the failed step's log and a fix agent makes the
+11. **CI fix.** If CI fails on its PR, Masna reads the failed step's log and a fix agent makes the
     smallest change that makes CI pass, pushed to the same branch. A fix that changes nothing, blames
     something outside the code (a flaky runner, a missing secret) or touches `.github/` or the policy
     file is not pushed. You can turn this on for PRs you open yourself too (`fix_own_pr_ci`).
-11. **PR comment fixes** (Careful). Your comments on Masna's PR send the task back to work once the
+12. **PR comment fixes** (Careful). Your comments on Masna's PR send the task back to work once the
     newest comment is two minutes old: inline comments, the text of a review, and comments in the PR's
     conversation. Only your own comments count (with PRs scoped to everyone's, anyone who can write
     to the repository); bots, collaborators and Masna's own replies are ignored, and a comment that
@@ -63,13 +67,13 @@ Each step, in order:
     Once a fix with code changes is pushed, Masna resolves the inline comments' threads (reopen one if
     the fix is not right); when it changed nothing, the thread stays open for you. The fix is reviewed
     as usual, and the PR lists the comments it addressed.
-12. **Conflict resolution.** When Masna's PR conflicts with the default branch, it merges main into
+13. **Conflict resolution.** When Masna's PR conflicts with the default branch, it merges main into
     the PR branch, a fix agent resolves the conflicted files keeping both sides' intent, and the
     result goes through tests, review and local CI again before it is pushed. It never pushes
     conflict markers, or a resolution that touches `.github/` or the policy file.
-13. **Gate and merge.** The PR is judged like any other (see [the merge gate](merge-gate.md)).
+14. **Gate and merge.** The PR is judged like any other (see [the merge gate](merge-gate.md)).
     In enforce mode, a PR in a tier you switched on merges without you.
-14. **Watch after merge.** Masna watches your CI on the merge commit (24 hours by default) and reverts
+15. **Watch after merge.** Masna watches your CI on the merge commit (24 hours by default) and reverts
     a merge that broke main.
 
 Every agent step can run on its own model: see [Models per step](workflows.md#models-per-step).
@@ -157,6 +161,8 @@ These are covered by the test suite:
   diff is passed as marked untrusted data, and the model has no tools.
 - Agents run in Docker with only their task's working copy and one credential. GitHub and Linear
   tokens stay outside the containers.
+- With test first on, an agent cannot change a locked test: it is mounted read-only and restored if
+  altered. With `guard_tests` on, weakening an existing test blocks the change.
 - A change cannot edit its own reviewer's config, its own CI, or the policy and get it pushed by a fix.
 - Each decision is keyed by project, PR, head SHA and policy hash; a new push or policy re-judges.
 - The event log is SHA-256 hash-chained; `masna ledger verify` detects edits.

@@ -7,6 +7,7 @@ type Settings = WorkflowView['settings'];
 
 /** Steps only some workflows have; the others are always drawn, on or off. */
 const OPTIONAL: Partial<Record<PipelineStageId, (s: Settings) => boolean>> = {
+  'write-tests': (s) => s.buildTasks && (s.testFirst === 'separate' || s.testFirst === 'hidden'),
   visual: (s) => s.buildTasks && s.screenshots,
   challenge: (s) => s.buildTasks && s.review === 'debate',
   fix: (s) => s.buildTasks && s.fixRounds > 0,
@@ -44,6 +45,8 @@ export function applyWorkflow(view: PipelineView, s: Settings): PipelineView {
             short: s.review === 'off' ? 'off' : s.fixRounds ? `${plural(s.fixRounds, 'fix round')}, P${s.blockAt}+ blocks` : `no fixes, P${s.blockAt}+ blocks`,
           };
         }
+        case 'write-tests':
+          return { ...st, on: tasksOn, off: tasksOn ? null : taskOff, short: s.testApproval ? 'you check them' : s.testFirst === 'hidden' ? 'locked, some hidden' : 'locked' };
         case 'tests': case 'visual': {
           const on = tasksOn && !st.unavailable;
           return { ...st, on, off: on ? null : (st.unavailable ?? taskOff) };

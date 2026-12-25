@@ -16,9 +16,9 @@ import { Eye } from 'lucide-react';
 
 const SEG: Record<StageState, string> = { done: 'bg-st-done', now: 'bg-st-working', needs: 'bg-amber', stuck: 'bg-st-stuck', skipped: 'bg-line', todo: 'bg-line' };
 const GROUPS: { title: string; has(t: TaskRow): boolean }[] = [
-  { title: 'Needs you', has: (t) => t.state === 'plan_review' },
+  { title: 'Needs you', has: (t) => t.state === 'plan_review' || t.state === 'test_review' },
   { title: 'Stuck', has: (t) => t.state === 'stuck' },
-  { title: 'Running', has: (t) => !['plan_review', 'stuck', 'done', 'cancelled'].includes(t.state) },
+  { title: 'Running', has: (t) => !['plan_review', 'test_review', 'stuck', 'done', 'cancelled'].includes(t.state) },
   { title: 'Done', has: (t) => t.state === 'done' },
   { title: 'Cancelled', has: (t) => t.state === 'cancelled' },
 ];
@@ -76,7 +76,7 @@ export function TaskList({ project, current, now, onWatch }: { project: string; 
                     <Link
                       href={`/p/${encodeURIComponent(project)}/tasks/${t.id}`}
                       aria-current={here ? 'page' : undefined}
-                      className={`flex flex-col gap-1.5 border-b border-l-4 border-b-line px-4 py-3 hover:bg-raise ${here ? `bg-raise ${t.state === 'plan_review' ? 'border-l-amber' : t.state === 'stuck' ? 'border-l-st-stuck' : 'border-l-st-working'}` : 'border-l-transparent'}`}
+                      className={`flex flex-col gap-1.5 border-b border-l-4 border-b-line px-4 py-3 hover:bg-raise ${here ? `bg-raise ${t.state === 'plan_review' || t.state === 'test_review' ? 'border-l-amber' : t.state === 'stuck' ? 'border-l-st-stuck' : 'border-l-st-working'}` : 'border-l-transparent'}`}
                     >
                       <span className="text-sm font-semibold text-ink">{t.title}</span>
                       <span className="text-xs text-dim">

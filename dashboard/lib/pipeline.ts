@@ -47,7 +47,7 @@ export function stageOrder(s?: Pick<Settings, 'review' | 'fixPrComments' | 'buil
 
 /** The stage a live (or resumable) state sits on. */
 const AT: Partial<Record<TaskState, StageId>> = {
-  new: 'request', planning: 'plan', plan_review: 'approve', approved: 'build', building: 'build', reviewing: 'review', fixing: 'review', pr_open: 'pr',
+  new: 'request', planning: 'plan', plan_review: 'approve', approved: 'build', test_review: 'build', building: 'build', reviewing: 'review', fixing: 'review', pr_open: 'pr',
 };
 const RESUME_AT: Partial<Record<TaskState, StageId>> = { ...AT, new: 'plan' };
 
@@ -184,7 +184,7 @@ export function groupHistory(h: HistoryStep[]): { stage: StageId; title: string;
 }
 
 const NOW_TEXT: Partial<Record<TaskState, string>> = {
-  new: 'Waiting to start', planning: 'Planning', plan_review: 'Waiting for approval', approved: 'Approved', building: 'Building',
+  new: 'Waiting to start', planning: 'Planning', plan_review: 'Waiting for approval', test_review: 'Waiting on its tests', approved: 'Approved', building: 'Building',
   reviewing: 'Reviewing', fixing: 'Fixing', pr_open: 'PR open', cancelled: 'Cancelled',
 };
 

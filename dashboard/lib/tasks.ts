@@ -2,12 +2,13 @@
 
 import type { PipelineStage, PipelineStageId, SessionView, Task, TaskRow } from '@api/types.ts';
 
-export type TaskAction = 'approve' | 'revise' | 'retry' | 'cancel';
+export type TaskAction = 'approve' | 'revise' | 'retry' | 'cancel' | 'tests-approve' | 'tests-revise';
 
 export function taskActions(t: Pick<Task, 'state'>, can: SessionView['can']): TaskAction[] {
   if (!can.tasks || t.state === 'done' || t.state === 'cancelled') return [];
   const out: TaskAction[] = [];
   if (t.state === 'plan_review' && can.approve) out.push('approve', 'revise');
+  if (t.state === 'test_review' && can.approve) out.push('tests-approve', 'tests-revise');
   if (t.state === 'stuck') out.push('retry');
   out.push('cancel');
   return out;
@@ -29,7 +30,7 @@ export function defaultTaskTab(state: Task['state']): TaskTab {
   return state === 'plan_review' ? 'plan' : 'timeline';
 }
 
-export const ACTION_LABELS: Record<TaskAction, string> = { approve: 'Approve plan', revise: 'Ask for changes', retry: 'Retry', cancel: 'Cancel task' };
+export const ACTION_LABELS: Record<TaskAction, string> = { approve: 'Approve plan', revise: 'Ask for changes', retry: 'Retry', cancel: 'Cancel task', 'tests-approve': 'Approve tests', 'tests-revise': 'Ask for other tests' };
 
 const RUNNING = new Set<Task['state']>(['new', 'planning', 'approved', 'building', 'reviewing', 'fixing', 'pr_open']);
 
@@ -38,6 +39,7 @@ export function nextStep(t: Pick<TaskRow, 'id' | 'project' | 'state' | 'prNumber
   const base = `/p/${encodeURIComponent(t.project)}`;
   const page = `${base}/tasks/${t.id}`;
   if (t.state === 'plan_review') return { label: 'Review plan', href: `${page}?tab=plan`, tone: 'needs' };
+  if (t.state === 'test_review') return { label: 'Check tests', href: page, tone: 'needs' };
   if (t.state === 'stuck') return { label: 'See why', href: page, tone: 'stuck' };
   if (RUNNING.has(t.state)) return { label: 'Watch', href: page, tone: 'plain' };
   if (t.state === 'done' && t.prNumber) return { label: `PR #${t.prNumber}`, href: `${base}/prs/${t.prNumber}`, tone: 'link' };
@@ -48,8 +50,11 @@ export function nextStep(t: Pick<TaskRow, 'id' | 'project' | 'state' | 'prNumber
 const NOT_CHIPS = new Set<PipelineStageId>(['request', 'watch', 'own-pr-review', 'tests', 'visual', 'fix', 'conflicts']);
 
 /** The steps a new task will go through in this project, for the New task dialog. */
-export function workflowChips(stages: PipelineStage[]): { id: PipelineStageId; label: string; actor: PipelineStage['actor'] }[] {
+export function workflowChips(stages: PipelineStage[], testFirst = ''): { id: PipelineStageId; label: string; actor: PipelineStage['actor'] }[] {
+  // A task's own "Test first" choice adds or drops the test writer, whatever the project runs.
+  const writes = testFirst === 'separate' || testFirst === 'hidden';
+  const on = (s: PipelineStage) => (s.id === 'write-tests' && testFirst ? writes : s.on);
   return stages
-    .filter((s) => s.on && !NOT_CHIPS.has(s.id))
+    .filter((s) => on(s) && !NOT_CHIPS.has(s.id))
     .map((s) => ({ id: s.id, label: s.id === 'approve' ? 'You approve' : s.title, actor: s.actor }));
 }

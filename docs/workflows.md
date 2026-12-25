@@ -10,12 +10,12 @@ project's Workflow page or with `masna project set <id> --workflow careful --fix
   <img src="figures/workflow-presets-light.svg" alt="Which steps each preset runs. Standard: plan, approval, build, one review, 2 fix rounds, PR, 2 CI fix rounds. Careful: every step, with 3 rounds. Fast: approval only when a plan is not low risk, 1 round. Review only: two reviewers on the PRs you open">
 </picture>
 
-| Preset | Plan approval | Review | Fix rounds | Blocks at | Visual check | Local CI | Fix PR comments | CI fix rounds |
-|---|---|---|---|---|---|---|---|---|
-| **Standard** (default) | always | one reviewer | 2 | P4 | yes | no | no | 2 |
-| **Careful** | always | reviewer + challenger | 3 | P4 | yes | yes | yes | 3 |
-| **Fast** | low-risk plans start on their own | one reviewer | 1 | P5 | no | no | no | 1 |
-| **Review only** | no tasks are built: Masna reviews the PRs you open (reviewer + challenger) | | | | | | | |
+| Preset | Plan approval | Test first | Review | Fix rounds | Blocks at | Visual check | Local CI | Fix PR comments | CI fix rounds |
+|---|---|---|---|---|---|---|---|---|---|
+| **Standard** (default) | always | off | one reviewer | 2 | P4 | yes | no | no | 2 |
+| **Careful** | always | separate | reviewer + challenger | 3 | P4 | yes | yes | yes | 3 |
+| **Fast** | low-risk plans start on their own | off | one reviewer | 1 | P5 | no | no | no | 1 |
+| **Review only** | no tasks are built: Masna reviews the PRs you open (reviewer + challenger) | | | | | | | | |
 
 The settings, as written in `masna.yml` under a project's `workflow:`:
 
@@ -23,6 +23,9 @@ The settings, as written in `masna.yml` under a project's `workflow:`:
 |---|---|---|
 | `build_tasks` | on/off | Run the task path at all (off in Review only). |
 | `plan_approval` | `always`, `skip-low-risk` | Whether low-risk plans wait for you. |
+| `test_first` | `off`, `same-agent`, `separate`, `hidden` | Whether tests are written before the code, and by whom: see [Test first](#test-first). |
+| `test_approval` | on/off | Wait for you to read the tests before the build. Needs `separate` or `hidden`. |
+| `guard_tests` | on/off (on by default) | Block a change that deletes, skips or weakens a test that was already there, unless the plan lists it. |
 | `review` | `off`, `single`, `debate` | One reviewer, or a reviewer and a challenger. |
 | `challenger` | `claude-code`, `codex`, `opencode`, empty | Empty means Codex when Claude Code reviews, and Claude Code otherwise. |
 | `fix_rounds` | 0 to 5 | Fix rounds after a blocking review. |
@@ -39,6 +42,33 @@ The settings, as written in `masna.yml` under a project's `workflow:`:
 Each task keeps the workflow it started with, and a project's workflow cannot change while any task is
 still on its way to a PR. Some things no workflow changes: every PR goes through the gate, only what
 passes merges, high-risk paths and paths with approvers need a person, and merges are watched.
+
+## Test first
+
+`test_first` decides who writes a change's tests, and whether the agent writing the code can touch
+them.
+
+| Value | What happens |
+|---|---|
+| `off` | Tests are written along with the code, or not at all. |
+| `same-agent` | The builder is told to write failing tests first. Nothing enforces it. |
+| `separate` | Before the build, another agent writes the tests from your request and the approved plan. They must fail on the old code, and are then locked. |
+| `hidden` | As `separate`, and some tests are kept out of the builder's copy and run only on the result. They join the pull request at the end. |
+
+A locked test is mounted read-only in the agents' containers, put back if anything changes it, and
+checked again before the pull request. A builder that believes a test is wrong says so instead, and
+the task waits for you: approve to keep the test, or ask for other tests. You do the same when the new
+tests already pass on the old code. With the `debate` review, the challenger also checks the tests
+before they are locked.
+
+Set it for the whole project here, or for one task: "Test first" in New task, or
+`masna task new <project> "..." --test-first hidden`. Read a task's tests on its page or with
+`masna task tests <id>`, then `masna task tests-approve <id>` or
+`masna task tests-revise <id> "what to change"`.
+
+It costs one more agent run and extra test runs per task, and needs `test_command` in the policy.
+These are tests your `test_command` runs (unit and integration tests). End-to-end tests that need the
+app running in a browser are not covered yet.
 
 ## Models per step
 
@@ -57,7 +87,7 @@ workflow:
     challenge: gpt-5-codex       # the challenger runs on Codex here
 ```
 
-The steps are `plan`, `build`, `review`, `challenge`, `fix`, `pr_comments`, `ci_fix` and `conflict`.
+The steps are `plan`, `tests` (the test writer), `build`, `review`, `challenge`, `fix`, `pr_comments`, `ci_fix` and `conflict`.
 The model picks the agent: names with a `/` (`provider/model`) run on OpenCode, names starting with
 `claude-` and Claude Code's aliases (`opus`, `sonnet`, `haiku`) on Claude Code, and anything else on
 Codex. An agent's name (`claude-code`, `codex`, `opencode`) picks it with its own default model. Steps

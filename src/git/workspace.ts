@@ -114,6 +114,16 @@ export class Workspace {
     return (await this.git(dir, ['diff', '--no-ext-diff', '--cached', '--name-only', tree])).split('\n').filter(Boolean);
   }
 
+  /** Puts paths back as they are in `tree`; a path the tree does not have is removed. */
+  async restorePaths(dir: string, tree: string, paths: string[]): Promise<void> {
+    for (const p of paths) {
+      const had = (await this.run(dir, ['cat-file', '-e', `${tree}:${p}`])).code === 0;
+      if (had) await this.git(dir, ['checkout', '-q', tree, '--', p]);
+      else await this.git(dir, ['rm', '-q', '-f', '--ignore-unmatch', '--', p]);
+      if (!had) fs.rmSync(path.join(dir, p), { force: true });
+    }
+  }
+
   async head(dir: string): Promise<string> {
     return (await this.git(dir, ['rev-parse', 'HEAD'])).trim();
   }

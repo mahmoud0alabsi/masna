@@ -22,7 +22,7 @@ export const linkErrorKey = (taskId: number) => `linear:link_error:${taskId}`;
 const CLOSED: TaskState[] = ['done', 'cancelled'];
 const STATE_WORDS: Record<TaskState, string> = {
   new: 'queued', planning: 'writing a plan', plan_review: 'waiting for plan approval', approved: 'approved, waiting to build',
-  building: 'building', reviewing: 'reviewing the change', fixing: 'fixing review findings', pr_open: 'pull request open',
+  building: 'building', test_review: 'waiting for you to check its tests', reviewing: 'reviewing the change', fixing: 'fixing review findings', pr_open: 'pull request open',
   done: 'done', cancelled: 'cancelled', stuck: 'stuck: needs a person',
 };
 

@@ -110,6 +110,7 @@ export function layoutWorkflow(view: PipelineView, mode: WorkflowViewMode, limit
         ...(!short && has('request') ? [{ key: 'request', w: 138 }] : []),
         ...(has('plan') ? [{ key: 'plan', w: short ? 108 : 128 }] : []),
         ...(has('approve') ? [{ key: 'approve', w: short ? 128 : 150 }] : []),
+        ...(has('write-tests') ? [{ key: 'write-tests', w: short ? 140 : 156 }] : []),
         { key: 'build', w: short ? 108 : 128 },
         ...(mode !== 'all' && checks.length ? [{ key: 'checks', w: short ? 128 : 190 }] : []),
       ]

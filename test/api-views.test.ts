@@ -55,7 +55,7 @@ describe('api views', () => {
     store = new TaskStore(ledger);
     reverts = new RevertStore(ledger.db);
     const cfg: FactoryConfig = { home: fs.mkdtempSync(path.join(os.tmpdir(), 'views-')), deployment: 'individual', projects: [project('web', { pipeline: true }), project('api')] };
-    const service = new FactoryService(cfg, ledger, { log: () => {}, tasks: { store, pipeline: { approversFor: async () => null } as any, trackerFor: () => null } });
+    const service = new FactoryService(cfg, ledger, { log: () => {}, tasks: { store, pipeline: { approversFor: async () => null, testView: async () => null } as any, trackerFor: () => null } });
     deps = { service, spend: new SpendStore(ledger.db), now: () => NOW };
   });
 
@@ -431,7 +431,7 @@ describe('api views', () => {
     assert.match(solo.approveNote, /MASNA_USER/);
     assert.equal((await taskDetail(deps, t, 'me@example.com'))!.canApproveHere, true);
     const teamCfg: FactoryConfig = { ...deps.service.cfg, deployment: 'team' };
-    const team = new FactoryService(teamCfg, ledger, { log: () => {}, tasks: { store, pipeline: { approversFor: async () => null } as any, trackerFor: () => null } });
+    const team = new FactoryService(teamCfg, ledger, { log: () => {}, tasks: { store, pipeline: { approversFor: async () => null, testView: async () => null } as any, trackerFor: () => null } });
     const d = (await taskDetail({ ...deps, service: team }, t, 'me@example.com'))!;
     assert.equal(d.canApproveHere, false);
     assert.match(d.approveNote, /Linear/);
@@ -569,7 +569,7 @@ describe('api views', () => {
     await decide(8, 'pending');
 
     const v = (await pipelineView(d, 'web'))!;
-    assert.deepEqual(v.stages.map((s) => s.id), ['request', 'plan', 'approve', 'build', 'tests', 'local-ci', 'visual', 'review', 'specialists', 'challenge', 'fix', 'pr', 'pr-fixes', 'conflicts', 'ci-fixes', 'own-pr-review', 'gate', 'merge', 'watch']);
+    assert.deepEqual(v.stages.map((s) => s.id), ['request', 'plan', 'approve', 'write-tests', 'build', 'tests', 'local-ci', 'visual', 'review', 'specialists', 'challenge', 'fix', 'pr', 'pr-fixes', 'conflicts', 'ci-fixes', 'own-pr-review', 'gate', 'merge', 'watch']);
     assert.equal(v.pipelineOn, true);
     assert.deepEqual(['challenge', 'pr-fixes', 'own-pr-review'].map((id) => v.stages.find((s) => s.id === id)!.on), [false, false, false], 'Standard has none of the optional steps');
     const st = (id: string) => v.stages.find((s) => s.id === id)!;

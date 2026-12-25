@@ -48,6 +48,7 @@ import { applyEnforceFlags, enforceDoctor, enforceSummary, parseEnforceCommand, 
 import { EnforceState, graduationReport } from './enforce/state.ts';
 import { enforceClientFor } from './hosts/github-enforce.ts';
 import { applyPipelineFlags, applyWorkflowFlags, localActor, parseTaskCommand, stateLabel } from './cli-tasks.ts';
+import { withTestFirst } from './workflow/workflow.ts';
 import { agentSettings, enforceSettings, pricesOf, workflowOf } from './config.ts';
 import { TaskStore } from './tasks/store.ts';
 import { workflowLockReason } from './workflow/workflow.ts';
@@ -136,6 +137,9 @@ async function main(): Promise<void> {
       'ci-fix-rounds': { type: 'string' },
       'local-ci': { type: 'string' },
       'fix-own-pr-ci': { type: 'string' },
+      'test-first': { type: 'string' },
+      'test-approval': { type: 'string' },
+      'guard-tests': { type: 'string' },
       'block-at': { type: 'string' },
       screenshots: { type: 'string' },
       'fix-pr-comments': { type: 'string' },
@@ -526,7 +530,13 @@ async function main(): Promise<void> {
           if (!p.pipeline) die(`the pipeline is off for ${p.id}: masna project set ${p.id} --pipeline on --push-token-env NAME`);
           const wf = workflowOf(p);
           if (!wf.settings.buildTasks) die(`${p.id} runs the ${wf.preset} workflow, which does not build tasks`);
-          const t = await sys.store.create({ project: p.id, source: 'dashboard', title: c.title, body: c.body, workflow: wf });
+          let own = wf;
+          try {
+            own = withTestFirst(wf, values['test-first']);
+          } catch (e) {
+            die((e as Error).message);
+          }
+          const t = await sys.store.create({ project: p.id, source: 'dashboard', title: c.title, body: c.body, workflow: own });
           await ledger.enqueue(p.id, t.id, 'task', 'cli: new task');
           console.log(`task #${t.id} created. A running masna serve plans it next; follow it with: masna task show ${t.id}`);
         } else if (c.kind === 'list') {
@@ -548,6 +558,20 @@ async function main(): Promise<void> {
             const r = c.kind === 'approve' ? await sys.pipeline.approve(t.id, { email: actor }) : await sys.pipeline.revise(t.id, (c as { notes: string }).notes, { email: actor });
             if (!r.ok) die(`${actor} cannot do that: ${r.reason}`);
             console.log(c.kind === 'approve' ? `#${t.id} approved by ${actor}; a running masna serve builds it next.` : `#${t.id} sent back for a new plan.`);
+          } else if (c.kind === 'tests') {
+            const view = await sys.pipeline.testView(t.id);
+            if (values.json) return console.log(JSON.stringify(view, null, 2));
+            if (!view) return console.log(`#${t.id} has no tests written first.`);
+            console.log(`Tests written first: ${view.phase}${view.note ? ` (${view.note})` : ''}`);
+            for (const x of view.cases) console.log(`  - ${x.name}${x.hidden ? ' (hidden)' : ''}`);
+            for (const d of view.waiting?.disputes ?? []) console.log(`\n! The agent says ${d.test} is wrong: ${d.reason}`);
+            for (const f of view.files) console.log(`\n--- ${f.path}${f.hidden ? ' (hidden from the builder)' : ''} ---\n${f.content}`);
+          } else if (c.kind === 'tests-approve' || c.kind === 'tests-revise') {
+            if (cfg.deployment === 'team') die('approving tests is not available in a team deployment yet');
+            const actor = localActor() ?? die('set MASNA_USER to your email (or git user.email) to approve');
+            const r = c.kind === 'tests-approve' ? await sys.pipeline.approveTests(t.id, { email: actor }) : await sys.pipeline.reviseTests(t.id, (c as { notes: string }).notes, { email: actor });
+            if (!r.ok) die(`${actor} cannot do that: ${r.reason}`);
+            console.log(c.kind === 'tests-approve' ? `#${t.id}: tests approved; a running masna serve carries on.` : `#${t.id}: the test writer gets your notes.`);
           } else if (c.kind === 'retry') {
             const r = await sys.pipeline.retry(t.id, who);
             console.log(r ? `#${t.id} resumes at: ${stateLabel(r.state)}.` : `#${t.id} is not stuck (${stateLabel(t.state)}).`);

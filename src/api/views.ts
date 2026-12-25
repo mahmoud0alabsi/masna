@@ -95,14 +95,14 @@ export function signalOfWatch(status: WatchStatus, updatedAt: string, now: numbe
 }
 
 function stageOfTaskState(s: TaskState | null): Stage {
-  if (s === 'building' || s === 'reviewing' || s === 'fixing') return 'building';
+  if (s === 'building' || s === 'test_review' || s === 'reviewing' || s === 'fixing') return 'building';
   if (s === 'pr_open') return 'gate';
   return 'tasks';
 }
 
 function taskItem(t: Task): CanvasItem {
   const stage = t.state === 'stuck' ? stageOfTaskState(t.resumeState) : stageOfTaskState(t.state);
-  const signal: Signal = t.state === 'plan_review' || t.state === 'stuck' ? 'needs_person' : t.state === 'pr_open' ? 'idle' : 'running';
+  const signal: Signal = t.state === 'plan_review' || t.state === 'test_review' || t.state === 'stuck' ? 'needs_person' : t.state === 'pr_open' ? 'idle' : 'running';
   const subtitle = t.state === 'stuck' ? `stuck: ${t.stuckReason ?? ''}`.slice(0, 120) : t.state.replaceAll('_', ' ');
   return { id: `task:${t.id}`, kind: 'task', stage, signal, title: t.title, subtitle, task: t.id, pr: t.prNumber ?? undefined, updatedAt: t.updatedAt };
 }
@@ -259,7 +259,7 @@ export async function orchestration(d: ApiDeps, project: string): Promise<Orches
 }
 
 const NOW_ORDER: Partial<Record<TaskState, NowKind>> = {
-  plan_review: 'awaiting_approval', stuck: 'stuck', fixing: 'fixing', reviewing: 'reviewing', building: 'building', planning: 'planning',
+  plan_review: 'awaiting_approval', test_review: 'awaiting_approval', stuck: 'stuck', fixing: 'fixing', reviewing: 'reviewing', building: 'building', planning: 'planning',
 };
 const NOW_RANK: NowKind[] = ['awaiting_approval', 'stuck', 'fixing', 'reviewing', 'building', 'planning'];
 const DAY = 86_400_000;
@@ -549,6 +549,7 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
       : undefined;
   const priced = runs.filter((r) => typeof r.usage?.costUsd === 'number');
   const watch = task.prNumber ? await revertsOf(d).get(task.project, task.prNumber) : null;
+  const tests = d.service.tasks ? await d.service.tasks.pipeline.testView(task.id) : null;
   const overlaps = task.state === 'plan_review' ? overlapsOf(task, await store.list(task.project)) : [];
   return {
     ...(overlaps.length ? { overlaps } : {}),
@@ -567,6 +568,7 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
     approveNote,
     ...(linearPending !== undefined ? { linearPending, ...(project?.board ? { pendingBoard: true } : {}) } : {}),
     proof,
+    ...(tests ? { tests } : {}),
     workflow: taskWorkflowView(wf),
   };
 }

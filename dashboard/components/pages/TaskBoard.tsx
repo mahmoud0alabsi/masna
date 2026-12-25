@@ -92,7 +92,7 @@ type Col = { key: string; title: string; states: TaskRow['state'][]; tone: strin
 
 const COLUMNS: Col[] = [
   { key: 'planning', title: 'Planning', states: ['new', 'planning'], tone: 'border-l-st-working' },
-  { key: 'review', title: 'Plan review', states: ['plan_review'], tone: 'border-l-st-needs' },
+  { key: 'review', title: 'Your review', states: ['plan_review', 'test_review'], tone: 'border-l-st-needs' },
   { key: 'building', title: 'Building', states: ['approved', 'building'], tone: 'border-l-st-working' },
   { key: 'checking', title: 'Review', states: ['reviewing', 'fixing'], tone: 'border-l-st-working' },
   { key: 'pr', title: 'PR open', states: ['pr_open'], tone: 'border-l-st-needs' },

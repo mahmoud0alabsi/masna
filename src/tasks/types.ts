@@ -2,7 +2,7 @@
 // request to an open pull request, with a person approving the plan first.
 
 export const TASK_STATES = [
-  'new', 'planning', 'plan_review', 'approved', 'building', 'reviewing', 'fixing', 'pr_open', 'done', 'cancelled', 'stuck',
+  'new', 'planning', 'plan_review', 'approved', 'building', 'test_review', 'reviewing', 'fixing', 'pr_open', 'done', 'cancelled', 'stuck',
 ] as const;
 export type TaskState = (typeof TASK_STATES)[number];
 
@@ -10,11 +10,11 @@ export type TaskState = (typeof TASK_STATES)[number];
 export const AUTOMATIC_STATES: TaskState[] = ['new', 'planning', 'approved', 'building', 'reviewing', 'fixing'];
 /** States that hold the project's single build slot. */
 /** States where a task is still on its way to a PR. A project's workflow cannot change while any task is here. */
-export const IN_FLIGHT_STATES: TaskState[] = ['new', 'planning', 'plan_review', 'approved', 'building', 'reviewing', 'fixing'];
+export const IN_FLIGHT_STATES: TaskState[] = ['new', 'planning', 'plan_review', 'approved', 'building', 'test_review', 'reviewing', 'fixing'];
 export const BUILD_SLOT_STATES: TaskState[] = ['building', 'reviewing', 'fixing'];
 
 /** challenge: a second reviewer, from the other vendor by default, that argues with the first (the Careful workflow). */
-export type AgentRole = 'plan' | 'build' | 'review' | 'challenge' | 'fix' | 'test' | 'install' | 'ci' | 'visual';
+export type AgentRole = 'plan' | 'tests' | 'build' | 'review' | 'challenge' | 'fix' | 'test' | 'install' | 'ci' | 'visual';
 
 export interface Task {
   id: number;

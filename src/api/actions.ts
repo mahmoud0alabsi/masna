@@ -12,6 +12,7 @@ import { TOKEN_NAME } from '../agents/login.ts';
 import { SetupWork } from './setup-work.ts';
 import type { PolicyFileView, SetupWorkView } from './types.ts';
 import { saveConfig, workflowOf } from '../config.ts';
+import { withTestFirst } from '../workflow/workflow.ts';
 import { envFilePath } from '../env-file.ts';
 import { PRESET_INFO, workflowLockReason } from '../workflow/workflow.ts';
 import { parseWorkerPatch } from './queue.ts';
@@ -20,6 +21,8 @@ import { setBranchChoice, type BranchChoice } from '../enforce/branch-cleanup.ts
 
 const ok = (extra: Partial<ActionResult> = {}): ActionResult => ({ ok: true, status: 200, ...extra });
 const fail = (status: number, title: string, error: string): ActionResult & { title: string } => ({ ok: false, status, title, error });
+
+export type TaskActionName = 'approve' | 'revise' | 'retry' | 'cancel' | 'tests-approve' | 'tests-revise';
 
 export class Actions {
   /** Called after every successful action (the live stream nudges its watcher). */
@@ -361,7 +364,7 @@ export class Actions {
     for (const p of this.d.service.cfg.projects) await this.d.service.ledger.recordEvent(p.id, type, { ...(payload as object), by: this.d.actor ?? 'dashboard' });
   }
 
-  async createTask(project: string, title: string, body: string): Promise<ActionResult> {
+  async createTask(project: string, title: string, body: string, testFirst = ''): Promise<ActionResult> {
     const { service } = this.d;
     const tasks = service.tasks;
     const p = service.cfg.projects.filter((x) => x.pipeline).find((x) => x.id === project);
@@ -370,26 +373,34 @@ export class Actions {
     if (!t) return fail(400, 'Bad request', 'Write a title for the task.');
     const wf = workflowOf(p);
     if (!wf.settings.buildTasks) return fail(409, 'Not created', `${p.id} runs the ${PRESET_INFO[wf.preset].name} workflow, which does not build tasks.`);
-    const task = await tasks.store.create({ project: p.id, source: 'dashboard', title: t, body: body.slice(0, 20000), workflow: wf });
+    let own: typeof wf;
+    try {
+      own = withTestFirst(wf, testFirst);
+    } catch (e) {
+      return fail(400, 'Not created', (e as Error).message);
+    }
+    const task = await tasks.store.create({ project: p.id, source: 'dashboard', title: t, body: body.slice(0, 20000), workflow: own });
     await service.ledger.enqueue(p.id, task.id, 'task', 'dashboard: new task');
     void service.drain();
     return this.done(ok({ id: task.id }));
   }
 
-  async taskAction(id: number, action: 'approve' | 'revise' | 'retry' | 'cancel', planHash: string, notes: string): Promise<ActionResult> {
+  async taskAction(id: number, action: TaskActionName, planHash: string, notes: string): Promise<ActionResult> {
     const { service, actor } = this.d;
     const tasks = service.tasks;
     const task = tasks ? await tasks.store.get(id) : null;
     if (!tasks || !task) return fail(404, 'Not found', 'No such task.');
-    if (action === 'approve' || action === 'revise') {
+    if (action !== 'retry' && action !== 'cancel') {
       if (service.cfg.deployment === 'team') {
         return fail(403, 'Approve where the task lives', 'The team dashboard cannot tell who you are yet, so plans are approved on the Linear issue (/approve or the Approved status) or by moving the board card to Approved.');
       }
       if (!actor) return fail(403, 'Who are you?', 'Set MASNA_USER to your email (or set git user.email) and restart the factory to approve here.');
       // Approving binds to the hash of the plan the person read.
-      const r = action === 'approve'
-        ? await tasks.pipeline.approve(id, { email: actor }, planHash)
-        : await tasks.pipeline.revise(id, notes.trim(), { email: actor }, planHash);
+      const who = { email: actor };
+      const r = action === 'approve' ? await tasks.pipeline.approve(id, who, planHash)
+        : action === 'revise' ? await tasks.pipeline.revise(id, notes.trim(), who, planHash)
+        : action === 'tests-approve' ? await tasks.pipeline.approveTests(id, who, notes)
+        : await tasks.pipeline.reviseTests(id, notes, who);
       if (!r.ok) return fail(403, 'Not allowed', `${actor} cannot do that: ${r.reason}.`);
     } else if (action === 'retry') await tasks.pipeline.retry(id, actor ?? 'dashboard');
     else await tasks.pipeline.cancel(id, actor ?? 'dashboard');

@@ -9,6 +9,9 @@
 - **New task:** Tasks, New task on the dashboard, or `masna task new web "Add a dark mode toggle" --body "..."`.
 - **Approve or revise a plan:** the task's page, `masna task approve <id>`, or
   `masna task revise <id> "use the existing theme hook"`.
+- **Check the tests** (when you asked to approve them): the task's page, `masna task tests <id>`, then
+  `masna task tests-approve <id>` or `masna task tests-revise <id> "also cover an empty list"`. See
+  [Test first](workflows.md#test-first).
 - **Follow it:** the task's page shows its graph (the steps its workflow runs), every agent run with
   its cost and time, findings, and the proof of work. The Queue page shows what is running and waiting.
 - **When it is Stuck:** fix it yourself on the PR (green CI reopens the task) or press **Retry** for
@@ -65,7 +68,7 @@ turns it on.
 | `project add\|set\|list` | Manage projects, their pipeline, workflow and enforcement |
 | `github-app create\|status` | Create Masna's GitHub App, or show where it is installed |
 | `agent stacks` / `agent build-image` | List stacks / build the agent images |
-| `task new\|list\|show\|approve\|revise\|retry\|cancel` | Work with tasks |
+| `task new\|list\|show\|approve\|revise\|tests\|tests-approve\|tests-revise\|retry\|cancel` | Work with tasks |
 | `gate <project> <pr>...` / `scan` / `sync` | Judge PRs now / in bulk / record what happened to them |
 | `check <repo-dir> <branch> [--base main]` | Judge a local branch before opening a PR |
 | `report [<project>]` | Calibration and graduation per tier |

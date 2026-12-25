@@ -19,6 +19,7 @@ const SHORT: Record<string, string> = {
   approve: 'you sign off',
   build: 'in a container',
   tests: 'your test command',
+  'write-tests': 'before any code changes',
   visual: 'screenshots of the change',
   review: 'agent reviewer',
   specialists: 'one kind of problem each',

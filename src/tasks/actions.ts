@@ -44,7 +44,7 @@ export async function reviseTask(store: TaskStore, policy: Policy, task: Task, n
   return t ? { ok: true, task: t } : { ok: false, need: [], reason: 'the task changed; reload and try again' };
 }
 
-const OPEN: TaskState[] = ['new', 'planning', 'plan_review', 'approved', 'building', 'reviewing', 'fixing', 'pr_open', 'stuck'];
+const OPEN: TaskState[] = ['new', 'planning', 'plan_review', 'approved', 'building', 'test_review', 'reviewing', 'fixing', 'pr_open', 'stuck'];
 
 export async function cancelTask(store: TaskStore, task: Task, by: string): Promise<Task | null> {
   return store.transition(task.id, OPEN, 'cancelled', {}, { type: 'task.cancelled', payload: { by } });
