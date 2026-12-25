@@ -10,7 +10,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 
 export function Initial({ id, small, tiny }: { id: string; small?: boolean; tiny?: boolean }) {
   return (
-    <span aria-hidden className={`grid shrink-0 place-items-center rounded-md bg-gradient-to-br from-[#0f9f8f] to-[#1f6fd0] font-semibold text-white ${tiny ? 'size-4 rounded text-[0.6rem]' : small ? 'size-6 text-xs' : 'size-8 text-sm'}`}>
+    <span aria-hidden className={`grid shrink-0 place-items-center rounded-md bg-sunk font-semibold text-ink shadow-[inset_0_0_0_1px_var(--line-2)] ${tiny ? 'size-4 rounded text-[0.6rem]' : small ? 'size-5 text-[10.5px]' : 'size-[26px] rounded-[7px] text-xs'}`}>
       {id.slice(0, 1).toUpperCase()}
     </span>
   );
@@ -22,17 +22,18 @@ export function ProjectSwitcher({ project, projects, collapsed }: { project: str
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        className={`flex w-full items-center gap-2.5 rounded-lg text-left hover:bg-raise focus-visible:outline-2 focus-visible:outline-teal ${collapsed ? 'justify-center p-1' : 'border border-line bg-panel px-2 py-1'}`}
+        title={collapsed ? (project ?? 'Choose a project') : undefined}
+        className={`flex items-center gap-[9px] rounded-lg text-left hover:bg-sunk focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-masna ${collapsed ? 'justify-center p-1' : 'w-full px-2 py-1.5'}`}
         aria-label={project ? `Project ${project}. Switch project` : 'Choose a project'}
       >
-        {project ? <Initial id={project} /> : <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-md bg-raise text-dim"><FolderOpen className="size-4" /></span>}
+        {project ? <Initial id={project} small={!collapsed} /> : <span aria-hidden className={`grid shrink-0 place-items-center rounded-md bg-sunk text-dim shadow-[inset_0_0_0_1px_var(--line-2)] ${collapsed ? 'size-[26px]' : 'size-5'}`}><FolderOpen className="size-3" /></span>}
         {!collapsed && (
           <>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold">{project ?? 'Choose a project'}</span>
-              {current && <span className="code block truncate text-[11px] text-dim">{current.repo}</span>}
+              <span className="block truncate text-[13px] leading-tight font-semibold">{project ?? 'Choose a project'}</span>
+              {current && <span className="block truncate text-xs text-dim">{current.repo}</span>}
             </span>
-            <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-dim" />
+            <ChevronsUpDown aria-hidden className="size-3.5 shrink-0 text-faint" />
           </>
         )}
       </DropdownMenuTrigger>
@@ -41,14 +42,14 @@ export function ProjectSwitcher({ project, projects, collapsed }: { project: str
           const n = needsYou(p);
           const waiting = n.tasks + n.prs;
           return (
-            <DropdownMenuItem key={p.id} onSelect={() => router.push(`/p/${encodeURIComponent(p.id)}`)} className={`gap-2.5 py-2 ${p.id === project ? 'bg-raise' : ''}`}>
+            <DropdownMenuItem key={p.id} onSelect={() => router.push(`/p/${encodeURIComponent(p.id)}`)} className={`gap-2.5 py-2 ${p.id === project ? 'bg-sunk' : ''}`}>
               <Initial id={p.id} small />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{p.id}</span>
                 <span className="code block truncate text-[11px] text-dim">{p.repo}</span>
               </span>
               {waiting > 0 && (
-                <span className="rounded-full bg-st-needs/15 px-1.5 text-xs font-semibold text-st-needs" title={`${waiting} waiting for you`}>
+                <span className="min-w-5 rounded-[5px] bg-you-bg px-1.5 text-center text-[11.5px] font-semibold text-you" title={`${waiting} waiting for you`}>
                   {waiting}
                 </span>
               )}

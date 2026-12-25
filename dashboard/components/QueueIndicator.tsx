@@ -119,10 +119,10 @@ export function QueueIndicator({ active }: { active: boolean }) {
         <Link
           href="/queue"
           aria-label={`Queue: ${label}. Open the Queue page`}
-          className={`flex h-8 items-center gap-2 whitespace-nowrap rounded-md border px-2.5 text-xs font-medium ${active ? 'border-ink/30 bg-raise text-ink' : 'border-line bg-panel text-dim hover:bg-raise hover:text-ink'}`}
+          className={`flex h-8 items-center gap-2 whitespace-nowrap rounded-[10px] bg-panel px-3 text-xs font-medium shadow-card focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-masna ${active ? 'text-ink' : 'text-dim hover:text-ink'}`}
         >
-          {running > 0 ? <Bars /> : <span aria-hidden className={`size-1.5 rounded-full ${data?.failed ? 'bg-st-stuck' : data?.waiting ? 'bg-st-needs' : 'bg-st-idle'}`} />}
-          <span className={data?.failed ? 'text-st-stuck' : undefined}>{label}</span>
+          {running > 0 ? <Bars /> : <span aria-hidden className={`size-1.5 rounded-full ${data?.failed ? 'bg-bad' : data?.waiting ? 'bg-you' : 'bg-faint'}`} />}
+          <span className={data?.failed ? 'text-bad' : undefined}>{label}</span>
         </Link>
       </HoverCardTrigger>
       <HoverCardContent>

@@ -1,6 +1,6 @@
 'use client';
 
-// The bar above every page: where you are (a trail you can click back up), what waits for you,
+// The bar above every page, straight on the page background with no fill or line of its own: where you are (a trail you can click back up), what waits for you,
 // what the factory is doing, search, theme and sign-out.
 
 import { Activity, BookText, ChevronLeft, ChevronRight, CircleDollarSign, Factory, GitPullRequest, Layers, LayoutGrid, ListChecks, Menu, Monitor, Moon, Plus, Search, SlidersHorizontal, Sun, Workflow, type LucideIcon } from 'lucide-react';
@@ -41,7 +41,7 @@ const ICONS: Record<Exclude<Crumb['icon'], 'project'>, LucideIcon> = {
   new: Plus,
 };
 
-/** Where you are: every level a link with a hover pill, the page you are on in bold. */
+/** Where you are: every level a link with a hover pill, the page you are on as the bar's title. */
 function Trail({ items }: { items: Crumb[] }) {
   return (
     <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
@@ -54,8 +54,8 @@ function Trail({ items }: { items: Crumb[] }) {
             <>
               {parent && <ChevronLeft aria-hidden className="-ml-1 size-3.5 shrink-0 lg:hidden" />}
               {c.icon === 'project' ? <Initial id={c.label} tiny /> : Icon && <Icon aria-hidden className={`size-3.5 shrink-0 ${last && i > 0 ? 'max-sm:hidden' : ''}`} />}
-              <span className={last ? 'shrink-0 font-semibold text-ink' : `truncate ${parent ? 'max-sm:sr-only' : ''}`}>{c.label}</span>
-              {c.title && <span className="truncate font-normal text-dim">{c.title}</span>}
+              <span className={last ? 'shrink-0 font-display text-[17px] font-medium tracking-[-0.03em] text-ink sm:text-xl' : `truncate ${parent ? 'max-sm:sr-only' : ''}`}>{c.label}</span>
+              {c.title && <span className="truncate text-sm font-normal text-faint">{c.title}</span>}
             </>
           );
           // Below desktop width only the parent and the page stay, the parent marked as the way back;
@@ -63,13 +63,13 @@ function Trail({ items }: { items: Crumb[] }) {
           const shrink = last ? 'min-w-0 shrink' : parent ? 'max-w-48 shrink-0' : 'max-w-48 shrink-0 max-lg:hidden';
           return (
             <li key={i} className={`flex items-center gap-0.5 ${shrink}`}>
-              {i > 0 && <ChevronRight aria-hidden className={`size-3.5 shrink-0 text-dim/50 ${parent ? 'max-lg:hidden' : ''}`} />}
+              {i > 0 && <ChevronRight aria-hidden className={`size-3.5 shrink-0 text-faint ${parent ? 'max-lg:hidden' : ''}`} />}
               {c.href ? (
-                <Link href={c.href} className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-dim hover:bg-raise hover:text-ink focus-visible:outline-2 focus-visible:outline-teal">
+                <Link href={c.href} className="flex h-7 min-w-0 items-center gap-1.5 rounded-[7px] px-2 text-[13px] text-dim hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-masna">
                   {body}
                 </Link>
               ) : (
-                <span aria-current="page" className="flex h-7 min-w-0 items-center gap-1.5 px-2 text-ink">
+                <span aria-current="page" className="flex h-7 min-w-0 items-center gap-2 px-2 text-ink">
                   {body}
                 </span>
               )}
@@ -101,7 +101,7 @@ function ThemeMenu() {
   const Icon = THEME_ICON[choice];
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger aria-label={`Theme: ${choice}`} className="grid size-8 shrink-0 place-items-center rounded-md border border-line bg-panel text-dim hover:bg-raise hover:text-ink focus-visible:outline-2 focus-visible:outline-teal">
+      <DropdownMenuTrigger aria-label={`Theme: ${choice}`} className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-panel text-dim shadow-card hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-masna">
         <Icon aria-hidden className="size-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-44">
@@ -129,7 +129,7 @@ function SignOut() {
     location.href = '/login';
   };
   return (
-    <button type="button" onClick={out} className="whitespace-nowrap text-sm text-dim hover:text-ink">
+    <button type="button" onClick={out} className="whitespace-nowrap text-[13px] text-dim hover:text-ink">
       Sign out
     </button>
   );
@@ -149,8 +149,8 @@ export function TopBar({ route, project, projects, onMenu }: { route: Route | nu
   const waiting = current ? needsYou(current) : null;
   const total = waiting ? waiting.tasks + waiting.prs : 0;
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-bg/95 px-3 backdrop-blur sm:px-4">
-      <button type="button" onClick={onMenu} aria-label="Open menu" className="grid size-9 shrink-0 place-items-center rounded-md text-dim hover:bg-raise hover:text-ink md:hidden">
+    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 bg-bg px-3 md:static md:pr-2.5 md:pl-1">
+      <button type="button" onClick={onMenu} aria-label="Open menu" className="grid size-9 shrink-0 place-items-center rounded-md text-dim hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-masna md:hidden">
         <Menu aria-hidden className="size-5" />
       </button>
       <Trail items={c} />
@@ -159,9 +159,9 @@ export function TopBar({ route, project, projects, onMenu }: { route: Route | nu
           <Link
             href={waiting!.prs ? `/p/${encodeURIComponent(project)}/prs` : `/p/${encodeURIComponent(project)}/tasks`}
             title={[waiting!.tasks && `${waiting!.tasks} task${waiting!.tasks === 1 ? '' : 's'}`, waiting!.prs && `${waiting!.prs} pull request${waiting!.prs === 1 ? '' : 's'}`].filter(Boolean).join(' and ') + ' waiting for you'}
-            className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full bg-st-needs/15 px-3 text-xs font-semibold text-st-needs hover:bg-st-needs/25"
+            className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[10px] bg-you-bg px-3 text-xs font-semibold text-you hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-masna"
           >
-            <span aria-hidden className="size-1.5 rounded-full bg-st-needs" />
+            <span aria-hidden className="size-1.5 rounded-full bg-you" />
             {total}
             <span className="max-sm:hidden"> need{total === 1 ? 's' : ''} you</span>
           </Link>
@@ -173,11 +173,11 @@ export function TopBar({ route, project, projects, onMenu }: { route: Route | nu
           type="button"
           onClick={openPalette}
           aria-label={project ? `Search ${project}` : 'Jump or act'}
-          className="flex h-8 items-center gap-2 whitespace-nowrap rounded-md border border-line bg-panel px-2.5 text-sm text-dim hover:bg-raise hover:text-ink xl:min-w-60"
+          className="flex h-8 items-center gap-2 whitespace-nowrap rounded-[10px] bg-panel pr-2 pl-3 text-[13px] text-dim shadow-card hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-masna xl:min-w-60"
         >
           <Search aria-hidden className="size-3.5" />
           <span className="hidden flex-1 text-left xl:inline">{project ? `Search ${project}` : 'Jump or act'}</span>
-          <kbd className="code hidden rounded border border-line bg-raise px-1 text-[0.7rem] sm:inline">{useShortcut()}</kbd>
+          <kbd className="code hidden rounded-[5px] bg-sunk px-1.5 py-px text-[0.7rem] text-faint sm:inline">{useShortcut()}</kbd>
         </button>
         <ThemeMenu />
         <SignOut />

@@ -1,10 +1,11 @@
 'use client';
 
-// Every page: the sidebar on the left (a drawer on phones), the top bar, then the page.
+// Every page: the sidebar on the left (a drawer on phones), the header bar, then the page on its
+// work panel. Sidebar and header sit straight on the page background; only the panel is raised.
 
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
-import { readCollapsed, SIDEBAR_KEY } from '../lib/nav';
+import { readCollapsed, SIDEBAR_KEY, togglesSidebar } from '../lib/nav';
 import { isLoginPage } from '../lib/route';
 import { NotFound } from './NotFound';
 import { useProjects } from './LiveProvider';
@@ -44,7 +45,10 @@ export function Shell({ children }: { children: ReactNode }) {
     });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === '[' && !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e.target)) toggle();
+      if (!togglesSidebar(e, typing(e.target))) return;
+      // Ctrl+B belongs to the browser in some of them (bookmarks); here it is the sidebar's.
+      e.preventDefault();
+      toggle();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -55,29 +59,35 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const unknown = project && projects && !projects.some((p) => p.id === project);
   const shownProject = unknown ? null : project;
-  // The workflow and a task's run fill the window on wide screens: a canvas with panels beside it.
+  // The workflow and a task's run fill the work panel on wide screens: a canvas with panels beside it.
   const bleed = !unknown && (route?.kind === 'task' || (route?.kind === 'project' && route.tab === 'workflow'));
 
   return (
-    <div className="flex min-h-screen">
+    // From tablet width up the window itself does not scroll: the work panel does. Phones keep the
+    // ordinary page scroll under a sticky header.
+    <div className="flex min-h-screen md:h-screen md:min-h-0 md:overflow-hidden">
       <aside
         aria-label="Sidebar"
-        className={`sticky top-0 hidden h-screen shrink-0 border-r border-line bg-panel transition-[width] duration-150 md:block ${collapsed ? 'w-16' : 'w-60'}`}
+        className={`hidden h-full shrink-0 motion-safe:transition-[width] motion-safe:duration-150 md:block ${collapsed ? 'w-14' : 'w-[212px]'}`}
       >
         <Sidebar route={route} project={shownProject} projects={projects} collapsed={collapsed} onToggle={toggle} />
       </aside>
       <Dialog open={drawer} onOpenChange={setDrawer}>
         <DialogContent
           showCloseButton={false}
-          className="top-0 left-0 h-full max-w-64 translate-x-0 translate-y-0 gap-0 rounded-none border-0 border-r p-0 sm:max-w-64 data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100"
+          className="top-0 left-0 h-full max-w-64 translate-x-0 translate-y-0 gap-0 rounded-none border-0 border-r border-line bg-bg p-0 sm:max-w-64 data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100"
         >
           <DialogTitle className="sr-only">Menu</DialogTitle>
           <Sidebar route={route} project={shownProject} projects={projects} collapsed={false} onNavigate={() => setDrawer(false)} />
         </DialogContent>
       </Dialog>
-      <div className={`flex min-w-0 flex-1 flex-col ${bleed ? 'xl:h-screen' : ''}`}>
+      <div className="flex min-w-0 flex-1 flex-col md:min-h-0">
         <TopBar route={route} project={shownProject} projects={projects} onMenu={() => setDrawer(true)} />
-        <main className={`flex-1 px-4 py-6 md:px-8 ${bleed ? 'xl:flex xl:min-h-0 xl:p-0' : ''}`}>
+        <main
+          className={`mx-1.5 mb-1.5 flex-1 rounded-xl bg-panel bg-[radial-gradient(70%_320px_at_55%_-80px,var(--glow),transparent)] px-4 py-6 shadow-card md:mr-2 md:mb-2 md:ml-0 md:min-h-0 md:overflow-y-auto md:px-8 ${
+            bleed ? 'xl:flex xl:overflow-hidden xl:p-0' : ''
+          }`}
+        >
           {route?.kind === 'notFound' ? <NotFound /> : unknown ? <NotFound what={`No project called ${project}.`} /> : children}
         </main>
       </div>

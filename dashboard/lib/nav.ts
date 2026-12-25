@@ -71,3 +71,21 @@ export function needsYou(p: Pick<ProjectSummary, 'signals' | 'now'>): { tasks: n
   const tasks = p.now.filter((n) => n.kind === 'awaiting_approval' || n.kind === 'stuck').length;
   return { tasks, prs: Math.max(0, p.signals.needsYou - tasks) };
 }
+
+/** The part of a key press the sidebar shortcut looks at. */
+export interface KeyPress {
+  key: string;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  shiftKey?: boolean;
+}
+
+/** Whether a key press folds or opens the sidebar: `[` alone, or Ctrl+B (Cmd+B on a Mac).
+ *  Never while the person is typing, where `[` is a character and Ctrl+B means bold. */
+export function togglesSidebar(e: KeyPress, typing: boolean): boolean {
+  if (typing || e.altKey) return false;
+  const mod = Boolean(e.metaKey || e.ctrlKey);
+  if (e.key === '[') return !mod;
+  return mod && !e.shiftKey && e.key.toLowerCase() === 'b';
+}

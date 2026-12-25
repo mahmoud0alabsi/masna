@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ProjectSummary } from '@api/types.ts';
-import { activeKey, factoryNav, needsYou, projectNav, readCollapsed } from '../lib/nav.ts';
+import { activeKey, factoryNav, needsYou, projectNav, readCollapsed, togglesSidebar } from '../lib/nav.ts';
 
 describe('sidebar', () => {
   it('projectNav encodes the id and puts badges only on non-zero counts', () => {
@@ -68,5 +68,30 @@ describe('sidebar', () => {
     assert.deepEqual(needsYou(one), { tasks: 1, prs: 0 });
     const stuck = { signals: { running: 0, needsYou: 2, brokeMain: 0 }, now: [{ kind: 'stuck', taskId: 4, since: '' }] } as ProjectSummary;
     assert.deepEqual(needsYou(stuck), { tasks: 1, prs: 1 });
+  });
+});
+
+describe('sidebar shortcut', () => {
+  it('folds on [ alone and on Ctrl+B or Cmd+B', () => {
+    assert.equal(togglesSidebar({ key: '[' }, false), true);
+    assert.equal(togglesSidebar({ key: 'b', ctrlKey: true }, false), true);
+    assert.equal(togglesSidebar({ key: 'b', metaKey: true }, false), true);
+    assert.equal(togglesSidebar({ key: 'B', ctrlKey: true }, false), true);
+  });
+
+  it('ignores other keys and other modifiers', () => {
+    assert.equal(togglesSidebar({ key: 'b' }, false), false);
+    assert.equal(togglesSidebar({ key: '[', ctrlKey: true }, false), false);
+    assert.equal(togglesSidebar({ key: '[', metaKey: true }, false), false);
+    assert.equal(togglesSidebar({ key: '[', altKey: true }, false), false);
+    assert.equal(togglesSidebar({ key: 'b', ctrlKey: true, altKey: true }, false), false);
+    assert.equal(togglesSidebar({ key: 'b', ctrlKey: true, shiftKey: true }, false), false);
+    assert.equal(togglesSidebar({ key: 'k', metaKey: true }, false), false);
+  });
+
+  it('stays out of the way while typing', () => {
+    assert.equal(togglesSidebar({ key: '[' }, true), false);
+    assert.equal(togglesSidebar({ key: 'b', ctrlKey: true }, true), false);
+    assert.equal(togglesSidebar({ key: 'b', metaKey: true }, true), false);
   });
 });
