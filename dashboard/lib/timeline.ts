@@ -118,14 +118,34 @@ export function timelineGroups(history: HistoryStep[], { hideQuiet = false } = {
   return groups;
 }
 
-/** A wait worth showing between two steps or rounds: a minute or more. */
-export function waitText(fromIso: string, toIso: string, next?: HistoryStep, before?: HistoryStep): string | null {
-  const gap = ms(toIso) - ms(fromIso);
+/** How much of the time between two moments some step was running. A finished step's `at` is when it ended. */
+function busy(from: number, to: number, steps: HistoryStep[]): number {
+  const spans = steps
+    .filter((s) => !s.current && s.durationMs)
+    .map((s) => [Math.max(from, ms(s.at) - s.durationMs!), Math.min(to, ms(s.at))])
+    .filter(([a, b]) => b > a)
+    .sort((x, y) => x[0] - y[0]);
+  let total = 0;
+  let covered = from;
+  for (const [a, b] of spans) {
+    total += Math.max(0, b - Math.max(a, covered));
+    covered = Math.max(covered, b);
+  }
+  return total;
+}
+
+/**
+ * A wait worth showing between two steps or rounds: a minute or more with nothing running. `steps` is
+ * the whole history, so a step's own run time (and that of steps folded or hidden) is not counted.
+ */
+export function waitText(fromIso: string, toIso: string, next?: HistoryStep, before?: HistoryStep, steps: HistoryStep[] = next ? [next] : []): string | null {
+  const gap = ms(toIso) - ms(fromIso) - busy(ms(fromIso), ms(toIso), steps);
   if (!(gap >= 60_000)) return null;
   const span = durationText(gap).replace(/m$/, ' min');
   if (next?.icon === 'person' && next.actor === 'You') return `${span} waiting for you`;
   if (before?.icon === 'pr') return `${span} waiting on the PR`;
-  return span;
+  // A run that was cut off says when it started, not how long it ran, so nothing is claimed about the time.
+  return before?.fact === 'stopped' ? span : `${span} with nothing running`;
 }
 
 /** The most recent finished step like this one (same label), for "last time it took". */

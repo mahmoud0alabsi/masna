@@ -143,7 +143,7 @@ export function runRounds(d: RunInput): Round[] {
     const prev = rounds[i - 1];
     const last = i === cuts.length - 1;
     const before = cuts[i - 1]?.steps[cuts[i - 1].steps.length - 1];
-    const wait = before ? waitText(before.at, c.startAt, c.steps[0], before) : null;
+    const wait = before ? waitText(before.at, c.startAt, c.steps[0], before, recorded) : null;
     rounds.push({
       kind: c.kind,
       title: titleOf(c, i, fixes, conflicts, task.fixGrant),

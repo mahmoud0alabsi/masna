@@ -67,8 +67,20 @@ describe('timeline times', () => {
   it('shows a wait of a minute or more, and says what it waited on', () => {
     assert.equal(waitText(t('16:53:36'), t('17:18:47'), undefined, s('16:53:36', 'PR', { icon: 'pr' })), '25 min waiting on the PR');
     assert.equal(waitText(t('16:48:03'), t('16:50:02'), s('16:50:02', 'Plan approved', { actor: 'You', icon: 'person' })), '1 min waiting for you');
-    assert.equal(waitText(t('17:20:38'), t('17:21:40')), '1 min');
+    assert.equal(waitText(t('17:20:38'), t('17:21:40')), '1 min with nothing running');
     assert.equal(waitText(t('17:20:38'), t('17:21:10')), null);
+  });
+
+  it('does not count the time a step was running as a wait', () => {
+    const run = (at: string, ms: number) => s(at, 'Visual check passed', { durationMs: ms });
+    const ci = run('18:55:00', 51_000);
+    const visual = run('18:59:00', 204_000);
+    // 4 minutes apart, 3m 24s of it the check itself.
+    assert.equal(waitText(ci.at, visual.at, visual, ci, [visual, ci]), null);
+    // Something ran in between that the list does not show: it is not idle time either.
+    const install = run('19:03:00', 230_000);
+    assert.equal(waitText(visual.at, t('19:03:10'), undefined, visual, [visual, install]), null);
+    assert.equal(waitText(t('18:53:00'), t('18:55:00'), undefined, s('18:53:00', 'Visual check stopped before it finished', { fact: 'stopped' })), '2 min');
   });
 
   it('finds how long the same step took last time', () => {

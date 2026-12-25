@@ -178,7 +178,7 @@ function Group({ g, open, onToggle, newestFirst, now, history, onWatch }: { g: T
   const items: ReactNode[] = [];
   g.rows.forEach((r, i) => {
     const before = g.rows[i - 1];
-    const wait = before ? waitText(before.step.at, r.step.at, r.step, before.step) : null;
+    const wait = before ? waitText(before.step.at, r.step.at, r.step, before.step, history) : null;
     if (wait) items.push(<Wait key={`w${i}`} text={wait} inside />);
     items.push(<Row key={`${r.step.at}-${i}`} row={r} now={now} history={history} onWatch={onWatch} />);
   });
@@ -353,7 +353,7 @@ export function Timeline({ history, now: pageNow, head, upNext = [], actions, li
   const blocks: ReactNode[] = [];
   groups.forEach((g, i) => {
     const prev = groups[i - 1];
-    const wait = prev ? waitText(prev.endAt, g.startAt, g.rows[0]?.step, prev.rows[prev.rows.length - 1]?.step) : null;
+    const wait = prev ? waitText(prev.endAt, g.startAt, g.rows[0]?.step, prev.rows[prev.rows.length - 1]?.step, history) : null;
     if (wait) {
       blocks.push(
         <ol key={`gap-${g.key}`}>
