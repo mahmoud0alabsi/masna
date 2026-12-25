@@ -46,7 +46,21 @@ file, serves its dashboard on `localhost`, and acts on GitHub as its own bot, ne
 
 ## Quick start
 
-### With npm (recommended)
+### On a Mac: the app
+
+You need an Apple silicon Mac (M1 or newer), **Docker** (the agents run in containers), **git**, and a Claude
+subscription or API key. No terminal and no Node.
+
+1. **[Download Masna for Mac](https://github.com/mahmoud0alabsi/masna/releases/latest/download/Masna-mac-arm64.dmg)**,
+   open it and drag Masna onto Applications.
+2. Open Masna. It is not signed with Apple yet, so macOS stops it once: click **Done**, then
+   **Open Anyway** in **System Settings > Privacy & Security**.
+3. Follow **Get started** on the Home page: it signs in to Claude, connects GitHub, adds your repo and
+   builds the agents' image, each with a button.
+
+Closing the window leaves Masna working in the menu bar. More: [the Mac app](docs/desktop.md).
+
+### With npm (Mac or Linux)
 
 You need **Node 24 or newer**, **Docker** (the agents run in containers), **git**, and a Claude
 subscription or API key.
@@ -195,6 +209,7 @@ The full list: [safety properties](docs/how-it-works.md#safety-properties).
 | Page | What is in it |
 |---|---|
 | [How it works](docs/how-it-works.md) | Every step of a task, proof of work, safety properties |
+| [The Mac app](docs/desktop.md) | Installing it, the menu bar, new versions, building it from a clone |
 | [Setup](docs/setup.md) | Tokens, projects, language stacks, Linear, GitHub boards, running it for a team |
 | [Run with Docker](docs/docker.md) | The image, what it mounts and why, setup, updates |
 | [Releasing](docs/releasing.md) | One tag publishes the npm package and the image; the one-time npm setup |
