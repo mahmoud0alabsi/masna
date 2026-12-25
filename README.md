@@ -69,6 +69,18 @@ For Ubuntu, Debian, Linux Mint and others that use `.deb` files. You need the sa
    open it and click **Install**.
 2. Open Masna from your applications and follow **Get started**.
 
+### On Windows: the app (beta)
+
+You need Windows 10 or 11, **[Docker Desktop](https://www.docker.com/products/docker-desktop/)**,
+**[Git](https://git-scm.com/download/win)**, and a Claude subscription or API key.
+
+1. Download **[Masna for Windows](https://github.com/mahmoud0alabsi/masna/releases/latest/download/Masna-windows-x64.exe)**
+   and open it. It is not signed yet, so Windows stops it once: click **More info**, then **Run anyway**.
+2. Open Masna from the Start menu and follow **Get started**.
+
+It is new and little used: [what to know](docs/desktop.md#windows-is-a-beta), and
+[tell us what breaks](https://github.com/mahmoud0alabsi/masna/issues).
+
 ### With npm (Mac or Linux)
 
 You need **Node 24 or newer**, **Docker** (the agents run in containers), **git**, and a Claude
@@ -218,7 +230,7 @@ The full list: [safety properties](docs/how-it-works.md#safety-properties).
 | Page | What is in it |
 |---|---|
 | [How it works](docs/how-it-works.md) | Every step of a task, proof of work, safety properties |
-| [The desktop app](docs/desktop.md) | Installing it on a Mac or Linux, the menu bar, new versions, building it from a clone |
+| [The desktop app](docs/desktop.md) | Installing it on a Mac, Linux or Windows, the menu bar, new versions, building it from a clone |
 | [Setup](docs/setup.md) | Tokens, projects, language stacks, Linear, GitHub boards, running it for a team |
 | [Run with Docker](docs/docker.md) | The image, what it mounts and why, setup, updates |
 | [Releasing](docs/releasing.md) | One tag publishes the npm package and the image; the one-time npm setup |

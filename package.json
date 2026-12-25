@@ -55,6 +55,7 @@
     "desktop:build": "node desktop/scripts/build.ts",
     "desktop:dmg": "node desktop/scripts/dmg.ts",
     "desktop:deb": "node desktop/scripts/deb.ts",
+    "desktop:exe": "node desktop/scripts/exe.ts",
     "desktop:check": "node desktop/scripts/check.ts",
     "desktop:start": "node desktop/scripts/build.ts --run",
     "release": "node scripts/release.ts"

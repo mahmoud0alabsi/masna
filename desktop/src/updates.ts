@@ -1,11 +1,12 @@
-// "A new Masna is out". macOS only lets a signed app replace itself, and on Linux the package manager
-// does it, so this one says so and opens the download. Asks GitHub once a day for the newest release.
+// "A new Masna is out". macOS only lets a signed app replace itself, on Linux the package manager does
+// it and on Windows the installer, so this one says so and opens the download. Asks GitHub once a day for the newest release.
 
 const REPO = 'mahmoud0alabsi/masna';
 export const DMG = 'Masna-mac-arm64.dmg';
 export const debFor = (arch: string): string => `Masna-linux-${arch}.deb`;
+export const EXE = 'Masna-windows-x64.exe';
 /** This computer's file in a release. */
-export const downloadFor = (platform: string, arch: string): string => (platform === 'linux' ? debFor(arch) : DMG);
+export const downloadFor = (platform: string, arch: string): string => (platform === 'win32' ? EXE : platform === 'linux' ? debFor(arch) : DMG);
 
 export interface Release {
   version: string;

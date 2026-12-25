@@ -3,8 +3,8 @@
 [Back to the README](../README.md)
 
 Masna's desktop app is the dashboard in a window of its own, with the engine started for you. It needs
-Docker running, as every Masna does, and git. There is one for Apple silicon Macs (M1 or newer) and one
-for Linux.
+Docker running, as every Masna does, and git. There is one for Apple silicon Macs (M1 or newer), one
+for Linux, and a beta for Windows.
 
 ## Install it on a Mac
 
@@ -32,12 +32,38 @@ Your user must be allowed to use Docker. If Masna says Docker is not running but
 The app is in `/opt/Masna`. `sudo apt remove masna-desktop` takes it away; `~/.masna` stays. On other
 systems, [use npm or Docker](../README.md#quick-start).
 
+## Install it on Windows
+
+For Windows 10 and 11. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and
+[Git](https://git-scm.com/download/win) first.
+
+1. Download `Masna-windows-x64.exe` from the [newest release](https://github.com/mahmoud0alabsi/masna/releases/latest)
+   and open it.
+2. The app is not signed yet, so Windows shows "Windows protected your PC": click **More info**, then
+   **Run anyway**.
+3. Open Masna from the Start menu.
+
+It installs for you alone, in `%LOCALAPPDATA%\Programs\Masna`, and never asks for an administrator. Remove it
+in **Settings > Apps**; your Masna folder, `.masna` in your user folder, stays.
+
+### Windows is a beta
+
+Every version is installed, opened and tested on Windows before it ships, but few real tasks have run
+there yet. Known limits:
+
+- Repositories that hold symbolic links are not supported: Git on Windows turns them into text files.
+- Agents work slower than on a Mac or Linux, because Docker shares a Windows folder with them.
+- A script an agent adds is committed without its executable mark (`chmod +x`).
+
+Please [report what breaks](https://github.com/mahmoud0alabsi/masna/issues), with the log from **Help > Show
+Log**. Look through it first and take out anything private.
+
 ## New versions
 
 The app asks GitHub once a day for the newest release, and shows **Get Masna X.Y.Z…** in the menu of
 its icon when there is one. **Masna > Check for Updates…** asks now. It does not replace itself: download
-the new one and quit Masna. On a Mac, drag it onto Applications over the old one; on Linux, install it as
-you did the first time. Your projects and settings are in the Masna folder and stay. `MASNA_NO_UPDATE_CHECK=1` turns the daily check off.
+the new one and quit Masna. On a Mac, drag it onto Applications over the old one; on Linux and Windows, install
+it as you did the first time (on Windows it closes the running Masna itself). Your projects and settings are in the Masna folder and stay. `MASNA_NO_UPDATE_CHECK=1` turns the daily check off.
 
 ## Build it from a clone
 
@@ -46,13 +72,16 @@ npm install                # once: the engine and dashboard
 npm run desktop:install    # once: Electron and the packager, in desktop/
 npm run desktop:build      # Mac: desktop/out/Masna-darwin-arm64/Masna.app
                            # Linux: desktop/out/Masna-linux-x64/masna-desktop (or -arm64)
+                           # Windows: desktop\out\Masna-win32-x64\Masna.exe
 ```
 
 `npm run desktop:start` opens it without packaging, and `-- --skip-engine` after either command keeps
 the engine and dashboard of the last build. On a Mac, `npm run desktop:dmg` then makes the `.dmg`, and
 `npm run desktop:check` opens the app from it on an empty Masna folder and quits it again. An app you
 built yourself opens without the Privacy & Security steps. On Linux, `npm run desktop:deb` makes the
-`.deb`, and `npm run desktop:check` tries the app once you installed it.
+`.deb`, and `npm run desktop:check` tries the app once you installed it. On Windows,
+`npm run desktop:exe` makes the installer with [Inno Setup 6](https://jrsoftware.org/isdl.php), and
+`npm run desktop:check` does the same as on Linux.
 
 ## Which Masna it shows
 
@@ -65,20 +94,21 @@ Masna's data is in `~/.masna`. To use another folder, choose **Masna > Choose Ma
 the folder that holds your `.masna`. One Masna folder runs one engine: a second `masna serve` on the
 same folder says where the first one is and stops.
 
-Closing the window leaves Masna working in the menu bar (on Linux, the tray). Its icon there opens the
+Closing the window leaves Masna working in the menu bar (on Linux and Windows, the tray). Its icon there opens the
 window again, and so does opening Masna once more.
 
 ## The menu bar or tray
 
 macOS hides icons when the bar is full, first behind the notch. **Notifications** and **Start at Login**
-are in the **Masna** menu too, at the top left of the screen or, on Linux, of the window.
+are in the **Masna** menu too, at the top left of the screen or, on Linux and Windows, of
+the window. Windows puts new icons behind the **^** near the clock; drag Masna's out to keep it in sight.
 
 GNOME shows no tray icons on its own. Ubuntu adds them; on Debian, turn on the
 [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/). On a desktop
 without them, closing the window quits Masna, and asks first when an agent is working.
 
 The number beside the icon counts what waits for you: a plan to approve, a stuck task, a PR to look at. On
-Linux it is an orange dot on the icon instead.
+Linux and Windows it is an orange dot on the icon instead.
 The menu names each one and opens it, says which agents work now, and can:
 
 - **Stop Auto-Merging** in every project at once, the same switch as `masna kill on`. Resuming asks first.

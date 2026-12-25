@@ -11,11 +11,16 @@ import { AT_LOGIN, autostartFile, setStartAtLogin, startsAtLogin } from './login
 import { countLabel, menuRows, NewsDesk, type Click, type News } from './menu-bar.ts';
 import { masnaFolderIn, readSettings, writeSettings, type AppSettings } from './settings.ts';
 import { setAutoMerge, STARTING, StatusWatcher, type Fetch, type Status } from './status.ts';
-import { toolPath } from './tool-path.ts';
+import { engineEnv } from './tool-path.ts';
 import { hasTray, trayComesUp } from './tray-host.ts';
 import { downloadFor, isNewer, newestRelease, type Release } from './updates.ts';
 
 const mac = process.platform === 'darwin';
+const windows = process.platform === 'win32';
+/** The name Windows knows the app by: its notifications and Start at Login. The installer's shortcut has it too. */
+const APP_ID = 'io.github.mahmoud0alabsi.masna';
+/** What the Windows installer starts the app with, to close the one that runs before it replaces it. */
+const QUIT = '--quit';
 const asset = (file: string): string => path.join(app.getAppPath(), 'assets', file);
 const engineDir = app.isPackaged ? path.join(process.resourcesPath, 'engine') : path.join(app.getAppPath(), '..', 'engine');
 const settingsFile = path.join(app.getPath('userData'), 'settings.json');
@@ -60,15 +65,12 @@ function save(change: Partial<AppSettings>): void {
 }
 
 async function startEngine(home: string): Promise<Engine> {
-  const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
-  env.PATH = toolPath(process.env.PATH, os.homedir());
   const e = await Engine.start({
     fork: utilityProcess.fork as unknown as Fork,
     cli: path.join(engineDir, 'dist', 'cli.js'),
     home,
     port: await freePort(),
-    env,
+    env: engineEnv(process.env, os.homedir()),
     logFile,
     onCrash: (output) => {
       engine = null;
@@ -143,7 +145,7 @@ function showWindow(at?: string): void {
     backgroundColor: nativeTheme.shouldUseDarkColors ? DARK : LIGHT,
     // The dashboard is a web page and gets nothing more than a browser would give it.
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: mac },
-    ...(mac ? {} : { icon: asset('icon.png') }),
+    ...(mac ? {} : { icon: asset(windows ? 'icon.ico' : 'icon.png') }),
   });
   win = w;
   w.once('ready-to-show', () => w.show());
@@ -212,10 +214,12 @@ function announce(n: News): void {
   note.show();
 }
 
+const trayIcon = (needs: boolean): string => asset(mac ? 'trayTemplate.png' : `${needs ? 'tray-needs' : 'tray'}.${windows ? 'ico' : 'png'}`);
+
 function drawTray(): void {
   if (!tray) return;
   if (mac) tray.setTitle(countLabel(status));
-  else tray.setImage(asset(status.needs.length ? 'tray-needs.png' : 'tray.png')); // Linux has no text beside an icon
+  else tray.setImage(trayIcon(status.needs.length > 0)); // only macOS has text beside an icon
   tray.setToolTip(status.needs.length ? `Masna: ${status.needs.length} waiting for you` : 'Masna');
   const rows = menuRows(status, { notify: settings.notify !== false, login: opensAtLogin(), update: update?.version });
   if (JSON.stringify(rows) === drawn) return;
@@ -273,10 +277,14 @@ async function switchAutoMerge(on: boolean): Promise<void> {
 }
 
 const atLogin = (): boolean => (mac ? app.getLoginItemSettings().wasOpenedAtLogin : process.argv.includes(AT_LOGIN));
-const opensAtLogin = (): boolean => (mac ? app.getLoginItemSettings().openAtLogin : startsAtLogin(autostartFile()));
+const opensAtLogin = (): boolean => {
+  if (windows) return app.getLoginItemSettings({ args: [AT_LOGIN] }).executableWillLaunchAtLogin; // off too when Task Manager turned it off
+  return mac ? app.getLoginItemSettings().openAtLogin : startsAtLogin(autostartFile());
+};
 
 async function toggleLogin(): Promise<void> {
   const on = !opensAtLogin();
+  if (windows) return app.setLoginItemSettings({ openAtLogin: on, enabled: on, args: [AT_LOGIN] });
   if (!mac) {
     try {
       setStartAtLogin(autostartFile(), on, process.execPath);
@@ -348,7 +356,9 @@ async function offerUpdate(): Promise<void> {
     detail: `You have ${app.getVersion()}. ${
       mac
         ? 'Download the new one, quit Masna, and drag it onto Applications over this one. Your projects and settings stay. macOS asks you to allow it once more, in System Settings > Privacy & Security.'
-        : 'Download the new one, quit Masna, and open the file to install it over this one. Your projects and settings stay.'
+        : windows
+          ? 'Download the new one and open it: it closes Masna and installs over this one. Your projects and settings stay. Windows may ask you to allow it: click More info, then Run anyway.'
+          : 'Download the new one, quit Masna, and open the file to install it over this one. Your projects and settings stay.'
     }`,
     buttons: ['Download', 'What Is New', 'Later'],
     defaultId: 0,
@@ -395,7 +405,7 @@ async function chooseFolder(): Promise<void> {
 
 function about(): void {
   void dialog.showMessageBox({
-    message: `Masna ${app.getVersion()}`,
+    message: `Masna ${app.getVersion()}${windows ? ' (beta on Windows)' : ''}`,
     detail: [
       engine ? `Running on ${origin}, started by this app.` : `Showing the Masna that was already running on ${origin || 'this computer'}.`,
       ...(engine ? [`Masna folder: ${masnaHome().home}`] : []),
@@ -450,9 +460,10 @@ function menu(): Menu {
   return Menu.buildFromTemplate(template);
 }
 
-if (!app.requestSingleInstanceLock()) app.quit();
+if (windows) app.setAppUserModelId(APP_ID);
+if (!app.requestSingleInstanceLock() || process.argv.includes(QUIT)) app.quit();
 else {
-  app.on('second-instance', () => showWindow());
+  app.on('second-instance', (_e, argv) => (argv.includes(QUIT) ? app.quit() : showWindow()));
   app.on('activate', () => {
     // macOS also says this at launch, which must not open the window at login.
     if (!(connecting && atLogin())) showWindow();
@@ -500,7 +511,7 @@ else {
     });
     powerMonitor.on('shutdown', () => (shuttingDown = true));
     powerMonitor.on('resume', () => void watcher?.look());
-    tray = new Tray(asset(mac ? 'trayTemplate.png' : 'tray.png'));
+    tray = new Tray(trayIcon(false));
     if (!mac) tray.on('click', () => showWindow()); // some desktops open the menu instead, which works too
     drawTray();
     void dailyUpdateCheck();

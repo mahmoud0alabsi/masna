@@ -1,7 +1,7 @@
-// npm run desktop:build: makes Masna.app (on Linux: a folder with the program) in desktop/out/.
+// npm run desktop:build: makes Masna.app (on Windows and Linux: a folder with the program) in desktop/out/.
 //   --run            opens it from the build folder instead (quicker, no .app)
 //   --skip-engine    keeps the engine and dashboard of the last build
-//   --platform P --arch A   default: this Linux machine's own; elsewhere darwin arm64
+//   --platform P --arch A   default: this Linux machine's own, x64 on Windows, arm64 on a Mac
 // The engine is exactly what the npm package ships, with its production dependencies next to it.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -14,20 +14,22 @@ const root = path.join(desktop, '..');
 const build = path.join(desktop, 'build');
 const appDir = path.join(build, 'app');
 const engineDir = path.join(build, 'engine');
-const linux = process.platform === 'linux';
+const { platform: here } = process;
 const { values } = parseArgs({
   options: {
     run: { type: 'boolean', default: false },
     'skip-engine': { type: 'boolean', default: false },
-    platform: { type: 'string', default: linux ? 'linux' : 'darwin' },
-    arch: { type: 'string', default: linux ? process.arch : 'arm64' },
+    platform: { type: 'string', default: here === 'linux' || here === 'win32' ? here : 'darwin' },
+    arch: { type: 'string', default: here === 'linux' ? process.arch : here === 'win32' ? 'x64' : 'arm64' },
   },
 });
 const { version, name } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string; name: string };
 
 function run(cmd: string, args: string[], cwd = desktop): void {
   console.log(`$ ${cmd} ${args.join(' ')}`);
-  if (spawnSync(cmd, args, { cwd, stdio: 'inherit' }).status !== 0) {
+  // On Windows npm and npx are scripts, which only a shell starts.
+  const shell = here === 'win32' && (cmd === 'npm' || cmd === 'npx');
+  if (spawnSync(cmd, args, { cwd, stdio: 'inherit', shell }).status !== 0) {
     console.error(`desktop build: ${cmd} failed`);
     process.exit(1);
   }
@@ -36,10 +38,10 @@ function run(cmd: string, args: string[], cwd = desktop): void {
 if (!values['skip-engine'] || !fs.existsSync(engineDir)) {
   fs.rmSync(engineDir, { recursive: true, force: true });
   fs.mkdirSync(engineDir, { recursive: true });
-  run('npm', ['pack', '--pack-destination', build], root); // builds the engine and the dashboard first
-  const tarball = path.join(build, `${name.replace(/^@/, '').replace('/', '-')}-${version}.tgz`);
-  run('tar', ['xzf', tarball, '-C', engineDir, '--strip-components', '1']);
-  fs.rmSync(tarball);
+  run('npm', ['pack', '--pack-destination', path.relative(root, build)], root); // builds the engine and the dashboard first
+  const tarball = `${name.replace(/^@/, '').replace('/', '-')}-${version}.tgz`;
+  run('tar', ['xzf', path.join('..', tarball), '--strip-components', '1'], engineDir);
+  fs.rmSync(path.join(build, tarball));
   // The versions in the repo's lockfile, as in the Docker image.
   fs.copyFileSync(path.join(root, 'package-lock.json'), path.join(engineDir, 'package-lock.json'));
   fs.copyFileSync(path.join(root, 'dashboard', 'package.json'), path.join(engineDir, 'dashboard', 'package.json'));
@@ -55,12 +57,17 @@ const { scripts: _scripts, devDependencies: _dev, ...shipped } = own;
 // desktopName: the entry in the applications menu that a Linux desktop matches the window to (deb.ts makes it).
 fs.writeFileSync(path.join(appDir, 'package.json'), JSON.stringify({ ...shipped, version, desktopName: 'masna-desktop.desktop' }, null, 2));
 
-for (const f of values.platform === 'linux' ? ['tray.png', 'tray-needs.png', 'icon.png'] : ['trayTemplate.png', 'trayTemplate@2x.png']) {
+const assets: Record<string, string[]> = {
+  darwin: ['trayTemplate.png', 'trayTemplate@2x.png'],
+  linux: ['tray.png', 'tray-needs.png', 'icon.png'],
+  win32: ['tray.ico', 'tray-needs.ico', 'icon.ico'],
+};
+for (const f of assets[values.platform] ?? []) {
   fs.cpSync(path.join(desktop, 'assets', f), path.join(appDir, 'assets', f));
 }
 
 if (values.run) {
-  run('npx', ['electron', appDir]);
+  run('npx', ['electron', path.relative(desktop, appDir)]);
 } else {
   const [out] = await packager({
     dir: appDir,
@@ -77,7 +84,9 @@ if (values.run) {
     appBundleId: 'io.github.mahmoud0alabsi.masna',
     appCategoryType: 'public.app-category.developer-tools',
     appCopyright: 'Copyright © 2026 Mahmoud Alabsi. AGPL-3.0-only.',
-    icon: path.join(desktop, 'assets', 'icon.icns'),
+    icon: path.join(desktop, 'assets', values.platform === 'win32' ? 'icon.ico' : 'icon.icns'),
+    // The name in Windows' notifications and Task Manager.
+    win32metadata: { CompanyName: 'Mahmoud Alabsi', FileDescription: 'Masna' },
     // Masna checks for work with no window open; App Nap would slow that down.
     extendInfo: { LSAppNapIsDisabled: true },
     asar: true,

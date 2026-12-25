@@ -8,6 +8,7 @@ export interface Child {
   stdout: NodeJS.ReadableStream | null;
   stderr: NodeJS.ReadableStream | null;
   kill(): boolean;
+  postMessage(message: unknown): void;
   once(event: 'exit', cb: (code: number) => void): unknown;
 }
 export type Fork = (file: string, args: string[], o: { env: Record<string, string>; cwd: string; stdio: 'pipe' }) => Child;
@@ -81,12 +82,15 @@ export class Engine {
   }
 
   /** Asks it to stop and waits: it stops its agents' containers and closes its database. */
-  async stop(): Promise<void> {
+  async stop(windows = process.platform === 'win32'): Promise<void> {
     this.stopping = true;
     if (this.gone) return;
-    this.child.kill();
+    // On Windows kill() ends it on the spot, before it could do either; the engine listens for this there.
+    if (windows) this.child.postMessage('stop');
+    else this.child.kill();
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([this.exit, new Promise((r) => (timer = setTimeout(r, STOP_MS)))]);
     clearTimeout(timer);
+    if (windows && !this.gone) this.child.kill();
   }
 }

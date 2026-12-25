@@ -1,6 +1,7 @@
-// npm run desktop:check: opens the app from the .dmg (on Linux: the one the .deb installed) on an empty
+// npm run desktop:check: opens the app from the .dmg (on Windows and Linux: the installed one) on an empty
 // Masna folder, waits until its engine answers, quits it, and checks that nothing keeps running. Touches
 // neither your Masna nor its settings.
+// MASNA_CHECK_PICTURE=file.png keeps a picture of the screen with the app on it (Windows).
 //   node desktop/scripts/check.ts [Masna-mac-arm64.dmg | the app's program] [arguments for the app]
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -9,7 +10,12 @@ import path from 'node:path';
 import { askHealth, homeId } from '../src/find-engine.ts';
 
 const [given, ...args] = process.argv.slice(2);
-const usual = process.platform === 'linux' ? '/opt/Masna/masna-desktop' : path.join(import.meta.dirname, '..', 'out', 'Masna-mac-arm64.dmg');
+const windows = process.platform === 'win32';
+const usual = windows
+  ? path.join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Masna', 'Masna.exe')
+  : process.platform === 'linux'
+    ? '/opt/Masna/masna-desktop'
+    : path.join(import.meta.dirname, '..', 'out', 'Masna-mac-arm64.dmg');
 const target = path.resolve(given ?? usual);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'masna-check-'));
 const home = path.join(tmp, 'home', '.masna');
@@ -34,6 +40,18 @@ function install(dmg: string): string {
   return path.join(tmp, 'Masna.app', 'Contents', 'MacOS', 'Masna');
 }
 
+function takePicture(file: string): void {
+  run('powershell', [
+    '-NoProfile',
+    '-Command',
+    `Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$all = [System.Windows.Forms.SystemInformation]::VirtualScreen
+$b = New-Object System.Drawing.Bitmap $all.Width, $all.Height
+[System.Drawing.Graphics]::FromImage($b).CopyFromScreen($all.Location, [System.Drawing.Point]::Empty, $all.Size)
+$b.Save('${file.replaceAll("'", "''")}')`,
+  ]);
+}
+
 async function until(what: string, ms: number, ok: () => Promise<boolean> | boolean): Promise<void> {
   const end = Date.now() + ms;
   while (!(await ok())) {
@@ -54,10 +72,10 @@ let output = '';
 let child: ReturnType<typeof spawn> | undefined;
 try {
   const program = target.endsWith('.dmg') ? install(target) : target;
-  const app = (child = spawn(program, [`--user-data-dir=${path.join(tmp, 'app')}`, ...args], {
-    // What Finder gives an app, not this terminal's PATH.
-    env: { ...process.env, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', MASNA_HOME: home, MASNA_NO_UPDATE_CHECK: '1' },
-  }));
+  const all = [`--user-data-dir=${path.join(tmp, 'app')}`, ...args];
+  // What Finder gives an app, not this terminal's PATH.
+  const env = { ...process.env, ...(windows ? {} : { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' }), MASNA_HOME: home, MASNA_NO_UPDATE_CHECK: '1' };
+  const app = (child = spawn(program, all, { env }));
   for (const s of [app.stdout, app.stderr]) s!.on('data', (d) => (output += d));
   let gone = false;
   app.once('exit', () => (gone = true));
@@ -73,14 +91,20 @@ try {
   const p = port()!;
   if (!fs.existsSync(path.join(home, 'masna.yml'))) throw new Error('the first start made no masna.yml');
   console.log(`The app started its engine on port ${p}.`);
-  app.kill('SIGTERM');
+  await new Promise((r) => setTimeout(r, 5000)); // long enough for its window to come up, or to bring it down
+  if (gone) throw new Error('the app ended by itself once its engine ran');
+  if (windows && process.env.MASNA_CHECK_PICTURE) takePicture(path.resolve(process.env.MASNA_CHECK_PICTURE));
+  // Windows has no SIGTERM: there its installer asks the running app to quit like this.
+  if (windows) run(program, [...all, '--quit']);
+  else app.kill('SIGTERM');
   await until('the app did not quit', 20_000, () => gone);
   if (await askHealth(p)) throw new Error('the engine still runs after the app quit');
+  if (port() !== null) throw new Error('the engine was cut off: it left its serve.json behind');
   console.log('It quit, and stopped its engine.');
 } catch (e) {
   child?.kill('SIGKILL');
   console.error(`desktop check: ${(e as Error).message}\n${output.slice(-3000)}`);
   process.exitCode = 1;
 } finally {
-  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 }

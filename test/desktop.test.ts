@@ -14,9 +14,9 @@ import { AT_LOGIN, autostartFile, setStartAtLogin, startsAtLogin } from '../desk
 import { countLabel, menuRows, NewsDesk } from '../desktop/src/menu-bar.ts';
 import { masnaFolderIn, readSettings, writeSettings } from '../desktop/src/settings.ts';
 import { DOWN, readStatus, setAutoMerge, STARTING, StatusWatcher, type Fetch, type ItemsAnswer, type Need, type ProjectAnswer, type QueueAnswer, type Status } from '../desktop/src/status.ts';
-import { toolPath } from '../desktop/src/tool-path.ts';
+import { engineEnv, toolPath } from '../desktop/src/tool-path.ts';
 import { hasTray, trayComesUp } from '../desktop/src/tray-host.ts';
-import { debFor, DMG, downloadFor, isNewer, newestRelease } from '../desktop/src/updates.ts';
+import { debFor, DMG, downloadFor, EXE, isNewer, newestRelease } from '../desktop/src/updates.ts';
 import type { OrchestrationView, ProjectSummary, QueueView } from '../src/api/types.ts';
 import { homeId as engineHomeId } from '../src/names.ts';
 
@@ -24,15 +24,25 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'masna-desktop-'));
 
 describe('desktop: finding docker and git', () => {
   it('adds the usual folders to the bare PATH Finder gives, ahead of the system ones', () => {
-    const p = toolPath('/usr/bin:/bin:/usr/sbin:/sbin', '/Users/me').split(':');
+    const p = toolPath({ PATH: '/usr/bin:/bin:/usr/sbin:/sbin' }, '/Users/me', 'darwin').split(':');
     assert.ok(p.indexOf('/opt/homebrew/bin') < p.indexOf('/usr/bin'));
     assert.ok(p.includes('/usr/local/bin') && p.includes('/Users/me/.docker/bin') && p.includes('/Users/me/.orbstack/bin'));
-    assert.deepEqual(toolPath(undefined, '/Users/me').split(':'), p);
+    assert.deepEqual(toolPath({}, '/Users/me', 'darwin').split(':'), p);
   });
   it('keeps a terminal\'s own order, without repeats', () => {
-    const p = toolPath('/my/tools:/usr/local/bin:/usr/bin', '/Users/me').split(':');
+    const p = toolPath({ PATH: '/my/tools:/usr/local/bin:/usr/bin' }, '/Users/me', 'darwin').split(':');
     assert.deepEqual(p.slice(0, 3), ['/my/tools', '/usr/local/bin', '/usr/bin']);
     assert.equal(new Set(p).size, p.length);
+  });
+  it('knows where Docker and Git are on Windows, and gives the engine one PATH', () => {
+    const env = { Path: 'C:\\Windows', ProgramFiles: 'C:\\Program Files', X: '1', gone: undefined };
+    const got = engineEnv({ ...env, PATH: env.Path }, 'C:\\Users\\me', 'win32');
+    assert.deepEqual(Object.keys(got).filter((k) => k.toUpperCase() === 'PATH'), ['PATH']);
+    const p = got.PATH.split(';');
+    assert.equal(p[0], 'C:\\Windows');
+    for (const at of ['C:\\Program Files\\Docker\\Docker\\resources\\bin', 'C:\\Program Files\\Git\\cmd', 'C:\\Users\\me\\AppData\\Local\\Programs\\Git\\cmd']) assert.ok(p.includes(at), at);
+    assert.equal(got.X, '1');
+    assert.ok(!('gone' in got));
   });
 });
 
@@ -85,10 +95,11 @@ describe('desktop: finding a running Masna', () => {
 describe('desktop: the Masna folder', () => {
   it('accepts .masna, a folder with Masna data, or the folder around it', () => {
     const has = (...files: string[]) => (p: string) => files.includes(p);
-    assert.deepEqual(masnaFolderIn('/r/.masna', has('/r/.masna/masna.yml')), { home: '/r/.masna', isNew: false });
-    assert.deepEqual(masnaFolderIn('/r', has('/r/.masna/ledger.db')), { home: '/r/.masna', isNew: false });
-    assert.deepEqual(masnaFolderIn('/data', has('/data/masna.yml')), { home: '/data', isNew: false });
-    assert.deepEqual(masnaFolderIn('/r', has()), { home: '/r/.masna', isNew: true });
+    const at = path.join('/r', '.masna');
+    assert.deepEqual(masnaFolderIn(at, has(path.join(at, 'masna.yml'))), { home: at, isNew: false });
+    assert.deepEqual(masnaFolderIn('/r', has(path.join(at, 'ledger.db'))), { home: at, isNew: false });
+    assert.deepEqual(masnaFolderIn('/data', has(path.join('/data', 'masna.yml'))), { home: '/data', isNew: false });
+    assert.deepEqual(masnaFolderIn('/r', has()), { home: at, isNew: true });
   });
   it('remembers it, and survives a broken settings file', () => {
     const file = path.join(tmp(), 'x', 'settings.json');
@@ -103,6 +114,11 @@ class FakeChild extends EventEmitter implements Child {
   stdout = new PassThrough();
   stderr = new PassThrough();
   killed = false;
+  told: unknown[] = [];
+  postMessage(message: unknown): void {
+    this.told.push(message);
+    setImmediate(() => this.emit('exit', 0));
+  }
   kill(): boolean {
     this.killed = true;
     setImmediate(() => this.emit('exit', 0));
@@ -132,9 +148,15 @@ describe('desktop: the engine it starts', () => {
     const e = await Engine.start({ ...o, ask: async () => ++asked > 2 });
     assert.deepEqual(seen.args, ['serve', '--host', '127.0.0.1', '--port', '4600']);
     assert.deepEqual(seen.env, { PATH: '/x', MASNA_HOME: '/h', MASNA_DESKTOP: '1' });
-    await e.stop();
+    await e.stop(false);
     assert.equal(child.killed, true);
     assert.deepEqual(crashes, []);
+  });
+  it('asks it to stop on Windows, where ending it would cut it off', async () => {
+    const { child, crashes, o } = setup();
+    const e = await Engine.start({ ...o, ask: async () => true });
+    await e.stop(true);
+    assert.deepEqual([child.told, child.killed, crashes], [['stop'], false, []]);
   });
   it('says what the engine printed when it cannot start', async () => {
     const { child, o } = setup();
@@ -147,7 +169,7 @@ describe('desktop: the engine it starts', () => {
   it('gives up on one that never answers', async () => {
     const { child, o } = setup();
     await assert.rejects(Engine.start({ ...o, ask: async () => null, timeoutMs: 50 }), /did not answer/);
-    assert.equal(child.killed, true);
+    assert.ok(child.killed || child.told.length);
   });
   it('reports a crash after the start', async () => {
     const { child, crashes, o } = setup();
@@ -321,6 +343,8 @@ describe('desktop: new versions', () => {
   it('looks for the file of its own system', async () => {
     assert.equal(downloadFor('darwin', 'arm64'), DMG);
     assert.equal(downloadFor('linux', 'x64'), 'Masna-linux-x64.deb');
+    assert.equal(downloadFor('win32', 'x64'), EXE);
+    assert.equal(downloadFor('win32', 'arm64'), EXE, 'Windows on ARM runs it too');
     const assets = [{ name: DMG }, { name: debFor('x64') }];
     assert.match((await newestRelease(say({ tag_name: 'v0.4.0', assets }), debFor('x64')))!.download, /v0\.4\.0\/Masna-linux-x64\.deb$/);
     assert.equal(await newestRelease(say({ tag_name: 'v0.4.0', assets }), debFor('arm64')), null, 'no ARM build in it');
@@ -329,10 +353,14 @@ describe('desktop: new versions', () => {
     const read = (f: string) => fs.readFileSync(path.join(import.meta.dirname, '..', f), 'utf8');
     for (const f of ['desktop/scripts/dmg.ts', 'desktop/scripts/check.ts', '.github/workflows/release.yml']) assert.ok(read(f).includes(DMG), f);
     for (const arch of ['x64', 'arm64']) assert.ok(read('.github/workflows/release.yml').includes(` ${debFor(arch)}`), arch);
+    assert.ok(read('.github/workflows/release.yml').includes(` ${EXE}`));
+    const id = /APP_ID = '(.+)'/.exec(read('desktop/src/main.ts'))![1];
+    assert.ok(read('desktop/scripts/installer.iss').includes(`#define Id "${id}"`), 'the shortcut has the name the app gives itself');
+    assert.ok(read('desktop/scripts/build.ts').includes(`appBundleId: '${id}'`));
   });
 });
 
-describe('desktop: Start at Login on Linux', () => {
+describe('desktop: Start at Login on Linux', { skip: process.platform === 'win32' }, () => {
   const file = () => autostartFile({ XDG_CONFIG_HOME: tmp() });
   it('writes the autostart file and takes it away again', () => {
     const f = file();
@@ -364,10 +392,11 @@ describe('desktop: Start at Login on Linux', () => {
 describe('desktop: is there a tray on Linux', () => {
   const no = () => Promise.reject(new Error('ENOENT'));
   it('asks the message bus, with either command', async () => {
-    assert.equal(await hasTray(async () => '(true,)\n'), true);
-    assert.equal(await hasTray(async () => '(false,)\n'), false);
-    assert.equal(await hasTray((cmd) => (cmd === 'gdbus' ? no() : Promise.resolve('method return\n   boolean true\n'))), true);
-    assert.equal(await hasTray(no), false, 'nobody can say');
+    assert.equal(await hasTray(async () => '(true,)\n', 'linux'), true);
+    assert.equal(await hasTray(async () => '(false,)\n', 'linux'), false);
+    assert.equal(await hasTray(no, 'win32'), true, 'Windows always has one');
+    assert.equal(await hasTray((cmd) => (cmd === 'gdbus' ? no() : Promise.resolve('method return\n   boolean true\n')), 'linux'), true);
+    assert.equal(await hasTray(no, 'linux'), false, 'nobody can say');
   });
   it('waits for a panel that comes up after the login', async () => {
     let looks = 0;

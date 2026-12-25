@@ -11,7 +11,8 @@ export type Run = (cmd: string, args: string[]) => Promise<string>;
 const run: Run = (cmd, args) => new Promise((resolve, reject) => execFile(cmd, args, { timeout: 3000 }, (e, out) => (e ? reject(e) : resolve(out))));
 
 /** False too when nobody can say: an app without a window or an icon would be lost. */
-export async function hasTray(ask: Run = run): Promise<boolean> {
+export async function hasTray(ask: Run = run, platform: string = process.platform): Promise<boolean> {
+  if (platform === 'win32') return true;
   for (const [cmd, args] of ASK) {
     try {
       return /\btrue\b/.test(await ask(cmd, args));

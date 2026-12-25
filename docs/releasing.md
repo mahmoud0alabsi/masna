@@ -25,8 +25,11 @@ git push --follow-tags
    then stages that exact tarball on npm as `@masna-dev/cli@X.Y.Z`;
 5. builds the [Mac app](desktop.md) on a Mac, puts it in `Masna-mac-arm64.dmg`, opens it from there and
    quits it; and the Linux app on an Intel/AMD and an ARM Ubuntu, in `Masna-linux-x64.deb` and
-   `Masna-linux-arm64.deb`, which it installs, opens and quits;
-6. writes a GitHub Release with notes from the commits and those three files attached. Copies of the app that
+   `Masna-linux-arm64.deb`, which it installs, opens and quits; and the
+   Windows app in `Masna-windows-x64.exe`, on a Windows machine that also runs the engine's tests, installs
+   the app, opens it, updates it while it runs and takes it away. No agent runs there: GitHub's Windows
+   machines have no Docker for Linux containers;
+6. writes a GitHub Release with notes from the commits and those four files attached. Copies of the app that
    people have show the new version within a day.
 
 A HIGH or CRITICAL vulnerability that has a fix stops the image (step 3), and with it the GitHub
@@ -35,7 +38,8 @@ Release; npm still stages, since the package carries no Debian. What to do then:
 
 Every push to main also publishes the image as `:edge`. npm only gets releases. Pull requests build
 and check all of it, and publish nothing. Every run keeps its apps for a week: open the run on GitHub
-and download **mac-app** or **linux-app** under Artifacts to try the app the way people will get it.
+and download **mac-app**, **linux-app** or **windows-app** under Artifacts to try the app the way people will
+get it. **windows-picture** shows the app on that machine's screen.
 
 ## Approve the npm version
 

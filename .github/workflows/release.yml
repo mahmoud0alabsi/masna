@@ -3,8 +3,8 @@
 # token, and npm trusts this workflow file through trusted publishing (OIDC), so there is no npm token.
 #   push to main  -> image :edge   (newest code; only for trying main). npm gets releases only.
 #   tag vX.Y.Z    -> image :X.Y.Z :X.Y :latest, npm @masna-dev/cli@X.Y.Z (staged: live once
-#                    you approve it on npmjs.com), and a GitHub Release with notes and the app for Mac (.dmg)
-#                    and Linux (.deb)
+#                    you approve it on npmjs.com), and a GitHub Release with notes and the app for Mac (.dmg),
+#                    Linux (.deb) and Windows (.exe)
 #   pull request  -> built, tested and scanned, never published
 # Scans (Trivy): a HIGH or CRITICAL vulnerability that has a fix fails the run, and the image is not
 # published. Accepted findings: .trivyignore.yaml. Results also go to the Security tab (code scanning).
@@ -287,20 +287,82 @@ jobs:
           compression-level: 0 # a .deb is compressed already
           retention-days: 7
 
+  # The Windows app (beta), and the engine's own tests on Windows. Not signed, so Windows warns about it
+  # once. Installed, opened, updated over a running copy and taken away again before it may ship. The
+  # machine has no Docker for Linux containers, so no agent runs here.
+  windows:
+    needs: test
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm ci --ignore-scripts --prefix desktop
+      - run: npm run desktop:build
+      - run: npm run desktop:exe # with the machine's own Inno Setup
+      - name: Install it, open the app, and quit it
+        env:
+          MASNA_CHECK_PICTURE: desktop/out/windows.png
+        run: |
+          $install = { (Start-Process desktop\out\Masna-windows-x64.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru).ExitCode }
+          if ((& $install) -ne 0) { throw 'the installer failed' }
+          npm run desktop:check
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Update it while it runs, and take it away
+        env:
+          MASNA_NO_UPDATE_CHECK: '1'
+        run: |
+          $dir = "$env:LOCALAPPDATA\Programs\Masna"
+          $env:MASNA_HOME = "$env:RUNNER_TEMP\masna"
+          $app = Start-Process "$dir\Masna.exe" -PassThru
+          for ($i = 0; $i -lt 60 -and -not (Test-Path "$env:MASNA_HOME\serve.json"); $i++) { Start-Sleep 1 }
+          Start-Sleep 5
+          if ($app.HasExited) { throw 'the app did not stay open' }
+          $update = Start-Process desktop\out\Masna-windows-x64.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($update.ExitCode -ne 0) { throw 'the update failed' }
+          if (-not $app.HasExited) { throw 'the update left the old app running' }
+          if (Test-Path "$env:MASNA_HOME\serve.json") { throw 'the update cut the engine off' }
+          Start-Process "$dir\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
+          for ($i = 0; $i -lt 30 -and (Test-Path "$dir\Masna.exe"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$dir\Masna.exe") { throw 'the app is still there' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-app
+          path: desktop/out/Masna-windows-x64.exe
+          if-no-files-found: error
+          compression-level: 0 # an installer is compressed already
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-picture
+          path: desktop/out/windows.png
+          if-no-files-found: ignore
+          retention-days: 7
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [image, npm, mac, linux]
+    needs: [image, npm, mac, linux, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: '*-app*' # mac-app, linux-app-x64, linux-app-arm64
+          pattern: '*-app*' # mac-app, linux-app-x64, linux-app-arm64, windows-app
           merge-multiple: true
       - name: GitHub Release with notes from the commits
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" Masna-mac-arm64.dmg Masna-linux-x64.deb Masna-linux-arm64.deb --repo "$GITHUB_REPOSITORY" --generate-notes \
-            --notes "Mac app (Apple silicon): download Masna-mac-arm64.dmg below. macOS asks you to allow it once: see [the desktop app](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/desktop.md). Linux app (Ubuntu, Debian, Mint): Masna-linux-x64.deb, or Masna-linux-arm64.deb for ARM. Or install it: \`npm i -g @masna-dev/cli@${GITHUB_REF_NAME#v}\` (on npm once the maintainer approves it), or run it: \`docker pull ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_REF_NAME#v}\` (or \`:latest\`). See the README."
+          gh release create "$GITHUB_REF_NAME" Masna-mac-arm64.dmg Masna-linux-x64.deb Masna-linux-arm64.deb Masna-windows-x64.exe --repo "$GITHUB_REPOSITORY" --generate-notes \
+            --notes "Mac app (Apple silicon): download Masna-mac-arm64.dmg below. macOS asks you to allow it once: see [the desktop app](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/desktop.md). Linux app (Ubuntu, Debian, Mint): Masna-linux-x64.deb, or Masna-linux-arm64.deb for ARM. Windows app (beta): Masna-windows-x64.exe; Windows warns about it once, click More info, then Run anyway. Or install it: \`npm i -g @masna-dev/cli@${GITHUB_REF_NAME#v}\` (on npm once the maintainer approves it), or run it: \`docker pull ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_REF_NAME#v}\` (or \`:latest\`). See the README."
