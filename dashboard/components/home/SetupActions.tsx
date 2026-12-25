@@ -1,14 +1,14 @@
 'use client';
 
 // The buttons and small forms of setup, for the Get started card and the Settings page: build the
-// agents' image, sign in to Claude, save a key, turn the pipeline on, say who approves plans.
+// agents' image, sign in to Claude, save a key, turn the pipeline on, add the policy file, say who approves plans.
 // The engine does the work and keeps its state, so a reload or a second tab shows the same.
 
-import { ExternalLink, Loader2 } from 'lucide-react';
+import { ExternalLink, GitPullRequest, Loader2 } from 'lucide-react';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
-import type { ImageBuildView, SetupWorkView } from '@api/types.ts';
+import type { ImageBuildView, PolicyFileView, SetupWorkView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
-import { buildLabel, CLAUDE_TOKEN, since } from '../../lib/setup';
+import { buildLabel, CLAUDE_TOKEN, policyIntro, since } from '../../lib/setup';
 import { useSession } from '../LiveProvider';
 import { useApi } from '../useApi';
 import { useNow } from '../useNow';
@@ -296,6 +296,136 @@ export function PipelineForm({ work, onSaved }: SetupWork & { onSaved?: () => Pr
           What the agents and your tests run with: {work.stacks.find((s) => s.name === stack)?.tools}.
         </p>
       )}
+      {error && <Problem>{error}</Problem>}
+    </form>
+  );
+}
+
+const POLICY_LOOK_MS = 30_000;
+
+/**
+ * Opens the pull request that tells Masna how to install and test a repo, then waits for a person to
+ * merge it on GitHub. What it shows is read from GitHub each time. `terminal` is the other way to do it.
+ */
+export function PolicyForm({ project, onReady, terminal }: { project: string; onReady: () => Promise<void> | void; terminal: ReactNode }) {
+  const { data, error, reload } = useApi<PolicyFileView>(`/api/setup/policy?project=${encodeURIComponent(project)}`, { project });
+  const state = data?.state;
+  // Merging happens on GitHub: look when the person comes back to this tab, and now and then.
+  useEffect(() => {
+    const look = () => {
+      if (document.visibilityState === 'visible') void reload();
+    };
+    document.addEventListener('visibilitychange', look);
+    const t = state === 'waiting' ? setInterval(look, POLICY_LOOK_MS) : undefined;
+    return () => {
+      document.removeEventListener('visibilitychange', look);
+      clearInterval(t);
+    };
+  }, [state, reload]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => void (state === 'ready' && onReady()), [state]);
+
+  if (!data) {
+    if (error) return <PolicyBlocked error={error} retry={reload} />;
+    return (
+      <p role="status" className="flex items-center gap-2 text-sm text-dim">
+        <Spinner />
+        Reading the repo on GitHub…
+      </p>
+    );
+  }
+  if (data.state === 'waiting' && data.pr) {
+    return (
+      <div className="flex min-w-0 flex-col items-start gap-2 rounded-md border border-line bg-bg px-3 py-3">
+        <p role="status" className="text-sm font-medium">
+          Waiting for you to merge pull request #{data.pr.number}
+        </p>
+        <p className="text-xs text-dim">Check the commands on GitHub and merge it there. Masna never merges this file itself. This step finishes on its own once it is merged.</p>
+        <a href={data.pr.url} target="_blank" rel="noreferrer" className={BTN}>
+          <GitPullRequest aria-hidden className="size-3.5" />
+          Open #{data.pr.number} on GitHub
+          <ExternalLink aria-hidden className="size-3.5" />
+        </a>
+      </div>
+    );
+  }
+  if (data.state === 'blocked') return <PolicyBlocked error={data.error ?? 'Masna could not look at the repo.'} fileUrl={data.fileUrl} retry={reload} />;
+  if (data.state === 'ready') return <p className="text-sm text-dim">The repo says how to test it now. Checking again…</p>;
+  return (
+    <>
+      <PolicyFields key={project} project={project} file={data} onOpened={reload} />
+      {/* It writes a whole new file, so not over one that is there. */}
+      {!data.exists && terminal}
+    </>
+  );
+}
+
+function PolicyBlocked({ error, fileUrl, retry }: { error: string; fileUrl?: string | null; retry: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const again = async () => {
+    setBusy(true);
+    await retry();
+    setBusy(false);
+  };
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-2">
+      <Problem>{error}</Problem>
+      <div className="flex flex-wrap gap-2">
+        {fileUrl && (
+          <a href={fileUrl} target="_blank" rel="noreferrer" className={BTN}>
+            Open the file on GitHub
+            <ExternalLink aria-hidden className="size-3.5" />
+          </a>
+        )}
+        <button type="button" disabled={busy} onClick={() => void again()} className={BTN}>
+          {busy && <Spinner />}
+          Try again
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PolicyFields({ project, file, onOpened }: { project: string; file: PolicyFileView; onOpened: () => Promise<void> }) {
+  const id = useId();
+  // What was guessed when the form appeared: a later look must not replace what is being typed.
+  const [install, setInstall] = useState(file.install);
+  const [test, setTest] = useState(file.test);
+  const { busy, error, send } = useSend(onOpened);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void send('/api/setup/policy', { project, install, test });
+  };
+  const field = { autoComplete: 'off', autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false, disabled: busy, className: `${INPUT} code w-full text-ink` } as const;
+  return (
+    <form onSubmit={submit} className="flex w-full min-w-0 max-w-xl flex-col gap-2.5">
+      <p id={`${id}-intro`} className="text-xs break-words text-dim">
+        {policyIntro(file)}
+      </p>
+      {file.pr && (
+        <p className="text-sm">
+          Pull request{' '}
+          <a href={file.pr.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+            #{file.pr.number}
+          </a>{' '}
+          was closed without merging. You can open a new one.
+        </p>
+      )}
+      <label className="flex flex-col gap-1 text-xs text-dim">
+        Install command (leave empty if there is nothing to install)
+        <input {...field} value={install} onChange={(e) => setInstall(e.target.value)} placeholder="npm ci" aria-describedby={`${id}-intro`} />
+      </label>
+      <label className="flex flex-col gap-1 text-xs text-dim">
+        Test command
+        <input {...field} value={test} onChange={(e) => setTest(e.target.value)} placeholder="npm test" aria-describedby={`${id}-intro`} />
+      </label>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <button type="submit" disabled={busy || !test.trim()} className={BTN}>
+          {busy ? <Spinner /> : <GitPullRequest aria-hidden className="size-3.5" />}
+          {busy ? 'Opening…' : 'Open a pull request'}
+        </button>
+        <span className="text-xs text-dim">You check it and merge it on GitHub.</span>
+      </div>
       {error && <Problem>{error}</Problem>}
     </form>
   );

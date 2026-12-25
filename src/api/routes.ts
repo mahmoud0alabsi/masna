@@ -79,6 +79,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     if (path === '/api/setup/claude/code') return answer(actions.claudeSignIn('code', body.code));
     if (path === '/api/setup/claude/cancel') return answer(actions.claudeSignIn('cancel'));
     if (path === '/api/setup/key') return answer(await actions.saveKey(body.name, body.value));
+    if (path === '/api/setup/policy') return answer(await actions.openPolicyPr(body.project, body.install, body.test));
     if (path === '/api/setup/approver') return answer(await actions.setApprover(body.email));
     if (path === '/api/tasks') return answer(await actions.createTask(str(body.project), str(body.title), str(body.body)));
     let m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)\/recheck$/.exec(path);
@@ -116,6 +117,10 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
   }
   if (path === '/api/tasks') return send(await taskRows(deps)), true;
   if (path === '/api/setup') return send(await setupView(deps.service.cfg, { refresh: url.searchParams.get('refresh') === '1' })), true;
+  if (path === '/api/setup/policy') {
+    const v = await actions.policyFile(url.searchParams.get('project') ?? '');
+    return 'ok' in v ? json(v.status, { error: v.error }) : json(200, v), true;
+  }
   if (path === '/api/setup/work') return send(actions.setupWork()), true;
   if (path === '/api/factory') {
     return send(await factoryView(deps.service, { actor: c.session.actor, pollSeconds: deps.service.pollSeconds, webhooks: Boolean(deps.serve?.webhooks), password: Boolean(deps.serve?.password) })), true;

@@ -11,6 +11,7 @@ import { applyConfigPatch } from './api/config-edit.ts';
 import { projectCredentials } from './config.ts';
 import { resolveWorkflow, type WorkflowSettings } from './workflow/workflow.ts';
 import { describeSource, isStack, STACK_NAMES } from './agents/stacks.ts';
+import { NoPolicyError } from './gate.ts';
 import { githubAccess, type GitHubAccess } from './hosts/identity.ts';
 
 const STATE_LABEL: Record<TaskState, string> = {
@@ -249,7 +250,9 @@ export async function pipelineDoctor(
       } else add(p.id, false, `The default branch of ${p.repo} is not protected. Protect it (require a PR) before turning the pipeline on: the factory could otherwise push there. For a test repo that cannot be protected: masna project set ${p.id} --allow-unprotected-branch on.`, 'branch-protection', you(), { brief: `The default branch of ${p.repo} is not protected. Protect it on GitHub (require a PR): Masna could otherwise push there. For a test repo that cannot be protected, switch on Unprotected branch in the project's settings.` });
     }
     const tc = await safe(() => probe.testCommand(p));
-    if (tc instanceof Error) add(p.id, false, `Could not read the policy of ${p.repo}: ${tc.message.slice(0, 160)}`, 'policy', { who: 'repo' });
+    const untested = { brief: `Masna does not know how to install and test ${p.repo}. It reads that from the file ${p.policyPath} in the repo.` };
+    if (tc instanceof NoPolicyError) add(p.id, false, `${p.repo} has no ${p.policyPath} on its default branch, so the factory does not know how to install and test it.`, 'policy-test-command', { who: 'repo' }, untested);
+    else if (tc instanceof Error) add(p.id, false, `Could not read the policy of ${p.repo}: ${tc.message.slice(0, 160)}`, 'policy', { who: 'repo' });
     else if (tc) {
       add(p.id, true, `Tests run with: ${tc}`, 'policy-test-command');
       const ic = await safe(() => probe.installCommand(p));
@@ -257,7 +260,7 @@ export async function pipelineDoctor(
         add(p.id, true, `WARNING: the policy of ${p.repo} has no pipeline.install_command. Each task starts from a fresh checkout, so tests that need dependencies (npm, pip, bundler) fail with "not found". Add one, e.g. install_command: "npm ci".`, 'policy-install-command');
       }
     }
-    else add(p.id, false, `The policy of ${p.repo} has no pipeline.test_command, so the factory runs no tests and the reviewer cannot see results. Add one, e.g. pipeline: { test_command: "npm test" }.`, 'policy-test-command', { who: 'repo' }, { brief: `Masna does not know how to test ${p.repo}. Add a file named ${p.policyPath} to the repo that says so, for example: pipeline: { install_command: "npm ci", test_command: "npm test" }.` });
+    else add(p.id, false, `The policy of ${p.repo} has no pipeline.test_command, so the factory runs no tests and the reviewer cannot see results. Add one, e.g. pipeline: { test_command: "npm test" }.`, 'policy-test-command', { who: 'repo' }, untested);
     if (p.board) {
       const url = p.board.url;
       const other = cfg.projects.find((x) => x.id !== p.id && x.pipeline && x.board?.url === url);

@@ -7,7 +7,7 @@ import type { CheckResult, CheckRunInfo, ReviewInfo, StatusInfo } from '../enfor
 import type { BranchRules } from '../enforce/protection.ts';
 
 import type { FetchFn } from './github.ts';
-import { appTokens } from './identity.ts';
+import { appTokens, githubAccess } from './identity.ts';
 
 export interface PrMergeState {
   mergeable: boolean | null;
@@ -113,7 +113,29 @@ export interface EnforceClient {
   baseOnlyUpdate(from: string, head: string, defaultBranch: string): Promise<boolean>;
 }
 
-class GitHubEnforceClient implements EnforceClient {
+/** The newest pull request from a branch, open or not. */
+export interface BranchPr {
+  number: number;
+  url: string;
+  state: 'open' | 'merged' | 'closed';
+}
+
+/** What adding one file to a repo through a pull request needs (setup/policy-pr.ts). */
+export interface FilePrClient extends Pick<EnforceClient, 'branchTip' | 'createBranch' | 'deleteBranch' | 'openPullRequest'> {
+  defaultBranch(): Promise<string>;
+  /** The names in the repo's root folder. */
+  rootNames(ref: string): Promise<string[]>;
+  /** A file's exact text and its blob; null when there is none. Refuses a file that is not plain text. */
+  fileAt(ref: string, path: string): Promise<{ text: string; blob: string } | null>;
+  /** The branch's open pull request, else its newest one. */
+  prFor(branch: string): Promise<BranchPr | null>;
+  /** Points an existing branch at another commit, whatever it held. */
+  resetBranch(branch: string, sha: string): Promise<void>;
+  /** Commits one file to a branch. `blob`: the file it replaces. */
+  putFile(o: { branch: string; path: string; text: string; blob?: string; message: string }): Promise<void>;
+}
+
+class GitHubEnforceClient implements EnforceClient, FilePrClient {
   private writers = new Map<string, boolean>();
   readonly identity: EnforceIdentity;
   private o: { apiUrl: string; repo: string; fetch: FetchFn; token: () => Promise<string>; appIdValue: number | null; slug?: () => Promise<string>; permissions?: () => Promise<Record<string, string>> };
@@ -459,6 +481,46 @@ class GitHubEnforceClient implements EnforceClient {
     return b ? { number: Number(b.number), url: String(b.html_url) } : null;
   }
 
+  async defaultBranch(): Promise<string> {
+    return String((await this.ok('GET', this.r())).default_branch);
+  }
+
+  private file(path: string): string {
+    return this.r(`/contents/${path.split('/').map(encodeURIComponent).join('/')}`);
+  }
+
+  async rootNames(ref: string): Promise<string[]> {
+    const list = await this.ok('GET', this.r(`/contents?ref=${encodeURIComponent(ref)}`));
+    return (Array.isArray(list) ? list : []).map((f: any) => String(f.name));
+  }
+
+  async fileAt(ref: string, path: string): Promise<{ text: string; blob: string } | null> {
+    const at = `${this.file(path)}?ref=${encodeURIComponent(ref)}`;
+    const r = await this.req('GET', at);
+    if (r.status === 404) return null;
+    if (r.status >= 300) throw new Error(`GitHub ${r.status} GET ${at}: ${r.text.slice(0, 200)}`);
+    const bytes = Buffer.from(String(r.body?.content ?? ''), 'base64');
+    const text = bytes.toString('utf8');
+    // Links, folders and files over 1 MB come without their text.
+    if (r.body?.type !== 'file' || r.body.encoding !== 'base64' || !Buffer.from(text, 'utf8').equals(bytes)) throw new Error(`${path} is not a plain text file`);
+    return { text, blob: String(r.body.sha) };
+  }
+
+  async prFor(branch: string): Promise<BranchPr | null> {
+    const owner = this.o.repo.split('/')[0];
+    const list: any[] = (await this.ok('GET', this.r(`/pulls?state=all&sort=created&direction=desc&per_page=100&head=${encodeURIComponent(`${owner}:${branch}`)}`))) ?? [];
+    const b = list.find((p) => p.state === 'open') ?? list[0];
+    return b ? { number: Number(b.number), url: String(b.html_url), state: b.state === 'open' ? 'open' : b.merged_at ? 'merged' : 'closed' } : null;
+  }
+
+  async resetBranch(branch: string, sha: string): Promise<void> {
+    await this.ok('PATCH', this.r(`/git/refs/heads/${branch.split('/').map(encodeURIComponent).join('/')}`), { sha, force: true });
+  }
+
+  async putFile(o: { branch: string; path: string; text: string; blob?: string; message: string }): Promise<void> {
+    await this.ok('PUT', this.file(o.path), { branch: o.branch, message: o.message, content: Buffer.from(o.text, 'utf8').toString('base64'), ...(o.blob ? { sha: o.blob } : {}) });
+  }
+
   async requestReviewers(pr: number, logins: string[]): Promise<void> {
     const people = [...new Set(logins.filter((l) => l && !/\[bot\]$/.test(l)))];
     if (!people.length) return;
@@ -486,4 +548,11 @@ export function enforceClientFor(p: ProjectConfig, env: Record<string, string | 
   }
   const token = need(s.tokenEnv ?? 'token_env');
   return new GitHubEnforceClient('token', { apiUrl, repo: p.repo, fetch: fetchFn, token: async () => token, appIdValue: null });
+}
+
+/** Signs in the way the project pushes: Masna's GitHub App, else its push token. Null when it has neither. */
+export async function filePrClientFor(p: ProjectConfig, env: Record<string, string | undefined> = process.env, fetchFn: FetchFn = fetch): Promise<FilePrClient | null> {
+  const access = githubAccess(p, env, fetchFn);
+  if (!(await access.token('push'))) return null;
+  return new GitHubEnforceClient(access.via === 'app' ? 'app' : 'token', { apiUrl: p.apiUrl.replace(/\/+$/, ''), repo: p.repo, fetch: fetchFn, token: async () => (await access.token('push')) ?? '', appIdValue: null });
 }

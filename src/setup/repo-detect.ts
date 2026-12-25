@@ -74,18 +74,38 @@ export async function guessRepo(read: ReadRoot): Promise<RepoGuess | null> {
 
 const EXAMPLE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'examples', 'policy.yml');
 
+/** Text as a double-quoted YAML value: JSON's quoting is YAML's too. */
+export const yamlQuote = (s: string): string => JSON.stringify(s);
+
+const PIPELINE_COMMENT = '# What every task runs in its fresh checkout before the reviewer looks at the change.';
+
+/** The policy's pipeline block for these commands; without an install command, only the test command. */
+export function pipelineBlock(c: { install: string; test: string }): string {
+  return [PIPELINE_COMMENT, 'pipeline:', ...(c.install ? [`  install_command: ${yamlQuote(c.install)}`] : []), `  test_command: ${yamlQuote(c.test)}`, ''].join('\n');
+}
+
+const example = (file = EXAMPLE) => fs.readFileSync(file, 'utf8').replace(/\s*$/, '\n');
+
 /** A starter .masna/policy.yml: the example policy with a pipeline block for this repo. */
-export function suggestPolicy(guess: RepoGuess | null, example = EXAMPLE): string {
-  const base = fs.readFileSync(example, 'utf8').replace(/\s*$/, '\n');
-  const q = (s: string) => JSON.stringify(s);
+export function suggestPolicy(guess: RepoGuess | null, file = EXAMPLE): string {
   const block = [
     '',
-    '# What every task runs in its fresh checkout before the reviewer looks at the change.',
+    PIPELINE_COMMENT,
     guess ? `# Guessed from ${guess.evidence.join(', ')}: check these before you commit the file.` : '# Fill these in: Masna could not tell how this repo installs and tests.',
     'pipeline:',
-    `  install_command: ${guess?.install ? q(guess.install) : '"" # e.g. npm ci'}`,
-    `  test_command: ${guess?.test ? q(guess.test) : '"" # e.g. npm test'}`,
+    `  install_command: ${guess?.install ? yamlQuote(guess.install) : '"" # e.g. npm ci'}`,
+    `  test_command: ${guess?.test ? yamlQuote(guess.test) : '"" # e.g. npm test'}`,
     '',
   ];
-  return base + block.join('\n');
+  return example(file) + block.join('\n');
+}
+
+/** The whole policy file for a repo that has none, with commands a person confirmed. */
+export function starterPolicy(c: { install: string; test: string }): string {
+  // The example's own heading talks to someone copying it by hand.
+  const rules = example().replace(/^(#.*\n)+/, '');
+  return `# Masna's policy for this repo: how risky each kind of change is, and how to install and test it.
+# Masna reads it from the default branch only, and changes to it always need a person.
+${rules}
+${pipelineBlock(c)}`;
 }

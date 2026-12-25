@@ -42,6 +42,9 @@ export interface GateDecision {
   facts: PullRequestFacts;
 }
 
+/** The repo has no policy file yet (as opposed to one that cannot be read). */
+export class NoPolicyError extends Error {}
+
 export async function loadPolicy(project: ProjectConfig, host: GitHost): Promise<LoadedPolicy> {
   if (project.localPolicy) {
     const text = fs.readFileSync(project.localPolicy, 'utf8');
@@ -51,7 +54,7 @@ export async function loadPolicy(project: ProjectConfig, host: GitHost): Promise
   const branch = await host.getDefaultBranch();
   const text = await host.readFile(branch, project.policyPath);
   if (text === null) {
-    throw new Error(
+    throw new NoPolicyError(
       `project ${project.id}: no policy at ${project.policyPath} on ${branch}. ` +
         `Commit one (see examples/policy.yml) or set local_policy for a trial run.`,
     );
@@ -103,7 +106,7 @@ export async function runGate(opts: {
 }): Promise<GateDecision> {
   const { project, host, prNumber, loaded, classifier } = opts;
   const facts = await host.getPullRequest(prNumber);
-  const det = evaluateDeterministic(loaded.policy, facts);
+  const det = evaluateDeterministic(loaded.policy, facts, project.policyPath);
 
   // Content tripwires read the diff itself. Skipped when paths already force a human.
   let diff: { diff: string; truncated: boolean } | undefined;

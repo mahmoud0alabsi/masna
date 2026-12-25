@@ -100,7 +100,8 @@ safe to run again: it skips what is done.
 Then:
 
 1. Add a `.masna/policy.yml` to your repo, so tasks know how to install and test it:
-   `masna policy suggest <project>` prints a starter guessed from the repo (see [Projects](docs/setup.md#projects)).
+   **Get started** on Home opens a pull request for it, or `masna policy suggest <project>` prints a
+   starter guessed from the repo (see [Projects](docs/setup.md#projects)).
 2. Run `masna doctor` until it says **Ready**. The dashboard's Home page shows the same list under
    **Get started**, with a button for each step.
 3. Go to **Tasks, New task**, describe the change, and approve the plan when it is ready.

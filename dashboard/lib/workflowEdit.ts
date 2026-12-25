@@ -91,6 +91,15 @@ export function listedProviders(v: Pick<WorkflowView, 'agents' | 'providers'>, s
   return AGENTS.filter((a) => a === 'opencode' || v.providers[a].ready || picked.has(a));
 }
 
+/** The agents without a saved sign-in, with the variable each needs and what saving it gives. */
+export function missingKeys(v: Pick<WorkflowView, 'providers'>): { agent: Agent; env: string; why: string }[] {
+  return AGENTS.filter((a) => !v.providers[a].ready).map((agent) => ({
+    agent,
+    env: v.providers[agent].env,
+    why: agent === 'opencode' ? 'OpenCode runs its free models without a key. Its other models need one.' : `${AGENT_NAME[agent]} needs a key before you can use it here.`,
+  }));
+}
+
 export interface ModelGroup {
   /** Null: no heading. */
   label: string | null;

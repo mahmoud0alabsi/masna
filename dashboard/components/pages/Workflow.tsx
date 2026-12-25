@@ -192,6 +192,7 @@ export function Workflow() {
               project={project}
               onDraft={onDraft}
               onClose={() => edit(false)}
+              onKeySaved={reload}
               onSaved={async (note) => {
                 await reload();
                 edit(false);

@@ -21,6 +21,7 @@ import { SpendStore } from './cost/spend.ts';
 import { GitHubHost } from './hosts/github.ts';
 import type { FailingCheck, GitHost, PullRequestSummary } from './hosts/host.ts';
 import type { Job, Ledger, Outcome } from './ledger.ts';
+import { POLICY_BRANCH } from './names.ts';
 import { BUILTIN_CONTENT_TRIPWIRES, BUILTIN_TRIPWIRES, type Policy } from './policy.ts';
 import { syncOne } from './outcomes.ts';
 import { GitHubReporter, reportDecision } from './reporter.ts';
@@ -211,7 +212,9 @@ export class FactoryService {
     if (this.enforce && (project.mode === 'enforce' || project.enforce || this.enforceEverywhere)) await this.enforceDecision(project, host, loaded.policy, d);
     if (d.verdict === 'pending') await this.ledger.enqueue(project.id, pr, 'gate', 'recheck: CI pending', PENDING_RECHECK_MS);
     // Review only: your own PR also gets the agent review, as a comment. Trouble here never stops the gate.
-    if (this.tasks) {
+    // The PR that adds the policy file is a person's to read and merge: no agent reviews it or fixes its CI.
+    const policyPr = d.facts.headRef === POLICY_BRANCH && d.facts.files.every((f) => f.path === project.policyPath);
+    if (this.tasks && !policyPr) {
       try {
         const f = d.facts;
         const t = await this.tasks.pipeline.reviewOwnPr(project, { number: pr, headSha: d.headSha, title: f.title, url: f.url, isDraft: f.isDraft });

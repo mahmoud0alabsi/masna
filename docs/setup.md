@@ -22,11 +22,13 @@ and a folder that already has a `.masna/` (an older clone setup) keeps using tha
 The secrets a solo setup uses in `.masna/.env`:
 
 Each can also be saved on the dashboard, under **Get started** on Home or **Credentials** in Settings.
+The keys for Codex and OpenCode can be saved in the workflow editor (**Edit workflow**) before any
+project uses them.
 
 | Variable | Needed for | Where to get it |
 |---|---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code agents | **Sign in to Claude** on the dashboard, `masna agent login`, or `claude setup-token` then `masna env set CLAUDE_CODE_OAUTH_TOKEN` (uses your subscription). Or point a project at an API key with `--agent-credential-env ANTHROPIC_API_KEY`. |
-| `OPENAI_API_KEY` | Only if a project uses Codex as builder, reviewer or challenger | OpenAI dashboard |
+| `OPENAI_API_KEY` | Only if a project uses Codex as builder, reviewer or challenger | platform.openai.com/api-keys |
 | `OPENCODE_API_KEY` | Only if a project uses OpenCode ([details](workflows.md#opencode)) | opencode.ai/auth |
 | `MASNA_BOARD_TOKEN` | Only if your tasks are on a GitHub Projects board | GitHub, Settings, Developer settings, Personal access tokens, Tokens (classic). Tick only `project`. |
 | `LINEAR_API_KEY` | Only if you use Linear | Linear, Settings, Security & access, Personal API keys. Give it Read and Write (no Admin), for the project's team only. |
@@ -46,6 +48,11 @@ no terminal is needed. The first `masna serve` creates `masna.yml`.
   left open stops after 10 minutes. **Paste a token instead** always works too.
 - **Build the image** runs in the background, one build at a time. You can leave the page or reload it.
 - **Turn on the pipeline** picks the project's toolchain and starts taking tasks without a restart.
+- **How to test the repo** asks for the install and test commands, guessed from the repo's root files, and
+  opens a pull request that adds `.masna/policy.yml` (or only the commands, when the file is there) from
+  the branch `masna/policy-file`. Check it and merge it on GitHub: Masna never commits to the default
+  branch and never merges this file itself. The step finishes once it is merged. Closed it? Open a new
+  one from the same form. A file Masna cannot add to safely gets a link instead.
 - **Keys** are masked, go only in `.env`, and only for the names Masna asks for. A variable exported
   where Masna was started has to be changed there.
 - **Your email** is asked only when neither `MASNA_USER` nor git says who approves plans.
@@ -90,7 +97,8 @@ A project's **Settings** page edits the same `masna.yml` entry: mode, pipeline, 
 and reviewer agents, time limit, enforcement and Linear. Each section saves on its own and says when
 a restart or an image rebuild is needed. Every change is recorded in the ledger.
 
-In the repo itself, add `.masna/policy.yml`. `masna policy suggest <project>` prints a starter: the
+The repo itself needs a `.masna/policy.yml`. **Get started** on Home opens a pull request that adds it. To
+write it by hand, `masna policy suggest <project>` prints a starter: the
 [example policy](../examples/policy.yml) with install and test commands guessed from the repo's root
 files (lockfile, `package.json` scripts, `pyproject.toml`, `go.mod`, ...). Check them against your CI
 before you commit it. It needs at least:

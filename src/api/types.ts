@@ -418,6 +418,28 @@ export interface SetupWorkView {
   projects: { id: string; stack: string | null; ownImage: boolean }[];
 }
 
+/** GET /api/setup/policy: a project's policy file, for the form that adds one through a pull request. */
+export interface PolicyFileView {
+  repo: string;
+  path: string;
+  /**
+   * form: ask for the commands; waiting: the pull request is open; ready: the default branch has a
+   * test command; blocked: a person has to do something first, said in `error`.
+   */
+  state: 'form' | 'waiting' | 'ready' | 'blocked';
+  /** The file is there and only lacks its commands. */
+  exists: boolean;
+  /** What the form starts with, and the repo files it was guessed from. */
+  install: string;
+  test: string;
+  evidence: string[];
+  /** The open pull request, or the last one when it was closed without merging. */
+  pr: { number: number; url: string } | null;
+  /** The file on GitHub, when it has to be changed by hand. */
+  fileUrl: string | null;
+  error: string | null;
+}
+
 export interface ActionResult {
   ok: boolean;
   status: number;

@@ -313,7 +313,8 @@ function pathsOf(f: ChangedFile): string[] {
   return f.previousPath && f.previousPath !== f.path ? [f.path, f.previousPath] : [f.path];
 }
 
-export function evaluateDeterministic(policy: Policy, facts: PullRequestFacts): DeterministicResult {
+/** `policyPath`: where the project keeps its policy, protected like .masna/** when it is somewhere else. */
+export function evaluateDeterministic(policy: Policy, facts: PullRequestFacts, policyPath?: string): DeterministicResult {
   const reasons: string[] = [];
   const files: FileTier[] = facts.files.map((f) => {
     const matched = policy.rules.filter((r) =>
@@ -329,6 +330,10 @@ export function evaluateDeterministic(policy: Policy, facts: PullRequestFacts): 
       const hit = pathsOf(f).find((p) => matches(t.paths, p));
       if (hit) tripwires.push({ tripwire: t.name, path: hit, reason: t.reason });
     }
+  }
+  const [controls] = BUILTIN_TRIPWIRES;
+  if (policyPath && !matches(controls.paths, policyPath) && facts.files.some((f) => pathsOf(f).includes(policyPath))) {
+    tripwires.push({ tripwire: controls.name, path: policyPath, reason: controls.reason });
   }
 
   let tier: Tier = files.length ? maxTier(...files.map((f) => f.tier)) : policy.defaultTier;

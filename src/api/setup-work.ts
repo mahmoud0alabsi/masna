@@ -1,21 +1,25 @@
 // What the Get started card does in place of a terminal: building the agents' image, signing in to
-// Claude, storing a key and saying who approves plans. The work belongs to the engine, not to a
-// browser tab: a reload shows it still going, and two tabs see the same one.
+// Claude, storing a key, saying who approves plans and opening the policy file's pull request. The work
+// belongs to the engine, not to a browser tab: a reload shows it still going, and two tabs see the same one.
 //
 // Values only ever go in, over a POST body, into $MASNA_HOME/.env and this process's environment.
 
 import { buildImage, wantedImages } from '../agents/build-image.ts';
 import { ClaudeSignIn, type SignInDeps } from '../agents/claude-sign-in.ts';
+import { AGENT_KINDS, DEFAULT_CREDENTIAL } from '../agents/kinds.ts';
 import { loginImage, TOKEN_NAME } from '../agents/login.ts';
 import { realExec, Sandbox, type Exec } from '../agents/runner.ts';
 import { STACK_NAMES, STACKS } from '../agents/stacks.ts';
+import { agentFor } from '../config.ts';
+import type { FetchFn } from '../hosts/github.ts';
 import { appConfigured } from '../hosts/identity.ts';
 import type { FactoryService } from '../service.ts';
 import { agentCredentials, challengerCredentials } from '../setup/checks.ts';
 import { envNames, isKeyName, setEnvVar } from '../setup/env-file-edit.ts';
+import { PolicyPr } from '../setup/policy-pr.ts';
 import { credentialRows } from './factory-settings.ts';
 import { forgetSetup } from './setup.ts';
-import type { ImageBuildView, SetupWorkView } from './types.ts';
+import type { ImageBuildView, PolicyFileView, SetupWorkView } from './types.ts';
 
 type Env = Record<string, string | undefined>;
 export type Refusal = { status: number; error: string };
@@ -24,6 +28,7 @@ export class SetupWork {
   /** Called when something here changed, so open tabs look again. */
   onChange: () => void = () => {};
   readonly signIn: ClaudeSignIn;
+  private readonly policy: PolicyPr;
   private readonly service: FactoryService;
   private readonly exec: Exec;
   private readonly env: Env;
@@ -31,10 +36,11 @@ export class SetupWork {
   private building: Promise<string | null> | null = null;
   private readonly stopping = new AbortController();
 
-  constructor(service: FactoryService, o: { exec?: Exec; env?: Env; signIn?: Partial<SignInDeps> } = {}) {
+  constructor(service: FactoryService, o: { exec?: Exec; env?: Env; fetch?: FetchFn; signIn?: Partial<SignInDeps> } = {}) {
     this.service = service;
     this.exec = o.exec ?? realExec;
     this.env = o.env ?? process.env;
+    this.policy = new PolicyPr({ env: this.env, fetch: o.fetch });
     this.signIn = new ClaudeSignIn({
       exec: this.exec,
       image: () => loginImage(service.cfg),
@@ -106,10 +112,33 @@ export class SetupWork {
     return null;
   }
 
-  /** The names a key can be stored for: the ones the setup checks and the credentials list ask for. */
+  /** A project's policy file, or the pull request that adds it, as GitHub has them now. */
+  async policyFile(project: string): Promise<PolicyFileView | Refusal> {
+    const p = this.service.project(project);
+    if (!p) return { status: 404, error: 'No such project.' };
+    const v = await this.policy.view(p);
+    // Merged since the checks last ran: they must not say it is missing for another minute.
+    if ('state' in v && v.state === 'ready') forgetSetup();
+    return v;
+  }
+
+  /** Opens the pull request that adds the commands to the project's policy file, or finds the open one. */
+  async openPolicyPr(project: unknown, install: unknown, test: unknown, by = 'dashboard'): Promise<Refusal | { pr: number | null }> {
+    const p = typeof project === 'string' ? this.service.project(project) : undefined;
+    if (!p) return { status: 404, error: 'No such project.' };
+    const r = await this.policy.open(p, install, test);
+    if ('error' in r) return r;
+    if (r.opened) await this.service.ledger.recordEvent(p.id, 'config.policy_pr_opened', { pr: r.pr, path: p.policyPath, by });
+    forgetSetup();
+    this.onChange();
+    return { pr: r.pr };
+  }
+
+  /** The names a key can be stored for: every agent's, and the ones the setup checks and the credentials list ask for. */
   keyNames(): string[] {
     const cfg = this.service.cfg;
-    const listed = [...agentCredentials(cfg), ...challengerCredentials(cfg).map((c) => c.name), ...credentialRows(cfg.projects, appConfigured(this.env), this.env).map((r) => r.name)];
+    const agents = AGENT_KINDS.flatMap((kind) => [DEFAULT_CREDENTIAL[kind], ...cfg.projects.flatMap((p) => ['build', 'review'].map((role) => agentFor(p, role, kind).credentialEnv))]);
+    const listed = [...agents, ...agentCredentials(cfg), ...challengerCredentials(cfg).map((c) => c.name), ...credentialRows(cfg.projects, appConfigured(this.env), this.env).map((r) => r.name)];
     return [...new Set(listed)].filter(isKeyName);
   }
 

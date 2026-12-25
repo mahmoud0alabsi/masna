@@ -7,7 +7,7 @@ import type { SetupCheck, SetupReport } from '@api/types.ts';
 import { getJson } from '../../lib/api';
 import { checkText, setupAction, setupSteps, type SetupStep } from '../../lib/setup';
 import { useLive, useSession } from '../LiveProvider';
-import { ApproverForm, BuildImage, ClaudeSignIn, KeyForm, PipelineForm, useSetupWork, type SetupWork } from './SetupActions';
+import { ApproverForm, BuildImage, ClaudeSignIn, KeyForm, PipelineForm, PolicyForm, useSetupWork, type SetupWork } from './SetupActions';
 
 const HIDE_KEY = 'masna.getStarted.hidden';
 
@@ -45,6 +45,12 @@ function Fix({ check, doing }: { check: SetupCheck; doing: Doing }) {
   const action = doing.edit ? setupAction(check) : null;
   const { line, command } = checkText(check, { hasButton: action !== null, desktop: doing.desktop });
   const { work, reload, onSaved } = doing;
+  const terminal = command && (
+    <span className="flex flex-wrap items-center gap-2 text-xs text-dim">
+      <span>{action ? 'Or in a terminal' : (WHO[check.fix!.who] ?? 'You')}:</span>
+      <CopyCommand command={command} />
+    </span>
+  );
   return (
     <li className="flex min-w-0 flex-col gap-2">
       <span className={`break-words ${check.status === 'fix' ? 'text-ink' : 'text-dim'}`}>{line}</span>
@@ -66,12 +72,7 @@ function Fix({ check, doing }: { check: SetupCheck; doing: Doing }) {
       )}
       {action === 'pipeline' && <PipelineForm work={work} reload={reload} onSaved={onSaved} />}
       {action === 'approver' && <ApproverForm onSaved={onSaved} />}
-      {command && (
-        <span className="flex flex-wrap items-center gap-2 text-xs text-dim">
-          <span>{action ? 'Or in a terminal' : (WHO[check.fix!.who] ?? 'You')}:</span>
-          <CopyCommand command={command} />
-        </span>
-      )}
+      {action === 'policy' ? <PolicyForm project={check.project} onReady={onSaved} terminal={terminal} /> : terminal}
     </li>
   );
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { SetupReport } from '@api/types.ts';
-import { buildLabel, checkText, setupAction, setupSteps, since } from '../lib/setup.ts';
+import { buildLabel, checkText, policyIntro, setupAction, setupSteps, since } from '../lib/setup.ts';
 
 describe('Get started steps', () => {
   const report: SetupReport = {
@@ -63,6 +63,8 @@ describe('Get started buttons', () => {
     assert.equal(setupAction({ id: 'project', project: '-', status: 'warn', line: '' }), 'pipeline');
     assert.equal(setupAction({ id: 'project', project: '-', status: 'fix', line: '' }), null, 'adding one is on the Settings page');
     assert.equal(setupAction({ id: 'approver', project: '-', status: 'fix', line: '' }), 'approver');
+    assert.equal(setupAction({ id: 'policy-test-command', project: 'web', status: 'fix', line: '' }), 'policy');
+    assert.equal(setupAction({ id: 'policy', project: 'web', status: 'fix', line: '' }), null, 'a file that cannot be read is fixed by hand');
     assert.equal(setupAction({ id: 'docker', project: '-', status: 'fix', line: '' }), null);
   });
 
@@ -83,5 +85,12 @@ describe('Get started buttons', () => {
     assert.deepEqual(buildLabel({ n: 1, of: 1, step: '[factory-tools 2/3] RUN npm ci' }), { title: 'Building the agents’ image: step 2 of 3', detail: 'RUN npm ci' });
     assert.deepEqual(buildLabel({ n: 2, of: 3, step: null }), { title: 'Building the agents’ image (image 2 of 3)…', detail: null });
     assert.equal(since('2026-01-01T00:00:00Z', Date.parse('2026-01-01T00:02:05Z')), '2m 05s');
+  });
+
+  it('says what the policy pull request changes and where its commands come from', () => {
+    const v = { path: '.masna/policy.yml', exists: false, test: 'npm test', evidence: ['package.json', 'yarn.lock'] };
+    assert.match(policyIntro(v), /adds \.masna\/policy\.yml .* guessed from package\.json and yarn\.lock, so check them\.$/);
+    assert.match(policyIntro({ ...v, test: '' }), /does not say how to run the tests/);
+    assert.match(policyIntro({ ...v, exists: true, evidence: [] }), /leaves the rest of the file as it is\.$/);
   });
 });

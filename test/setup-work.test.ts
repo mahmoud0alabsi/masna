@@ -220,6 +220,15 @@ describe('saving a key from the dashboard', () => {
     assert.equal(await s.work.saveKey('LINEAR_API_KEY', 'lin_new'), null, 'one Masna stored can be replaced');
   });
 
+  it('takes the key of every agent Masna supports before a project uses it, and no other name', async () => {
+    const s = await setup({ projects: [project('web', { pipeline: true })] });
+    for (const n of ['OPENAI_API_KEY', 'OPENCODE_API_KEY']) assert.equal(await s.work.saveKey(n, 'k'), null, n);
+    assert.equal(s.envText(), 'OPENAI_API_KEY=k\nOPENCODE_API_KEY=k\n');
+    for (const n of ['OPENAI_BASE_URL', 'OPENAI_API_KEY2', 'GEMINI_API_KEY', 'LINEAR_API_KEY']) assert.equal((await s.work.saveKey(n, 'k'))!.status, 400, n);
+    const own = await setup({ projects: [project('web', { pipeline: true, agent: { runner: 'codex', credentialEnv: 'ACME_OPENAI_KEY' } })] });
+    assert.equal(await own.work.saveKey('ACME_OPENAI_KEY', 'k'), null, 'the name the project gave it');
+  });
+
   it('leaves a variable exported where Masna started alone', async () => {
     const s = await setup({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'from-the-shell' } });
     assert.equal((await s.work.saveKey('CLAUDE_CODE_OAUTH_TOKEN', TOKEN))!.status, 409);

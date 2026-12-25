@@ -11,10 +11,12 @@ import type { WorkflowView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
 import {
   AGENT_NAME, activeSteps, customized, dirty, draftOf, LATER, MODEL_STEPS, pickPreset, presetSettings, problems, same, setModel, setSetting, stepAgent, stepModel, summarySteps, workflowPatch,
-  isProvider, listedProviders, modelAgent, modelGroups, pickProvider, typedModelProblem,
+  isProvider, listedProviders, missingKeys, modelAgent, modelGroups, pickProvider, typedModelProblem,
   type Agent, type Draft, type ModelStep, type SettingKey, type Settings,
 } from '../../lib/workflowEdit';
+import { CLAUDE_TOKEN } from '../../lib/setup';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { KeyForm } from '../home/SetupActions';
 import { useSession } from '../LiveProvider';
 import { SaveLabel } from '../Saving';
 import { Specialists } from './Specialists';
@@ -82,6 +84,13 @@ function Setting({ k, hint, children, changed, from, inline, reset }: { k: Setti
     </div>
   );
 }
+
+/** Where a key comes from, in one sentence; the Settings page has the details. */
+const KEY_FROM: Record<string, string> = {
+  [CLAUDE_TOKEN]: 'Paste the token claude setup-token prints, or press Sign in to Claude under Credentials in Settings.',
+  OPENAI_API_KEY: 'Create it at platform.openai.com/api-keys.',
+  OPENCODE_API_KEY: 'Create it at opencode.ai/auth.',
+};
 
 const OTHER = '__other';
 
@@ -195,11 +204,44 @@ function Group({ title, children, aside }: { title: string; children: ReactNode;
   );
 }
 
+/** The agents that still need a key, each with a field to save it. Not part of the workflow, so a running task does not lock it. */
+function AgentKeys({ view, desktop, onSaved }: { view: WorkflowView; desktop: boolean; onSaved: () => Promise<void> }) {
+  const missing = missingKeys(view);
+  if (!missing.length) return null;
+  return (
+    <Group title="Agent keys">
+      {missing.map(({ agent, env, why }) => (
+        <div key={agent} className="flex min-w-0 flex-col gap-2 px-4 py-3">
+          <div className="flex flex-col gap-0.5">
+            <span className="text-sm font-medium">{AGENT_NAME[agent]}</span>
+            <span className="text-xs text-dim">{why}</span>
+          </div>
+          <KeyForm
+            name={env}
+            onSaved={onSaved}
+            hint={
+              <>
+                {KEY_FROM[env] && <>{KEY_FROM[env]} </>}It is stored in your Masna folder on this computer and never shown again.
+              </>
+            }
+          />
+          {!desktop && (
+            <p className="text-xs text-dim">
+              Or in a terminal: <code className="code whitespace-nowrap">masna env set {env}</code>, then restart Masna.
+            </p>
+          )}
+        </div>
+      ))}
+    </Group>
+  );
+}
+
 /** `onDraft` gets the settings being edited while they differ from the saved ones (null otherwise), so the graph can preview them. */
 export function WorkflowEditor({
   view,
   project,
   onSaved,
+  onKeySaved,
   onDraft,
   onClose,
 }: {
@@ -207,6 +249,8 @@ export function WorkflowEditor({
   project: string;
   /** Called after a save; the editor stays busy until its promise settles (the new data is in). */
   onSaved: (note: string) => Promise<void>;
+  /** An agent's key was saved: look again at which agents can be picked. */
+  onKeySaved: () => Promise<void>;
   onDraft?: (s: Settings | null) => void;
   onClose: () => void;
 }) {
@@ -521,16 +565,11 @@ export function WorkflowEditor({
                 </div>
               );
             })}
-            {(['claude-code', 'codex'] as const)
-              .filter((a) => !listedProviders(view, s).includes(a))
-              .map((a) => (
-                <p key={a} className="px-4 py-3 text-xs text-dim">
-                  {AGENT_NAME[a]} is not listed because {view.providers[a].env} is not set. To add it, run <code className="code">masna env set {view.providers[a].env}</code> and restart Masna.
-                </p>
-              ))}
             <p className="px-4 py-3 text-xs text-dim">Tasks keep the models they started with. A model your sign-in cannot use makes that step fail with the agent’s message.</p>
           </Group>
         </fieldset>
+
+        {canEdit && <AgentKeys view={view} desktop={Boolean(session?.desktop)} onSaved={onKeySaved} />}
 
         <section aria-labelledby="wf-sum-h" className="flex flex-col gap-2 rounded-lg border border-line bg-raise/50 px-3.5 py-3">
           <h3 id="wf-sum-h" className="text-sm font-semibold">

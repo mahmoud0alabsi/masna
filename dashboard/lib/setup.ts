@@ -1,4 +1,4 @@
-import type { ImageBuildView, SetupCheck, SetupReport } from '@api/types.ts';
+import type { ImageBuildView, PolicyFileView, SetupCheck, SetupReport } from '@api/types.ts';
 
 export interface SetupStep {
   key: string;
@@ -12,13 +12,14 @@ export interface SetupStep {
 }
 
 /** What the dashboard can do about a check in place: a button or a small form. */
-export type SetupAction = 'build-image' | 'claude' | 'key' | 'pipeline' | 'approver';
+export type SetupAction = 'build-image' | 'claude' | 'key' | 'pipeline' | 'policy' | 'approver';
 
 export const CLAUDE_TOKEN = 'CLAUDE_CODE_OAUTH_TOKEN';
 
 export function setupAction(c: SetupCheck): SetupAction | null {
   if (c.id === 'agent-image' && c.fix?.who === 'cli') return 'build-image';
   if (c.id === 'project' && c.status === 'warn') return 'pipeline';
+  if (c.id === 'policy-test-command' && c.status === 'fix') return 'policy';
   if (c.id === 'approver') return 'approver';
   if (c.env === CLAUDE_TOKEN) return 'claude';
   return c.env ? 'key' : null;
@@ -90,4 +91,14 @@ export function buildLabel(b: Pick<ImageBuildView, 'n' | 'of' | 'step'>): { titl
 export function since(iso: string, now: number): string {
   const s = Math.max(0, Math.floor((now - Date.parse(iso)) / 1000));
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
+}
+
+/** What the policy form says above its fields. */
+export function policyIntro(v: Pick<PolicyFileView, 'path' | 'exists' | 'evidence' | 'test'>): string {
+  const what = v.exists
+    ? `Masna adds the commands to ${v.path} in a pull request and leaves the rest of the file as it is.`
+    : `Masna adds ${v.path} in a pull request, with these commands and starting rules for which changes need a person.`;
+  if (!v.evidence.length) return what;
+  const from = v.evidence.join(' and ');
+  return `${what} ${v.test ? `The commands are guessed from ${from}, so check them.` : `${from} does not say how to run the tests, so write that yourself.`}`;
 }

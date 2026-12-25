@@ -33,7 +33,8 @@ pipeline:
   test_command: npm test
 ```
 
-Built-in tripwires always apply: changes to `.masna/**`, `CODEOWNERS`, `.github/workflows/**`,
+Built-in tripwires always apply: changes to `.masna/**`, the policy file itself wherever the project
+keeps it, `CODEOWNERS`, `.github/workflows/**`,
 `.github/actions/**`, `AGENTS.md`, `CLAUDE.md`, `.claude/**`, `.cursor/**`, `.codex/**`,
 `.opencode/**`, `opencode.json(c)`;
 **test-weakening** (`it.skip`, `.only`, `@ts-ignore`, `eslint-disable`, removing more assertions than

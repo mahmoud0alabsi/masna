@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { WorkflowView } from '@api/types.ts';
-import { activeSteps, customized, dirty, draftOf, pickPreset, problems, setModel, setSetting, stepAgent, stepModel, summaryLine, summarySteps, workflowPatch, modelAgent, listedProviders, modelGroups, pickProvider, typedModelProblem, addSpecialist, pathSpecialists, removeSpecialist, specialistNameProblem, specialistRows, toggleSpecialist } from '../lib/workflowEdit.ts';
+import { activeSteps, customized, dirty, draftOf, pickPreset, problems, setModel, setSetting, stepAgent, stepModel, summaryLine, summarySteps, workflowPatch, modelAgent, listedProviders, missingKeys, modelGroups, pickProvider, typedModelProblem, addSpecialist, pathSpecialists, removeSpecialist, specialistNameProblem, specialistRows, toggleSpecialist } from '../lib/workflowEdit.ts';
 
 const STD = { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, localCi: false, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, models: {}, specialists: {} } as const;
 const view: WorkflowView = {
@@ -90,6 +90,12 @@ describe('workflow editor', () => {
 describe('workflow editor: providers', () => {
   const choices = [{ id: 'opencode-go/kimi-k3', name: 'Kimi K3' }, { id: 'opencode/claude-sonnet-5-5', name: 'Sonnet 5.5' }, { id: 'opencode/big-pickle', name: 'Big Pickle' }];
   const v = { ...view, modelChoices: { ...view.modelChoices, opencode: choices } };
+
+  it('asks for the keys that are missing, and never for one that is saved', () => {
+    const missing = missingKeys(v);
+    assert.deepEqual(missing.map((m) => [m.agent, m.env]), [['codex', 'OPENAI_API_KEY'], ['opencode', 'OPENCODE_API_KEY']]);
+    assert.match(missing[1].why, /free models without a key/);
+  });
 
   it('lists the providers that are set up, OpenCode always, and any already picked', () => {
     assert.deepEqual(listedProviders(view, view.settings), ['claude-code', 'opencode']);

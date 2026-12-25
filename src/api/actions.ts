@@ -10,7 +10,7 @@ import { applyConfigPatch } from './config-edit.ts';
 import { FactorySettings } from './factory-settings.ts';
 import { TOKEN_NAME } from '../agents/login.ts';
 import { SetupWork } from './setup-work.ts';
-import type { SetupWorkView } from './types.ts';
+import type { PolicyFileView, SetupWorkView } from './types.ts';
 import { saveConfig, workflowOf } from '../config.ts';
 import { envFilePath } from '../env-file.ts';
 import { PRESET_INFO, workflowLockReason } from '../workflow/workflow.ts';
@@ -315,6 +315,22 @@ export class Actions {
     if (refused) return fail(refused.status, 'Not saved', refused.error);
     void this.d.service.poll().then(() => this.d.service.drain());
     return this.done(ok({ note: `Saved ${String(name)}. Masna uses it from now on.` }));
+  }
+
+  async policyFile(project: string): Promise<ActionResult | PolicyFileView> {
+    const no = this.individualOnly();
+    if (no) return no;
+    const v = await this.setup.policyFile(project);
+    return 'state' in v ? v : fail(v.status, 'Could not look', v.error);
+  }
+
+  /** Opens a pull request that tells Masna how to install and test the project. A person merges it on GitHub. */
+  async openPolicyPr(project: unknown, install: unknown, test: unknown): Promise<ActionResult> {
+    const no = this.individualOnly();
+    if (no) return no;
+    const r = await this.setup.openPolicyPr(project, install, test, this.d.actor ?? 'dashboard');
+    if ('error' in r) return fail(r.status, 'Not opened', r.error);
+    return this.done(ok({ note: r.pr ? `Opened #${r.pr}. Merge it on GitHub.` : 'The repo already says how to test it.' }));
   }
 
   /** Only while nobody is known: it can never change who an approval is signed as. */
