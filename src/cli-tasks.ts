@@ -169,7 +169,7 @@ export function applyPipelineFlags(p: ProjectConfig, f: PipelineFlags): ProjectC
 /** Who the dashboard and CLI approve as: MASNA_USER, else git's user.email. */
 export function localActor(
   env: Record<string, string | undefined> = process.env,
-  git: () => string = () => execFileSync('git', ['config', '--get', 'user.email'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }),
+  git: () => string = () => execFileSync('git', ['config', '--get', 'user.email'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }),
 ): string | undefined {
   if (env.MASNA_USER?.trim()) return env.MASNA_USER.trim();
   try {

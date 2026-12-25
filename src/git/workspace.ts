@@ -33,6 +33,7 @@ const SAFE = [
   '-c', 'protocol.ext.allow=never',
   '-c', 'user.name=Masna',
   '-c', 'user.email=masna@localhost',
+  '-c', 'core.longpaths=true', // Windows: paths over 260 characters; no other system knows it
 ];
 const SAFE_ENV = { GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
 
@@ -44,6 +45,11 @@ interface Remote {
 }
 const urlOf = (r: Remote) => r.url ?? gitUrl(r.apiUrl, r.repo);
 
+/** Deletes folders whole. Windows refuses for a moment while a virus scanner or indexer reads a file in them, so it tries again. */
+const remove = async (...dirs: string[]): Promise<void> => {
+  for (const dir of dirs) await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+};
+
 export class Workspace {
   private exec: Exec;
 
@@ -52,7 +58,7 @@ export class Workspace {
   }
 
   static gitDir(dir: string): string {
-    return `${dir.replace(/\/+$/, '')}.git`;
+    return `${dir.replace(/[\\/]+$/, '')}.git`;
   }
 
   private async run(dir: string | undefined, args: string[], env: Record<string, string> = {}, timeoutMs = 120_000) {
@@ -68,10 +74,10 @@ export class Workspace {
 
   async clone(o: Remote & { branch: string; token?: string; dir: string }): Promise<void> {
     // Both folders belong to this one task; a redone plan starts from a fresh copy.
-    await this.exec('rm', ['-rf', o.dir, Workspace.gitDir(o.dir)]);
+    await remove(o.dir, Workspace.gitDir(o.dir));
     await this.git(undefined, ['clone', '--depth', '50', '--separate-git-dir', Workspace.gitDir(o.dir), '--branch', o.branch, urlOf(o), o.dir], authEnv(o.token), 600_000);
     // The ".git" pointer file would tell the agent where the real git directory is; it does not need it.
-    await this.exec('rm', ['-f', `${o.dir}/.git`]);
+    await remove(path.join(o.dir, '.git'));
   }
 
   /** Drops uncommitted edits (after read-only runs, where edits are not allowed). Keeps ignored files such as node_modules. */
@@ -217,8 +223,8 @@ export class Workspace {
    */
   async publish(o: Remote & { dir: string; token: string; add: Record<string, string>; remove: string[]; squash: boolean; message: string }): Promise<void> {
     const branch = PROOF_BRANCH;
-    await this.exec('rm', ['-rf', o.dir, Workspace.gitDir(o.dir)]);
-    await this.exec('mkdir', ['-p', o.dir]);
+    await remove(o.dir, Workspace.gitDir(o.dir));
+    await fs.promises.mkdir(o.dir, { recursive: true });
     await this.git(o.dir, ['init', '-q']);
     const ls = await this.git(o.dir, ['ls-remote', urlOf(o), `refs/heads/${branch}`], authEnv(o.token));
     const remote = ls.split(/\s/)[0] || null;

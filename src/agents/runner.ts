@@ -34,17 +34,24 @@ export type Exec = (cmd: string, args: string[], opts?: ExecOpts) => Promise<Exe
 
 const MAX_OUTPUT = 8 * 1024 * 1024;
 
+/** Where Windows programs look for their system, their settings and their plugins (docker's build is one). */
+const WINDOWS_ENV = [
+  'SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE', 'USERNAME', 'HOMEDRIVE', 'HOMEPATH',
+  'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432',
+];
+
 /** What a process started here gets from Masna's own environment: enough to find Docker, and no secret. */
-export function baseEnv(): Record<string, string> {
-  const base: Record<string, string> = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? os.tmpdir() };
-  for (const k of ['DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_CONFIG', 'LANG']) if (process.env[k]) base[k] = process.env[k]!;
+export function baseEnv(from: NodeJS.ProcessEnv = process.env, platform: string = process.platform): Record<string, string> {
+  const windows = platform === 'win32';
+  const base: Record<string, string> = { PATH: from.PATH ?? (windows ? '' : '/usr/bin:/bin'), HOME: from.HOME ?? (windows ? from.USERPROFILE : undefined) ?? os.tmpdir() };
+  for (const k of ['DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_CONFIG', 'LANG', ...(windows ? WINDOWS_ENV : [])]) if (from[k]) base[k] = from[k];
   return base;
 }
 
 /** Runs a process; env is added to a minimal base environment (PATH, HOME), not the whole parent env. */
 export const realExec: Exec = (cmd, args, opts = {}) =>
   new Promise((resolve) => {
-    const child = spawn(cmd, args, { cwd: opts.cwd, env: { ...baseEnv(), ...(opts.env ?? {}) }, stdio: ['pipe', 'pipe', 'pipe'], signal: opts.signal });
+    const child = spawn(cmd, args, { cwd: opts.cwd, env: { ...baseEnv(), ...(opts.env ?? {}) }, stdio: ['pipe', 'pipe', 'pipe'], signal: opts.signal, windowsHide: true });
     let stdout = '';
     let stderr = '';
     let timedOut = false;

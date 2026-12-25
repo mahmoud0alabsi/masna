@@ -63,7 +63,7 @@ describe('factory settings', () => {
     assert.ok('error' in inline && /path of the key file/.test(inline.error));
     const r = await s.useExistingApp('55', keyFile);
     assert.ok('app' in r, JSON.stringify(r));
-    assert.equal(fs.statSync(keyFile).mode & 0o777, 0o600, 'the key is made private');
+    if (process.platform !== 'win32') assert.equal(fs.statSync(keyFile).mode & 0o777, 0o600, 'the key is made private'); // Windows has no such bits
     assert.deepEqual(loadConfig(home).githubApp, { appId: 55, slug: 'mahmouds-bot', keyFile: 'downloaded.pem', owner: 'acme', orgOwned: true, htmlUrl: 'https://github.com/apps/mahmouds-bot' });
     assert.equal(env.MASNA_APP_ID, '55');
 

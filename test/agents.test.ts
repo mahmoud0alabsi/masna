@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ClaudeCodeRunner, CodexRunner, realExec, Sandbox, type Exec, type ExecOpts } from '../src/agents/runner.ts';
+import { baseEnv, ClaudeCodeRunner, CodexRunner, realExec, Sandbox, type Exec, type ExecOpts } from '../src/agents/runner.ts';
 import { gitUrl, Workspace } from '../src/git/workspace.ts';
 
 type Call = { cmd: string; args: string[]; opts: ExecOpts };
@@ -16,8 +16,18 @@ function fakeExec(calls: Call[], reply: (c: Call) => { code?: number; stdout?: s
 
 describe('realExec', () => {
   it('a process that exits without reading its input returns, it does not throw EPIPE', async () => {
-    const r = await realExec('sh', ['-c', 'exit 3'], { input: 'x'.repeat(4 * 1024 * 1024) });
+    const r = await realExec(process.execPath, ['-e', 'process.exit(3)'], { input: 'x'.repeat(4 * 1024 * 1024) });
     assert.equal(r.code, 3);
+  });
+});
+
+describe('what a process gets from Masna', () => {
+  const env = { PATH: '/bin', HOME: '/h', DOCKER_HOST: 'tcp://x', GH_TOKEN: 'secret', USERPROFILE: 'C:\\Users\\me', SystemRoot: 'C:\\Windows', APPDATA: 'C:\\a' };
+  it('is enough to find Docker, and no secret', () => {
+    assert.deepEqual(baseEnv(env, 'linux'), { PATH: '/bin', HOME: '/h', DOCKER_HOST: 'tcp://x' });
+  });
+  it('has what Windows programs need too, and the home Windows calls something else', () => {
+    assert.deepEqual(baseEnv({ ...env, HOME: undefined }, 'win32'), { PATH: '/bin', HOME: 'C:\\Users\\me', DOCKER_HOST: 'tcp://x', USERPROFILE: 'C:\\Users\\me', SystemRoot: 'C:\\Windows', APPDATA: 'C:\\a' });
   });
 });
 

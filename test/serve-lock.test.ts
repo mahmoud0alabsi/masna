@@ -108,7 +108,9 @@ describe('masna serve twice on one home', () => {
     assert.match(second.output(), /already running/);
     assert.match(second.output(), /47811/);
     first.c.kill('SIGTERM');
-    assert.equal(await first.exit, 0);
+    const code = await first.exit;
+    if (process.platform === 'win32') return; // no signals there: the desktop app asks it with a message
+    assert.equal(code, 0);
     assert.equal(readServeInfo(home), null);
   });
 });

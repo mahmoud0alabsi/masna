@@ -103,7 +103,7 @@ const LOCK_FILES: Record<string, string> = {
 /** A lock file whose manifest, in the same folder, is in the plan: installing updates it, so it is not drift. */
 function lockOfPlanned(file: string, planFiles: string[]): boolean {
   const manifest = LOCK_FILES[path.basename(file)];
-  return Boolean(manifest && planFiles.includes(path.join(path.dirname(file), manifest).replace(/^\.\//, '')));
+  return Boolean(manifest && planFiles.includes(path.posix.join(path.posix.dirname(file), manifest)));
 }
 
 /** Files in the working copy that still hold a conflict marker. */
@@ -1103,7 +1103,7 @@ ${debateSummary(name, r.counts, note)}` };
   private screensFor(p: ProjectConfig, task: Task, v: ProofParts['shots']): { prompt: ReviewScreens; images: { dir: string; files: string[] } } | undefined {
     if (!v || 'error' in v || !v.shots.length) return undefined;
     const dir = path.join(this.dirs(p, task).base, 'shots-out');
-    const shots = v.shots.map((s) => ({ file: path.relative(dir, s.file), page: s.page, width: s.width, side: s.side }));
+    const shots = v.shots.map((s) => ({ file: path.relative(dir, s.file).split(path.sep).join('/'), page: s.page, width: s.width, side: s.side }));
     return {
       prompt: { shots: shots.map((s) => ({ ...s, file: `${IMAGES_DIR}/${s.file}` })), problems: v.problems.map((x) => `${x.view}: ${problemText(x)}`), notes: v.notes },
       images: { dir, files: shots.map((s) => s.file) },
@@ -1121,7 +1121,7 @@ ${debateSummary(name, r.counts, note)}` };
       for (const d of [before, after, out]) fs.rmSync(d, { recursive: true, force: true });
       const { defaultBranch } = await this.d.loadPolicy(p);
       await this.d.workspace.clone({ apiUrl: p.apiUrl, repo: p.repo, branch: defaultBranch, token: (await this.tokenOrNull(p, 'read')) ?? undefined, dir: before });
-      copyTree(repo, after);
+      await copyTree(repo, after, this.d.sandbox);
       return await takeScreenshots({ sandbox: this.d.sandbox, before, after, out, settings, installCommand: policy.pipeline.installCommand, views });
     } catch (e) {
       return { error: (e as Error).message.slice(0, 300) };

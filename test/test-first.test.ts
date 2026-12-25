@@ -151,7 +151,8 @@ async function setup(mode: TestFirstMode, overrides: Record<string, unknown> = {
       run: async (o) => {
         const env = { ...process.env };
         delete env.NODE_TEST_CONTEXT;
-        const r = await realExec(o.command[0], o.command.slice(1), { cwd: o.workdir, env, timeoutMs: 60_000, cleanEnv: true } as never);
+        const [cmd, args] = process.platform === 'win32' ? ['cmd.exe', ['/d', '/c', o.command[2]]] : [o.command[0], o.command.slice(1)];
+        const r = await realExec(cmd, args, { cwd: o.workdir, env, timeoutMs: 60_000, cleanEnv: true } as never);
         return r;
       },
     },

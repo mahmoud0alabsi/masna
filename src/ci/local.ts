@@ -198,12 +198,14 @@ export class LocalCi {
   async run(o: LocalCiOptions): Promise<LocalCiResult> {
     // A copy of the change, with the workflow files as they were where the task started.
     fs.rmSync(o.workdir, { recursive: true, force: true });
-    fs.cpSync(o.repo, o.workdir, { recursive: true, verbatimSymlinks: true, filter: (src) => path.basename(src) !== 'node_modules' || path.dirname(src) !== o.repo });
+    // On Windows no node_modules at any depth: Windows cannot read the links a container makes in them.
+    const skip = (src: string) => path.basename(src) === 'node_modules' && (process.platform === 'win32' || path.dirname(src) === o.repo);
+    fs.cpSync(o.repo, o.workdir, { recursive: true, verbatimSymlinks: true, filter: (src) => !skip(src) });
     const wf = path.join(o.workdir, '.github', 'workflows');
     fs.rmSync(wf, { recursive: true, force: true });
     // The factory clones with --separate-git-dir (<repo>.git) and the working copy has no .git, so
     // `git -C repo` would walk up to whatever repository holds the workspace. Point at the git dir.
-    const sep = `${o.repo.replace(/\/+$/, '')}.git`;
+    const sep = `${o.repo.replace(/[\\/]+$/, '')}.git`;
     const where = fs.existsSync(sep) ? ['--git-dir', sep] : ['-C', o.repo];
     const ls = await this.exec('git', [...where, 'ls-tree', '-r', '--name-only', o.base, '--', '.github/workflows'], { timeoutMs: 30_000 });
     if (ls.code !== 0) throw new Error(`could not read the workflow files at ${o.base.slice(0, 7)}: ${ls.stderr.trim().slice(0, 200)}`);

@@ -26,7 +26,7 @@ describe('npm package', () => {
     assert.equal(pkg.scripts.prepare, undefined);
   });
 
-  it('bin/masna runs the sources in a clone, through a symlink too', () => {
+  it('bin/masna runs the sources in a clone, through a symlink too', { skip: process.platform === 'win32' }, () => {
     const link = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'masna-bin-')), 'masna');
     fs.symlinkSync(path.join(root, 'bin', 'masna'), link);
     assert.equal(execFileSync(link, ['--version'], { encoding: 'utf8' }).trim(), `masna ${pkg.version}`);
@@ -45,13 +45,14 @@ describe('npm package', () => {
 describe('Masna home', () => {
   const none = { homedir: '/home/me', exists: () => false };
   it('MASNA_HOME wins', () => {
-    assert.equal(defaultHome({ MASNA_HOME: 'h' }, '/work', none), '/work/h');
+    assert.equal(defaultHome({ MASNA_HOME: 'h' }, '/work', none), path.resolve('/work/h'));
   });
   it('keeps a ./.masna that is already there', () => {
-    assert.equal(defaultHome({}, '/work', { homedir: '/home/me', exists: (p) => p === '/work/.masna' }), '/work/.masna');
+    const at = path.resolve('/work/.masna');
+    assert.equal(defaultHome({}, '/work', { homedir: '/home/me', exists: (p) => p === at }), at);
   });
   it('is ~/.masna otherwise, from any folder', () => {
-    assert.equal(defaultHome({}, '/anywhere', none), '/home/me/.masna');
+    assert.equal(defaultHome({}, '/anywhere', none), path.join('/home/me', '.masna'));
   });
 });
 

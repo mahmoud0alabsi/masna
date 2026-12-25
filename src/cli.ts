@@ -387,6 +387,10 @@ async function main(): Promise<void> {
       };
       process.on('SIGINT', shutdown);
       process.on('SIGTERM', shutdown);
+      // Windows has no such signals between programs, so the desktop app asks with a message there.
+      (process as { parentPort?: NodeJS.EventEmitter }).parentPort?.on('message', (e: { data?: unknown }) => {
+        if (e.data === 'stop') shutdown();
+      });
       return;
     }
 

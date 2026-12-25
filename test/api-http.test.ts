@@ -149,7 +149,8 @@ describe('dashboard JSON API', () => {
     await post(base, '/api/kill', { project: 'web', on: false }, h);
   });
 
-  it('a body over 128 KB is 413', async () => {
+  // On Windows the closed connection can overtake the answer.
+  it('a body over 128 KB is 413', { skip: process.platform === 'win32' }, async () => {
     const { csrf } = await session(base);
     const r = await post(base, '/api/tasks', { project: 'web', title: 'x', body: 'y'.repeat(200 * 1024) }, { origin: base, 'x-csrf-token': csrf });
     assert.equal(r.status, 413);

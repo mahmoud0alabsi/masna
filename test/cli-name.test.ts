@@ -16,7 +16,7 @@ describe('the masna command', () => {
     const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
     assert.deepEqual(pkg.bin, { masna: './bin/masna' });
     assert.equal(pkg.scripts.masna, 'node src/cli.ts');
-    assert.ok(fs.statSync(new URL('../bin/masna', import.meta.url)).mode & 0o100, 'bin/masna is executable');
+    if (process.platform !== 'win32') assert.ok(fs.statSync(new URL('../bin/masna', import.meta.url)).mode & 0o100, 'bin/masna is executable');
   });
 
   it('prints help that names masna', () => {

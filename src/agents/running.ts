@@ -23,7 +23,7 @@ export const runningContainers = (): string[] => [...running];
  */
 export function stopContainers(start: typeof spawn = spawn): void {
   if (!running.size) return;
-  const child = start('docker', ['kill', ...running], { detached: true, stdio: 'ignore' });
+  const child = start('docker', ['kill', ...running], { detached: true, stdio: 'ignore', windowsHide: true });
   child.on('error', () => {});
   child.unref();
 }

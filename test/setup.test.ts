@@ -159,7 +159,7 @@ describe('masna env set', () => {
     setEnvVar(home, 'CLAUDE_CODE_OAUTH_TOKEN', 'tok1');
     setEnvVar(home, 'CLAUDE_CODE_OAUTH_TOKEN', 'tok2');
     assert.equal(fs.readFileSync(path.join(home, '.env'), 'utf8'), 'CLAUDE_CODE_OAUTH_TOKEN=tok2\n');
-    assert.equal(fs.statSync(path.join(home, '.env')).mode & 0o777, 0o600);
+    if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(home, '.env')).mode & 0o777, 0o600); // Windows has no such bits
     assert.deepEqual(envNames(home), ['CLAUDE_CODE_OAUTH_TOKEN']);
     assert.throws(() => setEnvVar(home, 'X', ''), /empty/);
   });

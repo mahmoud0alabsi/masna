@@ -29,7 +29,8 @@ export function loadEnvFile(home: string, env: Record<string, string | undefined
   }
   let warning: string | undefined;
   try {
-    if ((fs.statSync(file).mode & 0o077) !== 0) {
+    // Windows has no such bits: there the person's own folder keeps it private.
+    if (process.platform !== 'win32' && (fs.statSync(file).mode & 0o077) !== 0) {
       fs.chmodSync(file, 0o600);
       warning = `${file} was readable by other users; it is now private to you (chmod 600).`;
     }

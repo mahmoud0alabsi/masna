@@ -15,6 +15,8 @@ describe('the factory .env file', () => {
     assert.deepEqual(r.loaded.sort(), ['CLAUDE_CODE_OAUTH_TOKEN', 'LINEAR_API_KEY']);
     assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, 'sk-ant-x');
     assert.equal(env.GITHUB_TOKEN, 'from-shell');
+    // Windows has no such bits, so there is nothing to say there on every start.
+    if (process.platform === 'win32') return assert.equal(r.warning, undefined);
     assert.match(r.warning!, /private/);
     assert.equal(fs.statSync(path.join(home, '.env')).mode & 0o777, 0o600);
   });

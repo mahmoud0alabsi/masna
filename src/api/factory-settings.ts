@@ -7,6 +7,7 @@ import { AGENT_NAME } from '../agents/kinds.ts';
 import { isKeyName } from '../setup/env-file-edit.ts';
 import { configFile, POLICY_PATH } from '../names.ts';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { projectWorkspace, runsOnFreeModelsOnly, saveConfig, stepSetup, workflowOf, validateProject, type GitHubAppConfig, type ProjectConfig } from '../config.ts';
 import { AppTokens, readPem } from '../hosts/github-app.ts';
@@ -164,7 +165,8 @@ export class FactorySettings {
     if (typeof keyFileRaw !== 'string' || !keyFileRaw.trim()) return { error: 'Give the path of the App’s private key file (.pem) on this machine.' };
     if (keyFileRaw.includes('-----BEGIN')) return { error: 'Give the path of the key file, not the key itself: the key never goes into a web form or masna.yml.' };
     const home = this.service.cfg.home;
-    const given = keyFileRaw.trim().replace(/^~(?=\/)/, process.env.HOME ?? '~');
+    // Windows' "Copy as path" puts quotes around it.
+    const given = keyFileRaw.trim().replace(/^"(.*)"$/, '$1').replace(/^~(?=[\\/])/, () => process.env.HOME ?? os.homedir());
     const abs = path.resolve(home, given);
     let pem: string;
     try {

@@ -1,0 +1,2 @@
+# The same line endings on every system: what Windows builds goes into Linux containers too.
+* text=auto eol=lf

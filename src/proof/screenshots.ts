@@ -50,8 +50,15 @@ export interface VisualCheck {
 }
 
 /** Copies a working tree for a container: relative symlinks (node_modules/.bin, pnpm) stay relative. */
-export function copyTree(from: string, to: string): void {
-  fs.cpSync(from, to, { recursive: true, verbatimSymlinks: true });
+export async function copyTree(from: string, to: string, sandbox: { run(o: SandboxRun): Promise<ExecResult> }, platform: string = process.platform): Promise<void> {
+  if (platform !== 'win32') return fs.cpSync(from, to, { recursive: true, verbatimSymlinks: true });
+  // Windows cannot read the links a container made, so a container copies them.
+  fs.mkdirSync(to, { recursive: true });
+  const r = await sandbox.run({
+    workdir: from, readOnlyWorkdir: true, command: ['cp', '-a', '/work/.', '/copy/'], env: {}, timeoutMs: 600_000, network: false,
+    mounts: [{ host: to, container: '/copy', readOnly: false }],
+  });
+  if (r.code !== 0) throw new Error(`could not copy the working copy: ${r.stderr.trim().slice(0, 200)}`);
 }
 
 export const uiTouched = (files: string[], uiPaths: string[]): boolean => files.some((f) => matches(uiPaths, f));

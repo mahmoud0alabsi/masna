@@ -184,7 +184,7 @@ export class ClaudeSignIn {
   private launch(run: Run, image: string): void {
     const name = `sf-login-${crypto.randomBytes(6).toString('hex')}`;
     const args = signInArgs(image, hostUser(), name);
-    const child: SignInProcess = this.d.start ? this.d.start(args) : spawn('docker', args, { env: baseEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
+    const child: SignInProcess = this.d.start ? this.d.start(args) : spawn('docker', args, { env: baseEnv(), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     run.name = name;
     run.child = child;
     this.show({ status: 'starting', url: null, error: null });

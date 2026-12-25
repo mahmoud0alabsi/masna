@@ -155,13 +155,23 @@ describe('proof: screenshots', () => {
     assert.deepEqual([...new Set(r.shots.map((s) => s.page))].sort(), ['/goals → Add', '/goals → Edit', '/goals → Share']);
   });
 
-  it('copies the working tree keeping relative symlinks relative (node_modules/.bin)', () => {
+  it('copies the working tree keeping relative symlinks relative (node_modules/.bin)', { skip: process.platform === 'win32' }, async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-copy-'));
     const src = path.join(tmp, 'src');
     fs.mkdirSync(path.join(src, 'node_modules', '.bin'), { recursive: true });
     fs.writeFileSync(path.join(src, 'node_modules', 'tool.js'), 'x');
     fs.symlinkSync('../tool.js', path.join(src, 'node_modules', '.bin', 'tool'));
-    copyTree(src, path.join(tmp, 'dst'));
+    await copyTree(src, path.join(tmp, 'dst'), { run: () => assert.fail('no container needed') });
     assert.equal(fs.readlinkSync(path.join(tmp, 'dst', 'node_modules', '.bin', 'tool')), '../tool.js');
+  });
+
+  it('has a container copy it on Windows, which cannot read a container\'s links', async () => {
+    const to = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-copy-')), 'dst');
+    const ran: SandboxRun[] = [];
+    const answer = { code: 0, stdout: '', stderr: '', timedOut: false };
+    await copyTree('/task/repo', to, { run: async (o) => (ran.push(o), answer) }, 'win32');
+    assert.deepEqual([ran[0].workdir, ran[0].readOnlyWorkdir, ran[0].network, ran[0].mounts], ['/task/repo', true, false, [{ host: to, container: '/copy', readOnly: false }]]);
+    assert.ok(fs.existsSync(to));
+    await assert.rejects(copyTree('/task/repo', to, { run: async () => ({ ...answer, code: 1, stderr: 'no space' }) }, 'win32'), /no space/);
   });
 });

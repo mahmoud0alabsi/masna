@@ -96,7 +96,7 @@ describe('secrets and lines', () => {
 
   it('realExec does not split a multibyte character between chunks', async () => {
     let seen = '';
-    const r = await realExec('sh', ['-c', "printf '\\331'; sleep 0.1; printf '\\205'"], { onStdout: (c) => (seen += c) });
+    const r = await realExec(process.execPath, ['-e', 'process.stdout.write(Buffer.from([0o331])); setTimeout(() => process.stdout.write(Buffer.from([0o205])), 100)'], { onStdout: (c) => (seen += c) });
     assert.equal(r.stdout, 'م');
     assert.equal(seen, 'م');
   });

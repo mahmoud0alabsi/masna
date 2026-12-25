@@ -98,7 +98,7 @@ describe('creating the App', () => {
     const fetchFn = (async () => new Response(JSON.stringify({ id: 55, slug: 'my-factory', pem: PEM, html_url: 'https://github.com/apps/my-factory', owner: { login: 'mahmoud' } }), { status: 201 })) as typeof fetch;
     await assert.rejects(convertCode('https://api.github.com', '../x', fetchFn), /invalid code/);
     const app = saveApp(home, await convertCode('https://api.github.com', 'abc123', fetchFn));
-    assert.equal(fs.statSync(path.join(home, app.keyFile!)).mode & 0o777, 0o600);
+    if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(home, app.keyFile!)).mode & 0o777, 0o600); // Windows has no such bits
     saveConfig({ home, deployment: 'individual', projects: [], githubApp: app });
     const text = fs.readFileSync(path.join(home, 'masna.yml'), 'utf8');
     assert.match(text, /app_id: 55/);
