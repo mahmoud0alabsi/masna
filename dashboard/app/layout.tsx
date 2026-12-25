@@ -22,7 +22,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         {/* Sets data-theme before first paint; the engine's CSP allows exactly this script's hash. */}
         <script dangerouslySetInnerHTML={{ __html: themeBootstrap }} />
-        <link rel="preload" href="/fonts/InstrumentSans-latin.woff2" as="font" type="font/woff2" crossOrigin="" />
+        <link rel="preload" href="/fonts/Inter-latin.woff2" as="font" type="font/woff2" crossOrigin="" />
       </head>
       <body className="min-h-screen">
         <LiveProvider>
