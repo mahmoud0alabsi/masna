@@ -14,12 +14,12 @@
 import { lensesFor } from './lenses.ts';
 import { RunRecorder, runEventsFile } from '../agents/run-log.ts';
 import type { RunEventBody, TaskTests } from '../api/types.ts';
-import { BRANCH_PREFIX, PROOF_BRANCH, RULES_FILE } from '../names.ts';
+import { BRANCH_PREFIX, MEMORY_FILE, PROOF_BRANCH, RULES_FILE } from '../names.ts';
 import { githubAccess, type GitHubAccess, type TokenKind } from '../hosts/identity.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { IMAGES_DIR, type AgentRunner, type ExecResult, type SandboxRun } from '../agents/runner.ts';
-import { buildPrompt, parseDisputes, parsePlanTests, parseTestCases, parseTestCheck, testCheckPrompt, testsPrompt, type TestRules, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseDeviations, parseFinalCall, lensPrompt, parsePlan, parseReview, parseViews, planPrompt, reviewPrompt, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
+import { buildPrompt, parseDisputes, parsePlanTests, parseTestCases, parseTestCheck, testCheckPrompt, testsPrompt, type TestRules, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseDeviations, parseFinalCall, lensPrompt, learnPrompt, parseLessons, parsePlan, parseReview, parseViews, planPrompt, reviewPrompt, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
 import { debateSummary, mergeDebate } from './debate.ts';
 import { AGENT_NAME, isFreeOpenCodeModel } from '../agents/kinds.ts';
 import { agentSettings, enforceSettings, projectWorkspace, stepSetup, workflowOf, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
@@ -48,6 +48,7 @@ import { rulesBlock } from '../rules.ts';
 import * as lock from './test-lock.ts';
 import { emptyTestState, type TestState } from './test-lock.ts';
 import { AGENT_CONFIG_PATHS, classifyFindings, locksTests, modelFor, PRESET_INFO, type ModelStep } from '../workflow/workflow.ts';
+import { applyOps, emptyState, MAX_NOTES, memoryBlock, memorySnapshot, publishMemory, restoreMemory, selectNotes, toOps, type MemoryPrClient, type MemoryState, type Signal } from '../memory.ts';
 import { AUTOMATIC_STATES, BUILD_SLOT_STATES, type AgentRole, type Deviation, type Finding, type PrComment, type Task, type TaskState, type UiView } from './types.ts';
 
 export const RETRY_DELAY_MS = 60_000;
@@ -134,6 +135,12 @@ export interface PipelineDeps {
   cfg: FactoryConfig;
   /** `kind` picks the agent for the challenger; other roles use the project's settings. */
   runnerFor: (p: ProjectConfig, role: AgentRole, kind?: AgentKind) => AgentRunner;
+  /** .masna/memory.md on the default branch, or null. */
+  loadMemory?: (p: ProjectConfig) => Promise<string | null>;
+  /** What writes the memory PR; null without a token that can push. */
+  memoryClient?: (p: ProjectConfig) => Promise<MemoryPrClient | null>;
+  /** Queues `learn` for a task that just merged. */
+  enqueueLearn?: (projectId: string, taskId: number) => Promise<void>;
   sandbox: { available(): Promise<boolean>; run(o: SandboxRun): Promise<ExecResult> };
   workspace: Pick<Workspace, 'fetchPr' | 'clone' | 'reset' | 'diff' | 'commitAll' | 'push' | 'fetchBranch' | 'isAncestor' | 'resetTo' | 'head' | 'treeHash' | 'treeOf' | 'changedSince' | 'restorePaths' | 'publish' | 'pushPrBranch' | 'mergeDefault'>;
   writerFor: (p: ProjectConfig, token: string) => Pick<GitHubWriter, 'createPullRequest' | 'updatePullRequest' | 'setDraft' | 'branchProtected' | 'upsertComment' | 'replyToReviewComment' | 'postComment' | 'resolveReviewThreads'>;
@@ -192,6 +199,9 @@ export function branchName(t: Task): string {
   const slug = t.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'task';
   return `${BRANCH_PREFIX}${(t.linearKey ?? String(t.id)).replace(/[^A-Za-z0-9-]/g, '')}-${slug}`;
 }
+
+/** Writing down lessons is a short job, so it runs on the small model. */
+const LEARN_MODEL = 'claude-haiku-5-5';
 
 export class Pipeline {
   private d: PipelineDeps;
@@ -340,6 +350,12 @@ export class Pipeline {
     // Read before the run is recorded: when GitHub cannot say what the rules are, the step is tried again
     // rather than run, or reviewed, without them. A specialist reviewer keeps to its one subject.
     const rules = await this.d.loadRules?.(p);
+    // Notes are hints, so GitHub not answering never holds a step back. A specialist reviewer goes without.
+    if (settings.memory && !label) {
+      const memory = await this.d.loadMemory?.(p).catch(() => null);
+      const selected = memory ? selectNotes(memory, task.planFiles ?? []) : '';
+      if (selected) prompt = memoryBlock(selected) + prompt;
+    }
     if (rules) prompt = rulesBlock(rules, (role === 'review' || role === 'challenge') && !label) + prompt;
     const runId = await this.d.store.startRun({ taskId: task.id, role, runner: runner.name, startedAt: new Date().toISOString() });
     // What the agent does, saved as it happens so the dashboard can show it. OpenCode cannot be watched yet.
@@ -352,8 +368,10 @@ export class Pipeline {
     };
     await this.holdLock(p, task);
     const locked = readOnly ? [] : lock.lockMounts(repo, Object.keys((await this.testState(task.id)).files));
+    const kept = readOnly ? undefined : memorySnapshot(repo);
     const r = await runner.run({ role, prompt, workdir: repo, timeoutMs: this.timeoutMs(p), readOnly, model, onEvent, ...(images ? { images } : {}), ...(locked.length ? { locked } : {}) });
     await this.holdLock(p, task);
+    if (restoreMemory(repo, kept)) this.d.log(`[${p.id}] task ${task.id}: put ${MEMORY_FILE} back; only the memory pull request changes it`);
     if (r.timedOut) events?.add({ type: 'error', text: `Stopped: it ran past the ${agentSettings(p).timeoutMinutes} minute limit.` });
     else if (!r.ok && !ended) events?.add({ type: 'error', text: r.output.slice(0, 2000) });
     const usage = r.usage || model || modelStep !== role ? { ...(r.usage ?? {}), ...(model && !r.usage?.model ? { model } : {}), ...(modelStep !== role ? { step: modelStep } : {}) } : null;
@@ -420,6 +438,7 @@ export class Pipeline {
     // The proof diffs against this, so later rounds (adopted commits, a committed draft) still show the whole change.
     await this.proofStep(p, task, 'base commit', async () => this.d.store.setCursor(`proof_base:${task.id}`, await this.d.workspace.head(repo)), undefined);
     const output = await this.agent(p, task, 'plan', planPrompt(task, task.reviseNotes), true);
+    if (task.reviseNotes) await this.signal(task.id, 'plan', [task.reviseNotes]);
     await this.d.workspace.reset(repo);
     let plan: ReturnType<typeof parsePlan>;
     try {
@@ -879,6 +898,7 @@ export class Pipeline {
       return;
     }
     if (task.fixRounds < task.fixGrant) {
+      await this.signal(task.id, 'review', blocking.filter((f) => !f.author).map((f) => `${f.file ? `${f.file}: ` : ''}${f.message}`));
       await this.moved(p, await s.transition(task.id, ['reviewing'], 'fixing', { findings, attempts: 0 }, { type: 'task.review_blocked', payload: { blocking: blocking.length } }));
       return;
     }
@@ -1562,6 +1582,7 @@ ${debateSummary(name, r.counts, note)}` };
     });
     if (!t) return null;
     await this.d.store.setCursor(seenKey, JSON.stringify([...seen, ...all.map((c) => c.id)]));
+    await this.signal(task.id, 'comment', fresh.map((c) => `${c.file ? `on ${c.file}: ` : ''}${c.body}`));
     const short = fresh.map((c) => ({ ...c, body: c.body.trim().split('\n')[0].slice(0, 200) }));
     const doneKey = `pr_feedback_addressed:${task.id}`;
     const done: PrComment[] = JSON.parse((await this.d.store.getCursor(doneKey)) || '[]');
@@ -1766,6 +1787,7 @@ ${debateSummary(name, r.counts, note)}` };
       await this.d.workspace.push({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch: task.branch, token, expect: remote });
     }
     const head = await this.d.workspace.head(repo);
+    await this.signal(task.id, 'ci', [`${names}. The fix: ${summary || diff.files.join(', ')}`]);
     const st = await this.ciState(task.id);
     const limit = (await this.d.store.workflow(task.id)).settings.ciFixRounds;
     const rounds = st.rounds + 1;
@@ -1968,6 +1990,86 @@ ${debateSummary(name, r.counts, note)}` };
     if (moved && p) {
       await this.tellLinear(p, moved);
       await this.dropShots(p, t);
+      // Only merged work teaches anything, and only when something happened on the way.
+      if (to === 'done' && (await this.signals(t.id)).length && (await this.d.store.workflow(t.id)).settings.memory) await this.d.enqueueLearn?.(p.id, t.id);
     }
+  }
+
+  private async signals(taskId: number): Promise<Signal[]> {
+    return JSON.parse((await this.d.store.getCursor(`memory_signals:${taskId}`)) || '[]');
+  }
+
+  private async signal(taskId: number, kind: Signal['kind'], texts: string[]): Promise<void> {
+    const have = await this.signals(taskId);
+    for (const t of texts) {
+      const text = t.replace(/\s+/g, ' ').trim().slice(0, 600);
+      if (text && !have.some((s) => s.text === text)) have.push({ kind, text });
+    }
+    await this.d.store.setCursor(`memory_signals:${taskId}`, JSON.stringify(have.slice(-30)));
+  }
+
+  private learning = new Map<string, Promise<unknown>>();
+
+  /** After a merge: a short, cheap agent run writes the lessons, and they go into the memory PR. One at a time per project. */
+  async learn(taskId: number): Promise<void> {
+    const task = await this.d.store.get(taskId);
+    if (!task || task.state !== 'done') return;
+    const p = this.project(task);
+    const run = (this.learning.get(p.id) ?? Promise.resolve()).catch(() => {}).then(() => this.learnFrom(p, task));
+    this.learning.set(p.id, run);
+    await run;
+  }
+
+  private async learnFrom(p: ProjectConfig, task: Task): Promise<void> {
+    const client = await this.d.memoryClient?.(p);
+    if (!client) return;
+    const key = `memory:${p.id}`;
+    const save = (s: MemoryState) => this.d.store.setCursor(key, JSON.stringify(s));
+    // First, what happened to the last memory PR: the agent has to see the file as it stands now.
+    let state = await publishMemory(client, { ...emptyState(), ...JSON.parse((await this.d.store.getCursor(key)) || '{}') });
+    await save(state);
+    const signals = await this.signals(task.id);
+    if (!signals.length) return;
+    const current = applyOps((await client.fileAt(await client.defaultBranch(), MEMORY_FILE))?.text ?? '', state.pending).text;
+    const output = await this.learnRun(p, task, learnPrompt(task, signals, task.planFiles ?? [], selectNotes(current, []), MAX_NOTES));
+    const lessons = parseLessons(output);
+    if (lessons) {
+      const source = (from: number) => {
+        const s = signals[from - 1];
+        if (!s) return null;
+        const where = s.kind === 'comment' && task.prNumber ? `PR ${task.prNumber}` : `task ${task.id}`;
+        return `${{ plan: 'your plan note', comment: 'comment', review: 'review finding', ci: 'CI failure' }[s.kind]}, ${where}`;
+      };
+      const { ops, next } = toOps(state, current, lessons, source);
+      state = { ...state, next, pending: [...state.pending, ...ops] };
+      await save(state);
+    }
+    await this.d.store.setCursor(`memory_signals:${task.id}`, '[]');
+    await save(await publishMemory(client, state));
+  }
+
+  /** The learn agent sees only what it is given: an empty folder, read-only. */
+  private async learnRun(p: ProjectConfig, task: Task, prompt: string): Promise<string> {
+    const { base, runs } = this.dirs(p, task);
+    const { settings } = await this.d.store.workflow(task.id);
+    const setup = stepSetup(p, settings, 'fix');
+    const model = setup.kind === 'claude-code' ? LEARN_MODEL : setup.model;
+    const runner = this.d.runnerFor(p, 'learn', setup.kind);
+    const rules = await this.d.loadRules?.(p);
+    if (rules) prompt = rulesBlock(rules, false) + prompt;
+    const workdir = path.join(base, 'learn');
+    fs.rmSync(workdir, { recursive: true, force: true });
+    fs.mkdirSync(workdir, { recursive: true });
+    fs.mkdirSync(runs, { recursive: true });
+    const runId = await this.d.store.startRun({ taskId: task.id, role: 'learn', runner: runner.name, startedAt: new Date().toISOString() });
+    const r = await runner.run({ role: 'learn', prompt, workdir, timeoutMs: this.timeoutMs(p), readOnly: true, model });
+    const transcript = path.join(runs, `${runId}-learn.log`);
+    fs.writeFileSync(transcript, `${prompt}\n\n===== output =====\n${r.raw}`);
+    const summary = r.timedOut ? 'timed out' : r.output.slice(0, 500);
+    const usage = r.usage || model ? { ...(r.usage ?? {}), ...(model && !r.usage?.model ? { model } : {}) } : null;
+    await this.d.store.finishRun(runId, { exitCode: r.exitCode, ok: r.ok, summary, usage, transcriptPath: transcript });
+    fs.rmSync(workdir, { recursive: true, force: true });
+    if (!r.ok) throw new StepError(`learn agent ${r.timedOut ? 'timed out' : 'failed'}: ${summary.slice(0, 300)}`);
+    return r.output;
   }
 }

@@ -551,7 +551,7 @@ export function enforceClientFor(p: ProjectConfig, env: Record<string, string | 
 }
 
 /** Signs in the way the project pushes: Masna's GitHub App, else its push token. Null when it has neither. */
-export async function filePrClientFor(p: ProjectConfig, env: Record<string, string | undefined> = process.env, fetchFn: FetchFn = fetch): Promise<FilePrClient | null> {
+export async function filePrClientFor(p: ProjectConfig, env: Record<string, string | undefined> = process.env, fetchFn: FetchFn = fetch): Promise<(FilePrClient & Pick<EnforceClient, 'closePullRequest'>) | null> {
   const access = githubAccess(p, env, fetchFn);
   if (!(await access.token('push'))) return null;
   return new GitHubEnforceClient(access.via === 'app' ? 'app' : 'token', { apiUrl: p.apiUrl.replace(/\/+$/, ''), repo: p.repo, fetch: fetchFn, token: async () => (await access.token('push')) ?? '', appIdValue: null });

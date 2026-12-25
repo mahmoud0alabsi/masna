@@ -13,8 +13,8 @@ export const AUTOMATIC_STATES: TaskState[] = ['new', 'planning', 'approved', 'bu
 export const IN_FLIGHT_STATES: TaskState[] = ['new', 'planning', 'plan_review', 'approved', 'building', 'test_review', 'reviewing', 'fixing'];
 export const BUILD_SLOT_STATES: TaskState[] = ['building', 'reviewing', 'fixing'];
 
-/** challenge: a second reviewer, from the other vendor by default, that argues with the first (the Careful workflow). */
-export type AgentRole = 'plan' | 'tests' | 'build' | 'review' | 'challenge' | 'fix' | 'test' | 'install' | 'ci' | 'visual';
+/** learn: after a merge, writes the lessons for the shared memory. challenge: a second reviewer, from the other vendor by default, that argues with the first (the Careful workflow). */
+export type AgentRole = 'plan' | 'tests' | 'build' | 'review' | 'challenge' | 'fix' | 'test' | 'install' | 'ci' | 'visual' | 'learn';
 
 export interface Task {
   id: number;

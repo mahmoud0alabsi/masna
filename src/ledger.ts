@@ -55,7 +55,7 @@ export interface Job {
   prNumber: number;
   /** gate/outcome: prNumber is a PR. task: prNumber is a task id. linear/board: prNumber is 0.
    *  enforce: prNumber 0 = sweep after a kill-switch/tier change; otherwise a merge-queue group (reason "group:<sha>"). */
-  kind: 'gate' | 'outcome' | 'task' | 'linear' | 'board' | 'enforce' | 'revert';
+  kind: 'gate' | 'outcome' | 'task' | 'learn' | 'linear' | 'board' | 'enforce' | 'revert';
   reason: string;
   status: 'queued' | 'running' | 'done' | 'failed';
   attempts: number;
@@ -421,13 +421,13 @@ export class Ledger {
    * so two workers never act on the same PR or task at once.
    */
   async claimNext(lane?: 'jobs' | 'agents'): Promise<Job | null> {
-    const laneSql = lane === 'agents' ? " AND j.kind = 'task'" : lane === 'jobs' ? " AND j.kind <> 'task'" : '';
+    const laneSql = lane === 'agents' ? " AND j.kind IN ('task', 'learn')" : lane === 'jobs' ? " AND j.kind NOT IN ('task', 'learn')" : '';
     return this.db.transaction(async (tx) => {
       const r = (
         await tx.query(
           `SELECT j.* FROM jobs j WHERE j.status = 'queued' AND j.run_after <= $1${laneSql}
              AND NOT EXISTS (SELECT 1 FROM jobs b WHERE b.status = 'running' AND b.project = j.project AND b.pr = j.pr
-                             AND (CASE WHEN b.kind = 'task' THEN 1 ELSE 0 END) = (CASE WHEN j.kind = 'task' THEN 1 ELSE 0 END))
+                             AND (CASE WHEN b.kind IN ('task', 'learn') THEN 1 ELSE 0 END) = (CASE WHEN j.kind IN ('task', 'learn') THEN 1 ELSE 0 END))
            ORDER BY j.run_after, j.id LIMIT 1`,
           [now()],
         )

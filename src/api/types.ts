@@ -668,6 +668,19 @@ export interface RunFeed {
   timeLimitMinutes: number | null;
 }
 
+/** GET /api/projects/:id/memory: the notes agents share between tasks, kept in the repo. */
+export interface MemoryView {
+  path: string;
+  /** False when the pipeline or the workflow's memory setting is off. */
+  on: boolean;
+  /** unknown: GitHub could not be asked. */
+  state: 'present' | 'none' | 'unknown';
+  url: string | null;
+  notes: number;
+  /** Masna's open pull request with new notes. */
+  pr: { number: number; url: string } | null;
+}
+
 /** GET /api/projects/:id/rules: the repo's MASNA.md, which every agent reads and the reviewer enforces. */
 export interface RulesView {
   path: string;

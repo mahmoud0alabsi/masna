@@ -15,8 +15,8 @@ const STAGE_OF_STATE: Record<TaskState, StageId> = {
   new: 'plan', planning: 'plan', plan_review: 'plan', approved: 'build', building: 'build', test_review: 'build', reviewing: 'review', fixing: 'review',
   pr_open: 'pr', done: 'merge', cancelled: 'request', stuck: 'plan',
 };
-const STAGE_OF_ROLE: Record<AgentRole, StageId> = { plan: 'plan', tests: 'build', build: 'build', review: 'review', challenge: 'challenge', fix: 'review', test: 'build', install: 'build', ci: 'local-ci', visual: 'build' };
-const ROLE_WORD: Record<AgentRole, string> = { plan: 'Plan', tests: 'Tests writer', build: 'Build', review: 'Review', challenge: 'Challenger', fix: 'Fix', test: 'Test', install: 'Install', ci: 'Local CI', visual: 'Visual check' };
+const STAGE_OF_ROLE: Record<AgentRole, StageId> = { plan: 'plan', tests: 'build', build: 'build', review: 'review', challenge: 'challenge', fix: 'review', test: 'build', install: 'build', ci: 'local-ci', visual: 'build', learn: 'merge' };
+const ROLE_WORD: Record<AgentRole, string> = { plan: 'Plan', tests: 'Tests writer', build: 'Build', review: 'Review', challenge: 'Challenger', fix: 'Fix', test: 'Test', install: 'Install', ci: 'Local CI', visual: 'Visual check', learn: 'Lessons' };
 const RUNNERS: Record<string, string> = { claude: 'Claude Code', ...AGENT_NAME };
 
 const stageOf = (s: unknown, fallback: StageId): StageId => (typeof s === 'string' && s in STAGE_OF_STATE ? STAGE_OF_STATE[s as TaskState] : fallback);
@@ -223,6 +223,7 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
 /** What a run's step says: [running, finished, failed]; the factory's own test and install runs read as results. */
 function runWords(role: AgentRole, t: string): [string, string, string] {
   if (role === 'test') return ['Tests running', 'Tests passed', `Tests failed after ${t}`];
+  if (role === 'learn') return ['Writing down lessons', `Lessons for later tasks written in ${t}`, `Writing down lessons failed after ${t}`];
   if (role === 'ci') return ['Running your CI locally', 'Local CI passed', `Local CI failed after ${t}`];
   if (role === 'visual') return ['Opening the changed screens', `Visual check passed in ${t}`, `Visual check found something cut off or sticking out, after ${t}`];
   if (role === 'install') return ['Installing dependencies', `Dependencies installed in ${t}`, `Installing dependencies failed after ${t}`];

@@ -7,6 +7,8 @@ import { ClaudeCodeRunner, CodexRunner, OpenCodeRunner, realExec, Sandbox, type 
 import { agentFor, agentSettings, prScope, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
 import { loadPolicy } from '../gate.ts';
 import { readRules } from '../rules.ts';
+import { readMemory } from '../memory.ts';
+import { filePrClientFor } from '../hosts/github-enforce.ts';
 import { GitHubWriter } from '../hosts/github.ts';
 import type { GitHost } from '../hosts/host.ts';
 import { Workspace } from '../git/workspace.ts';
@@ -104,6 +106,9 @@ export function createTaskSystem(
     trackerFor,
     loadPolicy: policyOf,
     loadRules: async (p) => (await readRules(p, opts.hostFor(p)))?.text ?? null,
+    loadMemory: async (p) => (await readMemory(p, opts.hostFor(p)))?.text ?? null,
+    memoryClient: (p) => filePrClientFor(p),
+    enqueueLearn: async (projectId, taskId) => void (await ledger.enqueue(projectId, taskId, 'learn', 'task merged')),
     enqueue: async (taskId, delayMs = 0) => {
       const t = await store.get(taskId);
       if (t) await ledger.enqueue(t.project, taskId, 'task', `task ${t.state}`, delayMs);

@@ -17,12 +17,13 @@ import { EnforceState } from './enforce/state.ts';
 import { afterMerge, deleteNow, restore, type BranchResult } from './enforce/branch-cleanup.ts';
 import { enforceClientFor, type EnforceClient } from './hosts/github-enforce.ts';
 import { readRules } from './rules.ts';
+import { readMemory } from './memory.ts';
 import { gateSpend, loadPolicy, runGate, type GateDecision } from './gate.ts';
 import { SpendStore } from './cost/spend.ts';
 import { GitHubHost } from './hosts/github.ts';
 import type { FailingCheck, GitHost, PullRequestSummary } from './hosts/host.ts';
 import type { Job, Ledger, Outcome } from './ledger.ts';
-import { POLICY_BRANCH } from './names.ts';
+import { MEMORY_BRANCH, MEMORY_FILE, POLICY_BRANCH } from './names.ts';
 import { BUILTIN_CONTENT_TRIPWIRES, BUILTIN_TRIPWIRES, type Policy } from './policy.ts';
 import { syncOne } from './outcomes.ts';
 import { GitHubReporter, reportDecision } from './reporter.ts';
@@ -215,7 +216,8 @@ export class FactoryService {
     // Review only: your own PR also gets the agent review, as a comment. Trouble here never stops the gate.
     // The PR that adds the policy file is a person's to read and merge: no agent reviews it or fixes its CI.
     const policyPr = d.facts.headRef === POLICY_BRANCH && d.facts.files.every((f) => f.path === project.policyPath);
-    if (this.tasks && !policyPr) {
+    const memoryPr = d.facts.headRef === MEMORY_BRANCH && d.facts.files.every((f) => f.path === MEMORY_FILE);
+    if (this.tasks && !policyPr && !memoryPr) {
       try {
         const f = d.facts;
         const t = await this.tasks.pipeline.reviewOwnPr(project, { number: pr, headSha: d.headSha, title: f.title, url: f.url, isDraft: f.isDraft });
@@ -345,6 +347,8 @@ export class FactoryService {
     else if (job.kind === 'task') {
       if (!this.tasks) throw new Error('the task pipeline is not enabled');
       await this.tasks.pipeline.advance(job.prNumber);
+    } else if (job.kind === 'learn') {
+      await this.tasks?.pipeline.learn(job.prNumber);
     } else if (job.kind === 'linear' || job.kind === 'board') {
       const name = job.kind === 'linear' ? 'Linear' : 'GitHub board';
       const sync = this.tasks?.trackerFor(project);
@@ -644,6 +648,22 @@ export class FactoryService {
         if (e.groupSha && !(await state.cursor(`enforce:group:${project.id}:${e.groupSha}`))) await this.ledger.enqueue(project.id, e.pr, 'enforce', `group:${e.groupSha}`);
       }
     }
+  }
+
+  private memoryCache = new Map<string, { at: number; found: ReturnType<typeof readMemory> }>();
+
+  /** The repo's shared memory for the dashboard, kept for 30 s. Agent runs read it fresh (tasks/wiring.ts). */
+  memoryOf(p: ProjectConfig): ReturnType<typeof readMemory> {
+    const hit = this.memoryCache.get(p.id);
+    if (hit && Date.now() - hit.at < 30_000) return hit.found;
+    const found = (async () => readMemory(p, this.hostOf(p)))();
+    this.memoryCache.set(p.id, { at: Date.now(), found });
+    found.catch(() => this.memoryCache.delete(p.id));
+    return found;
+  }
+
+  async prStateOf(p: ProjectConfig, pr: number): Promise<string> {
+    return (await this.hostOf(p).getPullRequest(pr)).state;
   }
 
   private rulesCache = new Map<string, { at: number; found: ReturnType<typeof readRules> }>();

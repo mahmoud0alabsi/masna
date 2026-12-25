@@ -19,6 +19,7 @@ import { useNow } from '../useNow';
 import { useRoute } from '../useRoute';
 import { StepPanel } from '../workflow/StepPanel';
 import { TONE } from '../workflow/StepNodeCard';
+import { ProjectMemory } from '../workflow/ProjectMemory';
 import { ProjectRules } from '../workflow/ProjectRules';
 import { LABEL, WorkflowEditor } from '../workflow/WorkflowEditor';
 import { WorkflowGraph } from '../workflow/WorkflowGraph';
@@ -180,6 +181,7 @@ export function Workflow() {
           <SavedNote text={saved} stamp={savedAt} className={saved ? '' : 'hidden'} />
         </header>
         <ProjectRules project={project} />
+        <ProjectMemory project={project} />
         {data.policyError && (
           <p role="alert" className="rounded-md border border-st-needs/50 bg-panel px-3 py-2 text-sm">
             The policy file could not be read, so some gate settings are missing: {data.policyError}

@@ -16,6 +16,9 @@ export const POLICY_PATH = '.masna/policy.yml';
 export const RULES_FILE = 'MASNA.md';
 /** The branch of the pull request that adds the policy file (setup/policy-pr.ts). */
 export const POLICY_BRANCH = 'masna/policy-file';
+/** The notes agents share between tasks (memory.ts), and the branch of the only pull request that writes them. */
+export const MEMORY_FILE = '.masna/memory.md';
+export const MEMORY_BRANCH = 'masna/memory';
 export const LINEAR_LABEL = 'masna';
 /** The env var that holds the token for a GitHub board, unless the project names another. */
 export const BOARD_TOKEN_ENV = 'MASNA_BOARD_TOKEN';

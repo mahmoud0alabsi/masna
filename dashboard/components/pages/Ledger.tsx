@@ -277,7 +277,7 @@ export function Ledger() {
                     <td className="py-1.5 pr-3 text-xs">{j.project}</td>
                     <td className="py-1.5 pr-3 text-xs">
                       {j.kind}
-                      <span className="mono">{j.kind === 'gate' || j.kind === 'outcome' || j.kind === 'revert' ? ` #${j.prNumber}` : j.kind === 'task' ? ` task #${j.prNumber}` : ''}</span>
+                      <span className="mono">{j.kind === 'gate' || j.kind === 'outcome' || j.kind === 'revert' ? ` #${j.prNumber}` : j.kind === 'task' || j.kind === 'learn' ? ` task #${j.prNumber}` : ''}</span>
                     </td>
                     <td className="py-1.5 pr-3 text-xs text-dim">{j.reason}</td>
                     <td className={`py-1.5 pr-3 text-xs ${j.status === 'failed' ? 'text-st-stuck' : j.status === 'running' ? 'text-st-working' : 'text-dim'}`}>{j.status}</td>

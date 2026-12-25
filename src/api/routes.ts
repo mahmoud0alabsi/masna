@@ -3,6 +3,7 @@
 // the server before this runs.
 
 import { rulesView } from './rules-view.ts';
+import { memoryView } from './memory-view.ts';
 import { setupView } from './setup.ts';
 import type http from 'node:http';
 import type { Actions } from './actions.ts';
@@ -156,6 +157,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     else if (what === 'settings') send(await settingsView(deps, id));
     else if (what === 'pipeline') send(await pipelineView(deps, id));
     else if (what === 'rules') send(await rulesView(deps.service, id));
+    else if (what === 'memory') send(await memoryView(deps.service, id));
     else send(await spendView(deps, id));
     return true;
   }

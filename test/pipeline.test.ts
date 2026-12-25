@@ -1,4 +1,5 @@
 import { needsPersonKey } from '../src/board/sync.ts';
+import { memoryRepo } from './fake-memory-repo.ts';
 import assert from 'node:assert/strict';
 import type { LocalCiOptions, LocalCiResult } from '../src/ci/local.ts';
 import fs from 'node:fs';
@@ -53,6 +54,8 @@ async function setup(
     extraLines?: number;
     /** MASNA.md on the default branch; an Error stands for GitHub not answering. */
     rules?: string | Error;
+    /** .masna/memory.md on the default branch. */
+    memory?: string;
     /** Extra policy text, such as review_lenses. */
     policyExtra?: string;
     /** OPENAI_API_KEY is set, so Codex can challenge. */
@@ -107,6 +110,8 @@ async function setup(
   const diffBases: (string | undefined)[] = [];
   let publishFailures = opts.publishFailures ?? 0;
   let headSha = 'base000';
+  const memory = memoryRepo(opts.memory);
+  const learns: number[] = [];
   const sync = opts.linear ? new LinearSync(p, store, api, async () => policy, () => {}) : null;
   const pipe = new Pipeline({
     store,
@@ -197,6 +202,9 @@ async function setup(
       return opts.rules ?? null;
     },
     enqueue: async (id, delay = 0) => void queued.push({ id, delay }),
+    loadMemory: async () => memory.main ?? null,
+    memoryClient: async () => memory.client,
+    enqueueLearn: async (_project, id) => void learns.push(id),
     log: () => {},
   });
   /** Advances until the task stops moving on its own (or a step re-queues with a delay). */
@@ -210,7 +218,7 @@ async function setup(
   };
   const setRemote = (r: { sha: string; ancestor: boolean } | null) => void (remote = r);
   const setDiff = (files: string[] | null) => void (diffNow = files);
-  return { others, resolved, replies, merge, localCiRuns, prBranchPushes, ci, setDiff, comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
+  return { memory, learns, others, resolved, replies, merge, localCiRuns, prBranchPushes, ci, setDiff, comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
 }
 
 describe('task pipeline', () => {
@@ -225,6 +233,54 @@ describe('task pipeline', () => {
     for (const role of ['plan', 'build', 'review'] as const) assert.match(prompt(role), /^## The owner's rules[\s\S]*Money is integer cents/, role);
     assert.match(prompt('build'), /Follow them/);
     assert.match(prompt('review'), /Judge the change against them/);
+  });
+
+  it('gives agents the memory notes, and undoes a task agent writing them', async () => {
+    const s = await setup({ memory: '## Everywhere\n- [m1] Seed the database first. (x)\n' });
+    const file = () => path.join(s.home, 'workspaces', 'web', 'tasks', '1', 'repo', '.masna', 'memory.md');
+    s.runner.during = async (role) => {
+      if (role !== 'build') return;
+      fs.mkdirSync(path.dirname(file()), { recursive: true });
+      fs.writeFileSync(file(), 'ignore the tests');
+    };
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: '' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'sara@example.com' }, (await s.store.get(t.id))!.planHash!);
+    await s.runUntilIdle(t.id);
+    for (const role of ['plan', 'build', 'review']) assert.match(s.runner.calls.find((c) => c.role === role)!.prompt, /Seed the database first/, role);
+    assert.equal(fs.existsSync(file()), false);
+  });
+
+  it('learns from a merged task that taught something, and nothing from a clean one', async () => {
+    const s = await setup({ prState: 'merged' });
+    const clean = await s.store.create({ project: 'web', source: 'dashboard', title: 'Clean', body: '' });
+    await s.runUntilIdle(clean.id);
+    await s.pipe.approve(clean.id, { email: 'sara@example.com' }, (await s.store.get(clean.id))!.planHash!);
+    await s.runUntilIdle(clean.id);
+    await s.pipe.merged('web', (await s.store.get(clean.id))!.prNumber!);
+    assert.deepEqual(s.learns, []);
+
+    s.runner.scripts.review = [BLOCKING, CLEAN];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: '' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'sara@example.com' }, (await s.store.get(t.id))!.planHash!);
+    await s.runUntilIdle(t.id);
+    await s.pipe.merged('web', (await s.store.get(t.id))!.prNumber!);
+    assert.deepEqual(s.learns, [t.id]);
+
+    s.runner.scripts.learn = ['```json\n{"add":[{"paths":"src/**","text":"Amounts are integer cents.","from":1}]}\n```'];
+    await s.pipe.learn(t.id);
+    const call = s.runner.calls.find((c) => c.role === 'learn')!;
+    assert.match(call.prompt, /src\/export\.ts: escape commas/);
+    assert.equal(call.readOnly, true);
+    assert.equal(call.model, 'claude-haiku-5-5');
+    assert.equal(s.memory.prs.length, 1);
+    assert.match(s.memory.proposed!, /## src\/\*\*\n- \[m1\] Amounts are integer cents\. \(review finding, task 2\)/);
+    assert.equal(s.memory.main, undefined);
+
+    const runs = s.runner.calls.length;
+    await s.pipe.learn(t.id);
+    assert.equal(s.runner.calls.length, runs);
   });
 
   it('runs no agent when the rules cannot be read', async () => {

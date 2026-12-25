@@ -94,6 +94,23 @@ request. Keep it short. Only the first 12,000 characters are given to agents.
   approve its plan and then review its pull request.
 - If GitHub cannot be asked for the file, the step is retried instead of running without the rules.
 
+## Shared memory
+
+`.masna/memory.md` in your repo holds short notes that earlier tasks learned, such as "run the seed
+script before the API tests". Agents get the lines under `## Everywhere` and those under a heading that
+matches the files at hand. They are hints: unlike `MASNA.md`, nothing is judged against them.
+
+- After a task's pull request merges, Masna looks at what happened on the way: your plan notes,
+  comments on the PR, review findings that blocked, CI failures it fixed. If there was nothing, nothing
+  runs. Otherwise a short run on a small model (Haiku with Claude Code) proposes notes.
+- They arrive in one pull request from the branch `masna/memory`. **Merging it is the approval**: agents
+  read only the file on the default branch. Edit or delete lines in it, or close it. Once you edit that
+  branch, Masna leaves it alone until you merge or close it.
+- Only Masna writes the file. A task's agent that changes it has the change undone before the commit.
+- You can edit the file yourself at any time. A line you delete is not proposed again.
+- Masna keeps up to 40 notes; a new one past that has to replace a weaker one.
+- Turn it off with `memory: off` in the project's workflow.
+
 ## Watching an agent
 
 While a plan, build, review, challenge or fix agent runs, its task shows what it is doing, with a

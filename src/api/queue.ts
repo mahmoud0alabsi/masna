@@ -51,7 +51,7 @@ export async function queueView(service: FactoryService, o: { machine: MachineIn
   }
 
   // An agent run counts as live only while its task's job is running here (a crash leaves runs open).
-  const liveTasks = new Set(active.filter((a) => a.job.kind === 'task').map((a) => a.job.prNumber));
+  const liveTasks = new Set(active.filter((a) => a.job.kind === 'task' || a.job.kind === 'learn').map((a) => a.job.prNumber));
   const agents: QueueView['agents'] = [];
   for (const r of runs.filter((r) => liveTasks.has(r.taskId))) {
     const t = await service.tasks?.store.get(r.taskId);
