@@ -31,7 +31,7 @@ npm run pack:check     # the npm package: build, check what ships, test-install 
 - `src/` the engine: `cli.ts` (the `masna` command), `setup/` (doctor checks, setup wizard,
   `env set`, repo guessing; `api/setup-work.ts` is the same work behind the dashboard's buttons), `api/` (the dashboard's JSON API), `tasks/`, `agents/`, `gate.ts`,
   `ledger.ts`. `dashboard/` is the Next.js dashboard, exported to static files that `masna serve`
-  serves. `desktop/` is the Mac app around both (docs/desktop.md), with its own lockfile. `test/`
+  serves. `desktop/` is the desktop app around both (docs/desktop.md), with its own lockfile. `test/`
   holds the engine's and the app's tests.
 - Development runs `src/` directly; keep imports with their `.ts` extension. Only the npm package is
   compiled (`npm run build` to `dist/`, see docs/releasing.md), so files that `src/` reads at run

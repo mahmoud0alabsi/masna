@@ -18,6 +18,15 @@ import { Initial } from './ProjectSwitcher';
 import { CRUMB_EVENT, crumbTitle, openPalette, THEME_EVENT, type CrumbTitle } from './shellEvents';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from './ui/dropdown-menu';
 
+/** The palette's keys as this computer writes them. */
+function useShortcut(): string {
+  const [keys, setKeys] = useState('⌘K');
+  useEffect(() => {
+    if (!/Mac|iPhone|iPad/.test(navigator.platform)) setKeys('Ctrl K');
+  }, []);
+  return keys;
+}
+
 const ICONS: Record<Exclude<Crumb['icon'], 'project'>, LucideIcon> = {
   home: LayoutGrid,
   workflow: Workflow,
@@ -168,7 +177,7 @@ export function TopBar({ route, project, projects, onMenu }: { route: Route | nu
         >
           <Search aria-hidden className="size-3.5" />
           <span className="hidden flex-1 text-left xl:inline">{project ? `Search ${project}` : 'Jump or act'}</span>
-          <kbd className="code hidden rounded border border-line bg-raise px-1 text-[0.7rem] sm:inline">⌘K</kbd>
+          <kbd className="code hidden rounded border border-line bg-raise px-1 text-[0.7rem] sm:inline">{useShortcut()}</kbd>
         </button>
         <ThemeMenu />
         <SignOut />

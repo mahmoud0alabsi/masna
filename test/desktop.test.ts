@@ -10,11 +10,13 @@ import { describe, it } from 'node:test';
 import { Engine, type Child } from '../desktop/src/engine.ts';
 import { askHealth, DEFAULT_PORT, findEngine, freePort, homeId } from '../desktop/src/find-engine.ts';
 import { linkTarget } from '../desktop/src/links.ts';
+import { AT_LOGIN, autostartFile, setStartAtLogin, startsAtLogin } from '../desktop/src/login.ts';
 import { countLabel, menuRows, NewsDesk } from '../desktop/src/menu-bar.ts';
 import { masnaFolderIn, readSettings, writeSettings } from '../desktop/src/settings.ts';
 import { DOWN, readStatus, setAutoMerge, STARTING, StatusWatcher, type Fetch, type ItemsAnswer, type Need, type ProjectAnswer, type QueueAnswer, type Status } from '../desktop/src/status.ts';
 import { toolPath } from '../desktop/src/tool-path.ts';
-import { DMG, isNewer, newestRelease } from '../desktop/src/updates.ts';
+import { hasTray, trayComesUp } from '../desktop/src/tray-host.ts';
+import { debFor, DMG, downloadFor, isNewer, newestRelease } from '../desktop/src/updates.ts';
 import type { OrchestrationView, ProjectSummary, QueueView } from '../src/api/types.ts';
 import { homeId as engineHomeId } from '../src/names.ts';
 
@@ -307,17 +309,69 @@ describe('desktop: new versions', () => {
     assert.equal(isNewer('1.0.0-beta', '0.3.0'), false);
     assert.equal(isNewer('soon', '0.3.0'), false);
   });
+  const say = (body: unknown, status = 200) => async () => new Response(JSON.stringify(body), { status });
   it('takes the newest release only when it has the Mac app, with links to this repo alone', async () => {
-    const say = (body: unknown, status = 200) => async () => new Response(JSON.stringify(body), { status });
     const assets = [{ name: 'other.zip' }, { name: DMG, browser_download_url: 'https://evil.example/x' }];
     const base = 'https://github.com/mahmoud0alabsi/masna/releases';
-    assert.deepEqual(await newestRelease(say({ tag_name: 'v0.4.0', assets })), { version: '0.4.0', download: `${base}/download/v0.4.0/${DMG}`, page: `${base}/tag/v0.4.0` });
-    assert.equal(await newestRelease(say({ tag_name: 'v0.4.0', assets: [] })), null);
-    assert.equal(await newestRelease(say({ tag_name: 'v0.4.0/../../x', assets })), null);
-    await assert.rejects(newestRelease(say({}, 403)), /403/);
+    assert.deepEqual(await newestRelease(say({ tag_name: 'v0.4.0', assets }), DMG), { version: '0.4.0', download: `${base}/download/v0.4.0/${DMG}`, page: `${base}/tag/v0.4.0` });
+    assert.equal(await newestRelease(say({ tag_name: 'v0.4.0', assets: [] }), DMG), null);
+    assert.equal(await newestRelease(say({ tag_name: 'v0.4.0/../../x', assets }), DMG), null);
+    await assert.rejects(newestRelease(say({}, 403), DMG), /403/);
+  });
+  it('looks for the file of its own system', async () => {
+    assert.equal(downloadFor('darwin', 'arm64'), DMG);
+    assert.equal(downloadFor('linux', 'x64'), 'Masna-linux-x64.deb');
+    const assets = [{ name: DMG }, { name: debFor('x64') }];
+    assert.match((await newestRelease(say({ tag_name: 'v0.4.0', assets }), debFor('x64')))!.download, /v0\.4\.0\/Masna-linux-x64\.deb$/);
+    assert.equal(await newestRelease(say({ tag_name: 'v0.4.0', assets }), debFor('arm64')), null, 'no ARM build in it');
   });
   it('puts the names the workflow, the .dmg script and the app use in one line', () => {
     const read = (f: string) => fs.readFileSync(path.join(import.meta.dirname, '..', f), 'utf8');
     for (const f of ['desktop/scripts/dmg.ts', 'desktop/scripts/check.ts', '.github/workflows/release.yml']) assert.ok(read(f).includes(DMG), f);
+    for (const arch of ['x64', 'arm64']) assert.ok(read('.github/workflows/release.yml').includes(` ${debFor(arch)}`), arch);
+  });
+});
+
+describe('desktop: Start at Login on Linux', () => {
+  const file = () => autostartFile({ XDG_CONFIG_HOME: tmp() });
+  it('writes the autostart file and takes it away again', () => {
+    const f = file();
+    assert.equal(startsAtLogin(f), false);
+    setStartAtLogin(f, true, '/opt/Masna/masna-desktop');
+    assert.equal(startsAtLogin(f), true);
+    assert.match(fs.readFileSync(f, 'utf8'), new RegExp(`^Exec="/opt/Masna/masna-desktop" ${AT_LOGIN}$`, 'm'));
+    setStartAtLogin(f, false, '');
+    assert.equal(startsAtLogin(f), false);
+    setStartAtLogin(f, false, '');
+  });
+  it('sees that the desktop\'s own settings turned it off', () => {
+    for (const line of ['Hidden=true', 'X-GNOME-Autostart-enabled=false']) {
+      const f = file();
+      setStartAtLogin(f, true, '/x');
+      fs.appendFileSync(f, `${line}\n`);
+      assert.equal(startsAtLogin(f), false, line);
+    }
+  });
+  it('quotes a path with odd letters, and uses ~/.config without a good XDG_CONFIG_HOME', () => {
+    const f = file();
+    setStartAtLogin(f, true, '/my $apps/100%/masna');
+    assert.ok(fs.readFileSync(f, 'utf8').includes('Exec="/my \\\\$apps/100%%/masna" '));
+    assert.ok(autostartFile({}, '/home/me').startsWith('/home/me/.config/autostart/'));
+    assert.ok(autostartFile({ XDG_CONFIG_HOME: 'relative' }, '/home/me').startsWith('/home/me/.config/'));
+  });
+});
+
+describe('desktop: is there a tray on Linux', () => {
+  const no = () => Promise.reject(new Error('ENOENT'));
+  it('asks the message bus, with either command', async () => {
+    assert.equal(await hasTray(async () => '(true,)\n'), true);
+    assert.equal(await hasTray(async () => '(false,)\n'), false);
+    assert.equal(await hasTray((cmd) => (cmd === 'gdbus' ? no() : Promise.resolve('method return\n   boolean true\n'))), true);
+    assert.equal(await hasTray(no), false, 'nobody can say');
+  });
+  it('waits for a panel that comes up after the login', async () => {
+    let looks = 0;
+    assert.equal(await trayComesUp(2000, async () => ++looks > 1), true);
+    assert.equal(await trayComesUp(0, async () => false), false);
   });
 });

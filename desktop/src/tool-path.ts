@@ -13,6 +13,7 @@ export function toolPath(current: string | undefined, homedir: string): string {
     path.join(homedir, '.local', 'bin'),
     '/opt/local/bin',
     '/Applications/Docker.app/Contents/Resources/bin',
+    '/snap/bin', // Ubuntu's own Docker package
   ];
   // What is already there comes first, so an app started from a terminal finds the same tools it does.
   const had = (current || '/usr/bin:/bin:/usr/sbin:/sbin').split(':').filter(Boolean);

@@ -1,4 +1,4 @@
-// Masna.app: a window on the dashboard, and the engine behind it when none runs yet.
+// Masna's desktop app: a window on the dashboard, and the engine behind it when none runs yet.
 // The engine and the dashboard are the npm package's, unchanged, in Resources/engine.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -7,12 +7,16 @@ import { app, BrowserWindow, dialog, Menu, nativeTheme, net, Notification, power
 import { Engine, type Fork } from './engine.ts';
 import { findEngine, freePort } from './find-engine.ts';
 import { linkTarget } from './links.ts';
+import { AT_LOGIN, autostartFile, setStartAtLogin, startsAtLogin } from './login.ts';
 import { countLabel, menuRows, NewsDesk, type Click, type News } from './menu-bar.ts';
 import { masnaFolderIn, readSettings, writeSettings, type AppSettings } from './settings.ts';
 import { setAutoMerge, STARTING, StatusWatcher, type Fetch, type Status } from './status.ts';
 import { toolPath } from './tool-path.ts';
-import { isNewer, newestRelease, type Release } from './updates.ts';
+import { hasTray, trayComesUp } from './tray-host.ts';
+import { downloadFor, isNewer, newestRelease, type Release } from './updates.ts';
 
+const mac = process.platform === 'darwin';
+const asset = (file: string): string => path.join(app.getAppPath(), 'assets', file);
 const engineDir = app.isPackaged ? path.join(process.resourcesPath, 'engine') : path.join(app.getAppPath(), '..', 'engine');
 const settingsFile = path.join(app.getPath('userData'), 'settings.json');
 const logFile = path.join(app.getPath('logs'), 'engine.log');
@@ -26,7 +30,7 @@ let connecting: Promise<void> | null = null;
 /** The page to show once connected; null to stay in the menu bar. */
 let wanted: string | null = null;
 let quitting = false;
-/** The Mac is shutting down or logging out: nothing may ask and hold it up. */
+/** The computer is shutting down or logging out: nothing may ask and hold it up. */
 let shuttingDown = false;
 let tray: Tray | null = null;
 let watcher: StatusWatcher | null = null;
@@ -36,7 +40,7 @@ let drawn = '';
 let news = new NewsDesk();
 /** A newer Masna than this one, once found. */
 let update: Release | null = null;
-/** Holds the Mac awake while an agent works. */
+/** Holds the computer awake while an agent works. */
 let awake: number | null = null;
 /** Kept until closed: a collected notification loses its click. */
 const shown = new Set<Notification>();
@@ -138,7 +142,8 @@ function showWindow(at?: string): void {
     title: 'Masna',
     backgroundColor: nativeTheme.shouldUseDarkColors ? DARK : LIGHT,
     // The dashboard is a web page and gets nothing more than a browser would give it.
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: process.platform === 'darwin' },
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: mac },
+    ...(mac ? {} : { icon: asset('icon.png') }),
   });
   win = w;
   w.once('ready-to-show', () => w.show());
@@ -209,9 +214,10 @@ function announce(n: News): void {
 
 function drawTray(): void {
   if (!tray) return;
-  tray.setTitle(countLabel(status));
+  if (mac) tray.setTitle(countLabel(status));
+  else tray.setImage(asset(status.needs.length ? 'tray-needs.png' : 'tray.png')); // Linux has no text beside an icon
   tray.setToolTip(status.needs.length ? `Masna: ${status.needs.length} waiting for you` : 'Masna');
-  const rows = menuRows(status, { notify: settings.notify !== false, login: app.getLoginItemSettings().openAtLogin, update: update?.version });
+  const rows = menuRows(status, { notify: settings.notify !== false, login: opensAtLogin(), update: update?.version });
   if (JSON.stringify(rows) === drawn) return;
   drawn = JSON.stringify(rows);
   tray.setContextMenu(
@@ -266,10 +272,19 @@ async function switchAutoMerge(on: boolean): Promise<void> {
   await watcher?.look();
 }
 
-const atLogin = (): boolean => app.getLoginItemSettings().wasOpenedAtLogin;
+const atLogin = (): boolean => (mac ? app.getLoginItemSettings().wasOpenedAtLogin : process.argv.includes(AT_LOGIN));
+const opensAtLogin = (): boolean => (mac ? app.getLoginItemSettings().openAtLogin : startsAtLogin(autostartFile()));
 
 async function toggleLogin(): Promise<void> {
-  const on = !app.getLoginItemSettings().openAtLogin;
+  const on = !opensAtLogin();
+  if (!mac) {
+    try {
+      setStartAtLogin(autostartFile(), on, process.execPath);
+    } catch (e) {
+      await dialog.showMessageBox({ type: 'error', message: 'Start at Login was not changed', detail: (e as Error).message });
+    }
+    return;
+  }
   app.setLoginItemSettings({ openAtLogin: on });
   if (!on || app.getLoginItemSettings().openAtLogin) return;
   await dialog.showMessageBox({
@@ -298,7 +313,7 @@ const DARK = '#0b0e13';
 const DAY = 24 * 60 * 60 * 1000;
 
 async function lookForUpdate(): Promise<void> {
-  const r = await newestRelease((url, init) => net.fetch(url, init));
+  const r = await newestRelease((url, init) => net.fetch(url, init), downloadFor(process.platform, process.arch));
   update = r && isNewer(r.version, app.getVersion()) ? r : null;
   drawTray();
 }
@@ -330,7 +345,11 @@ async function offerUpdate(): Promise<void> {
   const { version, download, page } = update;
   const { response } = await dialog.showMessageBox({
     message: `Masna ${version} is out`,
-    detail: `You have ${app.getVersion()}. Download the new one, quit Masna, and drag it onto Applications over this one. Your projects and settings stay. macOS asks you to allow it once more, in System Settings > Privacy & Security.`,
+    detail: `You have ${app.getVersion()}. ${
+      mac
+        ? 'Download the new one, quit Masna, and drag it onto Applications over this one. Your projects and settings stay. macOS asks you to allow it once more, in System Settings > Privacy & Security.'
+        : 'Download the new one, quit Masna, and open the file to install it over this one. Your projects and settings stay.'
+    }`,
     buttons: ['Download', 'What Is New', 'Later'],
     defaultId: 0,
     cancelId: 2,
@@ -378,7 +397,7 @@ function about(): void {
   void dialog.showMessageBox({
     message: `Masna ${app.getVersion()}`,
     detail: [
-      engine ? `Running on ${origin}, started by this app.` : `Showing the Masna that was already running on ${origin || 'this Mac'}.`,
+      engine ? `Running on ${origin}, started by this app.` : `Showing the Masna that was already running on ${origin || 'this computer'}.`,
       ...(engine ? [`Masna folder: ${masnaHome().home}`] : []),
     ].join('\n'),
     buttons: ['OK'],
@@ -386,7 +405,6 @@ function about(): void {
 }
 
 function menu(): Menu {
-  const mac = process.platform === 'darwin';
   const template: MenuItemConstructorOptions[] = [
     {
       label: 'Masna',
@@ -397,7 +415,7 @@ function menu(): Menu {
         { label: 'Choose Masna Folder…', enabled: !process.env.MASNA_HOME, click: () => void chooseFolder() },
         // Also in the menu bar icon's menu, which macOS hides when the bar is full.
         { label: 'Notifications', type: 'checkbox', checked: settings.notify !== false, click: () => void onClick({ do: 'notify' }) },
-        { label: 'Start at Login', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: () => void onClick({ do: 'login' }) },
+        { label: 'Start at Login', type: 'checkbox', checked: opensAtLogin(), click: () => void onClick({ do: 'login' }) },
         { type: 'separator' },
         { label: 'Restart Masna', click: () => void okToStop('Restart').then((ok) => (ok ? restart() : undefined)) },
         { type: 'separator' },
@@ -420,7 +438,7 @@ function menu(): Menu {
         { role: 'toggleDevTools' },
       ],
     },
-    { label: 'Window', submenu: [{ label: 'Open Masna', accelerator: 'CmdOrCtrl+0', click: () => showWindow() }, { role: 'minimize' }, { role: 'zoom' }, { role: 'close' }] },
+    { label: 'Window', submenu: [{ label: 'Open Masna', accelerator: 'CmdOrCtrl+0', click: () => showWindow() }, { role: 'minimize' }, ...(mac ? [{ role: 'zoom' } as MenuItemConstructorOptions] : []), { role: 'close' }] },
     {
       role: 'help',
       submenu: [
@@ -439,9 +457,13 @@ else {
     // macOS also says this at launch, which must not open the window at login.
     if (!(connecting && atLogin())) showWindow();
   });
-  // On a Mac, closing the window leaves Masna working in the menu bar; the other systems come later.
+  // Closing the window leaves Masna working in the menu bar or tray. A desktop that shows no tray icons
+  // would leave no way back to it, so there closing the window quits.
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit();
+    if (mac || quitting) return;
+    void hasTray().then((shows) => {
+      if (!shows && !win) app.quit();
+    });
   });
   let asking = false;
   app.on('before-quit', (e) => {
@@ -455,7 +477,10 @@ else {
     asking = true;
     void okToStop('Quit').then(async (ok) => {
       asking = false;
-      if (!ok) return;
+      if (!ok) {
+        if (!mac && !win && !(await hasTray())) showWindow(); // it was closed, and nothing else shows Masna
+        return;
+      }
       quitting = true;
       watcher?.stop();
       await mine.stop();
@@ -475,10 +500,13 @@ else {
     });
     powerMonitor.on('shutdown', () => (shuttingDown = true));
     powerMonitor.on('resume', () => void watcher?.look());
-    tray = new Tray(path.join(app.getAppPath(), 'assets', 'trayTemplate.png'));
+    tray = new Tray(asset(mac ? 'trayTemplate.png' : 'tray.png'));
+    if (!mac) tray.on('click', () => showWindow()); // some desktops open the menu instead, which works too
     drawTray();
     void dailyUpdateCheck();
     // Opened by the login item: stay in the menu bar until the person wants the window.
-    return connect(atLogin() ? null : '/');
+    if (!atLogin()) return connect('/');
+    if (!mac) void trayComesUp().then((shows) => (shows ? undefined : showWindow()));
+    return connect(null);
   });
 }

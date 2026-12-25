@@ -58,7 +58,16 @@ subscription or API key. No terminal and no Node.
 3. Follow **Get started** on the Home page: it signs in to Claude, connects GitHub, adds your repo and
    builds the agents' image, each with a button.
 
-Closing the window leaves Masna working in the menu bar. More: [the Mac app](docs/desktop.md).
+Closing the window leaves Masna working in the menu bar. More: [the desktop app](docs/desktop.md).
+
+### On Linux: the app
+
+For Ubuntu, Debian, Linux Mint and others that use `.deb` files. You need the same as on a Mac.
+
+1. Download **[Masna for Linux](https://github.com/mahmoud0alabsi/masna/releases/latest/download/Masna-linux-x64.deb)**
+   ([for ARM](https://github.com/mahmoud0alabsi/masna/releases/latest/download/Masna-linux-arm64.deb)),
+   open it and click **Install**.
+2. Open Masna from your applications and follow **Get started**.
 
 ### With npm (Mac or Linux)
 
@@ -209,7 +218,7 @@ The full list: [safety properties](docs/how-it-works.md#safety-properties).
 | Page | What is in it |
 |---|---|
 | [How it works](docs/how-it-works.md) | Every step of a task, proof of work, safety properties |
-| [The Mac app](docs/desktop.md) | Installing it, the menu bar, new versions, building it from a clone |
+| [The desktop app](docs/desktop.md) | Installing it on a Mac or Linux, the menu bar, new versions, building it from a clone |
 | [Setup](docs/setup.md) | Tokens, projects, language stacks, Linear, GitHub boards, running it for a team |
 | [Run with Docker](docs/docker.md) | The image, what it mounts and why, setup, updates |
 | [Releasing](docs/releasing.md) | One tag publishes the npm package and the image; the one-time npm setup |

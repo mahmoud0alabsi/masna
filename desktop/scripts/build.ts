@@ -1,7 +1,7 @@
-// npm run desktop:build: makes Masna.app in desktop/out/.
+// npm run desktop:build: makes Masna.app (on Linux: a folder with the program) in desktop/out/.
 //   --run            opens it from the build folder instead (quicker, no .app)
 //   --skip-engine    keeps the engine and dashboard of the last build
-//   --platform P --arch A   default: this Mac (elsewhere: darwin arm64)
+//   --platform P --arch A   default: this Linux machine's own; elsewhere darwin arm64
 // The engine is exactly what the npm package ships, with its production dependencies next to it.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -14,12 +14,13 @@ const root = path.join(desktop, '..');
 const build = path.join(desktop, 'build');
 const appDir = path.join(build, 'app');
 const engineDir = path.join(build, 'engine');
+const linux = process.platform === 'linux';
 const { values } = parseArgs({
   options: {
     run: { type: 'boolean', default: false },
     'skip-engine': { type: 'boolean', default: false },
-    platform: { type: 'string', default: 'darwin' },
-    arch: { type: 'string', default: 'arm64' },
+    platform: { type: 'string', default: linux ? 'linux' : 'darwin' },
+    arch: { type: 'string', default: linux ? process.arch : 'arm64' },
   },
 });
 const { version, name } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string; name: string };
@@ -51,9 +52,10 @@ fs.rmSync(appDir, { recursive: true, force: true });
 run('npx', ['tsc', '-p', 'tsconfig.build.json']);
 const own = JSON.parse(fs.readFileSync(path.join(desktop, 'package.json'), 'utf8')) as Record<string, unknown>;
 const { scripts: _scripts, devDependencies: _dev, ...shipped } = own;
-fs.writeFileSync(path.join(appDir, 'package.json'), JSON.stringify({ ...shipped, version }, null, 2));
+// desktopName: the entry in the applications menu that a Linux desktop matches the window to (deb.ts makes it).
+fs.writeFileSync(path.join(appDir, 'package.json'), JSON.stringify({ ...shipped, version, desktopName: 'masna-desktop.desktop' }, null, 2));
 
-for (const f of ['trayTemplate.png', 'trayTemplate@2x.png']) {
+for (const f of values.platform === 'linux' ? ['tray.png', 'tray-needs.png', 'icon.png'] : ['trayTemplate.png', 'trayTemplate@2x.png']) {
   fs.cpSync(path.join(desktop, 'assets', f), path.join(appDir, 'assets', f));
 }
 
@@ -68,6 +70,7 @@ if (values.run) {
     arch: values.arch as 'arm64',
     electronVersion: (own.devDependencies as { electron: string }).electron,
     name: 'Masna',
+    ...(values.platform === 'linux' ? { executableName: 'masna-desktop' } : {}), // `masna` is the npm package's command
     appVersion: version,
     buildVersion: version,
     // How macOS recognises the app (permissions, settings, updates). Never change it after the launch.

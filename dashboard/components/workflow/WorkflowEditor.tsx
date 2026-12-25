@@ -453,7 +453,7 @@ export function WorkflowEditor({
                 <Setting k="screenshots" reset={back('screenshots')} hint="When a change touches the UI, opens the changed screens before the review and sends anything newly cut off back to be fixed. Needs proof.screenshots in the policy." changed={ch('screenshots')} from={presetName} inline>
                   <Switch id="wf-screenshots" on={s.screenshots} set={(v) => set('screenshots', v)} disabled={off} />
                 </Setting>
-                <Setting k="localCi" reset={back('localCi')} hint="Runs the repo’s own GitHub Actions jobs on this Mac with act before the PR opens. A failing job goes back to be fixed. Needs act installed." changed={ch('localCi')} from={presetName} inline>
+                <Setting k="localCi" reset={back('localCi')} hint="Runs the repo’s own GitHub Actions jobs on this computer with act before the PR opens. A failing job goes back to be fixed. Needs act installed." changed={ch('localCi')} from={presetName} inline>
                   <Switch id="wf-localCi" on={s.localCi} set={(v) => set('localCi', v)} disabled={off} />
                 </Setting>
                 <Setting k="fixPrComments" reset={back('fixPrComments')} hint="Check review comments on the factory’s PRs and fix the real ones." changed={ch('fixPrComments')} from={presetName} inline>

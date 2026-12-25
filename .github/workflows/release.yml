@@ -3,7 +3,8 @@
 # token, and npm trusts this workflow file through trusted publishing (OIDC), so there is no npm token.
 #   push to main  -> image :edge   (newest code; only for trying main). npm gets releases only.
 #   tag vX.Y.Z    -> image :X.Y.Z :X.Y :latest, npm @masna-dev/cli@X.Y.Z (staged: live once
-#                    you approve it on npmjs.com), and a GitHub Release with notes and the Mac app (.dmg)
+#                    you approve it on npmjs.com), and a GitHub Release with notes and the app for Mac (.dmg)
+#                    and Linux (.deb)
 #   pull request  -> built, tested and scanned, never published
 # Scans (Trivy): a HIGH or CRITICAL vulnerability that has a fix fails the run, and the image is not
 # published. Accepted findings: .trivyignore.yaml. Results also go to the Security tab (code scanning).
@@ -47,7 +48,7 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
-      - name: Typecheck the Mac app
+      - name: Typecheck the desktop app
         run: npm ci --ignore-scripts --prefix desktop && npm run typecheck --prefix desktop
       - run: npm test
       - name: The tag matches package.json
@@ -245,19 +246,61 @@ jobs:
           compression-level: 0 # a .dmg is compressed already
           retention-days: 7
 
+  # The Linux app, on a machine of each kind. Installed and opened by an ordinary user, so with the
+  # system's own rules for its sandbox, before it may ship.
+  linux:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - run: npm ci --ignore-scripts --prefix desktop
+      - run: npm run desktop:build
+      - run: npm run desktop:deb
+      - name: Install the .deb, open the app, and quit it
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ./desktop/out/Masna-linux-*.deb xvfb
+          xvfb-run npm run desktop:check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-app-${{ matrix.arch }}
+          path: desktop/out/Masna-linux-${{ matrix.arch }}.deb
+          if-no-files-found: error
+          compression-level: 0 # a .deb is compressed already
+          retention-days: 7
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [image, npm, mac]
+    needs: [image, npm, mac, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: mac-app
+          pattern: '*-app*' # mac-app, linux-app-x64, linux-app-arm64
+          merge-multiple: true
       - name: GitHub Release with notes from the commits
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" Masna-mac-arm64.dmg --repo "$GITHUB_REPOSITORY" --generate-notes \
-            --notes "Mac app (Apple silicon): download Masna-mac-arm64.dmg below. macOS asks you to allow it once: see [the Mac app](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/desktop.md). Or install it: \`npm i -g @masna-dev/cli@${GITHUB_REF_NAME#v}\` (on npm once the maintainer approves it), or run it: \`docker pull ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_REF_NAME#v}\` (or \`:latest\`). See the README."
+          gh release create "$GITHUB_REF_NAME" Masna-mac-arm64.dmg Masna-linux-x64.deb Masna-linux-arm64.deb --repo "$GITHUB_REPOSITORY" --generate-notes \
+            --notes "Mac app (Apple silicon): download Masna-mac-arm64.dmg below. macOS asks you to allow it once: see [the desktop app](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/desktop.md). Linux app (Ubuntu, Debian, Mint): Masna-linux-x64.deb, or Masna-linux-arm64.deb for ARM. Or install it: \`npm i -g @masna-dev/cli@${GITHUB_REF_NAME#v}\` (on npm once the maintainer approves it), or run it: \`docker pull ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_REF_NAME#v}\` (or \`:latest\`). See the README."

@@ -1,5 +1,6 @@
-// npm run desktop:check: opens the app from the .dmg on an empty Masna folder, waits until its engine
-// answers, quits it, and checks that nothing keeps running. Touches neither your Masna nor its settings.
+// npm run desktop:check: opens the app from the .dmg (on Linux: the one the .deb installed) on an empty
+// Masna folder, waits until its engine answers, quits it, and checks that nothing keeps running. Touches
+// neither your Masna nor its settings.
 //   node desktop/scripts/check.ts [Masna-mac-arm64.dmg | the app's program] [arguments for the app]
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -8,7 +9,8 @@ import path from 'node:path';
 import { askHealth, homeId } from '../src/find-engine.ts';
 
 const [given, ...args] = process.argv.slice(2);
-const target = path.resolve(given ?? path.join(import.meta.dirname, '..', 'out', 'Masna-mac-arm64.dmg'));
+const usual = process.platform === 'linux' ? '/opt/Masna/masna-desktop' : path.join(import.meta.dirname, '..', 'out', 'Masna-mac-arm64.dmg');
+const target = path.resolve(given ?? usual);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'masna-check-'));
 const home = path.join(tmp, 'home', '.masna');
 fs.mkdirSync(home, { recursive: true });
