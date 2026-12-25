@@ -4,6 +4,7 @@ import { Check, Loader2, X } from 'lucide-react';
 import { useState } from 'react';
 import { postAction } from '../../lib/api';
 import { useSession } from '../LiveProvider';
+import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
 
 export interface ApproveItem {
@@ -18,7 +19,7 @@ export interface ApproveItem {
 type Result = { state: 'sending' } | { state: 'ok' } | { state: 'refused'; why: string };
 
 /**
- * Confirms, then approves each PR at the commit the person saw. The factory merges each one
+ * Confirms, then approves each PR at the commit the person saw. Masna merges each one
  * itself, after checking it again; this dialog only reports what it accepted.
  */
 export function ApproveMergeDialog({ project, items, open, onOpenChange, onDone }: { project: string; items: ApproveItem[]; open: boolean; onOpenChange: (o: boolean) => void; onDone?: (accepted: number[]) => void }) {
@@ -35,7 +36,7 @@ export function ApproveMergeDialog({ project, items, open, onOpenChange, onDone 
       setResults((r) => ({ ...r, [it.pr]: { state: 'sending' } }));
       const res = await postAction(`/api/projects/${encodeURIComponent(project)}/prs/${it.pr}/merge`, { headSha: it.headSha }, session.csrf);
       if (res.ok) accepted.push(it.pr);
-      setResults((r) => ({ ...r, [it.pr]: res.ok ? { state: 'ok' } : { state: 'refused', why: res.error ?? 'The factory refused.' } }));
+      setResults((r) => ({ ...r, [it.pr]: res.ok ? { state: 'ok' } : { state: 'refused', why: res.error ?? 'Masna refused.' } }));
     }
     onDone?.(accepted);
   };
@@ -51,9 +52,9 @@ export function ApproveMergeDialog({ project, items, open, onOpenChange, onDone 
       <DialogContent className="sm:max-w-lg">
         <DialogTitle>{n === 1 ? `Approve and merge #${items[0].pr}?` : `Approve and merge ${n} pull requests?`}</DialogTitle>
         <DialogDescription>
-          {n === 1 ? 'You approve it at the commit you looked at, and the factory merges it into the default branch.' : 'You approve each one at the commit you looked at, and the factory merges them into the default branch.'} It won&apos;t merge a PR that gets a new commit or whose CI stops passing. A merge can only be undone with a revert.
+          {n === 1 ? 'You approve it at the commit you looked at, and Masna merges it into the default branch.' : 'You approve each one at the commit you looked at, and Masna merges them into the default branch.'} It won&apos;t merge a PR that gets a new commit or whose CI stops passing. A merge can only be undone with a revert.
         </DialogDescription>
-        <ul className="flex max-h-72 flex-col divide-y divide-line overflow-y-auto rounded-md border border-line">
+        <ul className="flex max-h-72 flex-col divide-y divide-line overflow-y-auto rounded-[10px] border border-line">
           {items.map((it) => {
             const r = results[it.pr];
             return (
@@ -69,7 +70,7 @@ export function ApproveMergeDialog({ project, items, open, onOpenChange, onDone 
                     #{it.pr} · {it.risk} risk · commit <span className="code">{it.headSha.slice(0, 7)}</span>
                   </span>
                   {it.branch && <span className="text-xs text-dim">{it.branch}</span>}
-                  {r?.state === 'ok' && <span className="text-xs text-ok">Approved. The factory is merging it.</span>}
+                  {r?.state === 'ok' && <span className="text-xs text-ok">Approved. Masna is merging it.</span>}
                   {r?.state === 'refused' && <span className="text-xs text-bad">{r.why}</span>}
                 </span>
               </li>
@@ -78,17 +79,17 @@ export function ApproveMergeDialog({ project, items, open, onOpenChange, onDone 
         </ul>
         <div className="flex justify-end gap-2">
           {started && !busy ? (
-            <button type="button" onClick={() => close(false)} className="rounded-md bg-main px-3 py-1.5 text-[13px] font-medium text-on-main hover:opacity-90">
+            <Button type="button" onClick={() => close(false)}>
               Done
-            </button>
+            </Button>
           ) : (
             <>
-              <button type="button" disabled={busy} onClick={() => close(false)} className="rounded-md border border-line-2 bg-panel px-3 py-1.5 text-sm font-medium hover:bg-sunk disabled:opacity-50">
+              <Button type="button" variant="outline" disabled={busy} onClick={() => close(false)}>
                 Cancel
-              </button>
-              <button type="button" disabled={busy} onClick={run} className="rounded-md bg-you px-3 py-1.5 text-sm font-semibold text-on-accent hover:opacity-90 disabled:opacity-60">
+              </Button>
+              <Button type="button" disabled={busy} onClick={run}>
                 {busy ? 'Approving…' : n === 1 ? 'Approve and merge' : `Approve and merge ${n}`}
-              </button>
+              </Button>
             </>
           )}
         </div>

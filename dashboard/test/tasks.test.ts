@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { PipelineStage, PipelineStageId } from '@api/types.ts';
-import { defaultTaskTab, nextStep, taskActions, TASK_TABS, whoMayApprove, workflowChips } from '../lib/tasks.ts';
+import { defaultTaskTab, nextStep, taskActions, TASK_TABS, taskTabFrom, taskTabs, whoMayApprove, workflowChips } from '../lib/tasks.ts';
 
 const all = { killOn: true, killOff: true, tiers: true, approve: true, merge: true, tasks: true, recheck: true, retryJobs: true, config: true };
 
@@ -27,11 +27,30 @@ describe('approval and plan', () => {
     assert.equal(whoMayApprove(['a@x.com', 'b@x.com']), 'Needs approval from: a@x.com, b@x.com.');
     assert.equal(whoMayApprove({ error: 'bad yaml: {"x":1}' }), 'Could not read the policy, so nobody can approve yet: bad yaml');
   });
-  it('opens the plan tab when the plan waits for approval, else the timeline', () => {
+  it('opens the plan when it waits for approval, Review when the tests or the PR wait for you, else the timeline', () => {
     assert.equal(defaultTaskTab('plan_review'), 'plan');
-    assert.equal(defaultTaskTab('done'), 'timeline');
+    assert.equal(defaultTaskTab('test_review'), 'review');
+    assert.equal(defaultTaskTab('pr_open', 'needs_you'), 'review');
+    assert.equal(defaultTaskTab('pr_open', 'auto_merging'), 'timeline');
+    assert.equal(defaultTaskTab('pr_open'), 'timeline');
+    assert.equal(defaultTaskTab('done', 'needs_you'), 'timeline');
     assert.equal(defaultTaskTab('building'), 'timeline');
-    assert.deepEqual(TASK_TABS, ['timeline', 'plan', 'request', 'proof', 'runs']);
+    assert.deepEqual(TASK_TABS, ['review', 'changes', 'timeline', 'plan']);
+  });
+  it('sends old tab names and anchors to the tab that holds them now', () => {
+    assert.equal(taskTabFrom('proof'), 'review');
+    assert.equal(taskTabFrom('#findings'), 'review');
+    assert.equal(taskTabFrom('runs'), 'timeline');
+    assert.equal(taskTabFrom('#request'), 'plan');
+    assert.equal(taskTabFrom('#plan'), 'plan');
+    assert.equal(taskTabFrom('Changes'), 'changes');
+    assert.equal(taskTabFrom('nope'), null);
+    assert.equal(taskTabFrom(''), null);
+  });
+  it('leaves out Review and Changes until there is something on them', () => {
+    assert.deepEqual(taskTabs({ review: false, changes: false }), ['timeline', 'plan']);
+    assert.deepEqual(taskTabs({ review: true, changes: false }), ['review', 'timeline', 'plan']);
+    assert.deepEqual(taskTabs({ review: true, changes: true }), ['review', 'changes', 'timeline', 'plan']);
   });
 });
 

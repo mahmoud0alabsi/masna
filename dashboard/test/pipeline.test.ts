@@ -31,7 +31,7 @@ describe('pipeline stages', () => {
   it('shows the merge and the watch after it', () => {
     const merged = { state: 'done' as const, prNumber: 12, mergedBy: 'factory' as const };
     assert.deepEqual(states({ ...merged, watch: { status: 'watching' } }), ['done', 'done', 'done', 'done', 'done', 'done', 'done', 'now']);
-    assert.deepEqual(facts({ ...merged, watch: { status: 'watching' } }).slice(6), ['factory', 'watching']);
+    assert.deepEqual(facts({ ...merged, watch: { status: 'watching' } }).slice(6), ['Masna', 'watching']);
     assert.deepEqual(stagesFor({ ...base, ...merged, watch: { status: 'clean' } })[7], { id: 'watch', title: 'Watch', state: 'done', fact: 'clear' });
     assert.deepEqual(stagesFor({ ...base, ...merged, watch: { status: 'reverted' } })[7], { id: 'watch', title: 'Watch', state: 'stuck', fact: 'reverted' });
     assert.equal(stagesFor({ ...base, ...merged, watch: null })[7].state, 'skipped');
@@ -141,7 +141,7 @@ const row = (o: Partial<TaskRow>): TaskRow => ({ ...base, id: 1, project: 'p', t
 
 describe('task outcome', () => {
   it('says how the task ended or where it is', () => {
-    assert.equal(taskOutcome(row({ state: 'done', prNumber: 3, mergedBy: 'factory' })), 'Merged by factory');
+    assert.equal(taskOutcome(row({ state: 'done', prNumber: 3, mergedBy: 'factory' })), 'Merged by Masna');
     assert.equal(taskOutcome(row({ state: 'done', prNumber: 3, mergedBy: 'person' })), 'Merged by you');
     assert.equal(taskOutcome(row({ state: 'done' })), 'Marked done');
     assert.equal(taskOutcome(row({ state: 'cancelled' })), 'Cancelled');

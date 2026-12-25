@@ -64,7 +64,7 @@ export function PlanTab({ t, checklist, overlaps }: { t: TaskDetail['task']; che
     <div id="plan" className="flex scroll-mt-20 flex-col gap-3">
       <Approved t={t} />
       {overlaps && <Overlaps project={t.project} list={overlaps} />}
-      {stale && <p className="text-xs text-you">The request changed after this plan was written. The factory writes a new plan before building.</p>}
+      {stale && <p className="text-xs text-you">The request changed after this plan was written. Masna writes a new plan before building.</p>}
 
       {sorted('summary').map((x) => (
         <section key={x.title} aria-label={x.title} className={`px-3.5 py-3 ${CARD}`}>

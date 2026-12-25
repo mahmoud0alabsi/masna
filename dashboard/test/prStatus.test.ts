@@ -10,12 +10,12 @@ const said = (p: PrStatusInput) => summary(p).map((s) => s.text).join('');
 
 describe('where a PR stands', () => {
   it('says why it waits for you in one sentence', () => {
-    assert.equal(said(base), 'This PR changes package.json. The rule “dependencies-and-build” rates that file high risk, so the factory won’t merge it without you, and right now CI is failing.');
+    assert.equal(said(base), 'This PR changes package.json. The rule “dependencies-and-build” rates that file high risk, so Masna won’t merge it without you, and right now CI is failing.');
     assert.deepEqual(summary(base).filter((s) => s.tone).map((s) => s.tone), ['file', 'risk', 'bad']);
   });
   it('names the tripwire when one fired', () => {
     const p = { ...base, tripwires: ['database:db/m.sql'], reasons: [{ id: 'database', detail: 'db/m.sql', text: 'schema and data changes' }, { id: 'start', detail: 'default' }], ci: null, files: [{ path: 'db/m.sql' }] };
-    assert.equal(said(p), 'This PR changes db/m.sql. It touches schema and data changes (a tripwire), which makes it high risk, so the factory won’t merge it without you.');
+    assert.equal(said(p), 'This PR changes db/m.sql. It touches schema and data changes (a tripwire), which makes it high risk, so Masna won’t merge it without you.');
     assert.deepEqual([...flaggedFiles(p)], [['db/m.sql', 'Schema and data changes']]);
   });
   it('lists what is left before it can merge', () => {

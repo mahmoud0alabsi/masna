@@ -22,12 +22,33 @@ export function whoMayApprove(need: string[] | null | { error: string }): string
 }
 
 /** The task page's tabs, in order. */
-export const TASK_TABS = ['timeline', 'plan', 'request', 'proof', 'runs'] as const;
+export const TASK_TABS = ['review', 'changes', 'timeline', 'plan'] as const;
 export type TaskTab = (typeof TASK_TABS)[number];
+export const TASK_TAB_LABELS: Record<TaskTab, string> = { review: 'Review', changes: 'Changes', timeline: 'Timeline', plan: 'Plan and request' };
 
-/** The tab a task opens on: the plan when a person has to read it to approve, else the timeline. */
-export function defaultTaskTab(state: Task['state']): TaskTab {
-  return state === 'plan_review' ? 'plan' : 'timeline';
+/** Names the tabs had before, and the anchors links point at, each with the tab it lives on now. */
+const TAB_ALIASES: Record<string, TaskTab> = { proof: 'review', findings: 'review', tests: 'review', files: 'changes', runs: 'timeline', request: 'plan' };
+
+/** The tab a `?tab=` value or a `#hash` names, old names included; null when it names none. */
+export function taskTabFrom(name: string | null | undefined): TaskTab | null {
+  const key = (name ?? '').replace(/^#/, '').toLowerCase();
+  if ((TASK_TABS as readonly string[]).includes(key)) return key as TaskTab;
+  return TAB_ALIASES[key] ?? null;
+}
+
+/** Which tabs a task has: Review once there is something to review, Changes once there is a PR. */
+export function taskTabs(has: { review: boolean; changes: boolean }): TaskTab[] {
+  return TASK_TABS.filter((k) => (k === 'review' ? has.review : k === 'changes' ? has.changes : true));
+}
+
+/**
+ * The tab a task opens on: the plan when a person has to read it to approve, Review when the tests
+ * or the pull request wait for their review, else the timeline.
+ */
+export function defaultTaskTab(state: Task['state'], waiting?: string | null): TaskTab {
+  if (state === 'plan_review') return 'plan';
+  if (state === 'test_review' || (state === 'pr_open' && waiting === 'needs_you')) return 'review';
+  return 'timeline';
 }
 
 export const ACTION_LABELS: Record<TaskAction, string> = { approve: 'Approve plan', revise: 'Ask for changes', retry: 'Retry', cancel: 'Cancel task', 'tests-approve': 'Approve tests', 'tests-revise': 'Ask for other tests' };

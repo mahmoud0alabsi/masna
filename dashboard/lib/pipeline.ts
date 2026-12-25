@@ -87,7 +87,7 @@ function factOf(id: StageId, t: StageInput, state: StageState): string {
     case 'pr':
       return t.prNumber ? `#${t.prNumber}` : '';
     case 'merge':
-      return state === 'done' ? (t.mergedBy === 'factory' ? 'factory' : t.mergedBy === 'person' ? 'you' : '') : '';
+      return state === 'done' ? (t.mergedBy === 'factory' ? 'Masna' : t.mergedBy === 'person' ? 'you' : '') : '';
     default:
       return '';
   }
@@ -190,7 +190,7 @@ const NOW_TEXT: Partial<Record<TaskState, string>> = {
 
 /** How the task ended, or where it is now, in a few words. */
 export function taskOutcome(t: Pick<TaskRow, 'state' | 'prNumber' | 'mergedBy' | 'stuckReason'>): string {
-  if (t.state === 'done') return t.mergedBy === 'factory' ? 'Merged by factory' : t.mergedBy === 'person' ? 'Merged by you' : 'Marked done';
+  if (t.state === 'done') return t.mergedBy === 'factory' ? 'Merged by Masna' : t.mergedBy === 'person' ? 'Merged by you' : 'Marked done';
   if (t.state === 'stuck') return `Stuck: ${t.stuckReason ?? 'unknown reason'}`;
   return NOW_TEXT[t.state] ?? t.state;
 }

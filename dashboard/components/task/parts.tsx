@@ -30,12 +30,12 @@ export function StatusIcon({ mark, label }: { mark: Mark; label?: string }) {
   );
 }
 
-export const CARD = 'rounded-lg border border-line bg-panel';
+export const CARD = 'rounded-[10px] border border-line bg-panel';
 
 export function CardHead({ title, note, children }: { title: string; note?: ReactNode; children?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-3">
-      <h3 className="mr-auto text-[13px] font-semibold">{title}</h3>
+      <h3 className="mr-auto text-[13px] font-[550]">{title}</h3>
       {note && <span className="text-xs text-dim">{note}</span>}
       {children}
     </div>
@@ -61,7 +61,7 @@ export function Stat({ label, value, detail, tone = 'idle', onClick }: { label: 
   const body = (
     <>
       <span className="text-[11px] text-dim">{label}</span>
-      <span className={`text-[15px] leading-5 font-semibold ${ink}`}>{value}</span>
+      <span className={`font-display text-[15px] leading-5 font-medium ${ink}`}>{value}</span>
       <span className="text-[11px] leading-4 text-dim">{detail}</span>
     </>
   );

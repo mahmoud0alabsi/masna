@@ -58,9 +58,9 @@ function Step({ c }: { c: Row }) {
           )}
           {c.where.length > 0 && <p className="mt-1 text-[11px] font-semibold text-dim">Code</p>}
           {c.where.map((w, i) => (
-            <p key={i} className="mono flex justify-between gap-3">
+            <p key={i} className="mono flex flex-wrap justify-between gap-x-3">
               <span className="min-w-0 break-all">{w.file}</span>
-              <span className="shrink-0 text-dim">
+              <span className="min-w-0 text-dim [overflow-wrap:anywhere]">
                 {w.lines[0]}–{w.lines[1]}
                 <Unverified check={w.check} />
               </span>
@@ -147,12 +147,12 @@ function Screens({ taskId, s }: { taskId: number; s: Shots }) {
   );
 }
 
-export function ProofTab({ taskId, p, findings, open }: { taskId: number; p: Proof; findings: TaskDetail['task']['findings']; open: boolean }) {
+export function ProofTab({ taskId, p, findings, open, findingsListed }: { taskId: number; p: Proof; findings: TaskDetail['task']['findings']; open: boolean; /** The findings have their own list on the page, so they are not repeated here. */ findingsListed?: boolean }) {
   const heading = open ? 'Worth a look before merging' : 'Worth knowing';
   const root = useRef<HTMLDivElement>(null);
   const r = p.receipt;
   const s = p.screenshots;
-  const look = attention(p, findings);
+  const look = attention(p, findings).filter((a) => !findingsListed || a.kind !== 'finding');
   const groups = r ? testGroups(r.changedTests) : [];
   const added = r?.changedTests.names.length ?? 0;
   const jump = (part: string) => {
@@ -171,8 +171,8 @@ export function ProofTab({ taskId, p, findings, open }: { taskId: number; p: Pro
       </div>
 
       {look.length > 0 && (
-        <section data-part="look" aria-label={heading} className="rounded-lg border border-you/40 bg-you/5 p-3.5">
-          <h3 className="text-[13px] font-semibold">{heading}</h3>
+        <section data-part="look" aria-label={heading} className="rounded-[10px] bg-sunk p-3.5 ring-1 ring-line ring-inset">
+          <h3 className="text-[13px] font-[550]">{heading}</h3>
           <ul className="mt-2 flex flex-col gap-2.5">
             {look.map((a, i) => (
               <li key={i} className="flex gap-2.5 text-[13px] leading-5">

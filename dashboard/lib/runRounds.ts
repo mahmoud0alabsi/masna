@@ -1,4 +1,4 @@
-// A task's run as the task page's graph draws it: the timeline's steps cut into rounds (the first
+// A task's run as the task page draws it (the pipeline's steps, the timeline's rounds): the timeline's steps cut into rounds (the first
 // build, then a new one each time the work goes back), each step with its latest result. Pure, so
 // every rule is unit-tested.
 
@@ -35,9 +35,6 @@ export const PART_TITLES: Record<RunPart, string> = {
   request: 'Request', plan: 'Plan', approve: 'Approve', build: 'Build', conflicts: 'Resolve conflicts', fix: 'Fix', tests: 'Tests', 'local-ci': 'Local CI',
   visual: 'Visual check', review: 'Review', challenge: 'Challenge', pr: 'Pull request', merge: 'Merge',
 };
-/** What a fix is called in a round that the PR or GitHub started. */
-export const fixTitle = (kind: RoundKind) => (kind === 'ci' ? 'Fix failing CI' : kind === 'comments' ? 'Fix comments' : PART_TITLES.fix);
-
 export const CHECK_PARTS: RunPart[] = ['tests', 'local-ci', 'visual', 'review', 'challenge'];
 const ORDER: RunPart[] = ['request', 'plan', 'approve', 'build', 'conflicts', 'fix', ...CHECK_PARTS, 'pr', 'merge'];
 const isCheck = (p: RunPart | undefined) => Boolean(p && CHECK_PARTS.includes(p));
@@ -196,7 +193,7 @@ export interface Summary {
   /** Rounds that ran any check. */
   checkRounds: number;
   /** The work the checks sent back, and what an open PR needed: how often, and whether it runs now. */
-  loops: { kind: 'fix' | 'conflict' | 'ci' | 'comments'; count: number; live: boolean; at: string }[];
+  loops: { kind: 'fix' | 'conflict' | 'ci' | 'comments'; count: number; live: boolean; /** The task is stuck in this loop's latest round. */ stuck: boolean; at: string }[];
   pr: RunStep;
 }
 
@@ -222,7 +219,7 @@ export function summaryOf(rounds: Round[], task: RunInput['task']): Summary {
     if (!of.length) return [];
     const here = of[of.length - 1];
     const work = here.steps.find((s) => s.part === 'fix' || s.part === 'conflicts');
-    return [{ kind, count: of.length, live: here === at && here.live && work?.state === 'now', at: work?.at ?? here.startAt }];
+    return [{ kind, count: of.length, live: here === at && here.live && work?.state === 'now', stuck: here === at && here.live && task.state === 'stuck', at: work?.at ?? here.startAt }];
   });
   const pr = latest('pr');
   return { main, checks, checkRounds: withChecks.length, loops, pr: pr ? { ...pr, fact: task.prNumber ? `#${task.prNumber}` : pr.fact } : { part: 'pr', state: FINISHED.has(task.state) ? 'skipped' : 'todo', fact: '' } };

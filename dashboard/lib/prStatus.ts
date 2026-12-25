@@ -2,7 +2,7 @@
 // with where it came from, what has to be true before it merges, and which files set it off.
 // Pure, so each case is unit-tested; the PR page only draws it.
 
-import type { CiState, FailingCheck, ReasonItem } from '@api/types.ts';
+import type { CiState, FailingCheck, PrDetail, ReasonItem } from '@api/types.ts';
 import { reasonText } from './reasons.ts';
 
 export type StatusTone = 'needs' | 'stuck' | 'done' | 'working' | 'idle';
@@ -49,6 +49,26 @@ export interface PrStatusInput {
   refused?: { message: string; retrying: boolean } | null;
   /** False when the policy would let it merge on its own but a person has to approve. */
   mergesAlone?: boolean;
+}
+
+/** What the rules here read, from a PR as the API gives it. */
+export function prInput(data: PrDetail, approveHere: boolean): PrStatusInput {
+  const d = data.history[0];
+  return {
+    verdict: d.verdict,
+    tier: d.finalTier,
+    ruleTier: d.deterministicTier,
+    tripwires: d.tripwires,
+    reasons: data.reasons,
+    state: data.outcome?.state ?? null,
+    ci: data.ci,
+    approvedBy: data.approvedBy,
+    files: data.files,
+    failing: data.failing,
+    refused: data.refused,
+    mergesAlone: data.mergesAlone,
+    approveHere,
+  };
 }
 
 /** Whether an open PR is waiting for a person, whatever the policy would have allowed. */
@@ -100,7 +120,7 @@ export function prStatus(p: PrStatusInput): PrStatus {
       left: 0,
     };
   }
-  if (p.approvedBy) return { tone: 'working', title: 'Approved, merging', lead: `${shortName(p.approvedBy)} approved it here; the factory merges it once GitHub allows.`, checks: [ci], left: 0 };
+  if (p.approvedBy) return { tone: 'working', title: 'Approved, merging', lead: `${shortName(p.approvedBy)} approved it here; Masna merges it once GitHub allows.`, checks: [ci], left: 0 };
   switch (needsPerson(p) ? 'needs_human' : p.verdict) {
     case 'needs_human': {
       const checks: Check[] = [
@@ -245,10 +265,10 @@ export function summary(p: PrStatusInput): Seg[] {
           : [{ text: '.' }];
   switch (p.verdict) {
     case 'needs_human':
-      return [...what, ...because, { text: p.approvedBy ? '; it is approved and merging' : ', so the factory won’t merge it without you' }, ...ci];
+      return [...what, ...because, { text: p.approvedBy ? '; it is approved and merging' : ', so Masna won’t merge it without you' }, ...ci];
     case 'would_auto_merge':
       if (needsPerson(p)) return [...what, ...because, { text: p.approvedBy ? '; it is approved and merging' : '. Automatic merging is not on for this PR, so it waits for you' }, ...(p.ci === 'passing' ? [{ text: '. ' }, { text: 'CI is passing', tone: 'ok' as const }, { text: '.' }] : ci)];
-      return [...what, ...because, { text: ', so the factory merges it on its own once CI is green' }, ...ci];
+      return [...what, ...because, { text: ', so Masna merges it on its own once CI is green' }, ...ci];
     case 'blocked':
       return [...what, { text: '. The gate holds it because ' }, { text: 'CI is failing', tone: 'bad' }, { text: '.' }];
     case 'pending':

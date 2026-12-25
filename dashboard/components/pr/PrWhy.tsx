@@ -1,43 +1,44 @@
 'use client';
 
-// "In short": the PR in one sentence, then every reason with where it came from.
+// The pull request in one sentence, then every reason the gate gave, with where each came from.
 
 import type { ReasonKind, ReasonRow, Seg } from '../../lib/prStatus';
 import { REASON_SOURCE } from '../../lib/prStatus';
+import { chipClass, type ChipTone } from '../../lib/chip';
 
-const SEG: Record<NonNullable<Seg['tone']>, string> = { file: 'code text-[0.9em] text-ink bg-sunk rounded px-1', risk: 'text-bad', bad: 'text-bad', ok: 'text-ok' };
-const TAG: Record<ReasonKind, string> = {
-  tripwire: 'border-bad/40 bg-bad-bg text-bad',
-  rule: 'border-line bg-sunk text-ink',
-  policy: 'border-line bg-sunk text-dim',
-  size: 'border-you/40 bg-you-bg text-you',
-  ai: 'border-masna/40 bg-masna-bg text-masna',
-  author: 'border-you/40 bg-you-bg text-you',
-  ci: 'border-bad/40 bg-bad-bg text-bad',
-  state: 'border-line bg-sunk text-dim',
-  other: 'border-line bg-sunk text-dim',
-};
+const SEG: Record<NonNullable<Seg['tone']>, string> = { file: 'code text-[0.9em] text-ink bg-sunk rounded-sm px-1', risk: 'text-bad', bad: 'text-bad', ok: 'text-ok' };
+const TAG: Record<ReasonKind, ChipTone> = { tripwire: 'bad', rule: 'neutral', policy: 'neutral', size: 'you', ai: 'masna', author: 'you', ci: 'bad', state: 'neutral', other: 'neutral' };
+const tag = (tone: ChipTone) => `${chipClass(tone)} w-[84px] justify-center`;
 
-export function PrWhy({ sentence, rows, concerns, policy, riskTone }: { sentence: Seg[]; rows: ReasonRow[]; concerns: string[]; policy: string; riskTone: string }) {
+export function PrWhy({ sentence, rows, concerns, policy, riskTone }: {
+  /** Left out where the page already leads with it (the task page's "why" box). */
+  sentence?: Seg[];
+  rows: ReasonRow[];
+  concerns: string[];
+  policy: string;
+  riskTone: string;
+}) {
+  if (!sentence && rows.length === 0 && concerns.length === 0) return null;
   return (
-    <section aria-labelledby="why-h" className="flex flex-col gap-4 rounded-xl border border-line bg-panel p-5">
-      <h2 id="why-h" className="text-sm font-semibold text-dim">
-        In short
-      </h2>
-      <p className="max-w-[60ch] text-lg leading-snug font-medium text-pretty sm:text-xl">
-        {sentence.map((s, i) => (
-          <span key={i} className={s.tone ? (s.tone === 'risk' ? riskTone : SEG[s.tone]) : undefined}>
-            {s.text}
-          </span>
-        ))}
-      </p>
-      {rows.length > 0 && (
-        <div className="flex flex-col gap-2 border-t border-line pt-4">
-          <h3 className="text-xs font-semibold text-dim">Every reason the gate gave</h3>
-          <ul className="flex flex-col gap-2">
+    <section aria-labelledby="why-rows-h" className="flex flex-col gap-3">
+      {sentence && (
+        <p className="max-w-[62ch] font-display text-lg leading-[1.45] font-[450] tracking-[-0.02em] text-pretty">
+          {sentence.map((s, i) => (
+            <span key={i} className={s.tone ? (s.tone === 'risk' ? riskTone : SEG[s.tone]) : undefined}>
+              {s.text}
+            </span>
+          ))}
+        </p>
+      )}
+      {(rows.length > 0 || concerns.length > 0) && (
+        <div className="flex flex-col gap-2">
+          <h3 id="why-rows-h" className="text-[13px] font-[550]">
+            Every reason the gate gave
+          </h3>
+          <ul className="flex flex-col">
             {rows.map((r, i) => (
-              <li key={i} className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-sm">
-                <span className={`inline-flex w-20 shrink-0 justify-center rounded-md border px-1.5 py-px text-xs font-medium ${TAG[r.kind]}`}>{REASON_SOURCE[r.kind]}</span>
+              <li key={i} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-line py-2 text-[13px]">
+                <span className={tag(TAG[r.kind])}>{REASON_SOURCE[r.kind]}</span>
                 <span className="min-w-0 flex-1">
                   {r.text}
                   {r.detail && <span className="code ml-2 text-xs break-all text-dim">{r.detail}</span>}
@@ -45,8 +46,8 @@ export function PrWhy({ sentence, rows, concerns, policy, riskTone }: { sentence
               </li>
             ))}
             {concerns.map((c) => (
-              <li key={c} className="flex flex-wrap items-baseline gap-x-2.5 text-sm">
-                <span className={`inline-flex w-20 shrink-0 justify-center rounded-md border px-1.5 py-px text-xs font-medium ${TAG.ai}`}>AI concern</span>
+              <li key={c} className="flex flex-wrap items-baseline gap-x-3 border-t border-line py-2 text-[13px]">
+                <span className={tag('masna')}>AI concern</span>
                 <span className="min-w-0 flex-1">{c}</span>
               </li>
             ))}

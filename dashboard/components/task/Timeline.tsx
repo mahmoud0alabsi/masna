@@ -225,7 +225,7 @@ function Card({ tone, icon: Icon, spin, label, title, children, actions }: { ton
         <Icon className={`size-4 ${spin ? 'animate-spin motion-reduce:animate-none' : ''}`} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col">
-        <p className={`text-[11px] font-semibold tracking-wide uppercase ${ink}`}>{label}</p>
+        <p className={`text-xs font-medium ${ink}`}>{label}</p>
         <p className="text-[15px] font-semibold">{title}</p>
         <p className="text-xs text-dim">{children}</p>
         {actions && <div className="mt-2.5">{actions}</div>}
@@ -235,7 +235,7 @@ function Card({ tone, icon: Icon, spin, label, title, children, actions }: { ton
 }
 
 /** The card on top: what the task is doing now, what it needs from you, or how it ended. */
-function NowCard({ head, current, history, groups, now, actions, live, onWatch }: { head: TimelineHead; current?: HistoryStep; history: HistoryStep[]; groups: TimelineGroup[]; now: number; actions?: ReactNode; live?: LiveAgent; onWatch?: (run: number) => void }) {
+function NowCard({ head, current, history, groups, now, live, onWatch }: { head: TimelineHead; current?: HistoryStep; history: HistoryStep[]; groups: TimelineGroup[]; now: number; live?: LiveAgent; onWatch?: (run: number) => void }) {
   const where = groups[groups.length - 1]?.title;
   if (head.finished) {
     const rounds = groups.filter((g) => g.title.startsWith('Round')).length;
@@ -258,15 +258,15 @@ function NowCard({ head, current, history, groups, now, actions, live, onWatch }
   if (head.state === 'stuck') {
     const at = history.find((s) => s.kind === 'stuck')?.at;
     return (
-      <Card tone="stuck" icon={X} label="Stuck · needs you" title={head.stuckReason ? head.stuckReason[0].toUpperCase() + head.stuckReason.slice(1) : 'Stuck'} actions={actions}>
-        {at ? `Stuck since ${clock(at)}.` : 'The factory stopped working on it.'}
+      <Card tone="stuck" icon={X} label="Stuck · needs you" title={head.stuckReason ? head.stuckReason[0].toUpperCase() + head.stuckReason.slice(1) : 'Stuck'}>
+        {at ? `Stuck since ${clock(at)}.` : 'Masna stopped working on it.'}
       </Card>
     );
   }
   if (!current) return null;
   if (current.kind === 'needs') {
     return (
-      <Card tone="needs" icon={TriangleAlert} label="Your turn" title={current.stage === 'approve' ? 'Approve the plan' : current.text} actions={actions}>
+      <Card tone="needs" icon={TriangleAlert} label="Your turn" title={current.stage === 'approve' ? 'Approve the plan' : current.text}>
         Waiting <b className="mono text-ink">{timer(now - Date.parse(current.at))}</b>
       </Card>
     );
@@ -274,7 +274,7 @@ function NowCard({ head, current, history, groups, now, actions, live, onWatch }
   if (head.waitingOn && !history.some((s) => !s.current && s.kind === 'now')) {
     const opened = history.find((s) => !s.current && s.icon === 'pr')?.at;
     return (
-      <Card tone={head.waitingOn.you ? 'needs' : 'now'} icon={GitPullRequest} label={[where?.startsWith('Round') ? where.split(' · ')[0] : null, 'PR'].filter(Boolean).join(' · ')} title={head.waitingOn.title} actions={actions}>
+      <Card tone={head.waitingOn.you ? 'needs' : 'now'} icon={GitPullRequest} label={[where?.startsWith('Round') ? where.split(' · ')[0] : null, 'PR'].filter(Boolean).join(' · ')} title={head.waitingOn.title}>
         {opened ? `Opened ${clock(opened)} · took ${durationText(head.tookMs)} from the start` : `Running for ${durationText(head.tookMs)}`}
       </Card>
     );
@@ -327,9 +327,10 @@ function usePref(key: string, initial: string): [string, (v: string) => void] {
 /**
  * The task's history in rounds: the request and plan, the first build, then a round for each PR
  * conflict, failing CI or PR comments. The current round is open; older ones fold to one line.
- * A card on top says what is happening now, what the task needs from you, or how it ended.
+ * A card on top says what is happening now, what the task needs from you, or how it ended; the
+ * buttons for that are on the page's action bar.
  */
-export function Timeline({ history, now: pageNow, head, upNext = [], actions, live, onWatch, focus }: { history: HistoryStep[]; now: number; head: TimelineHead; upNext?: string[]; actions?: ReactNode; live?: LiveAgent; onWatch?: (run: number) => void; /** A step picked in the graph: its round opens and scrolls into view. `n` changes on every pick. */ focus?: { at: string; n: number } }) {
+export function Timeline({ history, now: pageNow, head, upNext = [], live, onWatch, focus }: { history: HistoryStep[]; now: number; head: TimelineHead; upNext?: string[]; live?: LiveAgent; onWatch?: (run: number) => void; /** A step picked in the pipeline: its round opens and scrolls into view. `n` changes on every pick. */ focus?: { at: string; n: number } }) {
   // Live timers tick every second; the page itself re-reads the time less often.
   const tick = useNow(head.finished ? 60_000 : 1_000);
   const now = Math.max(pageNow, tick);
@@ -383,7 +384,7 @@ export function Timeline({ history, now: pageNow, head, upNext = [], actions, li
     );
   });
   if (newestFirst) blocks.reverse();
-  const card = <NowCard head={head} current={current} history={history} groups={groups} now={now} actions={actions} live={live} onWatch={onWatch} />;
+  const card = <NowCard head={head} current={current} history={history} groups={groups} now={now} live={live} onWatch={onWatch} />;
 
   const seg = (on: boolean) => `inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs ${on ? 'bg-panel font-medium text-ink ring-1 ring-line-2' : 'text-dim hover:text-ink'}`;
   return (

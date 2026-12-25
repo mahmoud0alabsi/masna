@@ -1,66 +1,73 @@
 'use client';
 
+// One task on one page: its title and where it stands, the pipeline, why it needs you (when it
+// does), four tabs (Review, Changes, Timeline, Plan and request) and the action bar at the bottom.
+// The project's other tasks are listed on the left; an agent's run opens in a panel on the right.
+
 import { RightPanel } from '../RightPanel';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { ArrowUpRight, ChevronRight, Eye } from 'lucide-react';
 import { setCrumbTitle } from '../shellEvents';
-import type { TaskDetail } from '@api/types.ts';
-import { CHIP_BASE } from '../../lib/chip';
-import { ago, durationText, usd } from '../../lib/format';
-import { stagesFor, stageTone, taskOutcome } from '../../lib/pipeline';
-import { runRounds, summaryOf } from '../../lib/runRounds';
-import { externalLabel, safeHttp } from '../../lib/words';
-import { defaultTaskTab, TASK_TABS, type TaskTab } from '../../lib/tasks';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
-import { useQueryParam } from '../useQuery';
-import { State } from '../State';
-import { StatusLight } from '../StatusLight';
-import { NextForYou, SidePanel } from '../task/SidePanel';
-import { RunGraph } from '../task/RunGraph';
-import { TaskList } from '../task/TaskList';
-import { isAgentRun, WatchPanel } from '../task/WatchPanel';
-import { useRunFeed } from '../task/useRunFeed';
-import { doing } from '../../lib/watch';
-import { Activity, Eye } from 'lucide-react';
-import { WorkflowDots } from '../WorkflowDots';
-import { Timeline } from '../task/Timeline';
-import { TaskActions } from '../TaskActions';
-import { PlanTab } from '../task/PlanTab';
-import { ProofTab } from '../task/ProofTab';
-import { RequestTab } from '../task/RequestTab';
-import { RunsTab } from '../task/RunsTab';
+import type { PrDetail, TaskDetail } from '@api/types.ts';
+import { riskChip } from '../../lib/chip';
+import { lineTotals } from '../../lib/fileLink';
+import { durationText, usd } from '../../lib/format';
+import { stagesFor, taskOutcome } from '../../lib/pipeline';
 import { prHeading } from '../../lib/prHeading';
+import { flaggedFiles, prInput } from '../../lib/prStatus';
+import { runRounds, summaryOf } from '../../lib/runRounds';
+import { runTotals } from '../../lib/runs';
+import { barLine, stateChip, taskWhy } from '../../lib/taskHead';
+import { taskLanes } from '../../lib/taskLanes';
+import { defaultTaskTab, TASK_TAB_LABELS, taskTabFrom, taskTabs, type TaskTab } from '../../lib/tasks';
+import { stepDuration } from '../../lib/timeline';
+import { doing } from '../../lib/watch';
+import { externalLabel, plural, prUrl, safeHttp } from '../../lib/words';
+import { Chip } from '../Chip';
+import { FileList } from '../pr/FileList';
+import { State } from '../State';
+import { TaskActions } from '../TaskActions';
+import { ActionBar } from '../task/ActionBar';
+import { PlanTab } from '../task/PlanTab';
+import { RequestTab } from '../task/RequestTab';
+import { ReviewTab } from '../task/ReviewTab';
+import { RunsTab } from '../task/RunsTab';
+import { TaskList } from '../task/TaskList';
+import { TaskPipeline } from '../task/TaskPipeline';
+import { Timeline } from '../task/Timeline';
+import { isAgentRun, WatchPanel } from '../task/WatchPanel';
+import { WhyBox } from '../task/WhyBox';
+import { useRunFeed } from '../task/useRunFeed';
+import { Button } from '../ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { useApi } from '../useApi';
 import { useNow } from '../useNow';
+import { useQueryParam } from '../useQuery';
 import { useRoute } from '../useRoute';
 
-const CARD = 'flex flex-col gap-2 rounded-lg border border-line bg-panel p-4';
 const FINISHED = new Set(['done', 'cancelled']);
 /** Steps that only run when something happens (PR comments, failing CI) or after the merge: not "up next". */
 const ON_DEMAND_STAGES = new Set(['pr-fixes', 'ci-fixes', 'watch']);
-
-/** What the right-hand panel leads with: where the task is and what that means for you. */
-function focus(t: TaskDetail['task'], at: { title: string } | undefined, outcome: string): { badge: string; cls: string; title: string; text: string } {
-  if (t.state === 'plan_review') return { badge: 'Waiting for you', cls: 'bg-you-bg text-you', title: 'Approve plan', text: 'Once approved, an agent builds it in a container and opens a PR.' };
-  if (t.state === 'test_review') return { badge: 'Waiting for you', cls: 'bg-you-bg text-you', title: 'Check the tests', text: 'They were written before any code changed. Once you approve them they are locked and the build starts.' };
-  if (t.state === 'stuck') return { badge: 'Stuck', cls: 'bg-bad-bg text-bad', title: `Stuck at ${at?.title ?? 'a step'}`, text: t.stuckReason ?? 'No reason recorded.' };
-  if (t.state === 'cancelled') return { badge: 'Cancelled', cls: 'bg-sunk text-dim', title: 'Cancelled', text: 'The factory stopped working on this task.' };
-  if (t.state === 'done') return { badge: 'Done', cls: 'bg-ok-bg text-ok', title: outcome, text: 'Everything below is the record of how it got there.' };
-  return { badge: 'Running', cls: 'bg-masna-bg text-masna', title: at?.title ?? 'Running', text: 'The factory is working on it. This page updates on its own.' };
-}
-const TAB_LABEL: Record<TaskTab, string> = { timeline: 'Timeline', plan: 'Plan', request: 'Request', proof: 'Proof', runs: 'Runs' };
+const H = 'text-[13px] font-[550]';
+const META_LINK = 'inline-flex items-center gap-1 underline-offset-2 hover:text-ink hover:underline';
+const n = (x: number) => x.toLocaleString('en-US');
 
 export function TaskPage() {
   const route = useRoute();
   const id = route?.kind === 'task' ? route.task : null;
   const now = useNow(5_000);
   const { data, error } = useApi<TaskDetail>(id ? `/api/tasks/${id}` : null, { task: id ?? undefined, runs: true });
+  // The task's pull request in full: the gate's reasons, CI and the branch, for the Review tab and the action bar.
+  const prNumber = data?.task.prNumber ?? null;
+  const prProject = data?.task.project ?? null;
+  const prApi = useApi<PrDetail>(prNumber && prProject ? `/api/projects/${encodeURIComponent(prProject)}/prs/${prNumber}` : null, { project: prProject ?? undefined, pr: prNumber ?? undefined, jobs: true });
   const [tab, setTab] = useQueryParam('tab', '');
   const [watchParam, setWatch] = useQueryParam('run', '');
   const [fullParam, setFull] = useQueryParam('full', '');
-  // The step last picked in the graph, for the timeline to show.
+  // The step last picked in the pipeline, for the timeline to show.
   const [pickedStep, setPickedStep] = useState<{ at: string; n: number }>();
-  // The agent run going on now, if any: its latest step shows on the Now card and the workflow.
+  // The agent run going on now, if any: its latest step shows under the pipeline.
   const liveRun = data?.runs.filter((r) => isAgentRun(r) && !r.endedAt && r.runner !== 'opencode').at(-1) ?? null;
   const live = useRunFeed(id, liveRun?.id ?? null);
   const liveText = liveRun ? doing(live.run) : null;
@@ -70,9 +77,14 @@ export function TaskPage() {
     if (taskTitle && taskProject && id) setCrumbTitle(`task:${taskProject}#${id}`, taskTitle);
   }, [taskTitle, taskProject, id]);
   useEffect(() => {
-    // The timeline's "Show plan" link points at #plan: open the Plan tab.
+    // Links inside the page (and old links from outside) name a part by its anchor: #plan, #findings,
+    // #proof, #runs. Open the tab that holds it, then bring the part into view once it is drawn.
     const check = () => {
-      if (window.location.hash === '#plan') setTab('plan');
+      const anchor = window.location.hash.slice(1);
+      const to = taskTabFrom(anchor);
+      if (!to) return;
+      setTab(to);
+      setTimeout(() => document.getElementById(anchor)?.scrollIntoView({ block: 'start' }), 80);
     };
     check();
     window.addEventListener('hashchange', check);
@@ -95,21 +107,43 @@ export function TaskPage() {
 
   const t = data.task;
   const p = encodeURIComponent(t.project);
+  const pr = prApi.data && prApi.data.taskId === t.id ? prApi.data : null;
   const linear = safeHttp(t.linearUrl);
-  const prLink = safeHttp(t.prUrl);
-  const stages = stagesFor({ ...t, mergedBy: data.pr?.mergedBy, watch: data.watch, history: data.history, workflow: data.workflow });
-  const current = stages.find((s) => s.state === 'now' || s.state === 'needs' || s.state === 'stuck');
+  const gh = safeHttp(t.prUrl) ?? (pr && t.prNumber ? prUrl(pr.repo, t.prNumber) : null);
+  const mergedBy = data.pr?.mergedBy;
+  const outcome = taskOutcome({ ...t, mergedBy });
+  const stages = stagesFor({ ...t, mergedBy, watch: data.watch, history: data.history, workflow: data.workflow });
   const rounds = runRounds({ history: data.history, task: t, settings: data.workflow?.settings });
-  const tone = current ? stageTone(current.state) : t.state === 'done' ? 'done' : 'idle';
+  const running = data.runs.some((r) => !r.endedAt);
+  const lanes = taskLanes({
+    summary: summaryOf(rounds, t),
+    stages,
+    taskState: t.state,
+    gateTier: data.decision?.finalTier ?? data.pr?.gate?.tier,
+    pr: data.pr,
+    tests: data.tests,
+    testApproval: data.workflow?.settings.testApproval,
+    busy: running,
+  });
   const finished = FINISHED.has(t.state);
   const took = finished ? data.elapsedMs : now - Date.parse(t.createdAt);
-  const tabs = TASK_TABS.filter((k) => (k === 'proof' ? Boolean(data.proof) : k === 'runs' ? data.runs.length > 0 : true));
-  const activeTab: TaskTab = (tabs as readonly string[]).includes(tab) ? (tab as TaskTab) : defaultTaskTab(t.state);
+  const agentMs = runTotals(data.runs, now).agentMs;
 
-  // An open PR with nothing running is waiting on someone: the heading says who.
-  const pr = prHeading(data);
-  const f = pr ?? focus(t, current, taskOutcome({ ...t, mergedBy: data.pr?.mergedBy }));
-  // While the plan waits or the task is stuck, the timeline's card on top holds the buttons, so the box below steps aside.
+  const chip = stateChip(data);
+  const why = taskWhy(data, pr);
+  const hasBar = barLine(data, pr) !== null;
+  const waitingOn = prHeading(data);
+  const risk = data.decision?.finalTier ?? data.pr?.gate?.tier;
+  const files = pr?.files.length ? pr.files : (data.pr?.files ?? []);
+  const lines = lineTotals(files);
+
+  const tabs = taskTabs({ review: Boolean(data.proof || data.pr || data.tests || t.findings.length), changes: Boolean(data.pr) });
+  const asked = taskTabFrom(tab);
+  const activeTab: TaskTab = asked && tabs.includes(asked) ? asked : (() => {
+    const first = defaultTaskTab(t.state, running ? null : data.pr?.waiting);
+    return tabs.includes(first) ? first : 'timeline';
+  })();
+
   const watching = /^\d+$/.test(watchParam) ? Number(watchParam) : null;
   const full = watching !== null && fullParam === '1';
   const watch = (run: number) => setWatch(String(run));
@@ -120,173 +154,180 @@ export function TaskPage() {
   const panel = watching !== null && (
     <WatchPanel d={data} runId={watching} full={full} onClose={stopWatching} onFull={(f) => setFull(f ? '1' : '')} onRun={watch} />
   );
-  const running = liveRun && stages.find((s) => s.state === 'now');
-  const actionsInTimeline = activeTab === 'timeline' && (t.state === 'plan_review' || t.state === 'test_review' || t.state === 'stuck');
 
   return (
-    <div className="flex w-full flex-col gap-5 xl:min-h-0 xl:flex-1 xl:flex-row xl:gap-0">
+    <div className="flex w-full flex-col xl:min-h-0 xl:flex-1 xl:flex-row">
       {!full && (
-      <aside aria-label="Tasks" className="relative hidden w-72 shrink-0 overflow-y-auto border-r border-line bg-panel xl:block">
-        <TaskList project={t.project} current={t.id} now={now} onWatch={watch} />
-      </aside>
+        // Beside an open agent run there is room for the list only on a very wide screen.
+        <aside aria-label="Tasks" className={`relative hidden w-[340px] shrink-0 overflow-y-auto border-r border-line ${watching !== null ? '2xl:block' : 'xl:block'}`}>
+          <TaskList project={t.project} current={t.id} now={now} onWatch={watch} />
+        </aside>
       )}
       {full && panel}
       {!full && (
-      <>
-      {/* On a narrow screen the watch view takes the page: there is no room beside it. */}
-      <div className={`relative min-w-0 flex-col gap-5 xl:flex xl:flex-1 xl:overflow-y-auto xl:p-6 xl:sf-dots ${watching !== null ? 'hidden' : 'flex'}`}>
-      <header className="flex flex-col gap-2">
-        <h1 className="text-xl font-semibold tracking-tight">
-          <span className="text-dim">#{t.id}</span> {t.title}
-        </h1>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-dim">
-          <StatusLight tone={tone} label={taskOutcome({ ...t, mergedBy: data.pr?.mergedBy })} pulse={tone === 'working'} className="font-medium text-ink" />
-          {externalLabel(t) &&
-            (linear ? (
-              <a href={linear} target="_blank" rel="noreferrer" className="hover:text-ink hover:underline underline-offset-2">
-                {externalLabel(t)}
-              </a>
-            ) : (
-              <span>{externalLabel(t)}</span>
-            ))}
-          {data.linearPending !== undefined && (
-            <span className={data.linearPending ? 'text-bad' : undefined} title={data.linearPending || undefined}>
-              {data.pendingBoard
-                ? data.linearPending ? 'Not on the board yet: adding the card failed, trying again on the next check' : 'Not on the board yet'
-                : data.linearPending ? 'Not in Linear yet: creating the issue failed, trying again on the next check' : 'Not in Linear yet'}
-            </span>
-          )}
-          {t.prNumber && (
-            <Link href={`/p/${p}/prs/${t.prNumber}`} className="hover:text-ink hover:underline underline-offset-2">
-              PR #{t.prNumber}
-            </Link>
-          )}
-          {t.prNumber && prLink && (
-            <a href={prLink} target="_blank" rel="noreferrer" className="hover:text-ink hover:underline underline-offset-2">
-              Open on GitHub
-            </a>
-          )}
-          <span>
-            {finished ? 'Took ' : 'Running for '}
-            <span className="mono text-ink">{durationText(took)}</span>
-          </span>
-          <span title={data.costUsd === undefined ? 'No priced agent runs' : 'Sum of the agent runs that reported a cost'}>
-            Cost <span className="mono text-ink">{usd(data.costUsd)}</span>
-          </span>
-          {data.workflow && (
-            <Link href={`/p/${p}/pipeline`} className="hover:text-ink hover:underline underline-offset-2" title="The workflow this task runs under, fixed when it was created">
-              Workflow <span className="font-medium text-ink">{data.workflow.name}</span>
-            </Link>
-          )}
-          <span>
-            Created <time dateTime={t.createdAt} title={new Date(t.createdAt).toLocaleString()}>{ago(t.createdAt, now)}</time>
-          </span>
-        </div>
-      </header>
-        <div className="xl:hidden">
-          <WorkflowDots stages={stages} />
-        </div>
-        {!finished && !actionsInTimeline && (
-          <div className="xl:hidden">
-            <NextForYou d={data} />
-          </div>
-        )}
-        <div className="hidden py-2 xl:block">
-          <RunGraph
-            stages={stages}
-            rounds={rounds}
-            summary={summaryOf(rounds, t)}
-            gate={data.decision ? { state: 'done', fact: `${data.decision.finalTier} risk` } : { state: finished ? 'skipped' : 'todo', fact: '' }}
-            onOpen={(at) => {
-              setTab('timeline');
-              setPickedStep((p) => ({ at, n: (p?.n ?? 0) + 1 }));
-            }}
-            live={running && liveRun ? (
-                <div className="flex w-full items-center gap-2 rounded-lg border border-line bg-panel px-2.5 py-1.5">
-                  <Activity aria-hidden className="size-3 shrink-0 text-dim" />
-                  <span className="min-w-0 flex-1 truncate text-xs text-dim">{liveText}</span>
-                  <button type="button" onClick={() => watch(liveRun.id)} className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-masna px-2.5 py-1 text-xs font-semibold text-masna hover:bg-masna-bg">
-                    <Eye aria-hidden className="size-3" />
-                    Watch
-                  </button>
-                </div>
-            ) : undefined}
-          />
-        </div>
-        <SidePanel d={data} />
-      </div>
-      <RightPanel id={watching !== null ? 'watch' : 'task'} label={watching !== null ? 'Agent run' : 'Where this task is'} defaultWidth={watching !== null ? 600 : 480} expand={watching ?? undefined} className="flex min-w-0 flex-col xl:border-l xl:border-line xl:bg-panel">
-        {panel || (
         <>
-        <div className="relative flex flex-col gap-4 xl:flex-1 xl:overflow-y-auto xl:p-6">
-          <div className="hidden flex-col gap-2 xl:flex">
-            <span className={`self-start ${CHIP_BASE} ${f.cls}`}>{f.badge}</span>
-            <h2 className="text-2xl font-semibold tracking-tight">{f.title}</h2>
-            <p className="text-sm text-dim">{f.text}</p>
-            {pr && t.prNumber && (
-              <div className="flex flex-wrap gap-2">
-                <Link href={`/p/${p}/prs/${t.prNumber}`} className="rounded-md bg-main px-3 py-1.5 text-xs font-medium text-on-main hover:opacity-90 focus-visible:outline-2 focus-visible:outline-main">
-                  {pr.action} #{t.prNumber}
-                </Link>
-                {prLink && (
-                  <a href={prLink} target="_blank" rel="noreferrer" className="rounded-md border border-line-2 px-3 py-1.5 text-xs hover:bg-sunk focus-visible:outline-2 focus-visible:outline-main">
-                    Open on GitHub
-                  </a>
+          {/* On a narrow screen the watch view takes the page: there is no room beside it. */}
+          <div className={`relative min-w-0 flex-col xl:flex xl:flex-1 xl:overflow-y-auto ${watching !== null ? 'hidden' : 'flex'}`}>
+            <div className="flex flex-1 flex-col gap-5 pb-6 xl:px-[26px] xl:pt-5">
+              <header className="flex flex-col gap-2.5">
+                <h1 className="max-w-[34ch] font-display text-[23px] leading-[1.14] font-medium tracking-[-0.035em] text-balance sm:text-[27px]">
+                  <span className="text-faint">#{t.id}</span> {t.title}
+                </h1>
+                <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[12.5px] text-dim">
+                  <Chip tone={chip.tone}>{chip.label}</Chip>
+                  {risk && <Chip tone={riskChip(risk)}>{risk.charAt(0).toUpperCase() + risk.slice(1)} risk</Chip>}
+                  {files.length > 0 && (
+                    <span>
+                      {plural(files.length, 'file')}{' '}
+                      <span className="font-mono text-xs">
+                        <span className="text-ok">+{n(lines.added)}</span> <span className="text-bad">−{n(lines.removed)}</span>
+                      </span>
+                    </span>
+                  )}
+                  {t.prNumber &&
+                    (gh ? (
+                      <a href={gh} target="_blank" rel="noreferrer" className={META_LINK} title="Open the pull request on GitHub">
+                        PR #{t.prNumber}
+                        <ArrowUpRight aria-hidden className="size-3" />
+                      </a>
+                    ) : (
+                      <span>PR #{t.prNumber}</span>
+                    ))}
+                  {externalLabel(t) &&
+                    (linear ? (
+                      <a href={linear} target="_blank" rel="noreferrer" className={META_LINK}>
+                        {externalLabel(t)}
+                        <ArrowUpRight aria-hidden className="size-3" />
+                      </a>
+                    ) : (
+                      <span>{externalLabel(t)}</span>
+                    ))}
+                  {data.linearPending !== undefined && (
+                    <span className={data.linearPending ? 'text-bad' : undefined} title={data.linearPending || undefined}>
+                      {data.pendingBoard
+                        ? data.linearPending ? 'Not on the board yet: adding the card failed, trying again on the next check' : 'Not on the board yet'
+                        : data.linearPending ? 'Not in Linear yet: creating the issue failed, trying again on the next check' : 'Not in Linear yet'}
+                    </span>
+                  )}
+                  <span title={agentMs > 0 ? `${stepDuration(agentMs)} of agent time` : undefined}>
+                    {finished ? 'Took ' : 'Running for '}
+                    <span className="mono text-ink">{durationText(took)}</span>
+                  </span>
+                  <span title={data.costUsd === undefined ? 'No priced agent runs' : 'Sum of the agent runs that reported a cost'}>
+                    <span className="mono text-ink">{usd(data.costUsd)}</span>
+                  </span>
+                  {t.fixRounds > 0 && (
+                    <span>
+                      <span className="mono text-ink">
+                        {t.fixRounds} of {t.fixGrant}
+                      </span>{' '}
+                      fix rounds
+                    </span>
+                  )}
+                  {data.workflow && (
+                    <Link href={`/p/${p}/pipeline`} className={META_LINK} title="The workflow this task runs under, fixed when it was created">
+                      {data.workflow.name} workflow
+                    </Link>
+                  )}
+                  {/* With no action bar, the one thing a person can still do is stop the task. */}
+                  {!hasBar && !finished && (
+                    <span className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                      <TaskActions detail={data} only={['cancel']} />
+                    </span>
+                  )}
+                </div>
+              </header>
+
+              <div className="flex flex-col gap-2">
+                <TaskPipeline
+                  lanes={lanes}
+                  onOpen={(at) => {
+                    setTab('timeline');
+                    setPickedStep((p) => ({ at, n: (p?.n ?? 0) + 1 }));
+                  }}
+                  onWatch={liveRun ? () => watch(liveRun.id) : undefined}
+                />
+                {liveRun && (
+                  <div className="flex items-center gap-2.5 rounded-[10px] bg-sunk py-1.5 pr-1.5 pl-3 ring-1 ring-line ring-inset">
+                    <span aria-hidden className="size-2 shrink-0 rounded-full bg-agent sf-pulse" />
+                    <span className="min-w-0 flex-1 truncate text-[12.5px] text-dim">{liveText}</span>
+                    <Button type="button" variant="outline" size="sm" onClick={() => watch(liveRun.id)}>
+                      <Eye aria-hidden className="size-3.5" />
+                      Watch the agent
+                    </Button>
+                  </div>
                 )}
               </div>
-            )}
-          </div>
-            <Tabs value={activeTab} onValueChange={(v) => setTab(v)} className="min-w-0 lg:order-1">
-              <TabsList aria-label="Task sections">
-                {tabs.map((k) => (
-                  <TabsTrigger key={k} value={k}>
-                    {TAB_LABEL[k]}
-                    {k === 'timeline' && <span className="mono text-xs text-dim">{data.history.length}</span>}
-                    {k === 'runs' && <span className="mono text-xs text-dim">{data.runs.length}</span>}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-              <TabsContent value="timeline">
-                <section aria-label="Timeline" className={CARD}>
-                  <Timeline
-                    history={data.history}
-                    now={now}
-                    head={{ waitingOn: pr && t.prNumber ? { title: pr.card, you: pr.you } : undefined, state: t.state, stuckReason: t.stuckReason, outcome: taskOutcome({ ...t, mergedBy: data.pr?.mergedBy }), finished, tookMs: took }}
-                    upNext={stages.filter((s) => s.state === 'todo' && !ON_DEMAND_STAGES.has(s.id)).map((s) => s.title)}
-                    actions={actionsInTimeline ? <TaskActions detail={data} /> : undefined}
-                    onWatch={watch}
-                    focus={pickedStep}
-                    live={liveRun ? { runId: liveRun.id, text: liveText! } : undefined}
-                  />
-                </section>
-              </TabsContent>
-              <TabsContent value="plan">
-                <PlanTab t={t} checklist={data.proof?.checklist ?? null} overlaps={data.overlaps} />
-              </TabsContent>
-              <TabsContent value="request">
-                <RequestTab t={t} now={now} />
-              </TabsContent>
-              {data.proof && (
-                <TabsContent value="proof">
-                  <ProofTab taskId={t.id} p={data.proof} findings={t.findings} open={!finished} />
+
+              {why && <WhyBox why={why} />}
+
+              <Tabs value={activeTab} onValueChange={(v) => setTab(v)} className="min-w-0 gap-4">
+                <TabsList aria-label="Task sections" className="border-b border-line pb-2">
+                  {tabs.map((k) => (
+                    <TabsTrigger key={k} value={k}>
+                      {TASK_TAB_LABELS[k]}
+                      {k === 'changes' && files.length > 0 && <span className="mono font-normal text-faint">{files.length}</span>}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+                {tabs.includes('review') && (
+                  <TabsContent value="review">
+                    <ReviewTab d={data} pr={pr} prError={prApi.error} now={now} whyShown={Boolean(why && pr)} onPrChanged={() => void prApi.reload()} />
+                  </TabsContent>
+                )}
+                {tabs.includes('changes') && (
+                  <TabsContent value="changes">
+                    <FileList
+                      files={files}
+                      flagged={pr?.history.length ? flaggedFiles(prInput(pr, false)) : new Map()}
+                      gh={gh}
+                      empty="The gate has not read this pull request’s files yet."
+                    />
+                  </TabsContent>
+                )}
+                <TabsContent value="timeline" className="flex flex-col gap-4">
+                  <section aria-label="Timeline">
+                    <Timeline
+                      history={data.history}
+                      now={now}
+                      head={{ waitingOn: waitingOn && t.prNumber ? { title: waitingOn.card, you: waitingOn.you } : undefined, state: t.state, stuckReason: t.stuckReason, outcome, finished, tookMs: took }}
+                      upNext={stages.filter((s) => s.state === 'todo' && !ON_DEMAND_STAGES.has(s.id)).map((s) => s.title)}
+                      onWatch={watch}
+                      focus={pickedStep}
+                      live={liveRun ? { runId: liveRun.id, text: liveText! } : undefined}
+                    />
+                  </section>
+                  {data.runs.length > 0 && (
+                    <details id="runs" className="group scroll-mt-24 border-t border-line pt-3">
+                      <summary className={`flex cursor-pointer list-none items-center gap-1.5 ${H} [&::-webkit-details-marker]:hidden`}>
+                        <ChevronRight aria-hidden className="size-3.5 text-dim transition-transform group-open:rotate-90" />
+                        Agent and check runs
+                        <span className="mono font-normal text-faint">{data.runs.length}</span>
+                      </summary>
+                      <div className="pt-3">
+                        <RunsTab d={data} now={now} onWatch={watch} />
+                      </div>
+                    </details>
+                  )}
                 </TabsContent>
-              )}
-              {data.runs.length > 0 && (
-                <TabsContent value="runs">
-                  <RunsTab d={data} now={now} onWatch={watch} />
+                <TabsContent value="plan" className="flex flex-col gap-3">
+                  <h2 id="request" className={`scroll-mt-24 ${H}`}>
+                    Request
+                  </h2>
+                  <RequestTab t={t} now={now} />
+                  <h2 className={`mt-3 ${H}`}>Plan</h2>
+                  <PlanTab t={t} checklist={data.proof?.checklist ?? null} overlaps={data.overlaps} />
                 </TabsContent>
-              )}
-            </Tabs>
-        </div>
-        {!finished && !actionsInTimeline && (
-          <div className="hidden border-t border-line p-4 xl:block">
-            <NextForYou d={data} />
+              </Tabs>
+            </div>
+            <ActionBar detail={data} pr={pr} className="-mx-4 -mb-6 px-4 md:-mx-8 md:px-8 xl:mx-0 xl:mb-0 xl:px-[26px]" />
           </div>
-        )}
+          {watching !== null && (
+            <RightPanel id="watch" label="Agent run" defaultWidth={600} expand={watching} className="flex min-w-0 flex-col xl:border-l xl:border-line">
+              {panel}
+            </RightPanel>
+          )}
         </>
-        )}
-      </RightPanel>
-      </>
       )}
     </div>
   );

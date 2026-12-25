@@ -9,7 +9,7 @@ import { riskChip, toneChip } from '../../lib/chip';
 import { Chip } from '../Chip';
 import { ago } from '../../lib/format';
 import type { Tone } from '../../lib/projects';
-import { approveBlocked } from '../../lib/approve';
+import { mergeOffer } from '../../lib/approve';
 import { gateChain } from '../../lib/gateChain';
 import { RISK_LABEL } from '../../lib/reasons';
 import { outcomeText, prUrl, safeHttp, VERDICT_LABELS, verdictSignal } from '../../lib/words';
@@ -26,10 +26,14 @@ import { GateFlow } from '../pr/GateFlow';
 import { MergeBox } from '../pr/MergeBox';
 import { BranchCard } from '../pr/BranchCard';
 import { PrWhy } from '../pr/PrWhy';
-import { flaggedFiles, prStatus, reasonRows, summary, needsPerson } from '../../lib/prStatus';
+import { flaggedFiles, prInput, prStatus, reasonRows, summary, needsPerson } from '../../lib/prStatus';
+import { ArrowUpRight } from 'lucide-react';
+import { Button } from '../ui/button';
+import { WhyBox } from '../task/WhyBox';
+import { policyWords } from '../../lib/taskHead';
 
-const H2 = 'text-sm font-semibold';
-const CARD = 'flex flex-col gap-2 rounded-xl border border-line bg-panel p-5';
+const H2 = 'text-[13px] font-[550]';
+const CARD = 'flex flex-col gap-2 rounded-xl bg-sunk p-4 ring-1 ring-line ring-inset';
 const TONE: Record<Signal, Tone> = { running: 'working', needs_person: 'needs', broke_main: 'stuck', done: 'done', idle: 'idle' };
 const verdictLight = (v: string) => ({ tone: TONE[verdictSignal(v)], label: VERDICT_LABELS[v as keyof typeof VERDICT_LABELS] ?? v });
 
@@ -71,7 +75,7 @@ export function PrPage() {
   const recheck = async () => {
     if (!session) return;
     const r = await postAction(`/api/projects/${enc}/prs/${pr}/recheck`, {}, session.csrf);
-    setNoteFor({ key: `${project}#${pr}`, ok: r.ok, text: r.ok ? 'Re-check queued.' : (r.error ?? 'The factory refused.') });
+    setNoteFor({ key: `${project}#${pr}`, ok: r.ok, text: r.ok ? 'Re-check queued.' : (r.error ?? 'Masna refused.') });
   };
   const posted =
     mode !== 'advisory'
@@ -83,83 +87,59 @@ export function PrPage() {
   const chain = gateChain(data);
   const open = !data.outcome || data.outcome.state === 'open';
   // Approve here when the project allows it and this PR is ready; otherwise point to GitHub.
-  const prBlocked = approveBlocked({ open, verdict: d.verdict, ci: data.ci });
-  const canMerge = Boolean(session?.can.merge) && !data.mergeBlocked && !data.approvedBy;
-  const input = {
-    verdict: d.verdict,
-    tier: d.finalTier,
-    ruleTier: d.deterministicTier,
-    tripwires: d.tripwires,
-    reasons: data.reasons,
-    state: data.outcome?.state ?? null,
-    ci: data.ci,
-    approvedBy: data.approvedBy,
-    files: data.files,
-    failing: data.failing,
-    refused: data.refused,
-    mergesAlone: data.mergesAlone,
-    approveHere: canMerge,
-  };
+  const input = prInput(data, Boolean(session?.can.merge) && !data.mergeBlocked && !data.approvedBy);
   const status = prStatus(input);
-  const mergeable = open && (d.verdict === 'needs_human' || d.verdict === 'would_auto_merge');
+  const offer = mergeOffer({ open, verdict: d.verdict, ci: data.ci, mayMerge: Boolean(session?.can.merge), mergeBlocked: data.mergeBlocked, approvedBy: data.approvedBy, needsPerson: needsPerson(input), onGitHub: Boolean(gh) });
   const primary =
-    canMerge && mergeable ? (
-      <button
-        type="button"
-        onClick={() => setConfirming(true)}
-        disabled={prBlocked !== null}
-        className="h-9 w-full rounded-md bg-you text-sm font-semibold text-on-accent hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-      >
+    offer?.kind === 'here' ? (
+      <Button type="button" size="lg" onClick={() => setConfirming(true)} disabled={offer.blocked !== null} className="w-full">
         Approve and merge
-      </button>
-    ) : gh && open && needsPerson(input) && !data.approvedBy ? (
-      <a href={`${gh}/files`} target="_blank" rel="noreferrer" className="flex h-9 w-full items-center justify-center rounded-md bg-you text-sm font-semibold text-on-accent hover:opacity-90">
-        Review on GitHub
-      </a>
+      </Button>
+    ) : offer?.kind === 'github' && gh ? (
+      <Button asChild size="lg" className="w-full">
+        <a href={`${gh}/files`} target="_blank" rel="noreferrer">
+          Review on GitHub
+          <ArrowUpRight aria-hidden className="size-3.5" />
+        </a>
+      </Button>
     ) : null;
-  const hint =
-    canMerge && mergeable && prBlocked
-      ? prBlocked === 'CI is failing.'
-        ? 'Turns on once CI passes'
-        : prBlocked
-      : primary && data.mergeBlocked
-        ? `Merging from here is off: ${data.mergeBlocked.replace(/\.$/, '').replace(/^./, (c) => c.toLowerCase())}`
-        : null;
+  const hint = offer?.hint ?? null;
+  // The same box the task page opens with, while this PR waits for a person.
+  const waits = open && needsPerson(input) && !data.approvedBy;
+  const policy = policyWords(d.policySource);
   const riskTone = d.finalTier === 'high' ? 'text-bad' : d.finalTier === 'medium' ? 'text-you' : 'text-ok';
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
       <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-col gap-2">
-          <p className="flex flex-wrap items-center gap-2 text-sm">
+        <div className="flex min-w-0 flex-col gap-2.5">
+          <h1 className="max-w-[34ch] font-display text-[23px] leading-[1.14] font-medium tracking-[-0.035em] text-balance sm:text-[27px]">
+            <span className="text-faint">#{pr}</span> {d.title}
+          </h1>
+          <p className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[12.5px] text-dim">
             <Chip tone={toneChip(status.tone)}>{status.title}</Chip>
             <Chip tone={riskChip(d.finalTier)}>{risk} risk</Chip>
-            <span className="text-dim">
-              opened by {d.author}
-              {data.taskId !== null && (
-                <>
-                  {' · '}
-                  <Link href={`/p/${enc}/tasks/${data.taskId}`} className="underline underline-offset-2 hover:text-ink">
-                    from task #{data.taskId}
-                  </Link>
-                </>
-              )}
-            </span>
+            <span>opened by {d.author}</span>
+            {data.taskId !== null && (
+              <Link href={`/p/${enc}/tasks/${data.taskId}`} className="underline-offset-2 hover:text-ink hover:underline">
+                Task #{data.taskId}
+              </Link>
+            )}
           </p>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            {d.title} <span className="text-dim">#{pr}</span>
-          </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {session?.can.recheck && (
-            <button type="button" onClick={recheck} disabled={data.inFlight} className="rounded-md border border-line-2 bg-panel px-3 py-1.5 text-sm font-medium hover:bg-sunk disabled:opacity-50">
+            <Button type="button" variant="outline" onClick={recheck} disabled={data.inFlight}>
               {data.inFlight ? 'Checking…' : 'Check again'}
-            </button>
+            </Button>
           )}
           {gh && (
-            <a href={gh} target="_blank" rel="noreferrer" className="rounded-md border border-line-2 bg-panel px-3 py-1.5 text-sm font-medium hover:bg-sunk">
-              Open on GitHub
-            </a>
+            <Button asChild variant="outline">
+              <a href={gh} target="_blank" rel="noreferrer">
+                Open on GitHub
+                <ArrowUpRight aria-hidden className="size-3.5" />
+              </a>
+            </Button>
           )}
         </div>
       </header>
@@ -172,7 +152,7 @@ export function PrPage() {
       />
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_21rem] lg:items-start">
-        <aside className="flex min-w-0 flex-col gap-5 lg:sticky lg:top-6 lg:order-2">
+        <aside className="flex min-w-0 flex-col gap-5 lg:sticky lg:top-0 lg:order-2">
           <MergeBox
             s={status}
             gh={gh}
@@ -195,7 +175,11 @@ export function PrPage() {
           <BranchCard project={data.project} pr={pr} open={open} b={data.branch} gh={gh} onDone={() => void reload()} />
         </aside>
         <div className="flex min-w-0 flex-col gap-5 lg:order-1">
-          <PrWhy sentence={summary(input)} rows={reasonRows(input)} concerns={d.llm?.concerns ?? []} policy={d.policySource} riskTone={riskTone} />
+          {waits && (
+            <WhyBox
+              why={{ tone: 'you', heading: 'Why this one needs you', lead: summary(input), ...(policy ? { fine: `Decided by {file}${policy.branch ? ` on ${policy.branch}` : ''}.`, code: policy.file } : {}) }}
+            />
+          )}
           <GateFlow
             steps={chain}
             meta={
@@ -204,6 +188,7 @@ export function PrPage() {
               </>
             }
           />
+          <PrWhy sentence={waits ? undefined : summary(input)} rows={reasonRows(input)} concerns={d.llm?.concerns ?? []} policy={d.policySource} riskTone={riskTone} />
           <FileList files={data.files} flagged={flaggedFiles(input)} gh={gh} />
           {data.watch && (
             <section aria-labelledby="after-h" className={CARD}>
@@ -214,8 +199,8 @@ export function PrPage() {
             </section>
           )}
           {data.history.length > 1 && (
-            <details className="rounded-xl border border-line bg-panel px-5 py-3 text-sm">
-              <summary className="cursor-pointer font-semibold">
+            <details className="rounded-xl bg-sunk px-4 py-3 text-[13px] ring-1 ring-line ring-inset">
+              <summary className="cursor-pointer font-[550]">
                 Earlier decisions <span className="mono text-dim">{data.history.length - 1}</span>
                 <span className="ml-2 text-xs font-normal text-dim">A new decision is recorded when the commit or the policy changes.</span>
               </summary>

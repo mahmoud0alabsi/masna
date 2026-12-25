@@ -62,7 +62,7 @@ describe('runs tab and PR heading', () => {
 
   it('says who an open PR waits on, only when nothing runs', () => {
     const d = (waiting: string, runs: object[] = []) => ({ task: { state: 'pr_open', prNumber: 3 }, pr: { state: 'open', waiting, checks: [], checksLive: true }, runs }) as never;
-    assert.equal(prHeading(d('needs_you'))?.badge, 'Ready for your review');
+    assert.equal(prHeading(d('needs_you'))?.badge, 'Review and merge');
     assert.equal(prHeading(d('auto_merging'))?.you, false);
     assert.equal(prHeading(d('needs_you', [{ endedAt: null }])), null);
   });

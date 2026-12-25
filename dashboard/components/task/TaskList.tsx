@@ -8,20 +8,33 @@ import Link from 'next/link';
 import { useState } from 'react';
 import type { TaskRow } from '@api/types.ts';
 import { ago } from '../../lib/format';
-import { stagesFor, taskOutcome, type StageState } from '../../lib/pipeline';
+import { taskOutcome } from '../../lib/pipeline';
 import { useApi } from '../useApi';
 import { doing } from '../../lib/watch';
 import { useRunFeed } from './useRunFeed';
-import { Eye } from 'lucide-react';
+import { Ban, Check, CircleAlert, Eye, FileText, GitPullRequest, Sparkles, type LucideIcon } from 'lucide-react';
 
-const SEG: Record<StageState, string> = { done: 'bg-ok', now: 'bg-masna', needs: 'bg-you', stuck: 'bg-bad', skipped: 'bg-line-2', todo: 'bg-line-2' };
-const GROUPS: { title: string; has(t: TaskRow): boolean }[] = [
-  { title: 'Needs you', has: (t) => t.state === 'plan_review' || t.state === 'test_review' },
-  { title: 'Stuck', has: (t) => t.state === 'stuck' },
-  { title: 'Running', has: (t) => !['plan_review', 'test_review', 'stuck', 'done', 'cancelled'].includes(t.state) },
-  { title: 'Done', has: (t) => t.state === 'done' },
-  { title: 'Cancelled', has: (t) => t.state === 'cancelled' },
+type Who = 'you' | 'bad' | 'agent' | 'masna' | 'ok' | 'off';
+const INK: Record<Who, string> = { you: 'text-you', bad: 'text-bad', agent: 'text-agent', masna: 'text-masna', ok: 'text-ok', off: 'text-faint' };
+const DOT: Record<Who, string> = { you: 'bg-you', bad: 'bg-bad', agent: 'bg-agent', masna: 'bg-masna', ok: 'bg-ok', off: 'bg-faint' };
+const GROUPS: { title: string; who: Who; has(t: TaskRow): boolean }[] = [
+  { title: 'Needs you', who: 'you', has: (t) => t.state === 'plan_review' || t.state === 'test_review' },
+  { title: 'Stuck', who: 'bad', has: (t) => t.state === 'stuck' },
+  { title: 'Running', who: 'agent', has: (t) => !['plan_review', 'test_review', 'stuck', 'done', 'cancelled'].includes(t.state) },
+  { title: 'Done', who: 'ok', has: (t) => t.state === 'done' },
+  { title: 'Cancelled', who: 'off', has: (t) => t.state === 'cancelled' },
 ];
+
+/** A row's icon and the line over its title: what is asked, or what is happening. Finished tasks have no line. */
+function kind(t: TaskRow): { icon: LucideIcon; who: Who; kicker: string | null } {
+  if (t.state === 'plan_review') return { icon: FileText, who: 'you', kicker: 'Approve the plan' };
+  if (t.state === 'test_review') return { icon: FileText, who: 'you', kicker: 'Check the tests' };
+  if (t.state === 'stuck') return { icon: CircleAlert, who: 'bad', kicker: 'Stuck' };
+  if (t.state === 'done') return { icon: Check, who: 'ok', kicker: null };
+  if (t.state === 'cancelled') return { icon: Ban, who: 'off', kicker: null };
+  if (t.state === 'pr_open') return { icon: GitPullRequest, who: 'masna', kicker: 'PR open' };
+  return { icon: Sparkles, who: 'agent', kicker: taskOutcome(t) };
+}
 
 /** What a running task's agent is doing, and the way to watch it. */
 function LiveLine({ project, task, run, onWatch }: { project: string; task: number; run: number; onWatch?: () => void }) {
@@ -35,7 +48,7 @@ function LiveLine({ project, task, run, onWatch }: { project: string; task: numb
         onWatch();
       }}
       title="Watch the agent"
-      className="flex items-center gap-1.5 text-xs text-masna hover:underline"
+      className="flex items-center gap-1.5 text-xs text-agent hover:underline"
     >
       <Eye aria-hidden className="size-3 shrink-0" />
       <span className="truncate">{doing(feed.run)}</span>
@@ -49,15 +62,15 @@ export function TaskList({ project, current, now, onWatch }: { project: string; 
   if (!data) return <div role="status"><span className="sr-only">Loading tasks</span><SkeletonRows rows={4} bare /></div>;
   const shown = data.filter((t) => !q || `${t.id} ${t.title}`.toLowerCase().includes(q.toLowerCase())).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   return (
-    <nav aria-label="Tasks in this project" className="flex flex-col">
-      <div className="p-4">
+    <nav aria-label="Tasks in this project" className="flex flex-col gap-px px-2 pt-2 pb-3.5">
+      <div className="px-0.5 pb-1">
         <input
           type="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search tasks"
           aria-label="Search tasks"
-          className="w-full rounded-md border border-line bg-sunk px-3 py-2 text-sm"
+          className="h-[30px] w-full rounded-md bg-sunk px-2.5 text-[13px] ring-1 ring-line ring-inset placeholder:text-faint"
         />
       </div>
       {GROUPS.map((g) => {
@@ -65,31 +78,36 @@ export function TaskList({ project, current, now, onWatch }: { project: string; 
         if (!items.length) return null;
         return (
           <section key={g.title} aria-label={g.title}>
-            <h2 className="border-b border-line px-4 pt-3 pb-2 text-xs font-semibold text-dim">
-              {g.title} <span className="mono">{items.length}</span>
+            <h2 className="flex items-center gap-2 px-2.5 pt-3 pb-[5px] text-xs font-medium text-dim">
+              <span aria-hidden className={`size-[7px] rounded-full ${DOT[g.who]}`} />
+              {g.title}
+              <span className="mono font-normal text-faint">{items.length}</span>
             </h2>
-            <ul>
+            <ul className="flex flex-col gap-px">
               {items.map((t) => {
                 const here = t.id === current;
+                const k = kind(t);
+                const quiet = k.kicker === null;
                 return (
-                  <li key={t.id} className={t.liveRun ? `border-b border-line [&>a:first-child]:border-b-0 ${here ? 'bg-sunk' : ''}` : undefined}>
-                    <Link
-                      href={`/p/${encodeURIComponent(project)}/tasks/${t.id}`}
-                      aria-current={here ? 'page' : undefined}
-                      className={`flex flex-col gap-1.5 border-b border-l-4 border-b-line px-4 py-3 hover:bg-sunk ${here ? `bg-sunk ${t.state === 'plan_review' || t.state === 'test_review' ? 'border-l-you' : t.state === 'stuck' ? 'border-l-bad' : 'border-l-masna'}` : 'border-l-transparent'}`}
-                    >
-                      <span className="text-sm font-semibold text-ink">{t.title}</span>
-                      <span className="text-xs text-dim">
-                        #{t.id} · {taskOutcome(t).toLowerCase()} · {ago(t.updatedAt, now)}
-                      </span>
-                      <span aria-hidden className="flex gap-1">
-                        {stagesFor(t).map((s) => (
-                          <span key={s.id} className={`h-1 w-5 rounded-full ${SEG[s.state]}`} />
-                        ))}
+                  <li key={t.id} className={`rounded-lg ${here ? 'bg-sunk ring-1 ring-line ring-inset' : 'hover:bg-sunk/60'}`}>
+                    <Link href={`/p/${encodeURIComponent(project)}/tasks/${t.id}`} aria-current={here ? 'page' : undefined} className="flex items-start gap-2.5 rounded-lg px-2.5 py-[9px] focus-visible:-outline-offset-2">
+                      <k.icon aria-hidden className={`mt-px size-[15px] shrink-0 ${INK[k.who]}`} strokeWidth={1.75} />
+                      <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+                        {k.kicker && (
+                          <span className={`flex justify-between gap-2 text-xs font-medium ${INK[k.who]}`}>
+                            {k.kicker}
+                            <span className="font-normal text-faint">{ago(t.updatedAt, now)}</span>
+                          </span>
+                        )}
+                        <span className={`text-[13px] leading-[1.35] ${quiet ? 'font-[450] text-dim' : 'font-medium text-ink'}`}>{t.title}</span>
+                        <span className="text-xs text-dim">
+                          {project} #{t.id}
+                          {quiet && ` · ${taskOutcome(t).toLowerCase().replace('masna', 'Masna')} · ${ago(t.updatedAt, now)}`}
+                        </span>
                       </span>
                     </Link>
                     {t.liveRun !== undefined && (
-                      <div className="px-4 pb-3 pl-5">
+                      <div className="pr-2.5 pb-2.5 pl-[35px]">
                         <LiveLine project={project} task={t.id} run={t.liveRun} onWatch={here && onWatch ? () => onWatch(t.liveRun!) : undefined} />
                       </div>
                     )}
