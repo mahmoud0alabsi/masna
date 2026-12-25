@@ -114,9 +114,10 @@ export class Sandbox {
     this.image = image;
   }
 
+  /** Whether Docker runs, with Linux containers: on Windows it can be switched to Windows ones, which run no agent. */
   async available(): Promise<boolean> {
-    const r = await this.exec('docker', ['info', '--format', '{{.ServerVersion}}'], { timeoutMs: 15_000 });
-    return r.code === 0;
+    const r = await this.exec('docker', ['info', '--format', '{{.ServerVersion}} {{.OSType}}'], { timeoutMs: 15_000 });
+    return r.code === 0 && !/ windows\s*$/.test(r.stdout);
   }
 
   async imagePresent(): Promise<boolean> {

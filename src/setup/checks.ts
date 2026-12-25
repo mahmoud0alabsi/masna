@@ -127,7 +127,7 @@ export async function machineChecks(cfg: FactoryConfig, env: Record<string, stri
   if (!(await m.has('docker'))) add('docker', 'fix', 'Docker is not installed: install Docker Desktop (or the docker engine). Agents only ever run in containers.', { who: 'you' });
   else {
     const up = await m.dockerUp();
-    add('docker', up ? 'ok' : 'fix', up ? 'Docker is running.' : `Docker is not running: start Docker Desktop (or the docker daemon).${process.platform === 'linux' ? DOCKER_GROUP : ''}`, { who: 'you' });
+    add('docker', up ? 'ok' : 'fix', up ? 'Docker is running.' : `Docker is not running: start Docker Desktop (or the docker daemon).${process.platform === 'linux' ? DOCKER_GROUP : process.platform === 'win32' ? DOCKER_WINDOWS : ''}`, { who: 'you' });
   }
 
   if (m.homeShared) {
@@ -192,6 +192,7 @@ export async function machineChecks(cfg: FactoryConfig, env: Record<string, stri
 /** The factory's lines from pipelineDoctor duplicate the machine checks; keep only the projects' own. */
 /** On Linux a new Docker answers only root and its own group, which looks the same from here. */
 const DOCKER_GROUP = ' If it is running, let your user use it: sudo usermod -aG docker $USER, then log out and back in.';
+const DOCKER_WINDOWS = ' If it runs, right-click its icon near the clock and choose "Switch to Linux containers".';
 const MACHINE_IDS = new Set(['docker', 'approver', 'pipeline']);
 
 export function fromDoctor(c: DoctorCheck): SetupCheck {

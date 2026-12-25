@@ -32,6 +32,12 @@ describe('what a process gets from Masna', () => {
 });
 
 describe('sandbox', () => {
+  it('needs Docker to run Linux containers', async () => {
+    const says = (code: number, stdout: string) => new Sandbox(fakeExec([], () => ({ code, stdout })), 'img:1').available();
+    assert.equal(await says(0, '29.7.2 linux\n'), true);
+    assert.equal(await says(0, '29.7.2 windows\r\n'), false);
+    assert.equal(await says(1, ''), false);
+  });
   it('passes credentials by name only and can cut the network', async () => {
     const calls: Call[] = [];
     const sb = new Sandbox(fakeExec(calls), 'img:1');
