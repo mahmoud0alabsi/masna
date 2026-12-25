@@ -1234,14 +1234,17 @@ ${debateSummary(name, r.counts, note)}` };
   /**
    * Files the change touches that the approved plan did not list. Each is a minor finding on the PR, so a
    * person sees work outside the plan (it can collide with other PRs); a lock file next to a planned
-   * manifest does not count. When an approval rule guards some of them, their approvers are named and it
+   * manifest does not count, and neither do the tests written first: the writer chose their names after
+   * the plan, and they are locked. When an approval rule guards some of them, their approvers are named and it
    * is said once on the Linear issue.
    */
   private async drift(p: ProjectConfig, task: Task, policy: Policy, files: string[]): Promise<Finding[]> {
     if (!task.planFiles.length) return [];
     const key = `drift:${task.id}`;
     const seen: string[] = JSON.parse((await this.d.store.getCursor(key)) || '[]');
-    const all = [...new Set([...seen, ...files.filter((f) => !task.planFiles.includes(f) && !lockOfPlanned(f, task.planFiles))])].sort();
+    const state = await this.testState(task.id);
+    const written = new Set([...Object.keys(state.files), ...Object.keys(state.hidden)]);
+    const all = [...new Set([...seen, ...files.filter((f) => !task.planFiles.includes(f) && !lockOfPlanned(f, task.planFiles))])].filter((f) => !written.has(f)).sort();
     await this.d.store.setCursor(key, JSON.stringify(all));
     if (!all.length) return [];
     const guarded = all.filter((f) => requiredApprovers(policy, [f]) !== null);

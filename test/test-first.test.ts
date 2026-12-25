@@ -224,6 +224,8 @@ describe('test-first pipeline', () => {
     assert.equal(t.state, 'pr_open', t.stuckReason ?? '');
     assert.deepEqual(s.calls.map((c) => c.role), ['plan', 'tests', 'build', 'review']);
     assert.deepEqual(s.calls[2].locked, ['/work/test/math.test.mjs']);
+    // The plan could not name the writer's files, so they are not work outside the plan.
+    assert.ok(!t.findings.some((f) => /did not list/.test(f.message)), JSON.stringify(t.findings));
     assert.match(s.calls[2].prompt, /## Locked tests/);
     assert.match(s.prs[0].body, /\*\*Written first\*\* ✅ 1 test: failed before the change, pass now/);
     const view = (await s.pipe.testView(t.id))!;
