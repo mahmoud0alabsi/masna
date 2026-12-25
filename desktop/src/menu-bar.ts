@@ -9,6 +9,7 @@ export type Click =
   | { do: 'auto-merge'; on: boolean }
   | { do: 'notify' }
   | { do: 'login' }
+  | { do: 'update' }
   | { do: 'quit' };
 
 export interface Row {
@@ -35,7 +36,7 @@ const list = (items: { text: string; path: string }[]): Row[] => [
   ...(items.length > SHOWN ? [{ label: `${items.length - SHOWN} more…`, click: { do: 'open' } } as Row] : []),
 ];
 
-export function menuRows(s: Status, o: { notify: boolean; login: boolean }): Row[] {
+export function menuRows(s: Status, o: { notify: boolean; login: boolean; update?: string }): Row[] {
   const merge: Row[] = {
     on: [{ label: 'Stop Auto-Merging', click: { do: 'auto-merge', on: false } } as Row],
     stopped: [{ label: 'Auto-merging is stopped' }, { label: 'Resume Auto-Merging…', click: { do: 'auto-merge', on: true } } as Row],
@@ -47,6 +48,7 @@ export function menuRows(s: Status, o: { notify: boolean; login: boolean }): Row
     ...list(s.agents),
     LINE,
     ...(s.needs.length ? [{ label: 'Needs you' }, ...list(s.needs), LINE] : []),
+    ...(o.update ? [{ label: `Get Masna ${o.update}…`, click: { do: 'update' } } as Row] : []),
     { label: 'Open Masna', click: { do: 'open' } },
     ...merge,
     LINE,
@@ -64,6 +66,8 @@ export interface News {
   title: string;
   body: string;
   path?: string;
+  /** What a click does instead of opening the window. */
+  click?: Click;
 }
 
 /** Announces each thing that starts waiting for the person once. What already waited at the start is not news. */

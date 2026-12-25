@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, Menu, nativeTheme, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray, utilityProcess, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, Menu, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray, utilityProcess, type MenuItemConstructorOptions } from 'electron';
 import { Engine, type Fork } from './engine.ts';
 import { findEngine, freePort } from './find-engine.ts';
 import { linkTarget } from './links.ts';
@@ -11,6 +11,7 @@ import { countLabel, menuRows, NewsDesk, type Click, type News } from './menu-ba
 import { masnaFolderIn, readSettings, writeSettings, type AppSettings } from './settings.ts';
 import { setAutoMerge, STARTING, StatusWatcher, type Fetch, type Status } from './status.ts';
 import { toolPath } from './tool-path.ts';
+import { isNewer, newestRelease, type Release } from './updates.ts';
 
 const engineDir = app.isPackaged ? path.join(process.resourcesPath, 'engine') : path.join(app.getAppPath(), '..', 'engine');
 const settingsFile = path.join(app.getPath('userData'), 'settings.json');
@@ -33,6 +34,8 @@ let status: Status = STARTING;
 /** What the tray menu shows, as text: setting the same menu again would close an open one. */
 let drawn = '';
 let news = new NewsDesk();
+/** A newer Masna than this one, once found. */
+let update: Release | null = null;
 /** Holds the Mac awake while an agent works. */
 let awake: number | null = null;
 /** Kept until closed: a collected notification loses its click. */
@@ -192,7 +195,8 @@ function announce(n: News): void {
   const done = () => shown.delete(note);
   note.on('click', () => {
     done();
-    showWindow(n.path);
+    if (n.click) void onClick(n.click);
+    else showWindow(n.path);
   });
   note.on('close', done);
   note.on('failed', (_e, error) => {
@@ -207,7 +211,7 @@ function drawTray(): void {
   if (!tray) return;
   tray.setTitle(countLabel(status));
   tray.setToolTip(status.needs.length ? `Masna: ${status.needs.length} waiting for you` : 'Masna');
-  const rows = menuRows(status, { notify: settings.notify !== false, login: app.getLoginItemSettings().openAtLogin });
+  const rows = menuRows(status, { notify: settings.notify !== false, login: app.getLoginItemSettings().openAtLogin, update: update?.version });
   if (JSON.stringify(rows) === drawn) return;
   drawn = JSON.stringify(rows);
   tray.setContextMenu(
@@ -235,6 +239,7 @@ function redraw(): void {
 async function onClick(c: Click): Promise<void> {
   if (c.do === 'open') showWindow(c.path);
   else if (c.do === 'quit') app.quit();
+  else if (c.do === 'update') await offerUpdate();
   else if (c.do === 'notify') {
     save({ notify: settings.notify === false });
     redraw();
@@ -290,6 +295,49 @@ async function okToStop(button: string): Promise<boolean> {
 const LIGHT = '#f2f4f3';
 const DARK = '#0b0e13';
 
+const DAY = 24 * 60 * 60 * 1000;
+
+async function lookForUpdate(): Promise<void> {
+  const r = await newestRelease((url, init) => net.fetch(url, init));
+  update = r && isNewer(r.version, app.getVersion()) ? r : null;
+  drawTray();
+}
+
+/** Once a day, quietly: a line in the menu, and one notification for each new version. */
+async function dailyUpdateCheck(): Promise<void> {
+  if (process.env.MASNA_NO_UPDATE_CHECK === '1') return;
+  await lookForUpdate().catch(() => {}); // offline: tomorrow is fine
+  setTimeout(() => void dailyUpdateCheck(), DAY);
+  if (!update || settings.toldVersion === update.version) return;
+  save({ toldVersion: update.version });
+  if (settings.notify !== false) announce({ title: `Masna ${update.version} is out`, body: `You have ${app.getVersion()}. Click to get the new one.`, click: { do: 'update' } });
+}
+
+/** "Check for Updates…": always ends in an answer. */
+async function checkForUpdates(): Promise<void> {
+  try {
+    await lookForUpdate();
+  } catch (e) {
+    await dialog.showMessageBox({ type: 'error', message: 'Could not look for a new version', detail: `${(e as Error).message}\nCheck your internet connection, then try again.` });
+    return;
+  }
+  if (update) return offerUpdate();
+  await dialog.showMessageBox({ message: 'You have the newest Masna', detail: `Version ${app.getVersion()}.` });
+}
+
+async function offerUpdate(): Promise<void> {
+  if (!update) return;
+  const { version, download, page } = update;
+  const { response } = await dialog.showMessageBox({
+    message: `Masna ${version} is out`,
+    detail: `You have ${app.getVersion()}. Download the new one, quit Masna, and drag it onto Applications over this one. Your projects and settings stay. macOS asks you to allow it once more, in System Settings > Privacy & Security.`,
+    buttons: ['Download', 'What Is New', 'Later'],
+    defaultId: 0,
+    cancelId: 2,
+  });
+  if (response !== 2) await shell.openExternal(response === 0 ? download : page);
+}
+
 async function restart(): Promise<void> {
   if (connecting) await connecting;
   watcher?.stop();
@@ -344,6 +392,7 @@ function menu(): Menu {
       label: 'Masna',
       submenu: [
         { label: 'About Masna', click: about },
+        { label: 'Check for Updates…', click: () => void checkForUpdates() },
         { type: 'separator' },
         { label: 'Choose Masna Folder…', enabled: !process.env.MASNA_HOME, click: () => void chooseFolder() },
         // Also in the menu bar icon's menu, which macOS hides when the bar is full.
@@ -428,6 +477,7 @@ else {
     powerMonitor.on('resume', () => void watcher?.look());
     tray = new Tray(path.join(app.getAppPath(), 'assets', 'trayTemplate.png'));
     drawTray();
+    void dailyUpdateCheck();
     // Opened by the login item: stay in the menu bar until the person wants the window.
     return connect(atLogin() ? null : '/');
   });

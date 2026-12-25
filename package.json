@@ -53,6 +53,8 @@
     "dashboard:test": "npm test -w dashboard",
     "desktop:install": "npm ci --prefix desktop",
     "desktop:build": "node desktop/scripts/build.ts",
+    "desktop:dmg": "node desktop/scripts/dmg.ts",
+    "desktop:check": "node desktop/scripts/check.ts",
     "desktop:start": "node desktop/scripts/build.ts --run",
     "release": "node scripts/release.ts"
   },

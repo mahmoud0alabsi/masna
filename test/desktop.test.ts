@@ -14,6 +14,7 @@ import { countLabel, menuRows, NewsDesk } from '../desktop/src/menu-bar.ts';
 import { masnaFolderIn, readSettings, writeSettings } from '../desktop/src/settings.ts';
 import { DOWN, readStatus, setAutoMerge, STARTING, StatusWatcher, type Fetch, type ItemsAnswer, type Need, type ProjectAnswer, type QueueAnswer, type Status } from '../desktop/src/status.ts';
 import { toolPath } from '../desktop/src/tool-path.ts';
+import { DMG, isNewer, newestRelease } from '../desktop/src/updates.ts';
 import type { OrchestrationView, ProjectSummary, QueueView } from '../src/api/types.ts';
 import { homeId as engineHomeId } from '../src/names.ts';
 
@@ -281,6 +282,10 @@ describe('desktop: the menu bar', () => {
     assert.ok(labels({ ...up, autoMerge: 'stopped' }).includes('Resume Auto-Merging…'));
     assert.ok(!labels({ ...up, autoMerge: 'env' }).includes('Resume Auto-Merging…'));
   });
+  it('offers a new version only when there is one', () => {
+    assert.ok(!labels(up).some((l) => l.startsWith('Get Masna')));
+    assert.deepEqual(menuRows(up, { notify: true, login: false, update: '1.2.0' }).find((r) => r.label === 'Get Masna 1.2.0…')!.click, { do: 'update' });
+  });
   it('announces each thing once, and nothing that waited before', () => {
     const desk = new NewsDesk();
     assert.deepEqual(desk.next({ ...up, needs: needs(1) }), []);
@@ -290,5 +295,29 @@ describe('desktop: the menu bar', () => {
     assert.deepEqual(desk.next({ ...up, needs: needs(8) }), [{ title: 'Masna needs you', body: '6 things wait for you.' }]);
     desk.next(up);
     assert.equal(desk.next({ ...up, needs: needs(1) }).length, 1, 'stuck again is news again');
+  });
+});
+
+describe('desktop: new versions', () => {
+  it('compares version numbers, not text', () => {
+    assert.equal(isNewer('0.10.0', '0.9.9'), true);
+    assert.equal(isNewer('v1.0.0', '0.9.9'), true);
+    assert.equal(isNewer('0.3.0', '0.3.0'), false);
+    assert.equal(isNewer('0.2.9', '0.3.0'), false);
+    assert.equal(isNewer('1.0.0-beta', '0.3.0'), false);
+    assert.equal(isNewer('soon', '0.3.0'), false);
+  });
+  it('takes the newest release only when it has the Mac app, with links to this repo alone', async () => {
+    const say = (body: unknown, status = 200) => async () => new Response(JSON.stringify(body), { status });
+    const assets = [{ name: 'other.zip' }, { name: DMG, browser_download_url: 'https://evil.example/x' }];
+    const base = 'https://github.com/mahmoud0alabsi/masna/releases';
+    assert.deepEqual(await newestRelease(say({ tag_name: 'v0.4.0', assets })), { version: '0.4.0', download: `${base}/download/v0.4.0/${DMG}`, page: `${base}/tag/v0.4.0` });
+    assert.equal(await newestRelease(say({ tag_name: 'v0.4.0', assets: [] })), null);
+    assert.equal(await newestRelease(say({ tag_name: 'v0.4.0/../../x', assets })), null);
+    await assert.rejects(newestRelease(say({}, 403)), /403/);
+  });
+  it('puts the names the workflow, the .dmg script and the app use in one line', () => {
+    const read = (f: string) => fs.readFileSync(path.join(import.meta.dirname, '..', f), 'utf8');
+    for (const f of ['desktop/scripts/dmg.ts', 'desktop/scripts/check.ts', '.github/workflows/release.yml']) assert.ok(read(f).includes(DMG), f);
   });
 });

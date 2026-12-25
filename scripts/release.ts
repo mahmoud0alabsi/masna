@@ -1,7 +1,8 @@
 // npm run release [patch|minor|major]   (default patch)
 // Checks main is clean and green, bumps package.json, and makes the commit and the vX.Y.Z tag.
 // Pushing is yours: `git push --follow-tags`. GitHub then builds the image for amd64 and arm64,
-// publishes :X.Y.Z, :X.Y and :latest, stages @masna-dev/cli@X.Y.Z on npm for your approval, and writes the GitHub Release
+// publishes :X.Y.Z, :X.Y and :latest, stages @masna-dev/cli@X.Y.Z on npm for your approval, builds the Mac
+// app, and writes the GitHub Release with its .dmg
 // (.github/workflows/release.yml).
 import { execFileSync, spawnSync } from 'node:child_process';
 

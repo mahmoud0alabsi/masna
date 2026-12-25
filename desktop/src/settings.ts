@@ -8,6 +8,8 @@ export interface AppSettings {
   window?: { x?: number; y?: number; width: number; height: number };
   /** False once the person turned notifications off. */
   notify?: boolean;
+  /** The new version the person was last told about, so each is announced once. */
+  toldVersion?: string;
 }
 
 export function readSettings(file: string): AppSettings {
@@ -18,6 +20,7 @@ export function readSettings(file: string): AppSettings {
       ...(typeof v.home === 'string' && path.isAbsolute(v.home) ? { home: v.home } : {}),
       ...(w && Number.isFinite(w.width) && Number.isFinite(w.height) ? { window: w } : {}),
       ...(typeof v.notify === 'boolean' ? { notify: v.notify } : {}),
+      ...(typeof v.toldVersion === 'string' ? { toldVersion: v.toldVersion } : {}),
     };
   } catch {
     return {};

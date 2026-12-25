@@ -1,0 +1,15 @@
+Opening Masna for the first time
+
+Masna is free and open source, and not signed with Apple yet, so macOS stops it the first time.
+You allow it once:
+
+1. Drag Masna onto the Applications folder.
+2. Open Masna from Applications. macOS says it could not check the app: click Done (not Move to Trash).
+3. Open System Settings > Privacy & Security, scroll down to Security, and click Open Anyway
+   next to Masna.
+4. Confirm with Open Anyway and your password or Touch ID.
+
+Masna opens normally after that. A new version needs these steps once more.
+
+Get Masna only from https://github.com/mahmoud0alabsi/masna or its website. Masna also needs Docker
+running: https://www.docker.com/products/docker-desktop

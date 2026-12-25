@@ -2,8 +2,8 @@
 
 [Back to the README](../README.md)
 
-One tag releases everything: the Docker image, the GitHub Release and the npm package, which waits
-for your approval before it goes live.
+One tag releases everything: the Docker image, the Mac app, the GitHub Release and the npm package,
+which waits for your approval before it goes live.
 
 ```bash
 npm run release            # 0.1.0 -> 0.1.1; or: npm run release minor | major
@@ -23,14 +23,18 @@ git push --follow-tags
 4. packs the npm package, checks what it holds, installs it in a throwaway folder and runs
    `masna --version` and `masna doctor --json` (`npm run pack:check` does the same on your machine),
    then stages that exact tarball on npm as `@masna-dev/cli@X.Y.Z`;
-5. writes a GitHub Release with notes from the commits.
+5. builds the [Mac app](desktop.md) on a Mac, puts it in `Masna-mac-arm64.dmg`, opens it from there and
+   quits it;
+6. writes a GitHub Release with notes from the commits and the `.dmg` attached. Copies of the app that
+   people have show the new version within a day.
 
 A HIGH or CRITICAL vulnerability that has a fix stops the image (step 3), and with it the GitHub
 Release; npm still stages, since the package carries no Debian. What to do then:
 [Security scanning](security-scanning.md#when-a-scan-fails).
 
 Every push to main also publishes the image as `:edge`. npm only gets releases. Pull requests build
-and check both, and publish nothing.
+and check all of it, and publish nothing. Every run keeps its `.dmg` for a week: open the run on GitHub
+and download **mac-app** under Artifacts to try the app the way people will get it.
 
 ## Approve the npm version
 

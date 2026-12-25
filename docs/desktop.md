@@ -2,9 +2,30 @@
 
 [Back to the README](../README.md)
 
-Masna.app is the dashboard in a window of its own, with the engine started for you. It is new and not
-on the website yet: for now you build it from a clone. It needs an Apple silicon Mac, and Docker
-running, as every Masna does.
+Masna.app is the dashboard in a window of its own, with the engine started for you. It needs an Apple
+silicon Mac (M1 or newer), and Docker running, as every Masna does.
+
+## Install it
+
+Releases from the first one after 0.2.0 carry the app:
+
+1. Download `Masna-mac-arm64.dmg` from the [newest release](https://github.com/mahmoud0alabsi/masna/releases/latest).
+2. Open it and drag Masna onto Applications.
+3. Open Masna from Applications. The app has no Apple signature yet, so macOS says it could not check
+   it: click **Done**, not Move to Trash.
+4. Open **System Settings > Privacy & Security**, scroll down to Security, click **Open Anyway** next
+   to Masna, and confirm.
+
+macOS asks this once for each version you download. The same steps are in a text file in the `.dmg`.
+
+## New versions
+
+The app asks GitHub once a day for the newest release, and shows **Get Masna X.Y.Z…** in its menu bar
+menu when there is one. **Masna > Check for Updates…** asks now. An app without an Apple signature cannot
+replace itself: download the new `.dmg`, quit Masna and drag it onto Applications over the old one. Your
+projects and settings are in the Masna folder and stay. `MASNA_NO_UPDATE_CHECK=1` turns the daily check off.
+
+## Build it from a clone
 
 ```bash
 npm install                # once: the engine and dashboard
@@ -14,7 +35,9 @@ open desktop/out/Masna-darwin-arm64/Masna.app
 ```
 
 `npm run desktop:start` opens it without packaging, and `-- --skip-engine` after either command keeps
-the engine and dashboard of the last build.
+the engine and dashboard of the last build. `npm run desktop:dmg` then makes the `.dmg`, and
+`npm run desktop:check` opens the app from it on an empty Masna folder and quits it again. An app you
+built yourself opens without the Privacy & Security steps.
 
 ## Which Masna it shows
 
@@ -61,8 +84,6 @@ elsewhere is the policy file in your repo, which says how to install and test it
   app joined still does.
 - Links to GitHub and Linear, and creating the GitHub App, open in your browser.
 - **Help > Show Log** opens the engine's log. **Masna > Restart Masna** picks up changes to `.env`.
-- The app has no Apple signature yet, so a copy you download instead of building is blocked at first:
-  open System Settings > Privacy & Security and click **Open Anyway**.
 
 ## How it is built
 

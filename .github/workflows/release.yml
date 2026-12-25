@@ -3,7 +3,7 @@
 # token, and npm trusts this workflow file through trusted publishing (OIDC), so there is no npm token.
 #   push to main  -> image :edge   (newest code; only for trying main). npm gets releases only.
 #   tag vX.Y.Z    -> image :X.Y.Z :X.Y :latest, npm @masna-dev/cli@X.Y.Z (staged: live once
-#                    you approve it on npmjs.com), and a GitHub Release with notes
+#                    you approve it on npmjs.com), and a GitHub Release with notes and the Mac app (.dmg)
 #   pull request  -> built, tested and scanned, never published
 # Scans (Trivy): a HIGH or CRITICAL vulnerability that has a fix fails the run, and the image is not
 # published. Accepted findings: .trivyignore.yaml. Results also go to the Security tab (code scanning).
@@ -213,16 +213,51 @@ jobs:
           npm stage publish "masna-dev-cli-$v.tgz"
           echo "Staged @masna-dev/cli@$v. Approve it on npmjs.com, Staged Packages." >> "$GITHUB_STEP_SUMMARY"
 
+  # The Mac app. Not signed with Apple (no certificate, so no secret here): people allow it once in
+  # System Settings. Opened from its .dmg on a real Mac before it may ship. Every run keeps the .dmg
+  # for a week, so main can be tried without a release.
+  mac:
+    needs: test
+    runs-on: macos-26 # arm64
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      # The packager downloads Electron itself and checks its checksum.
+      - run: npm ci --ignore-scripts --prefix desktop
+      - run: npm run desktop:build
+      - run: npm run desktop:dmg
+      - name: Open the app from the .dmg, and quit it
+        run: npm run desktop:check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-app
+          path: desktop/out/Masna-mac-arm64.dmg
+          if-no-files-found: error
+          compression-level: 0 # a .dmg is compressed already
+          retention-days: 7
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [image, npm]
+    needs: [image, npm, mac]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac-app
       - name: GitHub Release with notes from the commits
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes \
-            --notes "Install it: \`npm i -g @masna-dev/cli@${GITHUB_REF_NAME#v}\` (on npm once the maintainer approves it), or run it: \`docker pull ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_REF_NAME#v}\` (or \`:latest\`). See the README."
+          gh release create "$GITHUB_REF_NAME" Masna-mac-arm64.dmg --repo "$GITHUB_REPOSITORY" --generate-notes \
+            --notes "Mac app (Apple silicon): download Masna-mac-arm64.dmg below. macOS asks you to allow it once: see [the Mac app](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/desktop.md). Or install it: \`npm i -g @masna-dev/cli@${GITHUB_REF_NAME#v}\` (on npm once the maintainer approves it), or run it: \`docker pull ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_REF_NAME#v}\` (or \`:latest\`). See the README."
