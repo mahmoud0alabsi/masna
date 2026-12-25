@@ -30,6 +30,7 @@ describe('MASNA.md', () => {
   it('asks for a draft that changes only the file', () => {
     assert.match(DRAFT_TASK.title, /MASNA\.md/);
     assert.match(DRAFT_TASK.body, /Change no other file/);
+    assert.match(DRAFT_TASK.body, /need a person[\s\S]*not bans/);
     assert.ok(DRAFT_TASK.title.length <= 200);
   });
 });

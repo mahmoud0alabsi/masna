@@ -53,6 +53,8 @@ Use these headings, and leave out any you have nothing real for:
 How to write it:
 
 - At most 150 lines, short bullet points.
+- The Masna policy file decides which changes need a person before they merge (its tripwires, risk tiers and approvers). Those are not bans: a task may have to make exactly such a change. Do not turn them into "Never" rules.
+- Under "## Never", write only what no task should ever do, and say what is still allowed beside it: "do not edit existing migrations; a new one is fine".
 - Only rules you can point to in the code, its tests, its CI or its documents. In the plan, say where each section comes from, and list under "Risks and open questions" what you could not tell and want the owner to answer.
 - Do not repeat what CLAUDE.md, AGENTS.md or the README already say, or the install and test commands in the Masna policy file.
 - Change no other file. This is a document, so it needs no new tests.`,
