@@ -577,7 +577,9 @@ export class Pipeline {
     const first = await this.command(p, task, 'test', cmd, false);
     const baseline = { ok: first.ok, counts: parseTestCounts(first.output) };
     let feedback = state.rewrite;
-    let checked = false;
+    // What the second reviewer said of the first tests, to check the rewrite against.
+    let found: string[] = [];
+    let concerns: string[] = [];
     for (let attempt = 1; ; attempt++) {
       await this.d.workspace.resetTo(repo, await this.d.workspace.head(repo));
       const out = await this.agent(p, task, 'tests', testsPrompt(task, { hidden: wantHidden, command: cmd, cases: planned.cases, feedback }), false);
@@ -605,13 +607,19 @@ export class Pipeline {
         if (red === 'passed') problem = 'Every test passes on the code as it is, so these tests prove nothing about the change. Test behaviour that does not exist yet (or, for a bug, that is wrong now).';
         else if (wantHidden && !secret.length) problem = 'You wrote no hidden tests. Add new files with "holdout" in the name.';
       }
-      if (!problem && settings.review === 'debate' && !checked) {
-        checked = true;
-        const found = await this.checkTests(p, task);
-        if (found.length) problem = `Another reviewer found these problems:\n${found.map((f) => `- ${f}`).join('\n')}`;
+      // The second reviewer reads the first tests once they pass Masna's own checks, and always reads a
+      // rewrite. There is one rewrite: what is still open after it is shown to you, not sent round again.
+      if (settings.review === 'debate' && seen.length && (attempt === 2 || !problem)) {
+        const open = await this.checkTests(p, task, found);
+        if (attempt === 2) concerns = open;
+        else if (open.length) {
+          found = open;
+          problem = `Another reviewer found these problems:\n${open.map((f) => `- ${f}`).join('\n')}`;
+        }
       }
       if (problem && attempt < 2) {
         feedback = problem;
+        await this.d.store.ledger.recordEvent(p.id, 'task.tests_rewrite', { task: task.id, by: found.length ? 'review' : 'check', problems: found.length ? found : [problem] });
         continue;
       }
       if (!seen.length) throw new StepError('the test writer wrote no tests');
@@ -623,10 +631,11 @@ export class Pipeline {
       state = {
         ...state, ...kept, cases: known, baseline, red, rewrite: undefined,
         phase: waits ? 'written' : 'locked',
+        concerns: concerns.length ? concerns : undefined,
         waiting: waits ? { why: waits, resume: 'building' } : undefined,
       };
       await this.setTestState(task.id, state);
-      await this.d.store.ledger.recordEvent(p.id, 'task.tests_written', { task: task.id, files: seen.length, hidden: secret.length, red });
+      await this.d.store.ledger.recordEvent(p.id, 'task.tests_written', { task: task.id, files: seen.length, hidden: secret.length, red, ...(attempt > 1 ? { rewritten: true, open: concerns } : {}) });
       if (!waits) return true;
       await this.moved(p, await this.d.store.transition(task.id, ['building'], 'test_review', { attempts: 0 }, { type: 'task.tests_waiting', payload: { why: waits } }));
       return false;
@@ -634,12 +643,12 @@ export class Pipeline {
   }
 
   /** The second reviewer reads the tests before they are locked (debate workflows). Its trouble stops nothing. */
-  private async checkTests(p: ProjectConfig, task: Task): Promise<string[]> {
+  private async checkTests(p: ProjectConfig, task: Task, earlier: string[] = []): Promise<string[]> {
     const { repo } = this.dirs(p, task);
     const tree = await this.d.workspace.treeHash(repo);
     const diff = await this.d.workspace.diff(repo);
     try {
-      return parseTestCheck(await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'challenge', testCheckPrompt(task, diff.patch), true, undefined, undefined, undefined, 'Test check: ')));
+      return parseTestCheck(await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'challenge', testCheckPrompt(task, diff.patch, earlier), true, undefined, undefined, undefined, 'Test check: ')));
     } catch (e) {
       this.d.log(`[${p.id}] task ${task.id}: the check of the tests failed: ${(e as Error).message}`);
       return [];
@@ -707,6 +716,7 @@ export class Pipeline {
       : [];
     return {
       phase: state.phase, cases: state.cases, files, restored: state.restored,
+      ...(state.concerns?.length ? { concerns: state.concerns } : {}),
       ...(state.red ? { red: state.red } : {}), ...(state.note ? { note: state.note } : {}),
       ...(task.state === 'test_review' && state.waiting ? { waiting: { why: state.waiting.why, ...(state.waiting.disputes ? { disputes: state.waiting.disputes } : {}) } } : {}),
     };
@@ -885,10 +895,10 @@ export class Pipeline {
   }
 
   /** For the PR: the tests written before the code, when they were and still stand. */
-  private async writtenFirst(taskId: number, receipt: Receipt | null): Promise<{ tests: number; hidden: number; red: boolean; pass: boolean } | null> {
+  private async writtenFirst(taskId: number, receipt: Receipt | null): Promise<{ tests: number; hidden: number; red: boolean; pass: boolean; concerns: string[] } | null> {
     const state = await this.testState(taskId);
     if (state.phase !== 'locked') return null;
-    return { tests: state.cases.length || Object.keys(state.files).length, hidden: state.cases.filter((c) => c.hidden).length, red: state.red === 'failed', pass: Boolean(receipt?.ok) };
+    return { tests: state.cases.length || Object.keys(state.files).length, hidden: state.cases.filter((c) => c.hidden).length, red: state.red === 'failed', pass: Boolean(receipt?.ok), concerns: state.concerns ?? [] };
   }
 
   /** What the tests themselves say about the change, apart from whether they pass. */

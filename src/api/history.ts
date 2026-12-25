@@ -108,7 +108,14 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
     case 'task.tests_written': {
       const n = Number(pl.files ?? 0) + Number(pl.hidden ?? 0);
       const red = pl.red === 'failed' ? ', failing on the old code as they should' : pl.red === 'passed' ? ', but they already pass' : ', not checked: the tests failed before';
-      return step('build', `Tests written first in ${plural(n, 'file')}${red}`, { part: 'build', fact: plural(n, 'file'), ...(pl.red === 'passed' ? { result: 'bad' as const } : {}) });
+      const open = Array.isArray(pl.open) ? (pl.open as string[]) : [];
+      const how = pl.rewritten ? 'Tests rewritten after review,' : 'Tests written first';
+      return step('build', `${how} in ${plural(n, 'file')}${red}`, { part: 'build', chip: TESTS_CHIP, ...(open.length ? { note: `Still open after the rewrite: ${open.join('; ')}`.slice(0, 600) } : {}), fact: plural(n, 'file'), ...(pl.red === 'passed' ? { result: 'bad' as const } : {}) });
+    }
+    case 'task.tests_rewrite': {
+      const problems = Array.isArray(pl.problems) ? (pl.problems as string[]) : [];
+      const why = pl.by === 'review' ? `the second reviewer found ${plural(problems.length, 'problem')}` : 'they did not pass the checks';
+      return step('build', `Sent the tests back to the writer: ${why}`, { kind: 'info', icon: 'retry', note: problems.join('; ').slice(0, 600) });
     }
     case 'task.tests_skipped':
       return step('build', 'No tests written first', { kind: 'info', note: String(pl.reason ?? '') });
@@ -221,7 +228,9 @@ function runWords(role: AgentRole, t: string): [string, string, string] {
 
 /** Older factories recorded local CI (act) as a test run. */
 const roleOf = (r: AgentRun): AgentRole => (r.role === 'test' && r.runner === 'act' ? 'ci' : r.role);
-const CHIP: Partial<Record<AgentRole, string>> = { test: 'Tests', ci: 'Local CI', fix: 'Fix', install: 'Build' };
+/** The test writer's own label, so its time is not read as the build's "last time". */
+const TESTS_CHIP = 'Write tests';
+const CHIP: Partial<Record<AgentRole, string>> = { tests: TESTS_CHIP, test: 'Tests', ci: 'Local CI', fix: 'Fix', install: 'Build' };
 
 const PART_OF_ROLE: Partial<Record<AgentRole, RunPart>> = {
   plan: 'plan', tests: 'build', build: 'build', test: 'tests', ci: 'local-ci', visual: 'visual', review: 'review', challenge: 'challenge', fix: 'fix',
@@ -320,7 +329,15 @@ export function buildHistory(task: Task, events: LedgerEvent[], runs: AgentRun[]
   const own = runs.filter((r) => r.taskId === task.id);
   const loose: HistoryStep[] = [];
   for (const r of own) {
-    const step = fromRun(r);
+    let step = fromRun(r);
+    if (r.role === 'tests') {
+      // A writer run that starts after the tests were sent back is the rewrite.
+      const last = [...mine].reverse().find((e) => (e.type === 'task.tests_rewrite' || e.type === 'task.tests_written') && Date.parse(e.ts) <= Date.parse(r.startedAt));
+      if (last?.type === 'task.tests_rewrite') {
+        const t = r.endedAt ? took(r.startedAt, r.endedAt) : '';
+        step = { ...step, text: !r.endedAt ? 'Rewriting the tests after review' : r.ok ? `Tests rewritten after review in ${t}` : step.text };
+      }
+    }
     const wants = r.endedAt && r.ok ? RESULT_OF[roleOf(r)] : undefined;
     const end = r.endedAt ? Date.parse(r.endedAt) : NaN;
     const i = wants

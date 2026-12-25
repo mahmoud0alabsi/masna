@@ -59,7 +59,8 @@ A locked test is mounted read-only in the agents' containers, put back if anythi
 checked again before the pull request. A builder that believes a test is wrong says so instead, and
 the task waits for you: approve to keep the test, or ask for other tests. You do the same when the new
 tests already pass on the old code. With the `debate` review, the challenger also checks the tests
-before they are locked.
+before they are locked. If it finds problems the writer rewrites once, the challenger reads the
+rewrite, and anything still open is shown on the task and in the pull request.
 
 Set it for the whole project here, or for one task: "Test first" in New task, or
 `masna task new <project> "..." --test-first hidden`. Read a task's tests on its page or with

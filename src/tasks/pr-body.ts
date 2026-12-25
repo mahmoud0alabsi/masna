@@ -41,7 +41,7 @@ export interface PrBodyInput {
   /** The rendered Proof of work section, or null when it could not be made. */
   proof?: string | null;
   /** Tests written before the code: how many, whether they failed then and pass now. */
-  testFirst?: { tests: number; hidden: number; red: boolean; pass: boolean } | null;
+  testFirst?: { tests: number; hidden: number; red: boolean; pass: boolean; concerns?: string[] } | null;
   /** Link to lines of a file at the pushed commit. */
   blob?: (file: string, lines?: [number, number]) => string;
 }
@@ -123,6 +123,8 @@ function proofLine(i: PrBodyInput): string | null {
   if (first) {
     const hidden = first.hidden ? `, ${first.hidden} hidden from the builder` : '';
     parts.push(`**Written first** ${first.pass ? '✅' : '❌'} ${plural(first.tests, 'test')}${hidden}: ${first.red ? 'failed before the change, ' : 'not seen failing first, '}${first.pass ? 'pass now' : 'still failing'}, unchanged since`);
+    // What the second reviewer still saw after the tests were rewritten: yours to weigh.
+    if (first.concerns?.length) parts.push(`**Still open in the tests** ⚠️ ${first.concerns.map((c) => oneLine(c, 200)).join('; ')}`);
   }
   const ci = i.localCi;
   if (ci && !ci.note) {

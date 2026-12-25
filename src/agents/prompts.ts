@@ -566,7 +566,7 @@ export function parseTestCases(output: string): { name: string; file?: string; h
     .map((x: any) => ({ name: x.name.trim().slice(0, 300), ...(typeof x.file === 'string' ? { file: x.file.replace(/^\.\//, '') } : {}), ...(x.hidden === true ? { hidden: true } : {}) }));
 }
 
-export function testCheckPrompt(t: Task, diff: string): string {
+export function testCheckPrompt(t: Task, diff: string, earlier: string[] = []): string {
   const d = diff.length > MAX_DIFF ? `${diff.slice(0, MAX_DIFF)}\n[diff truncated]` : diff;
   return `You are checking tests written before a change is built. They will be locked, so a weak or wrong test matters. Do not edit any files.
 
@@ -581,7 +581,7 @@ ${t.plan ?? ''}
 ${d}
 \`\`\`
 
-Report only real problems: a test that would pass for wrong code (it only checks that something exists, or nothing at all), a test that contradicts the task or plan, or a planned behaviour with no test. An empty list is a good answer.
+${earlier.length ? `These tests were rewritten after a first check found the problems below. Report the ones that are still there, and any new ones.\n\n${earlier.map((p) => `- ${p}`).join('\n')}\n\n` : ''}Report only real problems: a test that would pass for wrong code (it only checks that something exists, or nothing at all), a test that contradicts the task or plan, or a planned behaviour with no test. An empty list is a good answer.
 
 End your answer with a fenced JSON block exactly like this:
 

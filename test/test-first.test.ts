@@ -12,6 +12,7 @@ import { Ledger } from '../src/ledger.ts';
 import { parsePolicy } from '../src/policy.ts';
 import { Pipeline } from '../src/tasks/pipeline.ts';
 import { TaskStore } from '../src/tasks/store.ts';
+import { buildHistory } from '../src/api/history.ts';
 import * as lock from '../src/tasks/test-lock.ts';
 import { resolveWorkflow, withTestFirst, workflowProblems, parseWorkflow, type TestFirstMode } from '../src/workflow/workflow.ts';
 import type { AgentRole } from '../src/tasks/types.ts';
@@ -211,7 +212,7 @@ async function setup(mode: TestFirstMode, overrides: Record<string, unknown> = {
     extra?.(repo);
     return out;
   };
-  return { pipe, store, task, run, approvePlan, calls, scripts, prs, pushedFiles, writer, builder, repo: () => repoDir };
+  return { ledger, pipe, store, task, run, approvePlan, calls, scripts, prs, pushedFiles, writer, builder, repo: () => repoDir };
 }
 
 describe('test-first pipeline', () => {
@@ -248,6 +249,25 @@ describe('test-first pipeline', () => {
     assert.equal(t.state, 'test_review');
     assert.equal((await s.pipe.testView(t.id))!.waiting!.why, 'not_red');
     assert.equal(s.calls.filter((c) => c.role === 'build').length, 0);
+  });
+
+  it('has the second reviewer read the rewrite too, and shows you what is still open', async () => {
+    const s = await setup('separate', { review: 'debate' });
+    const tests = s.writer({ 'test/math.test.mjs': VISIBLE });
+    s.scripts.tests = [tests, tests];
+    s.scripts.challenge = [() => fence({ problems: ['no negative numbers'] }), () => fence({ problems: ['still no negative numbers'] })];
+    s.scripts.build = [s.builder(GOOD)];
+    const t = await s.approvePlan();
+    const writing = s.calls.slice(0, s.calls.findIndex((c) => c.role === 'build')).map((c) => c.role);
+    assert.deepEqual(writing, ['plan', 'tests', 'challenge', 'tests', 'challenge']);
+    assert.match(s.calls.filter((c) => c.role === 'challenge')[1].prompt, /rewritten after a first check[\s\S]*- no negative numbers/);
+    assert.deepEqual((await s.pipe.testView(t.id))!.concerns, ['still no negative numbers']);
+    const history = buildHistory(t, await s.ledger.events({ project: 'web' }), await s.store.runs(t.id), null);
+    const texts = history.map((h) => h.text);
+    assert.ok(texts.includes('Sent the tests back to the writer: the second reviewer found 1 problem'), texts.join('\n'));
+    const rewritten = history.find((h) => h.text.startsWith('Tests rewritten after review, in'))!;
+    assert.equal(rewritten.chip, 'Write tests');
+    assert.match(rewritten.note!, /still no negative numbers/);
   });
 
   it('keeps hidden tests from the builder, catches code made for the visible ones, and commits them at the end', async () => {

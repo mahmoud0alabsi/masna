@@ -321,6 +321,8 @@ export interface TaskTests {
   files: { path: string; hidden: boolean; content: string }[];
   /** Locked files an agent changed, which were put back. */
   restored: string[];
+  /** What the second reviewer still saw after the tests were rewritten. */
+  concerns?: string[];
   waiting?: { why: 'approval' | 'not_red' | 'dispute'; disputes?: { test: string; reason: string }[] };
 }
 

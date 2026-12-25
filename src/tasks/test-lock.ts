@@ -32,6 +32,8 @@ export interface TestState {
   note?: string;
   /** Locked files an agent changed, which Masna put back. */
   restored: string[];
+  /** What the second reviewer still saw after the one rewrite. */
+  concerns?: string[];
   /** Test files you changed yourself; the guard on existing tests leaves them alone. */
   yours: string[];
   /** What the task waits on in test_review. */

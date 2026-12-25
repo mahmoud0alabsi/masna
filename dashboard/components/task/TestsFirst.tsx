@@ -21,6 +21,16 @@ export function TestsFirst({ d }: { d: TaskDetail }) {
         )}
       </h2>
       <p className="text-sm text-dim">{testsSummary(t)}</p>
+      {t.concerns?.length ? (
+        <div className="rounded-md border border-st-needs/40 bg-st-needs/10 px-3 py-2 text-sm">
+          <p className="font-medium">The second reviewer still sees these after the rewrite:</p>
+          <ul className="mt-1 list-disc pl-5">
+            {t.concerns.map((c, i) => (
+              <li key={`${i}-${c}`}>{c}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {t.waiting?.disputes?.length ? (
         <ul className="flex flex-col gap-1 rounded-md border border-st-needs/40 bg-st-needs/10 px-3 py-2 text-sm">
           {t.waiting.disputes.map((x) => (
