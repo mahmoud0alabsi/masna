@@ -78,6 +78,22 @@ Each step, in order:
 
 Every agent step can run on its own model: see [Models per step](workflows.md#models-per-step).
 
+## Your rules: MASNA.md
+
+A file called `MASNA.md` at the root of your repo holds the rules agents must follow there: where
+things go, conventions, what must have a test, what is never allowed and what should block a pull
+request. Keep it short. Only the first 12,000 characters are given to agents.
+
+- Masna puts it in front of every agent prompt, whichever agent runs, and reads it from the default
+  branch, so a task cannot loosen the rules it is judged by. Specialist reviewers see it but keep to
+  their own subject.
+- The reviewer reports a broken rule as a finding that starts with `MASNA.md:`. It blocks the pull
+  request like any other P4 finding. With agent review turned off, nothing checks the rules.
+- A change to the file always needs you, like `CLAUDE.md` and `AGENTS.md`.
+- No file yet? **Draft it** on the project's Workflow page creates a task that writes one. You
+  approve its plan and then review its pull request.
+- If GitHub cannot be asked for the file, the step is retried instead of running without the rules.
+
 ## Watching an agent
 
 While a plan, build, review, challenge or fix agent runs, its task shows what it is doing, with a

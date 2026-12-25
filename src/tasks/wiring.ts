@@ -6,6 +6,7 @@ import { BoardSync } from '../board/sync.ts';
 import { ClaudeCodeRunner, CodexRunner, OpenCodeRunner, realExec, Sandbox, type AgentRunner } from '../agents/runner.ts';
 import { agentFor, agentSettings, prScope, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
 import { loadPolicy } from '../gate.ts';
+import { readRules } from '../rules.ts';
 import { GitHubWriter } from '../hosts/github.ts';
 import type { GitHost } from '../hosts/host.ts';
 import { Workspace } from '../git/workspace.ts';
@@ -102,6 +103,7 @@ export function createTaskSystem(
     },
     trackerFor,
     loadPolicy: policyOf,
+    loadRules: async (p) => (await readRules(p, opts.hostFor(p)))?.text ?? null,
     enqueue: async (taskId, delayMs = 0) => {
       const t = await store.get(taskId);
       if (t) await ledger.enqueue(t.project, taskId, 'task', `task ${t.state}`, delayMs);

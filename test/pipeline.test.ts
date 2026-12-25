@@ -51,6 +51,8 @@ async function setup(
     lowRisk?: boolean;
     /** Extra added lines in the diff. */
     extraLines?: number;
+    /** MASNA.md on the default branch; an Error stands for GitHub not answering. */
+    rules?: string | Error;
     /** Extra policy text, such as review_lenses. */
     policyExtra?: string;
     /** OPENAI_API_KEY is set, so Codex can challenge. */
@@ -189,6 +191,10 @@ async function setup(
       if (opts.policyError) throw new Error(opts.policyError);
       return { policy, defaultBranch: 'main' };
     },
+    loadRules: async () => {
+      if (opts.rules instanceof Error) throw opts.rules;
+      return opts.rules ?? null;
+    },
     enqueue: async (id, delay = 0) => void queued.push({ id, delay }),
     log: () => {},
   });
@@ -207,6 +213,26 @@ async function setup(
 }
 
 describe('task pipeline', () => {
+  it('gives every agent MASNA.md, and has the reviewer judge the change against it', async () => {
+    const s = await setup({ rules: '- Money is integer cents.' });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: '' });
+    await s.runUntilIdle(t.id);
+    const plan = (await s.store.get(t.id))!.planHash!;
+    await s.pipe.approve(t.id, { email: 'sara@example.com' }, plan);
+    await s.runUntilIdle(t.id);
+    const prompt = (role: AgentRole) => s.runner.calls.find((c) => c.role === role)!.prompt;
+    for (const role of ['plan', 'build', 'review'] as const) assert.match(prompt(role), /^## The owner's rules[\s\S]*Money is integer cents/, role);
+    assert.match(prompt('build'), /Follow them/);
+    assert.match(prompt('review'), /Judge the change against them/);
+  });
+
+  it('runs no agent when the rules cannot be read', async () => {
+    const s = await setup({ rules: new Error('GitHub 502') });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: '' });
+    await s.runUntilIdle(t.id);
+    assert.equal(s.runner.calls.length, 0);
+  });
+
   it('plans, waits for approval, builds, reviews and opens a PR', async () => {
     const s = await setup();
     const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: 'Users want CSV' });

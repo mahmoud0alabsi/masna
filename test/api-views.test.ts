@@ -17,6 +17,7 @@ import { resolveWorkflow } from '../src/workflow/workflow.ts';
 import type { TaskState } from '../src/tasks/types.ts';
 import { eventText, healthOf, ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, signalOfWatch, spendView, runFeed, taskDetail, taskRows, type ApiDeps } from '../src/api/views.ts';
 import { pipelineView, stageOfTask } from '../src/api/pipeline.ts';
+import { rulesView } from '../src/api/rules-view.ts';
 import { pr as prFacts, file, FakeHost, examplePolicyText, project } from './helpers.ts';
 
 const NOW = Date.parse('2026-12-12T12:00:00Z');
@@ -57,6 +58,29 @@ describe('api views', () => {
     const cfg: FactoryConfig = { home: fs.mkdtempSync(path.join(os.tmpdir(), 'views-')), deployment: 'individual', projects: [project('web', { pipeline: true }), project('api')] };
     const service = new FactoryService(cfg, ledger, { log: () => {}, tasks: { store, pipeline: { approversFor: async () => null, testView: async () => null } as any, trackerFor: () => null } });
     deps = { service, spend: new SpendStore(ledger.db), now: () => NOW };
+  });
+
+  it('says whether the repo has MASNA.md, and which task is writing it', async () => {
+    const host = new FakeHost();
+    const fresh = () => {
+      const service = new FactoryService({ home: fs.mkdtempSync(path.join(os.tmpdir(), 'rules-')), deployment: 'individual', projects: [project('web', { pipeline: true })] }, ledger, { log: () => {}, tasks: { store, pipeline: {} as any, trackerFor: () => null } });
+      service.hostOf = () => host;
+      return service;
+    };
+    const none = (await rulesView(fresh(), 'web'))!;
+    assert.deepEqual([none.state, none.url, none.task, none.cannotDraft], ['none', null, null, null]);
+    const t = await store.create({ project: 'web', source: 'dashboard', title: none.draft.title, body: none.draft.body });
+    assert.deepEqual((await rulesView(fresh(), 'web'))!.task, { id: t.id });
+
+    host.files.set('main:MASNA.md', '- A rule.');
+    const there = (await rulesView(fresh(), 'web'))!;
+    assert.equal(there.state, 'present');
+    assert.match(there.url!, /blob\/main\/MASNA\.md$/);
+    host.readFile = async () => {
+      throw new Error('GitHub 502');
+    };
+    assert.equal((await rulesView(fresh(), 'web'))!.state, 'unknown');
+    assert.equal(await rulesView(fresh(), 'nope'), null);
   });
 
   it('signalOfWatch follows the broke-main rule', () => {

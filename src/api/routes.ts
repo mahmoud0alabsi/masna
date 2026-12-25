@@ -2,6 +2,7 @@
 // session's CSRF token in X-CSRF-Token and come from the same origin. Sign-in is checked by
 // the server before this runs.
 
+import { rulesView } from './rules-view.ts';
 import { setupView } from './setup.ts';
 import type http from 'node:http';
 import type { Actions } from './actions.ts';
@@ -145,7 +146,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
   if (m) return send(await taskDetail(deps, Number(m[1]), c.session.actor)), true;
   m = /^\/api\/tasks\/(\d+)\/runs\/(\d+)\/events$/.exec(path);
   if (m) return send(await runFeed(deps, Number(m[1]), Number(m[2]), Number(url.searchParams.get('after')) || 0)), true;
-  m = /^\/api\/projects\/([^/]+)\/(orchestration|prs|tasks|settings|spend|pipeline)$/.exec(path);
+  m = /^\/api\/projects\/([^/]+)\/(orchestration|prs|tasks|settings|spend|pipeline|rules)$/.exec(path);
   if (m) {
     const [, id, what] = m;
     if (!deps.service.project(id)) return notFound(), true;
@@ -154,6 +155,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     else if (what === 'tasks') send(await taskRows(deps, id));
     else if (what === 'settings') send(await settingsView(deps, id));
     else if (what === 'pipeline') send(await pipelineView(deps, id));
+    else if (what === 'rules') send(await rulesView(deps.service, id));
     else send(await spendView(deps, id));
     return true;
   }

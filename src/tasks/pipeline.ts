@@ -14,7 +14,7 @@
 import { lensesFor } from './lenses.ts';
 import { RunRecorder, runEventsFile } from '../agents/run-log.ts';
 import type { RunEventBody, TaskTests } from '../api/types.ts';
-import { BRANCH_PREFIX, PROOF_BRANCH } from '../names.ts';
+import { BRANCH_PREFIX, PROOF_BRANCH, RULES_FILE } from '../names.ts';
 import { githubAccess, type GitHubAccess, type TokenKind } from '../hosts/identity.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -44,6 +44,7 @@ import type { Policy } from '../policy.ts';
 import { approveTask, cancelTask, reviseTask, type ApprovalResult } from './actions.ts';
 import { checkApproval, planIsLowRisk, publicName, requiredApprovers, type Actor } from './approvals.ts';
 import { hashText, type TaskStore } from './store.ts';
+import { rulesBlock } from '../rules.ts';
 import * as lock from './test-lock.ts';
 import { emptyTestState, type TestState } from './test-lock.ts';
 import { AGENT_CONFIG_PATHS, classifyFindings, locksTests, modelFor, PRESET_INFO, type ModelStep } from '../workflow/workflow.ts';
@@ -148,6 +149,8 @@ export interface PipelineDeps {
   prMergeable?: (p: ProjectConfig, pr: number) => Promise<boolean | null>;
   trackerFor: (p: ProjectConfig) => Tracker | null;
   loadPolicy: (p: ProjectConfig) => Promise<{ policy: Policy; defaultBranch: string }>;
+  /** MASNA.md on the default branch, null when there is none (rules.ts). */
+  loadRules?: (p: ProjectConfig) => Promise<string | null>;
   enqueue: (taskId: number, delayMs?: number) => Promise<void>;
   log: (m: string) => void;
   /** Where tokens are read from (default: process.env). */
@@ -333,6 +336,10 @@ export class Pipeline {
     const runner = this.d.runnerFor(p, role, kind ?? setup.kind);
     // A stand-in (the challenger without its key) gets the step's model only if it can run it.
     const model = !kind || kind === setup.kind ? setup.model : modelFor(settings.models, modelStep, kind);
+    // Read before the run is recorded: when GitHub cannot say what the rules are, the step is tried again
+    // rather than run, or reviewed, without them. A specialist reviewer keeps to its one subject.
+    const rules = await this.d.loadRules?.(p);
+    if (rules) prompt = rulesBlock(rules, (role === 'review' || role === 'challenge') && !label) + prompt;
     const runId = await this.d.store.startRun({ taskId: task.id, role, runner: runner.name, startedAt: new Date().toISOString() });
     // What the agent does, saved as it happens so the dashboard can show it. OpenCode cannot be watched yet.
     const events = runner.name === 'opencode' ? null : new RunRecorder(runEventsFile(runs, runId));
@@ -632,7 +639,7 @@ export class Pipeline {
     const tree = await this.d.workspace.treeHash(repo);
     const diff = await this.d.workspace.diff(repo);
     try {
-      return parseTestCheck(await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'challenge', testCheckPrompt(task, diff.patch), true)));
+      return parseTestCheck(await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'challenge', testCheckPrompt(task, diff.patch), true, undefined, undefined, undefined, 'Test check: ')));
     } catch (e) {
       this.d.log(`[${p.id}] task ${task.id}: the check of the tests failed: ${(e as Error).message}`);
       return [];
@@ -1703,7 +1710,7 @@ ${debateSummary(name, r.counts, note)}` };
     const summary = output.replace(/```json[\s\S]*$/, '').trim().slice(0, 1200);
     const notFixable = output.split('\n').map((l) => l.trim()).find((l) => l.startsWith(CI_NOT_FIXABLE));
     const diff = await this.d.workspace.diff(repo);
-    const guarded = diff.files.filter((f) => f.startsWith('.github/') || f === p.policyPath);
+    const guarded = diff.files.filter((f) => f.startsWith('.github/') || f === p.policyPath || f === RULES_FILE);
     // Nothing reviews a CI fix, so the guard on existing tests is checked here.
     const weakened = (await this.d.store.workflow(task.id)).settings.guardTests ? lock.weakenedTests(diff.patch, (await this.planTests(task.id)).changes) : [];
     const why = notFixable
@@ -1848,7 +1855,7 @@ ${debateSummary(name, r.counts, note)}` };
       summary = output.replace(/```json[\s\S]*$/, '').trim().slice(0, 1200);
       const left = withMarkers(repo, merged.conflicts);
       const touched = await this.d.workspace.changedSince(repo, before);
-      const guarded = touched.filter((f) => f.startsWith('.github/') || f === p.policyPath);
+      const guarded = touched.filter((f) => f.startsWith('.github/') || f === p.policyPath || f === RULES_FILE);
       const why = left.length
         ? `the fix agent left conflict markers in ${left.join(', ')}`
         : guarded.length

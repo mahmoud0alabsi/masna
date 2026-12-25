@@ -665,3 +665,20 @@ export interface RunFeed {
   next: number;
   timeLimitMinutes: number | null;
 }
+
+/** GET /api/projects/:id/rules: the repo's MASNA.md, which every agent reads and the reviewer enforces. */
+export interface RulesView {
+  path: string;
+  /** unknown: GitHub could not be asked. */
+  state: 'present' | 'none' | 'unknown';
+  url: string | null;
+  /** Longer than agents are given; the rest is left out. */
+  tooLong: boolean;
+  /** False when the workflow has agent review off, so nothing checks the change against the rules. */
+  reviewed: boolean;
+  /** The task that is writing the file, while it is not finished. */
+  task: { id: number } | null;
+  draft: { title: string; body: string };
+  /** Why a task cannot write it here, or null. */
+  cannotDraft: string | null;
+}

@@ -12,6 +12,8 @@ export const GATE_CHECK = 'masna/gate';
 export const BRANCH_PREFIX = 'masna/';
 export const PROOF_BRANCH = 'masna/proof';
 export const POLICY_PATH = '.masna/policy.yml';
+/** The owner's rules for agents, at the repo's root (rules.ts). */
+export const RULES_FILE = 'MASNA.md';
 /** The branch of the pull request that adds the policy file (setup/policy-pr.ts). */
 export const POLICY_BRANCH = 'masna/policy-file';
 export const LINEAR_LABEL = 'masna';

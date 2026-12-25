@@ -16,6 +16,7 @@ import { Enforcer } from './enforce/enforcer.ts';
 import { EnforceState } from './enforce/state.ts';
 import { afterMerge, deleteNow, restore, type BranchResult } from './enforce/branch-cleanup.ts';
 import { enforceClientFor, type EnforceClient } from './hosts/github-enforce.ts';
+import { readRules } from './rules.ts';
 import { gateSpend, loadPolicy, runGate, type GateDecision } from './gate.ts';
 import { SpendStore } from './cost/spend.ts';
 import { GitHubHost } from './hosts/github.ts';
@@ -643,6 +644,18 @@ export class FactoryService {
         if (e.groupSha && !(await state.cursor(`enforce:group:${project.id}:${e.groupSha}`))) await this.ledger.enqueue(project.id, e.pr, 'enforce', `group:${e.groupSha}`);
       }
     }
+  }
+
+  private rulesCache = new Map<string, { at: number; found: ReturnType<typeof readRules> }>();
+
+  /** The repo's MASNA.md for the dashboard, kept for 30 s. Agent runs read it fresh (tasks/wiring.ts). */
+  rulesOf(p: ProjectConfig): ReturnType<typeof readRules> {
+    const hit = this.rulesCache.get(p.id);
+    if (hit && Date.now() - hit.at < 30_000) return hit.found;
+    const found = (async () => readRules(p, this.hostOf(p)))();
+    this.rulesCache.set(p.id, { at: Date.now(), found });
+    found.catch(() => this.rulesCache.delete(p.id));
+    return found;
   }
 
   private checkCache = new Map<string, { at: number; runs: Promise<{ name: string; state: CheckState }[] | null> }>();
