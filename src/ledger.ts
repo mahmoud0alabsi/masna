@@ -357,6 +357,27 @@ export class Ledger {
     return story ? out.slice(-(opts.limit ?? 500)) : out;
   }
 
+  /** Events in a span of time, oldest first; `types` keeps only those event types. */
+  async eventsBetween(from: string, to: string, opts: { project?: string; types?: string[] } = {}): Promise<LedgerEvent[]> {
+    const params: unknown[] = [from, to];
+    const where = ['ts >= $1', 'ts <= $2'];
+    if (opts.project) {
+      params.push(opts.project);
+      where.push(`project = $${params.length}`);
+    }
+    if (opts.types?.length) {
+      where.push(`type IN (${opts.types.map((t) => (params.push(t), `$${params.length}`)).join(', ')})`);
+    }
+    const rows = await this.db.query(`SELECT * FROM events WHERE ${where.join(' AND ')} ORDER BY seq ASC`, params);
+    return rows.map((r) => ({ seq: Number(r.seq), ts: r.ts, project: r.project, type: r.type, payload: JSON.parse(r.payload), hash: r.hash }));
+  }
+
+  /** How many pull requests the gate judged in a span of time. A pull request judged again counts once. */
+  async judgedBetween(from: string, to: string, project?: string): Promise<number> {
+    const events = await this.eventsBetween(from, to, { project, types: ['gate.decision'] });
+    return new Set(events.map((e) => `${e.project}#${String((e.payload as { pr?: unknown } | null)?.pr)}`)).size;
+  }
+
   /** PRs whose task GitHub closed as merged (a task.done event with by "github"). */
   async githubMergedTaskPrs(project: string): Promise<Set<number>> {
     const rows = await this.db.query("SELECT payload FROM events WHERE project = $1 AND type = 'task.done' AND payload LIKE $2", [project, '%"by":"github"%']);

@@ -112,6 +112,8 @@ const WATCH_WORDS: Record<WatchStatus, string> = {
   reverted: 'reverted', reported: 'broke main, reported', skipped: 'skipped', unconfirmed: 'CI result unclear', clean: 'clean',
 };
 
+const cap = (s: unknown) => String(s ?? '').replace(/^./, (c) => c.toUpperCase());
+
 /** One plain sentence per ledger event, for the feed. */
 export function eventText(e: LedgerEvent): string {
   const pl = e.payload ?? {};
@@ -137,12 +139,12 @@ export function eventText(e: LedgerEvent): string {
     'task.retried': () => `Retried by ${pl.by}`,
     'task.cancelled': () => 'Cancelled',
     'task.done': () => 'Task done',
-    'enforce.kill_on': () => `Kill switch on (${pl.by})`,
-    'enforce.kill_off': () => `Kill switch off (${pl.by})`,
-    'enforce.tier_on': () => `${pl.tier} tier on (${pl.by})`,
-    'enforce.tier_off': () => `${pl.tier} tier off (${pl.by})`,
+    'enforce.kill_on': () => `Auto-merging stopped by ${pl.by}`,
+    'enforce.kill_off': () => `Auto-merging resumed by ${pl.by}`,
+    'enforce.tier_on': () => `Auto-merge switched on for ${pl.tier} risk by ${pl.by}`,
+    'enforce.tier_off': () => `${cap(pl.tier)} risk sent back to a person by ${pl.by}`,
     'enforce.approved': () => `PR #${pl.pr} approved by ${pl.by}`,
-    'enforce.merged': () => (pl.approved_by ? `PR #${pl.pr} merged, approved by ${pl.approved_by}` : `PR #${pl.pr} merged by the factory`),
+    'enforce.merged': () => (pl.approved_by ? `PR #${pl.pr} merged, approved by ${pl.approved_by}` : `PR #${pl.pr} merged by Masna`),
     'enforce.merge_refused': () => `PR #${pl.pr}: GitHub refused the merge`,
     'enforce.enqueued': () => `PR #${pl.pr} added to the merge queue`,
     'enforce.auto_merge_enabled': () => `PR #${pl.pr}: GitHub auto-merge turned on`,
@@ -157,20 +159,58 @@ export function eventText(e: LedgerEvent): string {
     'branch.kept': () => `PR #${pl.pr}: branch ${pl.branch} kept (${pl.reason})`,
     'branch.failed': () => `PR #${pl.pr}: could not delete branch ${pl.branch} (${pl.reason})`,
     'branch.choice': () => `PR #${pl.pr}: branch ${pl.choice === 'keep' ? 'kept after merge' : pl.choice === 'delete' ? 'deleted after merge' : 'follows the project setting'} (${pl.by})`,
-    'enforce.drop_back': () => `${pl.tier} tier dropped back after PR #${pl.pr}`,
+    'enforce.drop_back': () => `${cap(pl.tier)} risk sent back to a person after PR #${pl.pr}`,
     'task.unprotected_push': () => 'Pushed without branch protection',
     'task.adopted': () => 'Existing branch adopted',
     'task.linked': () => (pl.board ? 'Added to the GitHub board' : 'Linked to Linear'),
     'task.synced': () => (pl.from === 'github' ? 'Synced from the GitHub board' : 'Synced from Linear'),
     'task.plan_stale': () => 'Plan out of date',
     'task.pr_after_cancel': () => `PR #${pl.pr} opened after cancel`,
+    'task.tests_written': () => `Tests ${pl.rewritten ? 'rewritten' : 'written first'} (${Number(pl.files ?? 0) + Number(pl.hidden ?? 0)} files)`,
+    'task.tests_skipped': () => 'No tests written first',
+    'task.tests_rewrite': () => 'Tests sent back to their writer',
+    'task.tests_waiting': () => 'Tests held for your approval',
+    'task.tests_disputed': () => 'The build agent says a locked test is wrong',
+    'task.tests_approved': () => `Tests approved by ${pl.by ?? 'someone'}`,
+    'task.tests_kept': () => `Tests kept as they are by ${pl.by ?? 'someone'}`,
+    'task.tests_revise': () => 'Changes to the tests requested',
+    'task.tests_restored': () => 'Locked tests put back',
+    'task.local_ci': () => {
+      if (pl.note) return `Could not run your CI on this computer: ${String(pl.note).slice(0, 120)}`;
+      const failed = (Array.isArray(pl.jobs) ? pl.jobs : []).filter((j: { ok?: boolean; skipped?: unknown }) => j?.ok === false && !j.skipped).map((j: { name?: unknown }) => String(j.name));
+      return failed.length ? `Ran your CI on this computer: ${failed.join(', ')} failed` : 'Ran your CI on this computer: it passed';
+    },
+    'task.reviewing': () => 'Review started',
+    'task.debated': () => {
+      const parts = ['agreed', 'downgraded', 'contested', 'withdrawn', 'added'].filter((k) => Number(pl[k]) > 0).map((k) => `${pl[k]} ${k}`);
+      return `The challenger went through the review: ${parts.length ? parts.join(', ') : 'nothing to argue about'}`;
+    },
+    'task.pr_review_requested': () => `Your PR #${pl.pr} came in for review`,
+    'task.pr_reviewed': () => `PR #${pl.pr} reviewed: ${Number(pl.findings ?? 0)} findings, ${Number(pl.blocking ?? 0)} blocking`,
+    'task.pr_comments': () => `${Number(pl.comments ?? 0)} review comment${Number(pl.comments) === 1 ? '' : 's'} on PR #${pl.pr}`,
+    'task.comment_skipped': () => `Skipped a comment on PR #${pl.pr}: not from your account`,
+    'task.pr_ci_fix_requested': () => `Asked for a CI fix on PR #${pl.pr}`,
+    'task.ci_failed': () => `CI failed on PR #${pl.pr}`,
+    'task.ci_fixed': () => `CI fix pushed to PR #${pl.pr}`,
+    'task.ci_green': () => `CI passes again on PR #${pl.pr}`,
+    'config.changed': () => 'Settings changed',
+    'config.workers_changed': () => `Limits set to ${pl.jobs} jobs and ${pl.agents} agents at once`,
+    'config.project_added': () => 'Project added',
+    'config.key_saved': () => `Key ${pl.name ?? ''} saved`.replace('  ', ' '),
+    'config.approver_set': () => 'Approver set',
+    'config.policy_pr_opened': () => `PR #${pl.pr} opened with the policy file`,
+    'github_app.created': () => 'GitHub bot created',
+    'github_app.connected': () => 'GitHub bot connected',
+    'github_app.disconnected': () => 'GitHub bot disconnected',
   };
   if (map[e.type]) return map[e.type]();
   if (e.type.startsWith('revert.')) {
     const status = e.type.slice(7) as WatchStatus;
-    return `PR #${pl.pr}: ${WATCH_WORDS[status] ?? status.replaceAll('_', ' ')}`;
+    return `PR #${pl.pr}: ${WATCH_WORDS[status] ?? 'main checked after the merge'}`;
   }
-  return e.type.replaceAll(/[._]/g, ' ');
+  // A type with no words of its own yet: say what family it is, never its internal name.
+  const family: [string, string][] = [['task.', 'Task updated'], ['enforce.', 'Auto-merge updated'], ['branch.', 'Branch updated'], ['config.', 'Settings changed'], ['gate.', 'Pull request judged'], ['pr.', 'Pull request updated']];
+  return family.find(([p]) => e.type.startsWith(p))?.[1] ?? 'Something was recorded';
 }
 
 function eventSignal(e: LedgerEvent): Signal {
@@ -769,7 +809,10 @@ export async function spendView(d: ApiDeps, project?: string): Promise<SpendView
   return { project: project ?? null, month, summary: await d.spend.summary(month, project) };
 }
 
-export async function ledgerView(d: ApiDeps, project?: string, want: { task?: number; pr?: number } = {}): Promise<LedgerView> {
+/** The newest events a ledger answer may hold when the page asks for more than the usual 100. */
+const LEDGER_MAX = 1000;
+
+export async function ledgerView(d: ApiDeps, project?: string, want: { task?: number; pr?: number; limit?: number } = {}): Promise<LedgerView> {
   const ledger = d.service.ledger;
   let filter: LedgerView['filter'] = null;
   let filterError: string | undefined;
@@ -779,7 +822,7 @@ export async function ledgerView(d: ApiDeps, project?: string, want: { task?: nu
     else filterError = 'Pick a project to filter by PR.';
   }
   const [events, jobs, jobCounts, verify] = await Promise.all([
-    ledger.events({ project, limit: filter ? 500 : 100, ...(filter ?? {}) }),
+    ledger.events({ project, limit: filter ? 500 : Math.min(LEDGER_MAX, Math.max(1, want.limit ?? 100)), ...(filter ?? {}) }),
     ledger.recentJobs(50),
     ledger.jobCounts(),
     ledger.verify(),

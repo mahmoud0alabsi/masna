@@ -46,6 +46,14 @@ export interface SpendTotal {
   calls: number;
 }
 
+/** Spend in any span of time: the total, and the same split by step, by model and by task as a month's summary. */
+export interface SpendRange {
+  total: SpendTotal;
+  bySource: Record<string, SpendTotal>;
+  byModel: Record<string, SpendTotal>;
+  byTask: { taskId: number; title: string; project: string; total: SpendTotal }[];
+}
+
 export interface SpendSummary {
   month: string;
   total: SpendTotal;
@@ -180,6 +188,30 @@ export class SpendStore {
       else usd += Number(r.usd);
     }
     return { usd, unpriced };
+  }
+
+  async between(from: string, to: string, project?: string): Promise<SpendRange> {
+    const rows = await this.db.query<any>(
+      `SELECT s.project, s.source, s.model, s.task_id, s.usd, s.priced, s.input_tokens, s.output_tokens, t.title
+       FROM spend s LEFT JOIN tasks t ON t.id = s.task_id
+       WHERE s.at >= $1 AND s.at <= $2${project ? ' AND s.project = $3' : ''}`,
+      project ? [from, to, project] : [from, to],
+    );
+    const out: SpendRange = { total: zero(), bySource: {}, byModel: {}, byTask: [] };
+    const tasks = new Map<number, SpendRange['byTask'][number]>();
+    for (const r of rows) {
+      add(out.total, r);
+      add((out.bySource[r.source] ??= zero()), r);
+      add((out.byModel[r.model || 'unknown'] ??= zero()), r);
+      if (r.task_id != null) {
+        const id = Number(r.task_id);
+        const t = tasks.get(id) ?? { taskId: id, title: r.title ?? `task ${id}`, project: r.project, total: zero() };
+        tasks.set(id, t);
+        add(t.total, r);
+      }
+    }
+    out.byTask = [...tasks.values()].sort((a, b) => b.total.usd - a.total.usd || b.total.calls - a.total.calls);
+    return out;
   }
 
   async summary(month: string, project?: string): Promise<SpendSummary> {

@@ -95,7 +95,7 @@ export function credentialRows(projects: ProjectConfig[], app: boolean, env: Env
     if (project && !r.projects.includes(project)) r.projects.push(project);
     r.needed ||= needed;
   };
-  const ghNote = app ? ' (not used: the factory’s GitHub App is)' : '';
+  const ghNote = app ? ' (not used: Masna’s GitHub App is)' : '';
   for (const p of projects) {
     add(p.tokenEnv, `read GitHub${ghNote}`, p.id, !app);
     if (p.writeTokenEnv) add(p.writeTokenEnv, `comment on PRs${ghNote}`, p.id, !app && p.mode === 'advisory');
@@ -129,7 +129,7 @@ export function credentialRows(projects: ProjectConfig[], app: boolean, env: Env
     if (p.linear)
       how.set(
         p.linear.apiKeyEnv,
-        `In Linear open Settings → Security & access → Personal API keys → New key. Permissions: Read and Write only (leave Admin, Create issues and Create comments off; Write already covers creating). Team access: only ${teams.join(', ')}. The factory reads issues, comments and their history, files tasks, moves issues between states, edits its own comments, adds the label it uses if missing, and links PRs.`,
+        `In Linear open Settings → Security & access → Personal API keys → New key. Permissions: Read and Write only (leave Admin, Create issues and Create comments off; Write already covers creating). Team access: only ${teams.join(', ')}. Masna reads issues, comments and their history, files tasks, moves issues between states, edits its own comments, adds the label it uses if missing, and links PRs.`,
       );
   }
   add('MASNA_ANTHROPIC_API_KEY', 'the optional LLM risk classifier (or ANTHROPIC_API_KEY)', null, false);
@@ -159,7 +159,7 @@ export class FactorySettings {
    * path of its key file on this machine. The key is checked against the App before anything is saved.
    */
   async useExistingApp(appIdRaw: unknown, keyFileRaw: unknown): Promise<{ error: string } | { app: GitHubAppConfig }> {
-    if (appSource(this.service, this.env) === 'environment') return { error: 'MASNA_APP_ID and MASNA_APP_PRIVATE_KEY are set in the environment the factory started with. Change them there.' };
+    if (appSource(this.service, this.env) === 'environment') return { error: 'MASNA_APP_ID and MASNA_APP_PRIVATE_KEY are set in the environment Masna started with. Change them there.' };
     const appId = Number(typeof appIdRaw === 'string' ? appIdRaw.trim() : appIdRaw);
     if (!Number.isInteger(appId) || appId <= 0) return { error: 'The App ID is the number on the App’s settings page on GitHub.' };
     if (typeof keyFileRaw !== 'string' || !keyFileRaw.trim()) return { error: 'Give the path of the App’s private key file (.pem) on this machine.' };
@@ -208,8 +208,8 @@ export class FactorySettings {
   /** Stops using the App (the factory goes back to each project's tokens). The App and its key file stay. */
   disconnect(): { error: string } | { ok: true } {
     const src = appSource(this.service, this.env);
-    if (src === 'environment') return { error: 'The App comes from MASNA_APP_ID and MASNA_APP_PRIVATE_KEY in the factory’s environment. Unset them there and restart.' };
-    if (!this.service.cfg.githubApp) return { error: 'The factory has no GitHub App.' };
+    if (src === 'environment') return { error: 'The App comes from MASNA_APP_ID and MASNA_APP_PRIVATE_KEY in Masna’s environment. Unset them there and restart.' };
+    if (!this.service.cfg.githubApp) return { error: 'Masna has no GitHub App.' };
     delete this.service.cfg.githubApp;
     saveConfig(this.service.cfg);
     delete this.env[APP_ID_ENV];

@@ -567,13 +567,13 @@ describe('api views', () => {
 
   it('words every event the engine writes, never the raw type', () => {
     const t = (type: string, payload: Record<string, unknown> = {}) => eventText({ seq: 1, ts: '', project: 'web', type, payload, hash: '' } as any);
-    assert.equal(t('enforce.merged', { pr: 4 }), 'PR #4 merged by the factory');
+    assert.equal(t('enforce.merged', { pr: 4 }), 'PR #4 merged by Masna');
     assert.equal(t('enforce.merge_refused', { pr: 4 }), 'PR #4: GitHub refused the merge');
     assert.equal(t('enforce.enqueued', { pr: 4 }), 'PR #4 added to the merge queue');
     assert.equal(t('enforce.auto_merge_enabled', { pr: 4 }), 'PR #4: GitHub auto-merge turned on');
     assert.equal(t('enforce.disarmed', { pr: 4 }), 'PR #4 taken out of auto-merge');
     assert.equal(t('enforce.branch_updated', { pr: 4 }), 'PR #4: branch updated');
-    assert.equal(t('enforce.drop_back', { tier: 'low', pr: 4 }), 'low tier dropped back after PR #4');
+    assert.equal(t('enforce.drop_back', { tier: 'low', pr: 4 }), 'Low risk sent back to a person after PR #4');
     assert.equal(t('task.unprotected_push'), 'Pushed without branch protection');
     assert.equal(t('task.adopted'), 'Existing branch adopted');
     assert.equal(t('task.linked'), 'Linked to Linear');

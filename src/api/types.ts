@@ -7,7 +7,7 @@ import type { BranchResult } from '../enforce/branch-cleanup.ts';
 // so a change here breaks the build on both sides. Type-only imports keep this file free of runtime code.
 
 import type { ProjectConfig } from '../config.ts';
-import type { SpendSummary } from '../cost/spend.ts';
+import type { SpendRange, SpendSummary } from '../cost/spend.ts';
 import type { DropBack, KillState, AutoTier } from '../enforce/state.ts';
 import type { Job, LedgerEvent, Outcome, Report, StoredDecision } from '../ledger.ts';
 import type { ProjectReport, TierStats } from '../outcomes.ts';
@@ -396,6 +396,31 @@ export interface SpendView {
   project: string | null;
   month: string;
   summary: SpendSummary;
+}
+
+export type InsightsPeriod = 'month' | 'week';
+
+/** The numbers on the Insights page: one project's, or every project's when `project` is null. */
+export interface InsightsView {
+  project: string | null;
+  /** This UTC month so far, or the last 7 days. */
+  period: InsightsPeriod;
+  from: string;
+  to: string;
+  /** Pull requests the gate judged in the period; one judged again counts once. */
+  judged: number;
+  /** Judged pull requests that merged in the period, and how many of those Masna merged with no person. */
+  merged: number;
+  mergedAlone: number;
+  spend: SpendRange;
+  /**
+   * How long things waited for the person before the answer came, for answers given in the period:
+   * plans sent for approval, tests held for approval, and judged pull requests approved in Masna.
+   * The median is null when nothing was answered.
+   */
+  reviewTime: { medianMs: number | null; waits: number; plans: number; tests: number; prs: number };
+  /** Merges per UTC day for the last 14 days, oldest first; null before the gate judged a pull request. */
+  daily: (number | null)[];
 }
 
 export interface LedgerView {

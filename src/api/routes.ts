@@ -14,6 +14,7 @@ import { factoryView } from './factory-settings.ts';
 import { cachedMachine, queueCounts, queueView } from './queue.ts';
 import { pipelineView } from './pipeline.ts';
 import { realExec } from '../agents/runner.ts';
+import { insightsView } from './insights.ts';
 import { ledgerView, orchestration, prDetail, prList, projectSummaries, runFeed, settingsView, spendView, taskDetail, taskRows, type ApiDeps } from './views.ts';
 
 const JSON_LIMIT = 128 * 1024;
@@ -133,12 +134,17 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
   }
   if (path === '/api/queue') return send(await queueView(deps.service, { machine: await (deps.machine ?? (() => cachedMachine(realExec)))() })), true;
   if (path === '/api/spend') return send(await spendView(deps)), true;
+  if (path === '/api/insights') {
+    const id = url.searchParams.get('project') || undefined;
+    if (id && !deps.service.project(id)) return notFound(), true;
+    return send(await insightsView(deps, id, url.searchParams.get('period') === 'week' ? 'week' : 'month')), true;
+  }
   if (path === '/api/ledger') {
     const num = (k: string) => {
       const v = url.searchParams.get(k);
       return v && /^\d+$/.test(v) ? Number(v) : undefined;
     };
-    send(await ledgerView(deps, url.searchParams.get('project') || undefined, { task: num('task'), pr: num('pr') }));
+    send(await ledgerView(deps, url.searchParams.get('project') || undefined, { task: num('task'), pr: num('pr'), limit: num('limit') }));
     return true;
   }
   let m = /^\/api\/tasks\/(\d+)$/.exec(path);
