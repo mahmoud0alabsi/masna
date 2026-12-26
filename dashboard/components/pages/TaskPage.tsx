@@ -34,7 +34,7 @@ import { FindingActions, FixPicks } from '../task/Findings';
 import { State } from '../State';
 import { ActionBar } from '../task/ActionBar';
 import { NowTab } from '../task/NowTab';
-import { PlanTab } from '../task/PlanTab';
+import { PlanAndRequest } from '../task/PlanAndRequest';
 import { ProofTab } from '../task/ProofTab';
 import { PullRequestGroup } from '../task/PullRequest';
 import { RequestTab } from '../task/RequestTab';
@@ -470,13 +470,7 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
               </TabsContent>
               <TabsContent value="plan" className={`${BODY} max-w-[952px]`}>
                 {why && home === 'plan' && <WhyBox why={why} ruleHref={ruleHref} />}
-                {/* Side by side where there is room; the plan leads while it waits to be approved. */}
-                <div className="grid gap-7 [&>*]:min-w-0 lg:grid-cols-2">
-                  <div className={t.state === 'plan_review' ? 'lg:order-2' : undefined}>
-                    <RequestTab t={t} now={now} workflow={data.workflow ? { name: data.workflow.name, href: workflowHref(t.project) } : undefined} />
-                  </div>
-                  <PlanTab t={t} checklist={data.proof?.checklist ?? null} overlaps={data.overlaps} />
-                </div>
+                <PlanAndRequest d={data} now={now} workflow={data.workflow ? { name: data.workflow.name, href: workflowHref(t.project) } : undefined} />
               </TabsContent>
             </Tabs>
             </FixPicks>

@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { countItems, filesByFolder, planFileRows, planLayout, planRole, planSteps, planStory, splitLead } from '../lib/plan.ts';
+
+const PLAN = [
+  '### What will change and why',
+  '- Money is split into accounts.',
+  '- Transfers are stored apart.',
+  '### Approach',
+  'Pure functions in `src/lib/accounts.ts`.',
+  '### Files',
+  '- `src/lib/accounts.ts` (new), `src/lib/csv.ts`',
+  '- Tests: `src/lib/accounts.test.ts` (new)',
+  '### Tests',
+  '- A balance counts every month.',
+  '- A transfer to the same account is refused.',
+  '### Risks and open questions',
+  '- **Size:** over 500 lines.',
+  '  - It may need splitting.',
+  '## Steps',
+  '1. Add the types.',
+  '2. Add the tests.',
+].join('\n');
+
+describe('plan layout', () => {
+  it('names the parts a reviewer checks', () => {
+    assert.deepEqual(['Files', 'Files to touch', 'Tests', 'Test plan', 'Out of scope', 'Approach', 'Testing notes'].map(planRole), ['files', 'files', 'tests', 'tests', 'scope', 'other', 'other']);
+  });
+
+  it('sorts a plan that follows the headings, and keeps the rest in the order written', () => {
+    const p = planLayout(PLAN);
+    assert.equal(p.shaped, true);
+    assert.equal(p.summary?.title, 'What will change and why');
+    assert.deepEqual(p.questions.map((x) => x.title), ['Risks and open questions']);
+    assert.equal(p.steps?.body, '1. Add the types.\n2. Add the tests.');
+    assert.ok(p.files && p.tests);
+    assert.deepEqual(p.other.map((x) => x.title), ['Approach']);
+    assert.equal(p.intro, '');
+  });
+
+  it('leaves a plan without the headings as written', () => {
+    assert.equal(planLayout('Rename it.\n\n1. One\n2. Two').shaped, false);
+    assert.equal(planLayout('## Background\nText.\n## Design\nMore.').shaped, false);
+    const p = planLayout('In short: undo.\n\n## Steps\n1. One');
+    assert.equal(p.shaped, true);
+    assert.equal(p.intro, 'In short: undo.');
+  });
+
+  it('keeps a second part of the same kind among the others', () => {
+    const p = planLayout('## Steps\n1. One\n## Notes\nx\n## Steps\n1. Again');
+    assert.equal(p.steps?.body, '1. One');
+    assert.deepEqual(p.other.map((x) => x.title), ['Notes', 'Steps']);
+  });
+});
+
+describe('the opening of a plan', () => {
+  it('is the first paragraph', () => {
+    assert.deepEqual(splitLead('Deleting shows an Undo toast\nfor five seconds.\n\n- detail'), { lead: 'Deleting shows an Undo toast for five seconds.', rest: '- detail' });
+    assert.deepEqual(splitLead('Only this.'), { lead: 'Only this.', rest: '' });
+  });
+
+  it('is the first bullet when it stands alone', () => {
+    assert.deepEqual(splitLead('- Money is split into accounts,\n  each with a balance.\n- Transfers are apart.'), { lead: 'Money is split into accounts, each with a balance.', rest: '- Transfers are apart.' });
+  });
+
+  it('is the first sentences of a long paragraph, never cut inside code', () => {
+    const long = `Today the button deletes at once. After this change \`a. B\` shows a toast. ${'More detail follows here. '.repeat(20)}`.trim();
+    const { lead, rest } = splitLead(`${long}\n\n- detail`);
+    assert.ok(lead.startsWith('Today the button deletes at once. After this change `a. B` shows a toast.'));
+    assert.ok(lead.length <= 321 && lead.endsWith('.'));
+    assert.equal(`${lead} ${rest}`, `${long}\n\n- detail`);
+  });
+
+  it('takes nothing from a bullet with bullets of its own, a numbered list, code, or a long opening', () => {
+    for (const body of ['- Two things:\n  - one\n  - two', '1. First\n2. Second', '```\ncode\n```', '| a | b |', 'Two changes:\n- one\n- two', `- ${'long '.repeat(100)}`]) assert.deepEqual(splitLead(body), { lead: '', rest: body });
+  });
+});
+
+describe('counts and steps', () => {
+  it('counts top-level items only, outside code', () => {
+    assert.equal(countItems('- a\n  - a1\n- b\n```\n- not\n```\n1. c'), 3);
+    assert.equal(countItems('Just words.'), 0);
+  });
+
+  it('reads a plain numbered list as steps, and nothing else', () => {
+    assert.deepEqual(planSteps('1. Add `x`.\n2) Test it.\n'), ['Add `x`.', 'Test it.']);
+    assert.equal(planSteps('1. One\nThen some words.'), null);
+    assert.equal(planSteps(''), null);
+  });
+});
+
+describe('the files a plan names', () => {
+  it('marks new files, by full path or by name', () => {
+    const body = '- `src/lib/accounts.ts` (new), `src/lib/csv.ts`\n- `src/components/App.tsx`, `Panel.tsx` (new)\n- Tests: `src/lib/accounts.test.ts` (new)\n- `docs/guide.md`';
+    const { rows, extra } = planFileRows(['src/lib/accounts.ts', 'src/lib/csv.ts', 'src/components/App.tsx', 'src/components/Panel.tsx', 'src/lib/accounts.test.ts', 'docs/guide.md', 'src/lib/budget.test.ts'], body);
+    assert.deepEqual(rows.map((r) => r.isNew), [true, false, false, true, true, false, false]);
+    assert.ok(rows.every((r) => r.note === ''));
+    assert.equal(extra, false);
+  });
+
+  it('keeps the note after a path', () => {
+    const { rows, extra } = planFileRows(['src/a.ts', 'src/Toast.tsx'], '- `src/a.ts`: add `remove` and `restore`.\n- `src/Toast.tsx` (new): the toast.');
+    assert.deepEqual(rows, [
+      { path: 'src/a.ts', isNew: false, note: 'add `remove` and `restore`.' },
+      { path: 'src/Toast.tsx', isNew: true, note: 'the toast.' },
+    ]);
+    assert.equal(extra, false);
+  });
+
+  it('says when the part holds more than the list shows', () => {
+    assert.equal(planFileRows(['MASNA.md'], '- Create `MASNA.md`. No other file changes.').extra, true);
+    assert.deepEqual(planFileRows(['a.ts'], ''), { rows: [{ path: 'a.ts', isNew: false, note: '' }], extra: false });
+  });
+
+  it('does not take a longer name for a shorter one', () => {
+    const { rows } = planFileRows(['src/csv.ts', 'src/csv.test.ts'], '`src/csv.test.ts` (new), `src/csv.ts`');
+    assert.deepEqual(rows.map((r) => r.isNew), [false, true]);
+  });
+
+  it('groups by folder in the order listed', () => {
+    const g = filesByFolder([{ path: 'src/a.ts', isNew: true, note: '' }, { path: 'README.md', isNew: false, note: '' }, { path: 'src/b.ts', isNew: false, note: '' }]);
+    assert.deepEqual(g.map((x) => [x.dir, x.files.map((f) => f.name)]), [['src/', ['a.ts', 'b.ts']], ['', ['README.md']]]);
+  });
+});
+
+describe('the plan in the timeline', () => {
+  const s = (at: string, o: object) => ({ at, stage: 'plan', kind: 'done', ...o });
+  it('says when the plan was written and approved', () => {
+    const story = planStory([s('2026-12-25T15:34:45Z', { stage: 'approve', part: 'approve', icon: 'person' }), s('2026-12-25T15:33:48Z', { part: 'plan' }), s('2026-12-25T15:32:00Z', { kind: 'info' })]);
+    assert.deepEqual(story, { writtenAt: '2026-12-25T15:33:48Z', earlier: 0, why: null, approvedAt: '2026-12-25T15:34:45Z' });
+  });
+
+  it('knows a plan written again after changes were asked for, and does not count the old approval', () => {
+    const story = planStory([
+      s('2026-12-25T16:00:00Z', { stage: 'approve', kind: 'needs', part: 'approve', current: true }),
+      s('2026-12-25T15:50:00Z', { part: 'plan' }),
+      s('2026-12-25T15:40:00Z', { stage: 'approve', kind: 'info', icon: 'person' }),
+      s('2026-12-25T15:30:00Z', { part: 'plan' }),
+    ]);
+    assert.deepEqual(story, { writtenAt: '2026-12-25T15:50:00Z', earlier: 1, why: 'asked', approvedAt: null });
+  });
+
+  it('knows a plan written again because the request changed', () => {
+    const story = planStory([s('2026-12-25T15:50:00Z', { part: 'plan' }), s('2026-12-25T15:40:00Z', { kind: 'info', icon: 'edit' }), s('2026-12-25T15:30:00Z', { part: 'plan', replaced: true })]);
+    assert.equal(story.why, 'request');
+    assert.equal(story.earlier, 1);
+  });
+
+  it('has nothing to say before a plan is written', () => {
+    assert.deepEqual(planStory([]), { writtenAt: null, earlier: 0, why: null, approvedAt: null });
+  });
+});
