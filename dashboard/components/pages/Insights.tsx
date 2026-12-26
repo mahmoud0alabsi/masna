@@ -1,17 +1,22 @@
 'use client';
 
-// Insights: what got merged, what it cost, and how much of it needed you. One page: the period
-// and project switches, four numbers, pull requests by day beside where the money goes, then
-// History. The switches are kept in the address, so a reload or a shared link opens the same view.
+// Insights: what got merged, what it cost, and how much of it needed you. The same page twice:
+// at /insights for every project (with a filter to pick one out), and at a project's own address
+// for that project only. On it: the period switch, four numbers, pull requests by day beside
+// where the money goes, then History. The switch and the filter are kept in the address, so a
+// reload or a shared link opens the same view.
 
+import { ArrowRight } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import type { InsightsView } from '@api/types.ts';
 import { insightsKpis, isPeriod, mergeBars, periodOptions, periodWords, projectOptions, type Kpi } from '../../lib/insights';
-import { movedTo } from '../../lib/route';
+import { allInsightsHref, insightsMovedTo, movedTo } from '../../lib/route';
 import { useProjects } from '../LiveProvider';
 import { Seg } from '../Seg';
 import { State } from '../State';
+import { Select } from '../ui/select';
 import { useApi } from '../useApi';
 import { useNow } from '../useNow';
 import { useQueryParam } from '../useQuery';
@@ -81,20 +86,31 @@ function PrsByDay({ daily, now }: { daily: (number | null)[]; now: number }) {
 export function Insights() {
   const route = useRoute();
   const router = useRouter();
-  const project = route?.kind === 'insights' ? route.project : null;
+  const onPage = route?.kind === 'insights';
+  // The project's own page shows that project and nothing else; /insights shows every project.
+  const own = route?.kind === 'insights' ? (route.project ?? null) : null;
   const projects = useProjects();
   const now = useNow(60_000);
   const [periodQ, setPeriod] = useQueryParam('period', 'month');
-  const [scopeQ, setScope] = useQueryParam('scope', 'project');
+  const [pickedQ, setPicked] = useQueryParam('project', '');
   const period = isPeriod(periodQ) ? periodQ : 'month';
   const ids = (projects ?? []).map((p) => p.id).sort();
   const options = projectOptions(ids);
-  // Every project together only when there is more than one to add up.
-  const all = scopeQ === 'all' && options.length > 0;
-  const shown = all ? null : project;
+  // On /insights one project can be picked out; a name that is no project means all of them.
+  const picked = !own && pickedQ && ids.includes(pickedQ) ? pickedQ : null;
+  const shown = own ?? picked;
+  // A picked project is only known to be one once the projects are read.
+  const waiting = !own && pickedQ !== '' && !projects;
   const q = new URLSearchParams({ period });
   if (shown) q.set('project', shown);
-  const { data, error } = useApi<InsightsView>(project ? `/api/insights?${q}` : null, { project: shown ?? undefined, runs: true });
+  const { data, error } = useApi<InsightsView>(onPage && !waiting ? `/api/insights?${q}` : null, { project: shown ?? undefined, runs: true });
+
+  // An address from when this page could also show every project goes to the page that does.
+  useEffect(() => {
+    if (!own) return;
+    const to = insightsMovedTo(location.search);
+    if (to) router.replace(to);
+  }, [own, router]);
 
   // An old Activity or Ledger address lands on History.
   useEffect(() => {
@@ -103,22 +119,24 @@ export function Insights() {
     document.getElementById('history')?.scrollIntoView({ block: 'start' });
   }, [data]);
 
-  if (!project) return <State kind="loading" layout="insights" />;
+  if (!onPage || waiting) return <State kind="loading" layout="insights" />;
 
-  const pick = (id: string) => {
-    if (id === '') return setScope('all');
-    if (id === project) return setScope('project');
-    // Another project's numbers are that project's Insights page; the period comes along.
-    router.push(`/p/${encodeURIComponent(id)}/insights${period === 'week' ? '?period=week' : ''}`);
-  };
-  const summary = projects?.find((p) => p.id === project) ?? null;
+  const summary = shown ? (projects?.find((p) => p.id === shown) ?? null) : null;
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
-      <h1 className="sr-only">Insights{shown ? ` for ${shown}` : ''}</h1>
+      <h1 className="sr-only">Insights{shown ? ` for ${shown}` : ', all projects'}</h1>
       <div className="flex flex-wrap items-center gap-2.5">
         <Seg label="Period" value={period} options={periodOptions(now)} onChange={setPeriod} />
-        {options.length > 0 && <Seg label="Project" value={all ? '' : project} options={options} onChange={pick} />}
+        {own
+          ? // With one project there is nothing more to see on the page for all of them.
+            options.length > 0 && (
+              <Link href={allInsightsHref({ period })} className="sf-tap inline-flex items-center gap-1 text-[13px] text-dim hover:text-ink">
+                All projects
+                <ArrowRight aria-hidden className="size-3.5" />
+              </Link>
+            )
+          : options.length > 0 && <Select label="Project" className="min-w-40" value={picked ?? ''} onChange={setPicked} options={options} />}
       </div>
       {error && !data ? (
         <State kind="error" text={error} />

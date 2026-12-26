@@ -27,6 +27,8 @@ function fixture(): string {
   put('p/_/tasks/new.html', '<p>NEW TASK</p>');
   put('p/_/prs/_.txt', 'PR RSC');
   put('login.html', '<p>LOGIN</p>');
+  put('insights.html', '<p>ALL INSIGHTS</p>');
+  put('p/_/insights.html', '<p>PROJECT INSIGHTS</p>');
   put('404.html', '<script>nf()</script><p>NOTHING HERE</p>');
   return out;
 }
@@ -86,6 +88,15 @@ describe('serving the dashboard app', () => {
   it('an exact file beats the placeholder', async () => {
     assert.match(await (await fetch(base + '/p/web/tasks/new')).text(), /NEW TASK/);
     assert.match(await (await fetch(base + '/p/web/tasks/12')).text(), /TASK SHELL/);
+  });
+
+  it('Insights for every project and a project\'s own Insights are two pages', async () => {
+    const all = await fetch(base + '/insights?period=week');
+    assert.equal(all.status, 200);
+    assert.match(await all.text(), /ALL INSIGHTS/);
+    assert.match(await (await fetch(base + '/p/web/insights')).text(), /PROJECT INSIGHTS/);
+    // A project that is itself called "insights" still gets a project's page.
+    assert.match(await (await fetch(base + '/p/insights/insights')).text(), /PROJECT INSIGHTS/);
   });
 
   it('path traversal and unknown paths are 404', async () => {

@@ -38,9 +38,10 @@ describe('sidebar', () => {
     assert.equal(projectNav('web', 0, 0)[1].note, undefined);
   });
 
-  it('with no project open: the Inbox of every project and this computer\'s settings', () => {
+  it('with no project open: the Inbox of every project, Insights for all of them and this computer\'s settings', () => {
     assert.deepEqual(homeNav(2), [
       { key: 'inbox', label: 'Inbox', href: '/', badge: 2 },
+      { key: 'insights', label: 'Insights', href: '/insights' },
       { key: 'settings', label: 'Settings', href: '/settings' },
     ]);
     assert.equal(homeNav()[0].badge, undefined);
@@ -60,6 +61,8 @@ describe('sidebar', () => {
     assert.equal(activeKey({ kind: 'pr', project: 'w', pr: 3 }), 'tasks');
     assert.equal(activeKey({ kind: 'project', project: 'w', tab: 'prs' }), 'tasks');
     assert.equal(activeKey({ kind: 'insights', project: 'w' }), 'insights');
+    // Insights for every project lights the same item, in the sidebar of all projects.
+    assert.equal(activeKey(parseRoute('/insights')), 'insights');
     for (const tab of ['spend', 'activity', 'ledger'] as const) assert.equal(activeKey({ kind: 'project', project: 'w', tab }), 'insights', tab);
     // Both settings pages, and the Queue that is a section of one of them.
     assert.equal(activeKey({ kind: 'project', project: 'w', tab: 'settings' }), 'settings');

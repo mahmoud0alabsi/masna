@@ -58,6 +58,7 @@ describe('palette commands', () => {
     assert.equal(href('web · Settings'), '/p/web/settings');
     assert.equal(href('web · Pull requests'), '/p/web/prs');
     assert.equal(href('Inbox, all projects'), '/');
+    assert.equal(href('Insights, all projects'), '/insights');
     assert.equal(href('Settings for this computer'), '/settings');
     assert.equal(href('Queue and agents on this computer'), '/settings#queue');
     for (const gone of ['Orchestration', 'Pipeline', 'Spend', 'Ledger', 'Activity']) assert.ok(!labels(cs).includes(`web · ${gone}`), gone);

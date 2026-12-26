@@ -38,7 +38,8 @@ export function crumbs(route: Route | null, project: string | null, title?: stri
       return [ROOT, proj(p), here(page(p, key))];
     }
     case 'insights':
-      return [ROOT, proj(route.project), here(page(route.project, 'insights'))];
+      // Insights for every project hangs off All projects, as this computer's settings do.
+      return route.project ? [ROOT, proj(route.project), here(page(route.project, 'insights'))] : [ROOT, { label: 'Insights', icon: 'insights' }];
     case 'pr':
       return [ROOT, proj(route.project), prs(route.project), { label: `#${route.pr}`, icon: 'prs', title }];
     case 'task':
@@ -70,6 +71,12 @@ export interface PageHead {
 
 const acrossProjects = (n: number): string => (n === 2 ? ', across both projects' : n > 2 ? `, across all ${n} projects` : '');
 
+/** Insights says whose numbers they are: one project's by its name, or every project's. */
+const insightsHead = (project: string | undefined, n: number): PageHead => ({
+  title: 'Insights',
+  sub: project ? `What got merged in ${project}, what it cost, and how much of it needed you` : `What got merged, what it cost, and how much of it needed you${acrossProjects(n)}`,
+});
+
 /**
  * What the header bar says on each page. A task or a pull request keeps the name of the list it
  * belongs to (the page itself shows where you are); the Inbox says whose it is.
@@ -79,7 +86,6 @@ export function pageHead(route: Route | null, projectCount = 0): PageHead | null
   if (!route) return null;
   const tasks: PageHead = { title: 'Tasks', sub: 'Every request, from the day you asked to the merge' };
   const prs: PageHead = { title: 'Pull requests', sub: 'Every pull request Masna judged, with or without a task' };
-  const insights: PageHead = { title: 'Insights', sub: 'What got merged, what it cost, and how much of it needed you' };
   switch (route.kind) {
     case 'home':
       return { title: 'Inbox', sub: `Everything waiting for you${acrossProjects(projectCount)}` };
@@ -96,10 +102,10 @@ export function pageHead(route: Route | null, projectCount = 0): PageHead | null
         case 'settings':
           return { title: 'Settings', sub: 'This project, its connections, and this computer' };
         default:
-          return insights;
+          return insightsHead(route.project, projectCount);
       }
     case 'insights':
-      return insights;
+      return insightsHead(route.project, projectCount);
     case 'task':
     case 'tasks':
       return tasks;

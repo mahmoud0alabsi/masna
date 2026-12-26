@@ -3,7 +3,7 @@
 
 import type { ProjectSummary } from '@api/types.ts';
 
-import { COMPUTER_SETTINGS, GET_STARTED, inboxHref, insightsHref, tasksHref, workflowHref, type Route } from './route.ts';
+import { ALL_INSIGHTS, COMPUTER_SETTINGS, GET_STARTED, inboxHref, insightsHref, tasksHref, workflowHref, type Route } from './route.ts';
 import type { SetupLeft } from './setup.ts';
 
 export type NavKey = 'inbox' | 'tasks' | 'workflow' | 'insights' | 'settings' | 'getStarted';
@@ -58,10 +58,11 @@ export function projectNav(project: string, needsYou = 0, running = 0): NavItem[
   ];
 }
 
-/** With no project open: the Inbox of every project, and the settings of this computer. */
+/** With no project open: the Inbox of every project, Insights for all of them, and the settings of this computer. */
 export function homeNav(needsYou = 0): NavItem[] {
   return [
     { key: 'inbox', label: 'Inbox', href: inboxHref(), ...badge(needsYou) },
+    { key: 'insights', label: 'Insights', href: ALL_INSIGHTS },
     { key: 'settings', label: 'Settings', href: COMPUTER_SETTINGS },
   ];
 }

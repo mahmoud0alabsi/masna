@@ -14,7 +14,8 @@ export type Route =
   | { kind: 'newTask'; project?: string }
   // `old` marks an address from before the Inbox: the bare project address, or /pipeline.
   | { kind: 'project'; project: string; tab: ProjectTab; old?: 'root' | 'pipeline' }
-  | { kind: 'insights'; project: string }
+  // With no project: Insights for every project, at /insights.
+  | { kind: 'insights'; project?: string }
   | { kind: 'pr'; project: string; pr: number }
   | { kind: 'task'; project: string; task: number }
   | { kind: 'notFound' };
@@ -39,6 +40,7 @@ export function parseRoute(path: string): Route {
   if (a === 'settings' && !b) return { kind: 'factory' };
   if (a === 'queue' && !b) return { kind: 'queue' };
   if (a === 'get-started' && !b) return { kind: 'getStarted' };
+  if (a === 'insights' && !b) return { kind: 'insights' };
   if (a === 'tasks') {
     if (!b) return { kind: 'tasks' };
     if (b === 'new' && !c) return { kind: 'newTask' };
@@ -75,6 +77,26 @@ export function insightsTab(value: string | null | undefined): InsightsTab {
 /** The first tab needs no `?tab=`, so the plain address stays the one people share. */
 export function insightsHref(project: string, tab: InsightsTab = 'spend'): string {
   return `/p/${encodeURIComponent(project)}/insights${tab === 'spend' ? '' : `?tab=${tab}`}`;
+}
+
+/** Insights for every project. `project` opens it filtered to one; the last 7 days are named, the month is not. */
+export const ALL_INSIGHTS = '/insights';
+export function allInsightsHref(opts: { project?: string | null; period?: string | null } = {}): string {
+  const q = new URLSearchParams();
+  if (opts.project) q.set('project', opts.project);
+  if (opts.period === 'week') q.set('period', 'week');
+  const s = q.toString();
+  return `${ALL_INSIGHTS}${s ? `?${s}` : ''}`;
+}
+
+/**
+ * A project's Insights page shows that project only. An address from when it could also show every
+ * project (`?scope=all`) goes to the page that does now, keeping the period; anything else stays
+ * (null), and a stray `?project=` there is not read.
+ */
+export function insightsMovedTo(search = ''): string | null {
+  const q = new URLSearchParams(search);
+  return q.get('scope') === 'all' ? allInsightsHref({ period: q.get('period') }) : null;
 }
 
 const base = (project: string) => `/p/${encodeURIComponent(project)}`;

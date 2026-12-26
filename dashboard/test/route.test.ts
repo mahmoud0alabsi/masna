@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { describe, it } from 'node:test';
-import { insightsHref, insightsTab, isLoginPage, loginStart, movedTo, parseRoute, safeNext, inboxHref, prHref, prMovedTo, prPageHref, prsHref, taskHref, tasksHref, workflowHref } from '../lib/route.ts';
+import { allInsightsHref, insightsMovedTo, insightsHref, insightsTab, isLoginPage, loginStart, movedTo, parseRoute, safeNext, inboxHref, prHref, prMovedTo, prPageHref, prsHref, taskHref, tasksHref, workflowHref } from '../lib/route.ts';
 
 describe('routes', () => {
   it('parses every page', () => {
@@ -17,6 +17,10 @@ describe('routes', () => {
     assert.deepEqual(parseRoute('/p/web/pipeline'), { kind: 'project', project: 'web', tab: 'workflow', old: 'pipeline' });
     for (const tab of ['inbox', 'workflow', 'prs', 'tasks', 'activity', 'settings', 'spend', 'ledger'] as const) assert.deepEqual(parseRoute(`/p/web/${tab}`), { kind: 'project', project: 'web', tab });
     assert.deepEqual(parseRoute('/p/web/insights'), { kind: 'insights', project: 'web' });
+    // With no project: Insights for every project.
+    assert.deepEqual(parseRoute('/insights'), { kind: 'insights' });
+    assert.deepEqual(parseRoute('/insights/'), { kind: 'insights' });
+    assert.deepEqual(parseRoute('/insights/web'), { kind: 'notFound' });
     assert.deepEqual(parseRoute('/p/my%20app/insights/'), { kind: 'insights', project: 'my app' });
     assert.deepEqual(parseRoute('/settings'), { kind: 'factory' });
     assert.deepEqual(parseRoute('/queue'), { kind: 'queue' });
@@ -39,6 +43,20 @@ describe('routes', () => {
 });
 
 describe('insights and the pages that moved into it', () => {
+  it('Insights for every project: the plain address, or filtered to one project, with the period', () => {
+    assert.equal(allInsightsHref(), '/insights');
+    assert.equal(allInsightsHref({ period: 'month' }), '/insights');
+    assert.equal(allInsightsHref({ period: 'week' }), '/insights?period=week');
+    assert.equal(allInsightsHref({ project: 'my app', period: 'week' }), '/insights?project=my+app&period=week');
+  });
+
+  it('a project\'s Insights address that asked for every project goes to the page for all of them', () => {
+    assert.equal(insightsMovedTo('?scope=all'), '/insights');
+    assert.equal(insightsMovedTo('?scope=all&period=week'), '/insights?period=week');
+    // The project's own page: nothing moves, and a stray ?project= is not a reason to.
+    for (const s of ['', '?period=week', '?scope=project', '?project=api', '?tab=ledger']) assert.equal(insightsMovedTo(s), null, s);
+  });
+
   it('keeps the open tab in the address, and the first tab needs none', () => {
     assert.equal(insightsHref('web'), '/p/web/insights');
     assert.equal(insightsHref('web', 'spend'), '/p/web/insights');

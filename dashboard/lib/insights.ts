@@ -40,7 +40,7 @@ export function periodWords(v: Pick<InsightsView, 'period' | 'from'>): string {
   return v.period === 'week' ? 'in the last 7 days' : `in ${monthName(v.from.slice(0, 7))}`;
 }
 
-/** The project switch: every project together first, then each one. One project needs no switch. */
+/** The project filter of Insights for every project: all of them together first, then each one. One project needs no filter. */
 export function projectOptions(ids: string[]): { value: string; label: string }[] {
   if (ids.length < 2) return [];
   return [{ value: '', label: ids.length === 2 ? 'Both projects' : `All ${ids.length} projects` }, ...ids.map((id) => ({ value: id, label: id }))];

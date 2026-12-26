@@ -24,8 +24,10 @@ describe('top bar trail', () => {
   it('the list of pull requests sits under Tasks', () => {
     assert.deepEqual(show(crumbs({ kind: 'project', project: 'p', tab: 'prs' }, 'p')), ['All projects→/', 'p→/p/p/inbox', 'Tasks→/p/p/tasks', 'Pull requests']);
   });
-  it('Insights is one page of a project', () => {
+  it('Insights is one page of a project, and one page for all of them', () => {
     assert.deepEqual(show(crumbs({ kind: 'insights', project: 'a b' }, 'a b')), ['All projects→/', 'a b→/p/a%20b/inbox', 'Insights']);
+    assert.deepEqual(show(crumbs({ kind: 'insights' }, null)), ['All projects→/', 'Insights']);
+    assert.equal(crumbs({ kind: 'insights' }, null)[1].icon, 'insights');
   });
   it('a task and a new task sit under Tasks', () => {
     assert.deepEqual(show(crumbs({ kind: 'task', project: 'p', task: 3 }, 'p')), ['All projects→/', 'p→/p/p/inbox', 'Tasks→/p/p/tasks', '#3']);
@@ -46,9 +48,18 @@ describe('the header bar', () => {
     assert.deepEqual(head('/p/web/inbox'), { title: 'Inbox', sub: 'Everything waiting for you in web' });
     assert.deepEqual(head('/p/web/tasks'), { title: 'Tasks', sub: 'Every request, from the day you asked to the merge' });
     assert.deepEqual(head('/p/web/workflow'), { title: 'Workflow', sub: 'The steps each task takes and the rules that decide what needs you' });
-    assert.deepEqual(head('/p/web/insights'), { title: 'Insights', sub: 'What got merged, what it cost, and how much of it needed you' });
+    assert.deepEqual(head('/p/web/insights'), { title: 'Insights', sub: 'What got merged in web, what it cost, and how much of it needed you' });
+    // An old Spend address is on its way there and already says the same.
+    assert.deepEqual(head('/p/web/spend'), head('/p/web/insights'));
     assert.deepEqual(head('/p/web/settings'), { title: 'Settings', sub: 'This project, its connections, and this computer' });
     assert.equal(head('/p/web/prs')!.title, 'Pull requests');
+  });
+
+  it('Insights for every project says how many projects the numbers are across', () => {
+    assert.deepEqual(head('/insights', 3), { title: 'Insights', sub: 'What got merged, what it cost, and how much of it needed you, across all 3 projects' });
+    assert.equal(head('/insights', 2)!.sub, 'What got merged, what it cost, and how much of it needed you, across both projects');
+    // One project: nothing to add up, so nothing is claimed.
+    assert.equal(head('/insights', 1)!.sub, 'What got merged, what it cost, and how much of it needed you');
   });
 
   it('a task or a pull request keeps the name of the list it belongs to', () => {
