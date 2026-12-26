@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ProjectSummary } from '@api/types.ts';
-import { factoryLive, isFresh, liveText, nowText, projectStatus, runsText, sortProjects } from '../lib/projects.ts';
+import { factoryLive, isFresh, lastActivity, liveText, nowText, projectMarks, projectStatus, runsText, shownProjects, sortProjects } from '../lib/projects.ts';
 
 const NOW = Date.parse('2026-12-13T12:00:00Z');
 const base: ProjectSummary = {
@@ -92,5 +92,42 @@ describe('project status', () => {
     assert.deepEqual(factoryLive([mk({ lastPollAt: at(10), pollEverySec: 60 })], NOW), { tone: 'idle', pulse: false, label: 'GitHub checked 10 min ago' });
     assert.deepEqual(factoryLive([mk({ id: 'a', lastPollAt: at(1) }), mk({ id: 'b', lastPollAt: at(1), lastPollOk: false })], NOW), { tone: 'stuck', pulse: false, label: 'GitHub check failed for b' });
     assert.equal(factoryLive([mk({ id: 'a', lastPollOk: false }), mk({ id: 'b', lastPollOk: false })], NOW)!.label, 'GitHub check failed for 2 projects');
+  });
+});
+
+describe('a project row on the all-projects Inbox', () => {
+  it('has no marks when nothing is to say', () => {
+    assert.deepEqual(projectMarks(mk({})), []);
+  });
+  it('says what is broken first, then what waits, what runs and what is off', () => {
+    const p = mk({ signals: sig({ brokeMain: 1, needsYou: 2, running: 1 }), lastPollOk: false, now: [task('building', 3), task('awaiting_approval', 4), task('planning', 5)], pipeline: false });
+    assert.deepEqual(projectMarks(p, { setupProblem: true }), [
+      { tone: 'bad', text: 'Main is broken' },
+      { tone: 'bad', text: 'GitHub check failed' },
+      { tone: 'you', text: '2 need you' },
+      { tone: 'agent', text: '2 running' },
+      { tone: 'you', text: 'Setup unfinished' },
+      { tone: 'off', text: 'Tasks off' },
+    ]);
+    assert.deepEqual(projectMarks(mk({ signals: sig({ needsYou: 1 }) })), [{ tone: 'you', text: '1 needs you' }]);
+  });
+  it('says Judging when only gate jobs run, and a stopped merge only where the project enforces', () => {
+    assert.deepEqual(projectMarks(mk({ signals: sig({ running: 2 }) })), [{ tone: 'masna', text: 'Judging' }]);
+    assert.deepEqual(projectMarks(mk({ killed: true })), [{ tone: 'bad', text: 'Auto-merging stopped' }]);
+    assert.deepEqual(projectMarks(mk({ killed: true, mode: 'advisory' })), []);
+  });
+  it('takes the newest change of a project as its last activity', () => {
+    const src = (project: string, tasks: string[], items: string[]) => ({ project, tasks: tasks.map((updatedAt) => ({ updatedAt })), view: { items: items.map((updatedAt) => ({ updatedAt })) } });
+    assert.deepEqual(lastActivity([src('a', ['2026-12-10T00:00:00Z', '2026-12-12T00:00:00Z'], ['2026-12-11T00:00:00Z']), src('b', [], ['2026-12-01T00:00:00Z']), src('c', [], [])]), {
+      a: '2026-12-12T00:00:00Z',
+      b: '2026-12-01T00:00:00Z',
+    });
+  });
+  it('holds rows back only above the limit, until the list is opened', () => {
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+    assert.deepEqual(shownProjects(ids, undefined, false), { rows: ids, more: 0 });
+    assert.deepEqual(shownProjects(ids, 4, false), { rows: ['a', 'b', 'c', 'd'], more: 2 });
+    assert.deepEqual(shownProjects(ids, 4, true), { rows: ids, more: 0 });
+    assert.deepEqual(shownProjects(ids.slice(0, 4), 4, false), { rows: ['a', 'b', 'c', 'd'], more: 0 });
   });
 });

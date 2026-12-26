@@ -56,6 +56,7 @@ export function buildCommands(ctx: { projects: ProjectSummary[]; session: Sessio
   }
 
   // Acting
+  if (projects.length > 1) out.push({ id: 'act:poll:*', group: 'Act', label: 'Check all projects now', keywords: ['poll', 'refresh', 'github'], post: { path: '/api/poll', body: {} } });
   for (const p of projects) {
     out.push({ id: `act:poll:${p.id}`, group: 'Act', label: `Check ${p.id} now`, keywords: ['poll', 'refresh'], post: { path: '/api/poll', body: { project: p.id } } });
   }

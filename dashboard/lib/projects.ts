@@ -1,6 +1,6 @@
 import type { NowKind, ProjectSummary } from '@api/types.ts';
 import { ago } from './format.ts';
-import { needsYouCount } from './nav.ts';
+import { needsYouCount, runningTasks } from './nav.ts';
 
 /** The colour family of a status light. Every light also carries a text label. */
 export type Tone = 'done' | 'working' | 'needs' | 'stuck' | 'idle';
@@ -81,4 +81,46 @@ export function factoryLive(ps: ProjectSummary[], nowMs: number): { tone: Tone; 
   const newest = ps.filter((p) => p.lastPollAt).sort((a, b) => b.lastPollAt!.localeCompare(a.lastPollAt!))[0];
   const fresh = newest ? isFresh(newest.lastPollAt, nowMs, newest.pollEverySec) : false;
   return { tone: fresh ? 'working' : 'idle', pulse: fresh, label: liveText(newest?.lastPollAt, nowMs) };
+}
+
+/** One small state mark on a project's row: who it concerns, and a few words. */
+export interface ProjectMark {
+  tone: 'you' | 'agent' | 'masna' | 'bad' | 'off';
+  text: string;
+}
+
+/**
+ * What a project's row on the all-projects Inbox says about it, most pressing first: what is broken,
+ * what waits for you, what runs, then what is switched off. A project with nothing to say has no marks.
+ * `setupProblem`: one of its own setup checks needs fixing.
+ */
+export function projectMarks(p: ProjectSummary, o: { setupProblem?: boolean } = {}): ProjectMark[] {
+  const out: ProjectMark[] = [];
+  if (p.signals.brokeMain) out.push({ tone: 'bad', text: 'Main is broken' });
+  if (p.lastPollOk === false) out.push({ tone: 'bad', text: 'GitHub check failed' });
+  const needs = needsYouCount(p);
+  if (needs) out.push({ tone: 'you', text: needs === 1 ? '1 needs you' : `${needs} need you` });
+  const agents = runningTasks(p);
+  if (agents) out.push({ tone: 'agent', text: `${agents} running` });
+  else if (p.signals.running) out.push({ tone: 'masna', text: 'Judging' });
+  if (o.setupProblem) out.push({ tone: 'you', text: 'Setup unfinished' });
+  if (p.killed && p.mode === 'enforce') out.push({ tone: 'bad', text: 'Auto-merging stopped' });
+  if (!p.pipeline) out.push({ tone: 'off', text: 'Tasks off' });
+  return out;
+}
+
+/** When each project last changed: the newest of its tasks and of what the engine tracks for it. */
+export function lastActivity(sources: { project: string; tasks: { updatedAt: string }[]; view: { items: { updatedAt: string }[] } }[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const s of sources) {
+    const newest = [...s.tasks, ...s.view.items].reduce<string | null>((at, r) => (at === null || r.updatedAt > at ? r.updatedAt : at), null);
+    if (newest) out[s.project] = newest;
+  }
+  return out;
+}
+
+/** The rows a list with room for `limit` shows, and how many it holds back until it is opened. */
+export function shownProjects<T>(sorted: T[], limit: number | undefined, open: boolean): { rows: T[]; more: number } {
+  if (limit === undefined || open || sorted.length <= limit) return { rows: sorted, more: 0 };
+  return { rows: sorted.slice(0, limit), more: sorted.length - limit };
 }

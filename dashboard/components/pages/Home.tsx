@@ -9,13 +9,14 @@ import { useEffect } from 'react';
 import { inboxOf } from '../../lib/inbox';
 import { needsYouTotal } from '../../lib/nav';
 import { GET_STARTED, inboxHref } from '../../lib/route';
+import { lastActivity } from '../../lib/projects';
 import { homeShows } from '../../lib/setup';
 import { InboxList } from '../home/InboxList';
 import { ProjectsSection } from '../home/ProjectsSection';
 import { useSetupReport } from '../home/setup/useSetupReport';
 import { useLive } from '../LiveProvider';
 import { State } from '../State';
-import { useInbox } from '../useInbox';
+import { useInbox, useWide } from '../useInbox';
 import { useNow } from '../useNow';
 
 export function Home() {
@@ -23,6 +24,7 @@ export function Home() {
   const router = useRouter();
   const setup = useSetupReport();
   const nowMs = useNow(15_000);
+  const wide = useWide();
   // The same lists as a project's Inbox, for every project at once.
   const ids = projects ? projects.map((p) => p.id).sort() : null;
   const inbox = useInbox(ids && ids.length ? ids : null);
@@ -40,10 +42,13 @@ export function Home() {
   if (projectsError) return <State kind="error" text={projectsError} />;
   if (shows !== 'inbox' || !projects) return <State kind="loading" text="Loading the inbox…" layout="rows" />;
 
+  // Projects stand beside the list where the window has room (all of them), and above it otherwise
+  // (the first few): under the whole list nobody would reach them.
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:gap-8">
       <h1 className="sr-only">Inbox, all projects</h1>
-      <section aria-label="Inbox" className="w-full max-w-3xl">
+      <ProjectsSection projects={projects} nowMs={nowMs} activity={inbox.sources ? lastActivity(inbox.sources) : {}} limit={wide ? undefined : 4} className="w-full max-w-3xl max-xl:border-b max-xl:border-line max-xl:pb-2 xl:sticky xl:top-0 xl:order-2 xl:w-[340px] xl:shrink-0" />
+      <section aria-label="Inbox" className="w-full max-w-3xl min-w-0 xl:flex-1">
         {inbox.error && <State kind="error" text={inbox.error} />}
         {inbox.sources ? (
           <InboxList inbox={inboxOf(inbox.sources, nowMs)} needsYou={needsYouTotal(projects)} now={nowMs} doneLimit={3} />
@@ -51,7 +56,6 @@ export function Home() {
           !inbox.error && <State kind="loading" text="Loading the inbox…" layout="rows" />
         )}
       </section>
-      <ProjectsSection projects={projects} nowMs={nowMs} />
     </div>
   );
 }

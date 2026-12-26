@@ -32,6 +32,12 @@ describe('palette commands', () => {
     assert.ok(l.includes('Kill switch on: all projects'));
   });
 
+  it('offers one check of every project only where there is more than one', () => {
+    const many = buildCommands({ projects: [project(), project({ id: 'api' })], session: session(), current, tasks });
+    assert.deepEqual(many.find((c) => c.label === 'Check all projects now')?.post, { path: '/api/poll', body: {} });
+    assert.ok(!labels(buildCommands({ projects: [project()], session: session(), current, tasks })).includes('Check all projects now'));
+  });
+
   it('kill switch and tier commands carry confirm text', () => {
     const cs = buildCommands({ projects: [project()], session: session(), current, tasks });
     const risky = cs.filter((c) => c.group === 'Act' && (c.label.startsWith('Kill switch on') || c.label.startsWith('Turn ') || c.label.startsWith('Cancel')));

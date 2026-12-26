@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { SetupReport } from '@api/types.ts';
-import { buildLabel, checkText, FIRST_TASK, firstTask, homeShows, openStep, policyIntro, setupAction, setupNotice, setupProgress, setupSteps, setupSummary, since } from '../lib/setup.ts';
+import { buildLabel, checkText, FIRST_TASK, firstTask, homeShows, openStep, policyIntro, projectSetupProblem, setupAction, setupNotice, setupProgress, setupSteps, setupSummary, since } from '../lib/setup.ts';
 
 describe('Get started steps', () => {
   const report: SetupReport = {
@@ -61,6 +61,19 @@ describe('Get started without the GitHub bot', () => {
     const web = setupSteps(r).find((s) => s.key === 'project:web')!;
     assert.equal(web.status, 'fix');
     assert.deepEqual(web.checks.map((c) => c.id), ['github-first']);
+  });
+  it('marks a project only for a check of its own, not for the bot every project waits for', () => {
+    const noBot: SetupReport = { ok: false, ready: false, checks: [
+      { id: 'github-app', project: '-', status: 'fix', line: 'no App' },
+      { id: 'github-access', project: 'web', status: 'fix', line: 'No way to push' },
+      { id: 'agent-image', project: 'api', status: 'fix', line: 'Agent image missing' },
+      { id: 'linear-key', project: 'docs', status: 'warn', line: 'No key' },
+    ] };
+    assert.equal(projectSetupProblem(noBot, 'web'), false);
+    assert.equal(projectSetupProblem(noBot, 'api'), true);
+    assert.equal(projectSetupProblem(noBot, 'docs'), false);
+    assert.equal(projectSetupProblem(noBot, 'unknown'), false);
+    assert.equal(projectSetupProblem(null, 'web'), false);
   });
 });
 

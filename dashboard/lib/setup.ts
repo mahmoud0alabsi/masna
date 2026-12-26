@@ -190,6 +190,13 @@ export function setupNotice(r: SetupReport | null, dismissed: string | null = nu
   return { kind: 'optional', text: `${stepsText(optional.length, 'optional setup ')} left`, sig };
 }
 
+/** Whether a project has a setup check of its own to fix (not one that only repeats a step of this computer). */
+export function projectSetupProblem(r: SetupReport | null, project: string): boolean {
+  if (!r) return false;
+  const step = setupSteps(r).find((s) => s.key === `project:${project}`);
+  return Boolean(step?.checks.some((c) => c.status === 'fix'));
+}
+
 /** A running build in words: which image, and Docker's own step under it. */
 export function buildLabel(b: Pick<ImageBuildView, 'n' | 'of' | 'step'>): { title: string; detail: string | null } {
   const which = b.of > 1 ? ` (image ${b.n} of ${b.of})` : '';
