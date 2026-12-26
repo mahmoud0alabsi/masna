@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { keepLines, planParts, planRole } from '../lib/plan.ts';
-import { proofMark, proofProblems, proofSummary, shotViews, testGroups } from '../lib/proof.ts';
+import { gateVerdict, hasProof, proofGroups, proofMark, proofProblems, proofSummary, shotViews, testGroups } from '../lib/proof.ts';
 import { prHeading } from '../lib/prHeading.ts';
 import { ranWith, runName, runTotals } from '../lib/runs.ts';
 
@@ -92,5 +92,31 @@ describe('runs tab and PR heading', () => {
     assert.equal(prHeading(d('needs_you'))?.badge, 'Review and merge');
     assert.equal(prHeading(d('auto_merging'))?.you, false);
     assert.equal(prHeading(d('needs_you', [{ endedAt: null }])), null);
+  });
+});
+
+describe('what the Proof tab holds', () => {
+  const pr = (o: object = {}) => ({ state: 'open', checksLive: true, checks: [], gate: { tier: 'high', verdict: 'needs_human' }, ...o });
+  const d = (o: object) => ({ proof: null, pr: null, tests: null, ...o }) as never;
+
+  it('has a group for each kind of evidence the task has, and none for the gate or the pull request', () => {
+    assert.deepEqual(proofGroups(d({ proof: proof(), pr: pr(), tests: { phase: 'locked' } }), 'pr_open'), { tests: true, checks: true, first: true, screens: true, plan: true });
+    assert.deepEqual(proofGroups(d({ proof: proof({ screenshots: null }) }), 'done'), { tests: true, checks: false, first: false, screens: false, plan: true });
+    assert.equal(proofGroups(d({ tests: { phase: 'written' } }), 'test_review').first, false, 'tests that wait for the person are on Review');
+    assert.equal(proofGroups(d({ pr: pr({ state: 'merged' }) }), 'done').checks, false, 'checks are listed only while the pull request is open');
+  });
+
+  it('is there only when there is evidence: a pull request alone is not', () => {
+    assert.equal(hasProof(d({ pr: pr({ state: 'merged' }) }), 'done'), false);
+    assert.equal(hasProof(d({ pr: pr({ checksLive: false, gate: null }) }), 'pr_open'), false);
+    assert.equal(hasProof(d({ pr: pr() }), 'pr_open'), true, 'the checks GitHub reports are evidence');
+    assert.equal(hasProof(d({ proof: proof() }), 'done'), true);
+    assert.equal(hasProof(d({}), 'building'), false);
+  });
+
+  it('says the gate’s verdict in a line for the Review tab', () => {
+    assert.deepEqual(gateVerdict(d({ pr: pr() })), { text: 'High risk · needs a person', tone: 'bad' });
+    assert.equal(gateVerdict(d({ pr: pr({ gate: null }) })), null);
+    assert.equal(gateVerdict(d({})), null);
   });
 });

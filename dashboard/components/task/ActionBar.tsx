@@ -6,7 +6,7 @@
 // request, sending it back to the agent with a note or approving and merging it. A stuck task
 // offers more rounds and a hint for the agents.
 
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, ChevronUp } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { PrDetail, TaskDetail } from '@api/types.ts';
 import { mergeOffer } from '../../lib/approve';
@@ -19,13 +19,24 @@ import { ApproveMergeDialog } from '../pr/ApproveMergeDialog';
 import { TaskActions } from '../TaskActions';
 import { Button } from '../ui/button';
 import { NoteDialog } from './NoteDialog';
+import { PullRequestDialog } from './PullRequest';
 
 const DOT: Record<BarTone, string> = { you: 'bg-you', bad: 'bg-bad', ok: 'bg-ok', masna: 'bg-masna', idle: 'bg-faint' };
 
-export function ActionBar({ detail, pr, className = '' }: { detail: TaskDetail; /** The task's pull request in full, once it is read. */ pr: PrDetail | null; className?: string }) {
+export function ActionBar({ detail, pr, prError = null, onPrChanged, className = '' }: {
+  detail: TaskDetail;
+  /** The task's pull request in full, once it is read. */
+  pr: PrDetail | null;
+  /** Why the pull request could not be read, when it could not. */
+  prError?: string | null;
+  /** After something about the pull request changed here: read it again. */
+  onPrChanged?: () => void;
+  className?: string;
+}) {
   const { session } = useSession();
   const [confirming, setConfirming] = useState(false);
   const [writing, setWriting] = useState(false);
+  const [showingPr, setShowingPr] = useState(false);
   const noteButton = useRef<HTMLButtonElement>(null);
   const line = barLine(detail, pr);
   if (!line) return null;
@@ -48,14 +59,38 @@ export function ActionBar({ detail, pr, className = '' }: { detail: TaskDetail; 
       className={`sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-line py-2.5 ${className}`}
       style={{ background: 'color-mix(in srgb, var(--panel) 80%, var(--sunk))' }}
     >
-      <p className="flex min-w-[180px] flex-1 items-center gap-2 text-[13px] text-dim">
-        <span aria-hidden className={`size-2 shrink-0 rounded-full ${DOT[line.tone]}`} />
-        <span className="min-w-0">
-          {line.text}
-          {offer?.hint && <span className="text-faint"> {offer.hint.replace(/\.?$/, '.')}</span>}
-          {note?.blocked && <span className="text-faint"> {note.label} is off: {note.blocked}</span>}
-        </span>
-      </p>
+      {(() => {
+        const words = (
+          <>
+            <span aria-hidden className={`size-2 shrink-0 rounded-full ${DOT[line.tone]}`} />
+            <span className="min-w-0">
+              {line.text}
+              {offer?.hint && <span className="text-faint"> {offer.hint.replace(/\.?$/, '.')}</span>}
+              {note?.blocked && <span className="text-faint"> {note.label} is off: {note.blocked}</span>}
+            </span>
+          </>
+        );
+        // With a pull request the line is the way to its own facts: what it waits for, its branch.
+        return detail.pr ? (
+          <div className="flex min-w-[180px] flex-1">
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={() => setShowingPr(true)}
+              title={`Pull request #${detail.pr.number}: what has to be true before it merges, and its branch`}
+              className="group -my-1 -ml-2 flex min-w-0 items-center gap-2 rounded-md py-1 pr-1.5 pl-2 text-left text-[13px] text-dim hover:bg-sunk hover:text-ink"
+            >
+              {words}
+              <span className="inline-flex shrink-0 items-center gap-0.5 text-xs whitespace-nowrap text-faint group-hover:text-ink">
+                <span className="sr-only">Open </span>PR #{detail.pr.number}
+                <ChevronUp aria-hidden className="size-3.5" />
+              </span>
+            </button>
+          </div>
+        ) : (
+          <p className="flex min-w-[180px] flex-1 items-center gap-2 text-[13px] text-dim">{words}</p>
+        );
+      })()}
       {t.state === 'pr_open' && gh && offer?.kind !== 'github' && (
         <Button asChild variant="ghost">
           <a href={gh} target="_blank" rel="noreferrer">
@@ -86,6 +121,7 @@ export function ActionBar({ detail, pr, className = '' }: { detail: TaskDetail; 
         )}
       </TaskActions>
       {note && <NoteDialog task={t.id} kind={note.kind} pr={t.prNumber} moreRounds={detail.asks?.moreRounds} open={writing} onOpenChange={setWriting} returnFocus={noteButton} />}
+      <PullRequestDialog d={detail} pr={pr} prError={prError} onPrChanged={() => onPrChanged?.()} open={showingPr} onOpenChange={setShowingPr} />
       {pr && d && t.prNumber && (
         <ApproveMergeDialog
           project={pr.project}

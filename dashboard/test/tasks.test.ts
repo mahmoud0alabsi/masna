@@ -53,7 +53,9 @@ describe('approval and plan', () => {
   it('sends old tab names and anchors to the tab that holds them now', () => {
     assert.equal(taskTabFrom('proof'), 'proof');
     assert.equal(taskTabFrom('#tests'), 'proof', 'the test run moved to Proof');
-    assert.equal(taskTabFrom('#gate'), 'proof');
+    assert.equal(taskTabFrom('#gate'), 'review', 'how the gate decided is folded under the Review tab');
+    assert.equal(taskTabFrom('#checklist'), 'proof');
+    assert.equal(taskTabFrom('#pull-request'), 'timeline');
     assert.equal(taskTabFrom('#findings'), 'review');
     assert.equal(taskTabFrom('runs'), 'timeline');
     assert.equal(taskTabFrom('#request'), 'plan');

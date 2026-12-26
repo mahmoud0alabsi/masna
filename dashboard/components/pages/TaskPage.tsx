@@ -17,11 +17,11 @@ import { diffStamp } from '../../lib/diff';
 import { findingList } from '../../lib/findings';
 import { stagesFor, taskOutcome } from '../../lib/pipeline';
 import { prHeading } from '../../lib/prHeading';
-import { proofMark } from '../../lib/proof';
+import { hasProof, proofMark } from '../../lib/proof';
 import { runRounds, summaryOf } from '../../lib/runRounds';
 import { runTotals } from '../../lib/runs';
 import { inboxHref, taskHref, workflowHref } from '../../lib/route';
-import { headMeta, taskCrumb, taskWhy } from '../../lib/taskHead';
+import { barLine, headMeta, taskCrumb, taskWhy } from '../../lib/taskHead';
 import { taskLanes } from '../../lib/taskLanes';
 import { GIVE_UP_MS, HOLD_MS, paneView } from '../../lib/taskPane';
 import { stepDuration } from '../../lib/timeline';
@@ -36,6 +36,7 @@ import { ActionBar } from '../task/ActionBar';
 import { NowTab } from '../task/NowTab';
 import { PlanTab } from '../task/PlanTab';
 import { ProofTab } from '../task/ProofTab';
+import { PullRequestGroup } from '../task/PullRequest';
 import { RequestTab } from '../task/RequestTab';
 import { ReviewTab } from '../task/ReviewTab';
 import { RunsTab } from '../task/RunsTab';
@@ -184,13 +185,18 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
   }, [taskTitle, taskProject, id, stale]);
   useEffect(() => {
     // Links inside the page (and old links from outside) name a part by its anchor: #plan, #findings,
-    // #proof, #tests, #runs. Open the tab that holds it, then bring the part into view once it is drawn.
+    // #proof, #tests, #gate, #runs. Open the tab that holds it, then bring the part into view once it is drawn.
     const check = () => {
       const anchor = window.location.hash.slice(1);
       const to = taskTabFrom(anchor);
       if (!to) return;
       setTab(to);
-      setTimeout(() => document.getElementById(anchor)?.scrollIntoView({ block: 'start' }), 80);
+      setTimeout(() => {
+        const part = document.getElementById(anchor);
+        // A part that is folded away (how the gate decided, the pull request) opens when it is named.
+        if (part instanceof HTMLDetailsElement) part.open = true;
+        part?.scrollIntoView({ block: 'start' });
+      }, 80);
     };
     check();
     window.addEventListener('hashchange', check);
@@ -235,8 +241,7 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
     now: running && !finished,
     review: Boolean(data.proof || data.pr || data.tests || t.findings.length || t.state === 'stuck'),
     changes: Boolean(data.pr),
-    // While the tests written first wait for the person they are on Review, where the decision is.
-    proof: Boolean(data.proof || data.pr || (data.tests && t.state !== 'test_review')),
+    proof: hasProof(data, t.state),
   });
   const mark = proofMark(data);
   // The tab the task opens on is also the one that says why it needs you.
@@ -403,6 +408,8 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
                   <ReviewTab
                     d={data}
                     pr={pr}
+                    prError={prApi.error}
+                    now={now}
                     ruleHref={ruleHref}
                     diff={diff && diff.taskId === t.id ? diff : null}
                     diffError={diffApi.error}
@@ -430,7 +437,7 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
               )}
               {tabs.includes('proof') && (
                 <TabsContent value="proof" className={`${BODY} max-w-[952px]`}>
-                  <ProofTab d={data} pr={pr} prError={prApi.error} now={now} onPrChanged={() => void prApi.reload()} />
+                  <ProofTab d={data} />
                 </TabsContent>
               )}
               <TabsContent value="timeline" className={`${BODY} max-w-[952px] !gap-4`}>
@@ -458,6 +465,8 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
                     </div>
                   </details>
                 )}
+                {/* With an action bar the pull request's own facts open from its line; without one they close the timeline. */}
+                {data.pr && !barLine(data, pr) && <PullRequestGroup d={data} pr={pr} prError={prApi.error} onPrChanged={() => void prApi.reload()} />}
               </TabsContent>
               <TabsContent value="plan" className={`${BODY} max-w-[952px]`}>
                 {why && home === 'plan' && <WhyBox why={why} ruleHref={ruleHref} />}
@@ -471,7 +480,7 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
               </TabsContent>
             </Tabs>
             </FixPicks>
-            <ActionBar detail={data} pr={pr} className="-mx-4 -mb-6 px-4 md:-mx-8 md:px-8 xl:mx-0 xl:mb-0 xl:px-[26px]" />
+            <ActionBar detail={data} pr={pr} prError={prApi.error} onPrChanged={() => void prApi.reload()} className="-mx-4 -mb-6 px-4 md:-mx-8 md:px-8 xl:mx-0 xl:mb-0 xl:px-[26px]" />
           </div>
           {watching !== null && (
             <RightPanel id="watch" label="Agent run" defaultWidth={600} fold={false} className="flex min-w-0 flex-col xl:border-l xl:border-line">

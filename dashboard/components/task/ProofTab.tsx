@@ -1,30 +1,19 @@
 'use client';
 
-// The Proof tab: the evidence behind the change, for a person who wants to check it. Each group
-// has a title and one line that says how it went: the test run, the checks GitHub reports, the
-// tests written first, the visual check's pictures, the plan step by step, how the gate decided,
-// and the pull request's own facts (what has to be true before it merges, its branch, what
-// happened after the merge). Nothing here asks for a decision: what must be known before
-// deciding is repeated at the top of the Review tab.
+// The Proof tab: the evidence behind the change, and only that, for a person who wants to check
+// it. Each group has a title and one line that says how it went: the test run, the checks GitHub
+// reports, the tests written first, the visual check's pictures, the plan step by step. Nothing
+// here asks for a decision: what must be known before deciding is repeated at the top of the
+// Review tab, where how the gate decided is too; the pull request's own facts (what has to be
+// true before it merges, its branch) open from the action bar.
 
-import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { CheckState, PrDetail, TaskDetail } from '@api/types.ts';
-import { ago } from '../../lib/format';
-import { gateChain } from '../../lib/gateChain';
+import type { CheckState, TaskDetail } from '@api/types.ts';
 import type { Tone } from '../../lib/projects';
-import { proofSummary, testGroups, type ProofLine, type ProofTone } from '../../lib/proof';
-import { prInput, prStatus, reasonRows } from '../../lib/prStatus';
-import { prPageHref } from '../../lib/route';
-import { outcomeText, plural, prUrl, safeHttp } from '../../lib/words';
-import { useSession } from '../LiveProvider';
-import { BranchCard } from '../pr/BranchCard';
-import { GateFlow } from '../pr/GateFlow';
-import { MergeChecks } from '../pr/MergeBox';
-import { PrWhy } from '../pr/PrWhy';
+import { proofGroups, proofSummary, testGroups, type ProofLine, type ProofTone } from '../../lib/proof';
+import { plural } from '../../lib/words';
 import { StatusLight } from '../StatusLight';
-import { WatchBlock } from '../WatchBlock';
 import { Screens, Step } from './ProofParts';
 import { TestsFirstBody } from './TestsFirst';
 
@@ -123,26 +112,13 @@ function GitHubChecks({ pr }: { pr: NonNullable<TaskDetail['pr']> }) {
   );
 }
 
-export function ProofTab({ d, pr, prError, now, onPrChanged }: {
-  d: TaskDetail;
-  /** The task's pull request in full, once it is read. */
-  pr: PrDetail | null;
-  prError: string | null;
-  now: number;
-  onPrChanged: () => void;
-}) {
-  const { session } = useSession();
+export function ProofTab({ d }: { d: TaskDetail }) {
   const t = d.task;
   const p = d.proof;
   const tp = d.pr;
   const sum = proofSummary(d);
+  const has = proofGroups(d, t.state);
   const s = p?.screenshots;
-  const dec = pr?.history[0];
-  const gh = tp ? (safeHttp(dec?.url) ?? (pr ? prUrl(pr.repo, tp.number) : safeHttp(tp.url))) : null;
-  const open = tp?.state === 'open' && (!pr?.outcome || pr.outcome.state === 'open');
-  const input = pr && dec ? prInput(pr, Boolean(session?.can.merge) && !pr.mergeBlocked && !pr.approvedBy) : null;
-  const status = input ? prStatus(input) : null;
-  const riskTone = dec?.finalTier === 'high' ? 'text-bad' : dec?.finalTier === 'medium' ? 'text-you' : 'text-ok';
   return (
     <div id="proof" className="flex scroll-mt-24 flex-col gap-7">
       {p && (
@@ -150,12 +126,12 @@ export function ProofTab({ d, pr, prError, now, onPrChanged }: {
           <TestRun p={p} />
         </Group>
       )}
-      {tp && tp.state === 'open' && (tp.checksLive || tp.gate) && (
+      {tp && has.checks && (
         <Group id="checks" title="Checks on GitHub" line={sum.checks}>
           <GitHubChecks pr={tp} />
         </Group>
       )}
-      {d.tests && t.state !== 'test_review' && (
+      {d.tests && has.first && (
         <Group id="tests-first" title="Tests written first" line={sum.first}>
           <TestsFirstBody d={d} folded />
         </Group>
@@ -199,53 +175,6 @@ export function ProofTab({ d, pr, prError, now, onPrChanged }: {
             </ol>
           )}
         </Group>
-      )}
-      {tp && pr && dec && input ? (
-        <>
-          <div id="gate" className="flex scroll-mt-24 flex-col gap-4">
-            <GateFlow
-              steps={gateChain(pr)}
-              meta={
-                <>
-                  {sum.gate && <span className={LINE_INK[sum.gate.tone]}>{sum.gate.text} · </span>}
-                  commit <span className="code">{dec.headSha.slice(0, 8)}</span> · policy <span className="code">{dec.policyHash.slice(0, 8)}</span> · {ago(dec.createdAt, now)}
-                </>
-              }
-            />
-            <PrWhy rows={reasonRows(input)} concerns={dec.llm?.concerns ?? []} policy={dec.policySource} riskTone={riskTone} />
-            {pr.history.length > 1 && (
-              <p className="text-xs text-dim">
-                The gate decided {pr.history.length} times on this pull request.{' '}
-                <Link href={prPageHref(pr.project, tp.number)} className="text-masna underline-offset-2 hover:underline">
-                  See the earlier decisions
-                </Link>
-              </p>
-            )}
-          </div>
-          <Group id="pull-request" title={open ? 'Before it merges' : `Pull request #${tp.number}`} line={status ? { text: status.lead || status.title, tone: 'dim' } : null}>
-            {status && status.checks.length > 0 ? <MergeChecks checks={status.checks} gh={gh} /> : <p className="border-t border-line py-[11px] text-[13px] text-dim">On GitHub: {outcomeText(pr.outcome, true)}</p>}
-            <div className="mt-3 grid gap-3 [&>*]:min-w-0 md:grid-cols-2">
-              <BranchCard project={pr.project} pr={tp.number} open={open} b={pr.branch} gh={gh} onDone={onPrChanged} />
-              {pr.watch && (
-                <section aria-labelledby="after-h" className="flex flex-col gap-2 rounded-xl bg-sunk p-4 ring-1 ring-line ring-inset">
-                  <h3 id="after-h" className={H}>
-                    After the merge
-                  </h3>
-                  <WatchBlock watch={pr.watch} repo={pr.repo} />
-                </section>
-              )}
-            </div>
-          </Group>
-        </>
-      ) : (
-        tp && (
-          <Group id="gate" title="The gate" line={sum.gate}>
-            <p className="border-t border-line py-[11px] text-[13px] text-dim">
-              {tp.gate ? `The gate judged pull request #${tp.number}.` : `The gate has not judged pull request #${tp.number} yet.`}
-              {prError && !pr ? ` Its details could not be read: ${prError}` : !pr ? ' Reading its details…' : ''}
-            </p>
-          </Group>
-        )
       )}
     </div>
   );

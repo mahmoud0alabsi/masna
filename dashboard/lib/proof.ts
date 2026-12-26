@@ -1,5 +1,6 @@
-// The words of the Proof tab: one line for each group of evidence (the test run, the tests written
-// first, the visual check, the plan's steps, the gate), the short mark on the tab itself, and the
+// The words of the Proof tab: which groups of evidence a task has and one line for each (the test
+// run, the checks on GitHub, the tests written first, the visual check, the plan's steps), the
+// gate's verdict for the Review tab, the short mark on the tab itself, and the
 // problems a person must know before deciding, which the Review tab repeats in its top box so
 // that moving the evidence to its own tab never hides one. Pure, so it is tested alone.
 
@@ -93,6 +94,37 @@ export function proofSummary(d: Detail): ProofSummary {
     plan: p ? planLine(p) : null,
     gate: g ? { text: `${g.tier} risk · ${verdict.toLowerCase()}`, tone: g.tier === 'high' ? 'bad' : g.tier === 'medium' ? 'you' : 'ok' } : null,
   };
+}
+
+/** The gate's verdict in a few words, for the line that opens how it decided. Null before it has judged. */
+export function gateVerdict(d: Detail): ProofLine | null {
+  const g = proofSummary(d).gate;
+  return g ? { ...g, text: g.text.charAt(0).toUpperCase() + g.text.slice(1) } : null;
+}
+
+/** Which groups of evidence the Proof tab has for a task. The gate's decision and the pull request's own facts are not evidence: they are on Review and behind the action bar. */
+export interface ProofGroups {
+  tests: boolean;
+  checks: boolean;
+  first: boolean;
+  screens: boolean;
+  plan: boolean;
+}
+
+export function proofGroups(d: Detail, state: string): ProofGroups {
+  return {
+    tests: Boolean(d.proof),
+    checks: Boolean(d.pr && d.pr.state === 'open' && (d.pr.checksLive || d.pr.gate)),
+    // While the tests written first wait for the person they are on Review, where the decision is.
+    first: Boolean(d.tests) && state !== 'test_review',
+    screens: Boolean(d.proof?.screenshots),
+    plan: Boolean(d.proof),
+  };
+}
+
+/** Whether there is any evidence to show, which is whether the task has a Proof tab. */
+export function hasProof(d: Detail, state: string): boolean {
+  return Object.values(proofGroups(d, state)).some(Boolean);
 }
 
 /** One thing in the proof worth knowing before deciding. `bad`: something failed; otherwise it is only not shown to be right. */

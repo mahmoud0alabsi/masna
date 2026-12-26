@@ -1,9 +1,9 @@
 'use client';
 
 // The Review tab: what a person looks at and decides. It opens with the box that says why the
-// task needs them, or what happened to it, then what to read of the change, then what the
-// reviewers found (worth a look first, the settled ones folded). A stuck task also says what
-// still fails. The evidence behind it all (tests, pictures, the gate, the branch) is on the Proof
+// task needs them, or what happened to it, with how the gate decided folded under it, then what
+// to read of the change, then what the reviewers found (worth a look first, the settled ones
+// folded). A stuck task also says what still fails. The evidence behind it all (tests, pictures, the plan's steps) is on the Proof
 // tab; anything bad in it is said in the box here, with the way there. The button that approves
 // is on the action bar, not here.
 
@@ -15,6 +15,7 @@ import { proofProblems } from '../../lib/proof';
 import { reviewWhy, stillFailing, stuckHelp } from '../../lib/taskHead';
 import { plural } from '../../lib/words';
 import { Findings } from './Findings';
+import { GateDecision } from './GateDecision';
 import { TestsFirst } from './TestsFirst';
 import { WhatToRead, WhatToReadNote } from './WhatToRead';
 import { WhyBox } from './WhyBox';
@@ -55,10 +56,13 @@ function Stuck({ d }: { d: TaskDetail }) {
   );
 }
 
-export function ReviewTab({ d, pr, ruleHref, diff, diffError, gh, onOpenFile, onProof }: {
+export function ReviewTab({ d, pr, prError, now, ruleHref, diff, diffError, gh, onOpenFile, onProof }: {
   d: TaskDetail;
   /** The task's pull request in full, once it is read: the box quotes the gate from it. */
   pr: PrDetail | null;
+  /** Why the pull request could not be read, when it could not. */
+  prError: string | null;
+  now: number;
   ruleHref: string;
   /** The pull request's files and how they split into what to read, once read. */
   diff: DiffView | null;
@@ -77,6 +81,7 @@ export function ReviewTab({ d, pr, ruleHref, diff, diffError, gh, onOpenFile, on
   return (
     <div className="flex flex-col gap-6">
       <WhyBox why={reviewWhy(d, pr)} ruleHref={ruleHref} problems={proofProblems(d)} onProof={onProof} />
+      <GateDecision d={d} pr={pr} prError={prError} now={now} />
       {note ? <WhatToReadNote text={note.text} loading={note.loading} gh={gh} /> : diff && <WhatToRead diff={diff} onOpen={onOpenFile} />}
       {t.state === 'stuck' && <Stuck d={d} />}
       {t.state === 'test_review' && <TestsFirst d={d} />}
