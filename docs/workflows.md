@@ -90,6 +90,10 @@ workflow:
 ```
 
 The steps are `plan`, `tests` (the test writer), `build`, `review`, `challenge`, `fix`, `pr_comments`, `ci_fix` and `conflict`.
+"Latest Opus", "Latest Sonnet", "Latest Haiku" and "Latest Fable" are Claude Code's aliases (`opus`,
+`sonnet`, `haiku`, `fable`): each runs the newest model that the Claude Code in the agent image knows, so it
+can move without a change to your settings. Pick a full name such as `claude-opus-5-6` to stay on one model.
+
 The model picks the agent: names with a `/` (`provider/model`) run on OpenCode, names starting with
 `claude-` and Claude Code's aliases (`opus`, `sonnet`, `haiku`) on Claude Code, and anything else on
 Codex. An agent's name (`claude-code`, `codex`, `opencode`) picks it with its own default model. Steps
