@@ -11,7 +11,8 @@ export function BuildProgress({ build }: { build: ImageBuildView }) {
   const now = useNow(1000);
   const { title, detail } = buildLabel(build);
   return (
-    <div className={`${BOX} gap-1`}>
+    // As wide as the place it is in and no wider: the step is one long command, cut at the end.
+    <div className={`${BOX} w-full max-w-full gap-1`}>
       <p role="status" className="flex items-center gap-2 text-[13px] font-medium">
         <Spinner />
         {title}
