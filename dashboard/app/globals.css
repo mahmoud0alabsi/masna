@@ -40,7 +40,7 @@
   --line-2: rgba(245, 255, 245, 0.15);
   --ink: #f5f6f5;
   --dim: #a3a8a3;
-  --faint: #6a6f6a;
+  --faint: #868b86;
   --main: #f5f6f6;
   --on-main: #070708;
   --you: #e9a53f;
@@ -72,14 +72,14 @@
   --line-2: rgba(10, 20, 10, 0.15);
   --ink: #121412;
   --dim: #5a605a;
-  --faint: #979c97;
+  --faint: #6b716b;
   --main: #17181a;
   --on-main: #ffffff;
-  --you: #a86408;
+  --you: #935606;
   --agent: #5551d8;
   --masna: #1f6fd0;
-  --ok: #1f8f4c;
-  --bad: #cf3b3b;
+  --ok: #187a40;
+  --bad: #c43030;
   --you-bg: #fbf0dc;
   --agent-bg: #ecebfd;
   --masna-bg: #e3eefb;
