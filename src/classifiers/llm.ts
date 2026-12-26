@@ -20,7 +20,8 @@ Tiers:
 - high: auth, permissions, payments, secrets, data deletion or migration, public API/contract changes,
   shared utilities used widely, concurrency, caching/invalidation, infra/deploy config, dependency changes
   with runtime effect, anything whose blast radius you cannot judge from the diff, or a truncated diff.
-When unsure between two tiers, choose the riskier one.`;
+When unsure between two tiers, choose the riskier one.
+Always answer by calling report_risk, once.`;
 
 const TOOL = {
   name: 'report_risk',
@@ -77,10 +78,12 @@ export class AnthropicClassifier implements Classifier {
         },
         body: JSON.stringify({
           model: this.model,
-          max_tokens: 1024,
+          // Room for the model's thinking, which counts against this, as well as the answer.
+          max_tokens: 8000,
           system: SYSTEM,
           tools: [TOOL],
-          tool_choice: { type: 'tool', name: TOOL.name },
+          // Not forced: Claude 5.5 and later answer a forced tool call with a 400. No call means `high`, below.
+          tool_choice: { type: 'auto' },
           messages: [{ role: 'user', content: user }],
         }),
       });
