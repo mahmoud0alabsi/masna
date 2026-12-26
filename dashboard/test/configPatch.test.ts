@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { configChanges, configPatch, type Config } from '../lib/configPatch.ts';
+import { changedRows, configChanges, configPatch, refusedRow, type Config } from '../lib/configPatch.ts';
 
 const base: Config = {
   mode: 'enforce', advisoryChannel: 'comment', tokenEnv: 'T', writeTokenEnv: null, pipeline: true, pushTokenEnv: null, allowUnprotectedBranch: false, prs: null, deleteBranch: false, githubLogin: null,
@@ -45,5 +45,25 @@ describe('configPatch', () => {
     c.deleteBranch = true;
     assert.deepEqual(configPatch(base, c), { deleteBranch: true });
     assert.deepEqual(configChanges(base, c), ['Delete branch after merge off → on']);
+  });
+});
+
+describe('the row of a refused save', () => {
+  it('names the rows that hold a change, each once', () => {
+    const c = structuredClone(base);
+    c.mode = 'advisory';
+    c.advisoryChannel = 'check_run';
+    c.enforce.revert = 'ask';
+    c.enforce.revertWatchHours = 48;
+    assert.deepEqual(changedRows(base, c), ['mode', 'watch']);
+    assert.deepEqual(changedRows(base, structuredClone(base)), []);
+  });
+  it('is the one changed row, so the reason shows at the setting', () => {
+    const c = structuredClone(base);
+    c.enforce.ciChecks = ['check', 'lint'];
+    assert.equal(refusedRow(base, c), 'ci');
+    c.linear = { team: '', label: 'masna', project: null, apiKeyEnv: 'LINEAR_API_KEY' };
+    assert.equal(refusedRow(base, c), null, 'with two rows changed the reason could be about either');
+    assert.equal(refusedRow(base, structuredClone(base)), null);
   });
 });
