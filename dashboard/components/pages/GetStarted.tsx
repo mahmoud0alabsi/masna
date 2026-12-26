@@ -16,30 +16,12 @@ import { useSetupLeft } from '../home/setup/useSetupLeft';
 import { useSetupReport } from '../home/setup/useSetupReport';
 import { useSetupWork } from '../home/setup/useSetupWork';
 import { useLive, useSession } from '../LiveProvider';
-import { Bone } from '../Skeleton';
+import { Skeleton } from '../Skeleton';
 import { KBD } from '../TopBar';
 import { Button } from '../ui/button';
 import { useInbox } from '../useInbox';
 
 const STATE: Record<SetupStep['status'], StepState> = { ok: 'done', fix: 'needs-you', warn: 'optional' };
-
-function Loading() {
-  return (
-    <div role="status" aria-label="Checking this computer" className="sf-skeleton flex flex-col gap-5">
-      <Bone className="h-3.5 w-64" />
-      <ul aria-hidden className="flex flex-col gap-4">
-        {['w-48', 'w-36', 'w-40', 'w-32', 'w-44'].map((w) => (
-          <li key={w} className="flex items-center gap-3.5">
-            <span className="size-6 shrink-0 overflow-hidden rounded-full">
-              <Bone className="size-6" />
-            </span>
-            <Bone className={`ml-3 h-3.5 ${w}`} />
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
 
 /** One segment a step: green when done, amber for the one to do now. */
 function Progress({ marks, done, total }: { marks: ('done' | 'next' | 'left')[]; done: number; total: number }) {
@@ -91,7 +73,7 @@ export function GetStarted() {
             </Button>
           </div>
         ) : (
-          <Loading />
+          <Skeleton layout="steps" label="Checking this computer" />
         )}
       </div>
     );

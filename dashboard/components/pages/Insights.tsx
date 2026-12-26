@@ -103,7 +103,7 @@ export function Insights() {
     document.getElementById('history')?.scrollIntoView({ block: 'start' });
   }, [data]);
 
-  if (!project) return <State kind="loading" layout="cards" />;
+  if (!project) return <State kind="loading" layout="insights" />;
 
   const pick = (id: string) => {
     if (id === '') return setScope('all');
@@ -123,7 +123,7 @@ export function Insights() {
       {error && !data ? (
         <State kind="error" text={error} />
       ) : !data ? (
-        <State kind="loading" text="Loading the numbers…" layout="cards" />
+        <State kind="loading" text="Loading the numbers…" layout="insights" />
       ) : (
         <>
           <Kpis items={insightsKpis(data, shown ? (summary?.tiersOn ?? null) : null)} />
@@ -151,5 +151,5 @@ export function Moved() {
     const to = movedTo(route, location.search, location.hash);
     if (to) router.replace(to);
   }, [route, router]);
-  return <State kind="loading" layout="cards" />;
+  return <State kind="loading" layout="insights" />;
 }

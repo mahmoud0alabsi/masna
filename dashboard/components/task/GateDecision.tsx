@@ -4,6 +4,7 @@
 // the short answer, and this is the working behind it. One line with the verdict; opened, the
 // gate's steps and every reason it gave. `#gate` in the address opens it.
 
+import { Skeleton } from '../Skeleton';
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import type { PrDetail, TaskDetail } from '@api/types.ts';
@@ -61,7 +62,7 @@ export function GateDecision({ d, pr, prError, now }: {
             )}
           </>
         ) : (
-          <p className="text-[13px] text-dim">{prError ? `The gate’s steps could not be read: ${prError}` : 'Reading the gate’s steps…'}</p>
+          prError ? <p className="text-[13px] text-dim">The gate’s steps could not be read: {prError}</p> : <Skeleton layout="lines" rows={3} label="Reading the gate’s steps" />
         )}
       </div>
     </details>

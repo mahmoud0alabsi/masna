@@ -12,6 +12,7 @@ import { GET_STARTED, inboxHref } from '../../lib/route';
 import { lastActivity } from '../../lib/projects';
 import { homeShows } from '../../lib/setup';
 import { InboxList } from '../home/InboxList';
+import { InboxSkeleton } from '../home/InboxSkeleton';
 import { ProjectsSection } from '../home/ProjectsSection';
 import { useSetupReport } from '../home/setup/useSetupReport';
 import { useLive } from '../LiveProvider';
@@ -40,7 +41,10 @@ export function Home() {
   }, [to, router]);
 
   if (projectsError) return <State kind="error" text={projectsError} />;
-  if (shows !== 'inbox' || !projects) return <State kind="loading" text="Loading the inbox…" layout="rows" />;
+  // Until it is known what `/` shows, the Inbox's placeholder. With several projects that is almost
+  // always the Inbox, so its frame is drawn already and only the list waits.
+  const waits = shows !== 'inbox';
+  if (!projects || (waits && projects.length < 2)) return <InboxSkeleton className="max-w-3xl" />;
 
   // Projects stand beside the list where the window has room (all of them), and above it otherwise
   // (the first few): under the whole list nobody would reach them.
@@ -50,10 +54,10 @@ export function Home() {
       <ProjectsSection projects={projects} nowMs={nowMs} activity={inbox.sources ? lastActivity(inbox.sources) : {}} limit={wide ? undefined : 4} className="w-full max-w-3xl max-xl:border-b max-xl:border-line max-xl:pb-2 xl:sticky xl:top-0 xl:order-2 xl:w-[340px] xl:shrink-0" />
       <section aria-label="Inbox" className="w-full max-w-3xl min-w-0 xl:flex-1">
         {inbox.error && <State kind="error" text={inbox.error} />}
-        {inbox.sources ? (
+        {inbox.sources && !waits ? (
           <InboxList inbox={inboxOf(inbox.sources, nowMs)} needsYou={needsYouTotal(projects)} now={nowMs} doneLimit={3} />
         ) : (
-          !inbox.error && <State kind="loading" text="Loading the inbox…" layout="rows" />
+          !inbox.error && <InboxSkeleton />
         )}
       </section>
     </div>

@@ -12,6 +12,7 @@ import { PLACE_KEY, placeToRestore, writePlace } from '../../lib/inboxPlace';
 import { needsYouTotal } from '../../lib/nav';
 import { inboxHref, taskHref, tasksHref } from '../../lib/route';
 import { InboxList } from '../home/InboxList';
+import { InboxSkeleton } from '../home/InboxSkeleton';
 import { useProjects } from '../LiveProvider';
 import { State } from '../State';
 import { InboxSelect, useInbox, useWide } from '../useInbox';
@@ -101,7 +102,8 @@ export function Inbox() {
     if (el) el.scrollTop = place.panel;
   }, [listed, project]);
 
-  if (!project || wide === null) return <State kind="loading" layout="rows" className="xl:p-6" />;
+  // Until the browser has said how wide the window is (one frame), nothing: either placeholder could be the wrong one.
+  if (!project || wide === null) return null;
   const open = named ?? (first?.project === project ? first.task : null);
   if (wide && open)
     return (
@@ -113,7 +115,23 @@ export function Inbox() {
       </InboxSelect.Provider>
     );
   if (error && !sources) return <State kind="error" text={error} className="xl:p-6" />;
-  if (!inbox) return <State kind="loading" text="Loading the inbox…" layout="rows" className="xl:p-6" />;
+  if (!inbox)
+    // The same frame as the page that is coming: the list at the left with the task beside it
+    // (when there will be one to open), or the list as the whole page.
+    return wide ? (
+      <div className="flex w-full min-h-0 flex-1 flex-row">
+        <div className="sf-list w-[340px] shrink-0 overflow-y-auto border-r border-line">
+          <div className="px-2 pt-1.5 pb-3.5">
+            <InboxSkeleton />
+          </div>
+        </div>
+        <div className="min-w-0 flex-1">{(named || needsYouTotal(projects, project) > 0) && <State kind="loading" text="Loading the task…" layout="task" />}</div>
+      </div>
+    ) : (
+      <div className="mx-auto w-full max-w-3xl">
+        <InboxSkeleton />
+      </div>
+    );
 
   const pipeline = projects?.find((p) => p.id === project)?.pipeline;
   const list = <InboxList inbox={inbox} needsYou={needsYouTotal(projects, project)} now={now} />;

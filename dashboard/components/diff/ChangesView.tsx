@@ -139,7 +139,7 @@ export function ChangesView({ diff, error, findings, selected, onSelect, gh, not
     requestAnimationFrame(() => top.current?.scrollIntoView({ block: 'nearest' }));
   };
 
-  if (!diff) return error ? <div className="p-4 xl:px-[26px]"><State kind="error" text={error}>{gh && <p className="mt-2"><GitHubLink href={`${gh}/files`} /></p>}</State></div> : <State kind="loading" text="Loading the diff…" className="p-4 xl:px-[26px]" />;
+  if (!diff) return error ? <div className="p-4 xl:px-[26px]"><State kind="error" text={error}>{gh && <p className="mt-2"><GitHubLink href={`${gh}/files`} /></p>}</State></div> : <State kind="loading" text="Loading the diff…" layout="diff" />;
   const problem = diffErrorText(diff.error);
   if (diff.files.length === 0) {
     return (

@@ -260,16 +260,9 @@ select option {
   color: var(--ink);
 }
 
-/* Loading skeletons: grey blocks shaped like the page, with a soft sweep. They fade in after a
-   beat, so a fast load never flashes them. */
-@keyframes sf-shimmer {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: -100% 0;
-  }
-}
+/* Loading skeletons: quiet bones in the hairline colour, shaped like the page that is on its way.
+   They show after a beat, so a fast load never flashes them (at once where they take the place of
+   content that already waited), and breathe slowly; still for people who ask for less motion. */
 @keyframes sf-appear {
   from {
     opacity: 0;
@@ -278,24 +271,31 @@ select option {
     opacity: 1;
   }
 }
+@keyframes sf-bone {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
 .sf-skeleton {
-  animation: sf-appear 200ms ease-out 150ms both;
+  animation: sf-appear 180ms ease-out 150ms both;
+}
+.sf-skeleton-now {
+  animation-delay: 0ms;
+  animation-duration: 120ms;
 }
 .sf-bone {
   border-radius: 6px;
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--ink) 7%, transparent) 25%,
-    color-mix(in srgb, var(--ink) 13%, transparent) 50%,
-    color-mix(in srgb, var(--ink) 7%, transparent) 75%
-  );
-  background-size: 200% 100%;
-  animation: sf-shimmer 1.6s ease-in-out infinite;
+  background: var(--line-2);
+  animation: sf-bone 1.8s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .sf-bone {
     animation: none;
-    background: color-mix(in srgb, var(--ink) 8%, transparent);
+    opacity: 0.8;
   }
 }
 
@@ -471,30 +471,11 @@ html[data-masna-top] :is([role='dialog'], [role='menu'], [role='listbox'], [role
 .sf-loadline[data-on]::before {
   animation: sf-loadline 1.15s cubic-bezier(0.45, 0, 0.35, 1) infinite;
 }
-/* The same wait at the size of a word: a ring with one quarter in Masna's colour. */
-@keyframes sf-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-.sf-spinner {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  flex: none;
-  border: 1.5px solid var(--line-2);
-  border-top-color: var(--masna);
-  border-radius: 999px;
-  animation: sf-spin 0.7s linear infinite;
-}
 @media (prefers-reduced-motion: reduce) {
   .sf-loadline::before {
     width: 100%;
   }
   .sf-loadline[data-on]::before {
-    animation: sf-pulse 1.6s ease-in-out infinite;
-  }
-  .sf-spinner {
     animation: sf-pulse 1.6s ease-in-out infinite;
   }
 }

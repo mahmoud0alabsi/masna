@@ -3,6 +3,7 @@
 // The pill in the header: how much Masna is doing right now. Hover for what each worker is on and
 // how much room there is; click for the Queue in this computer's settings.
 
+import { Skeleton } from './Skeleton';
 import Link from 'next/link';
 import type { ProjectSummary, QueueView } from '@api/types.ts';
 import { elapsed } from '../lib/format';
@@ -32,7 +33,12 @@ const ROLE: Record<string, string> = { plan: 'Plan', build: 'Build', review: 'Re
 function QueueSummary() {
   const { data } = useApi<QueueView>('/api/queue', { jobs: true });
   const now = useNow(1_000);
-  if (!data) return <p className="w-80 px-4 py-4 text-sm text-dim">Loading the queue…</p>;
+  if (!data)
+    return (
+      <div className="w-80 px-4 py-4">
+        <Skeleton layout="lines" rows={4} label="Loading the queue" />
+      </div>
+    );
   const jobs = data.slots.filter((s) => s.lane === 'jobs');
   const busyJobs = jobs.filter((s) => s.job);
   const agentSlots = data.slots.filter((s) => s.lane === 'agents').length || data.settings.agents;

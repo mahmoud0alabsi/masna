@@ -70,7 +70,7 @@ export function PrPage() {
     if (prTitle && project && pr) setCrumbTitle(`pr:${project}#${pr}`, prTitle);
   }, [prTitle, project, pr]);
 
-  if (!route) return <State kind="loading" layout="detail" />;
+  if (!route) return <State kind="loading" layout="task" />;
   if (error && !data) {
     return /not found|no such/i.test(error) ? (
       <State kind="empty" text={`No such PR in ${project}.`}>
@@ -82,7 +82,7 @@ export function PrPage() {
       <State kind="error" text={error} />
     );
   }
-  if (!data || !pr || movedTo) return <State kind="loading" text="Loading the PR…" layout="detail" />;
+  if (!data || !pr || movedTo) return <State kind="loading" text="Loading the PR…" layout="task" />;
 
   const d = data.history[0];
   const mode = projects?.find((p) => p.id === data.project)?.mode;

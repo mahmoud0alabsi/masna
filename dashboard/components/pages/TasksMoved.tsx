@@ -18,7 +18,7 @@ export function TasksMoved({ kind }: { kind: 'tasks' | 'newTask' }) {
     if (target) router.replace(target);
   }, [target, router]);
 
-  if (!projects || target) return <State kind="loading" layout="rows" />;
+  if (!projects || target) return <State kind="loading" layout="lines" />;
   // Several projects: a new task still needs one picked, which the form does.
   if (kind === 'newTask' && projects.length > 1) return <NewTask />;
 

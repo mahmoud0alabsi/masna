@@ -221,17 +221,17 @@ describe('What / shows', () => {
 describe('The Inbox line about setup', () => {
   it('says nothing before the checks are known, or when nothing is left', () => {
     assert.equal(setupNotice(null), null);
-    assert.equal(setupNotice(ALL), null);
+    assert.equal(setupNotice(setupLeft(ALL)), null);
   });
 
   it('counts the steps a task cannot run without', () => {
-    assert.deepEqual(setupNotice(PARTLY), { text: '2 setup steps left before a task can run' });
-    assert.equal(setupNotice(reportOf(check('docker', 'fix')))!.text, '1 setup step left before a task can run');
+    assert.deepEqual(setupNotice(setupLeft(PARTLY)), { text: '2 setup steps left before a task can run' });
+    assert.equal(setupNotice(setupLeft(reportOf(check('docker', 'fix'))))!.text, '1 setup step left before a task can run');
   });
 
   it('says nothing about optional steps: the sidebar has them', () => {
-    assert.equal(setupNotice(OPTIONAL), null);
-    assert.equal(setupNotice(reportOf(check('project', 'warn'))), null);
+    assert.equal(setupNotice(setupLeft(OPTIONAL)), null);
+    assert.equal(setupNotice(setupLeft(reportOf(check('project', 'warn')))), null);
   });
 
   it('counts what is left, and names the optional steps so a new one is noticed', () => {
@@ -253,7 +253,7 @@ describe('The Inbox line about setup', () => {
     const steps = setupSteps(r);
     assert.deepEqual(steps.filter((s) => s.status !== 'ok').map((s) => [s.key, s.status]), [['project:web', 'warn'], ['project:api', 'warn']]);
     assert.equal(setupAction(key), 'key');
-    assert.equal(setupNotice(r), null);
+    assert.equal(setupNotice(setupLeft(r)), null);
     assert.deepEqual(setupLeft(r), { required: 0, optional: 2, sig: 'project:web project:api' });
     const first = firstTask(steps, { hasTask: false, takesTasks: true });
     assert.equal(first.state, 'needs-you');

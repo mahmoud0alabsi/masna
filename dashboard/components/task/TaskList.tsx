@@ -12,8 +12,8 @@ import { needsYouTotal } from '../../lib/nav';
 import { inboxHref, taskHref } from '../../lib/route';
 import { doing } from '../../lib/watch';
 import { InboxList } from '../home/InboxList';
+import { InboxSkeleton } from '../home/InboxSkeleton';
 import { useProjects } from '../LiveProvider';
-import { SkeletonRows } from '../Skeleton';
 import { State } from '../State';
 import { InboxSelect, useInbox } from '../useInbox';
 import { useRunFeed } from './useRunFeed';
@@ -60,9 +60,8 @@ export function TaskList({ project, current, loading = false, now, onWatch, onOp
     return error ? (
       <State kind="error" text={error} />
     ) : (
-      <div role="status">
-        <span className="sr-only">Loading the list</span>
-        <SkeletonRows rows={4} bare />
+      <div className="px-2 pt-1.5 pb-3.5">
+        <InboxSkeleton notice={select !== null} />
       </div>
     );
   const inTask = (r: InboxRow) => (select && r.task !== undefined ? `${inboxHref(project)}?task=${r.task}` : r.href);

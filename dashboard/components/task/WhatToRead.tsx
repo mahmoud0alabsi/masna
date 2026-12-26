@@ -6,6 +6,7 @@
 // no split to draw (the diff is still loading, or could not be loaded), one quiet line says so
 // under the same heading, so the tab keeps its shape.
 
+import { Skeleton } from '../Skeleton';
 import { File } from 'lucide-react';
 import type { DiffView } from '@api/types.ts';
 import { barParts, fileOrder, lineCounts, readCount, readLegend, splitPath } from '../../lib/diff';
@@ -21,7 +22,12 @@ export function WhatToReadNote({ text, loading, gh }: { text: string; loading?: 
       <h3 id="read-h" className="mb-2 text-[13px] font-[550]">
         What to read
       </h3>
-      <p role={loading ? 'status' : undefined} className="border-t border-line py-[11px] text-[13px] text-dim">
+      {loading && (
+        <div className="border-t border-line py-[11px]">
+          <Skeleton layout="lines" rows={1} label={text} />
+        </div>
+      )}
+      <p hidden={loading} className="border-t border-line py-[11px] text-[13px] text-dim">
         {text}
         {!loading && gh && (
           <>

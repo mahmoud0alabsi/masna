@@ -42,9 +42,7 @@ export function Problem({ children }: { children: ReactNode }) {
   );
 }
 
-export function Spinner() {
-  return <Loader2 aria-hidden className="size-3.5 shrink-0 motion-safe:animate-spin" />;
-}
+export { Spinner } from '../../LoadingLine';
 
 export function DockerLog({ text }: { text: string }) {
   return (

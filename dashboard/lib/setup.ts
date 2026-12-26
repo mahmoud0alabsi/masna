@@ -194,17 +194,12 @@ export function readSetupLeft(raw: string | null): SetupLeft | null {
   }
 }
 
-/** How many steps must still be done before a task can run. */
-export function requiredStepsLeft(r: SetupReport | null): number {
-  return setupLeft(r)?.required ?? 0;
-}
-
 /**
  * The one line the Inbox shows about setup, or null: only for steps a task cannot run without.
  * Optional steps are the sidebar's Get started item, not a line on the Inbox.
  */
-export function setupNotice(r: SetupReport | null): { text: string } | null {
-  const required = requiredStepsLeft(r);
+export function setupNotice(left: SetupLeft | null): { text: string } | null {
+  const required = left?.required ?? 0;
   return required ? { text: `${stepsText(required, 'setup ')} left before a task can run` } : null;
 }
 

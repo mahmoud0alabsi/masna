@@ -48,7 +48,7 @@ function Row({ r, quiet, on, busy, href, now, onOpen, extra }: RowProps) {
   // While its task loads, the row's time gives its place to the wait; nothing else in the row moves.
   const time = busy ? (
     <>
-      <Spinner className="my-0.5 block" />
+      <Spinner className="my-px block size-3.5 text-masna" />
       <span className="sr-only">Loading</span>
     </>
   ) : (

@@ -111,9 +111,9 @@ export function Tasks() {
   const [q, setQ] = useQueryParam('q', '');
   const { sources, error } = useInbox(project ? [project] : null);
 
-  if (!route || !project) return <State kind="loading" layout="list" />;
+  if (!route || !project) return <State kind="loading" layout="table" />;
   if (error && !sources) return <State kind="error" text={error} />;
-  if (!sources) return <State kind="loading" text="Loading tasks…" layout="list" />;
+  if (!sources) return <State kind="loading" text="Loading tasks…" layout="table" />;
 
   const { tasks, view: marks, prs } = sources[0];
   const waiting = waitingPrs(marks.items);

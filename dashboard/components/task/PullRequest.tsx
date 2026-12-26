@@ -6,6 +6,7 @@
 // opens from the action bar's status line while the pull request waits, and it is the last group
 // of the Timeline once nothing is asked of the person.
 
+import { Skeleton } from '../Skeleton';
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import type { PrDetail, TaskDetail } from '@api/types.ts';
@@ -44,7 +45,7 @@ function Facts({ d, pr, prError, onPrChanged, stacked = false }: Props & { /** O
   const { status } = usePrLine(pr);
   const tp = d.pr;
   if (!tp) return null;
-  if (!pr) return <p className="text-[13px] text-dim">{prError ? `The pull request’s details could not be read: ${prError}` : 'Reading the pull request…'}</p>;
+  if (!pr) return prError ? <p className="text-[13px] text-dim">The pull request’s details could not be read: {prError}</p> : <Skeleton layout="lines" rows={3} label="Reading the pull request" />;
   const dec = pr.history[0];
   const gh = safeHttp(dec?.url) ?? prUrl(pr.repo, tp.number);
   const open = tp.state === 'open' && (!pr.outcome || pr.outcome.state === 'open');

@@ -167,7 +167,7 @@ export function Workflow() {
   }, []);
 
   if (error && !data) return <State kind="error" text={error} />;
-  if (!data || !project) return <State kind="loading" text="Loading the workflow…" layout="graph" className="xl:p-6" />;
+  if (!data || !project) return <State kind="loading" text="Loading the workflow…" layout="graph" />;
 
   const wf = data.workflow;
   const settings = draft ?? wf?.settings;

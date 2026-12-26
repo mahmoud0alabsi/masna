@@ -109,7 +109,7 @@ export function TaskPage() {
     [routeProject],
   );
 
-  if (!route || route.kind !== 'task' || id === null) return <State kind="loading" layout="detail" className="xl:p-6" />;
+  if (!route || route.kind !== 'task' || id === null) return <State kind="loading" layout="task" />;
   const view = paneView({ loaded: Boolean(data), failed, previous: Boolean(previous), waitedMs });
   const shown = view === 'task' ? data : view === 'held' || view === 'dimmed' ? previous : null;
   const loads = paneLoads({ view, refreshing, waitedMs });
@@ -129,9 +129,10 @@ export function TaskPage() {
           <TaskBody key={shown.task.id} data={shown} stale={view !== 'task'} dimmed={view === 'dimmed'} onRunPanel={setRunPanel} watchRun={watchRun} />
         </div>
       ) : (
-        <div className="min-w-0 xl:flex-1 xl:overflow-y-auto xl:p-6">
+        <div className={`min-w-0 xl:flex-1 xl:overflow-y-auto ${view === 'skeleton' ? '' : 'xl:p-6'}`}>
           {view === 'skeleton' ? (
-            <State kind="loading" text="Loading the task…" layout="detail" />
+            // After a task that already waited dimmed, the placeholder comes at once.
+            <State kind="loading" text="Loading the task…" layout="task" now={Boolean(previous)} />
           ) : /not found|no such/i.test(error ?? '') ? (
             <State kind="empty" text={`No task #${id}.`}>
               <Link href={`/p/${encodeURIComponent(route.project)}/tasks`} className="mt-2 block underline underline-offset-2 hover:text-ink">

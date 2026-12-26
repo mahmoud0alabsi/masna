@@ -3,6 +3,7 @@
 // One agent run, as it happens or afterwards: what it was asked, what it said, what it did.
 // Everything shown here is the agent's own output, so it is only ever plain text.
 
+import { Skeleton } from '../Skeleton';
 import { Markdown } from '../Markdown';
 import {
   ArrowLeft, Check, ChevronDown, ChevronRight, Circle, FileText, Lightbulb, LoaderCircle, Maximize2, MessageSquare, Minimize2, Pencil,
@@ -325,7 +326,7 @@ export function WatchPanel({ d, runId, full, backTo, onClose, onFull, onRun }: {
         }}
         className="relative flex max-h-[70vh] flex-col gap-0.5 overflow-y-auto pb-3 [&>*]:shrink-0 xl:max-h-none xl:min-h-0 xl:flex-1"
       >
-        {!feed && !error && <p className="text-sm text-dim">Loading…</p>}
+        {!feed && !error && <Skeleton layout="lines" rows={5} label="Loading the run" />}
         {feed && !recorded && (
           <p className="rounded-lg border border-dashed border-line p-3 text-[13px] text-dim">
             {meta.runner === 'opencode'

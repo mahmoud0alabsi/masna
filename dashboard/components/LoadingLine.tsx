@@ -1,3 +1,5 @@
+import { Loader2 } from 'lucide-react';
+
 // The app's one way to say "this is still what was here, the new content is on its way": a thin
 // line moving along the top edge of the pane that waits, over content that stays (dimmed when it
 // is no longer the thing asked for). A pane with nothing to keep shows a skeleton instead.
@@ -20,5 +22,5 @@ export function LoadingLine({ show, label = 'Loading', className = '' }: { show:
 
 /** The same wait, small: for the row or the button that asked. Still for people who ask for less motion. */
 export function Spinner({ className = '' }: { className?: string }) {
-  return <span aria-hidden className={`sf-spinner ${className}`} />;
+  return <Loader2 aria-hidden className={`size-3.5 shrink-0 motion-safe:animate-spin ${className}`} />;
 }

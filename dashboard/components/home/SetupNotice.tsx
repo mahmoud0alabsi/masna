@@ -7,11 +7,12 @@ import { ListChecks } from 'lucide-react';
 import Link from 'next/link';
 import { GET_STARTED } from '../../lib/route';
 import { setupNotice } from '../../lib/setup';
-import { useSetupReport } from './setup/useSetupReport';
+import { useSetupLeft } from './setup/useSetupLeft';
 
 export function SetupNotice() {
-  const { report } = useSetupReport();
-  const notice = setupNotice(report);
+  // What the last look found, until this one answers: the line is there with the list, not after it.
+  const { left } = useSetupLeft();
+  const notice = setupNotice(left);
   if (!notice) return null;
   return (
     <p className="flex items-start gap-2 px-2.5 pt-2 text-xs text-dim">
