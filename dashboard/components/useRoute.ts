@@ -4,6 +4,9 @@ import { usePathname } from 'next/navigation';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { parseRoute, type Route } from '../lib/route';
 
+/** Empty, except on the website, where the app sits below a path. */
+const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? '';
+
 const Shown = createContext<Route | null>(null);
 
 /**
@@ -18,7 +21,7 @@ export function useRoute(): Route | null {
   const pathname = usePathname();
   const [route, setRoute] = useState<Route | null>(null);
   useEffect(() => {
-    setRoute(parseRoute(location.pathname));
+    setRoute(parseRoute(location.pathname.slice(BASE.length)));
   }, [pathname]);
   return shown ?? route;
 }

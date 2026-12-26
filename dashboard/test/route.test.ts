@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { describe, it } from 'node:test';
 import { allInsightsHref, insightsMovedTo, insightsHref, insightsTab, isLoginPage, loginStart, movedTo, parseRoute, safeNext, inboxHref, prHref, prMovedTo, prPageHref, prsHref, taskHref, tasksHref, workflowHref } from '../lib/route.ts';
 
@@ -36,9 +35,20 @@ describe('routes', () => {
       assert.deepEqual(parseRoute(p), { kind: 'notFound' }, p);
   });
 
-  it('the app is served at the root: next.config sets no basePath', () => {
-    const cfg = fs.readFileSync(new URL('../next.config.ts', import.meta.url), 'utf8');
-    assert.doesNotMatch(cfg, /basePath/);
+  it('the app is served at the root unless a build asks for a path, as the website does', async () => {
+    const before = process.env.NEXT_PUBLIC_BASE_PATH;
+    const load = async (name: string) => (await import(new URL(`../next.config.ts?${name}`, import.meta.url).href)).default;
+    try {
+      delete process.env.NEXT_PUBLIC_BASE_PATH;
+      const root = await load('root');
+      assert.equal(root.basePath, undefined);
+      assert.equal(root.distDir, undefined);
+      process.env.NEXT_PUBLIC_BASE_PATH = '/masna/demo';
+      assert.equal((await load('site')).basePath, '/masna/demo');
+    } finally {
+      if (before === undefined) delete process.env.NEXT_PUBLIC_BASE_PATH;
+      else process.env.NEXT_PUBLIC_BASE_PATH = before;
+    }
   });
 });
 

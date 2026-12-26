@@ -5,6 +5,7 @@ node_modules/
 *.db-*
 .DS_Store
 dashboard/.next/
+dashboard/.next-site/
 dashboard/out/
 dashboard/node_modules/
 dashboard/next-env.d.ts
