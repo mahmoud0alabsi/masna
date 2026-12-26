@@ -1,11 +1,12 @@
 // The sidebar: which pages a project has, which one is open, and whether the sidebar is folded.
 // Pure, so the rules are tested without a browser.
 
-import type { ProjectSummary } from '@api/types.ts';
+import type { ProjectSummary, SetupReport } from '@api/types.ts';
 
-import { COMPUTER_SETTINGS, inboxHref, insightsHref, tasksHref, workflowHref, type Route } from './route.ts';
+import { COMPUTER_SETTINGS, GET_STARTED, inboxHref, insightsHref, tasksHref, workflowHref, type Route } from './route.ts';
+import { requiredStepsLeft, setupNotice } from './setup.ts';
 
-export type NavKey = 'inbox' | 'tasks' | 'workflow' | 'insights' | 'settings';
+export type NavKey = 'inbox' | 'tasks' | 'workflow' | 'insights' | 'settings' | 'getStarted';
 export interface NavItem {
   key: NavKey;
   label: string;
@@ -14,6 +15,8 @@ export interface NavItem {
   badge?: number;
   /** A quiet note after the label: how many tasks agents are on, on Tasks. */
   note?: string;
+  /** How many setup steps are left before a task can run: only ever on Get started. */
+  steps?: number;
 }
 
 export const SIDEBAR_KEY = 'sf-sidebar';
@@ -61,6 +64,16 @@ export function homeNav(needsYou = 0): NavItem[] {
   ];
 }
 
+/**
+ * The Get started line, pinned above the person row in every sidebar while setup still has a step a
+ * task cannot run without. It is not one of a project's pages, and it goes once the steps are done:
+ * optional steps do not bring it back (the Inbox's line and Settings cover those).
+ */
+export function setupNav(report: SetupReport | null): NavItem | null {
+  if (setupNotice(report)?.kind !== 'required') return null;
+  return { key: 'getStarted', label: 'Get started', href: GET_STARTED, steps: requiredStepsLeft(report) };
+}
+
 /** The sidebar item a page belongs under. A pull request sits under Tasks; the Queue under Settings. */
 export function activeKey(route: Route | null): NavKey | null {
   if (!route) return null;
@@ -82,6 +95,8 @@ export function activeKey(route: Route | null): NavKey | null {
     case 'queue':
     case 'factory':
       return 'settings';
+    case 'getStarted':
+      return 'getStarted';
     default:
       return null;
   }

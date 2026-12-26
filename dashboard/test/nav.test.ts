@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ProjectSummary } from '@api/types.ts';
-import { activeKey, engineStatus, homeNav, inboxStep, moveSelection, needsYouCount, needsYouTotal, opensNewTask, personName, projectNav, projectSubtitle, readCollapsed, runningTasks, togglesSidebar } from '../lib/nav.ts';
+import type { SetupReport } from '@api/types.ts';
+import { activeKey, engineStatus, homeNav, inboxStep, moveSelection, needsYouCount, needsYouTotal, opensNewTask, personName, projectNav, projectSubtitle, readCollapsed, runningTasks, setupNav, togglesSidebar } from '../lib/nav.ts';
 import { parseRoute } from '../lib/route.ts';
 
 describe('sidebar', () => {
@@ -70,6 +71,27 @@ describe('sidebar', () => {
 
   it('every sidebar address parses to a page that highlights its own item', () => {
     for (const item of [...projectNav('my app', 1), ...homeNav(1)]) assert.equal(activeKey(parseRoute(item.href)), item.key, item.href);
+  });
+
+  it('shows Get started with the steps left while a task cannot run, and not for optional steps', () => {
+    const check = (id: string, status: 'ok' | 'warn' | 'fix', project = '-') => ({ id, project, status, line: id });
+    const report = (...checks: ReturnType<typeof check>[]): SetupReport => ({ ok: !checks.some((c) => c.status === 'fix'), ready: false, checks });
+    assert.equal(setupNav(null), null);
+    // Docker and the agents' sign-in are two steps; a project's two failing checks are one.
+    const broken = report(check('docker', 'fix'), check('agent-credential', 'fix'), check('github-app', 'ok'), check('project', 'ok'), check('agent-image', 'fix', 'web'), check('policy', 'fix', 'web'), check('linear-key', 'warn', 'web'));
+    assert.deepEqual(setupNav(broken), { key: 'getStarted', label: 'Get started', href: '/get-started', steps: 3 });
+    assert.equal(setupNav(report(check('docker', 'fix')))!.steps, 1);
+    // Only optional steps are left, or none: the line is gone.
+    assert.equal(setupNav(report(check('docker', 'ok'), check('project', 'ok'), check('linear-key', 'warn', 'web'))), null);
+    assert.equal(setupNav(report(check('docker', 'ok'), check('project', 'ok'))), null);
+    // It is not one of the pages of a project or of the home list.
+    assert.ok([...projectNav('web'), ...homeNav()].every((i) => i.key !== 'getStarted' && i.steps === undefined));
+  });
+
+  it('highlights Get started on its own page', () => {
+    assert.equal(activeKey({ kind: 'getStarted' }), 'getStarted');
+    const item = setupNav({ ok: false, ready: false, checks: [{ id: 'docker', project: '-', status: 'fix', line: '' }] })!;
+    assert.equal(activeKey(parseRoute(item.href)), item.key);
   });
 
   it('readCollapsed is true only for "collapsed"', () => {

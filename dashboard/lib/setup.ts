@@ -173,6 +173,11 @@ export interface SetupNotice {
   sig: string;
 }
 
+/** How many steps must still be done before a task can run. */
+export function requiredStepsLeft(r: SetupReport | null): number {
+  return r ? setupSteps(r).filter((s) => s.status === 'fix').length : 0;
+}
+
 /** The one line the Inbox shows about setup, or null. `dismissed` is the `sig` the person closed. */
 export function setupNotice(r: SetupReport | null, dismissed: string | null = null): SetupNotice | null {
   if (!r) return null;

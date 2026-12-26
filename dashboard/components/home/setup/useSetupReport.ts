@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SetupReport } from '@api/types.ts';
 import { getJson } from '../../../lib/api';
 import { useLive } from '../../LiveProvider';
@@ -8,9 +8,35 @@ import { useLive } from '../../LiveProvider';
 /** Whether the last look found nothing to fix, so `/` need not wait for the checks on the next visit. */
 const OK_KEY = 'masna.setup.ok';
 
-// The last answer, kept while the app is open: the checks read Docker and GitHub, so a page that
-// shows them again (the Inbox's one line) starts from what is known and looks again behind it.
+// The last answer, kept while the app is open and shared by everything that shows it (the sidebar's
+// Get started line, the Inbox's one line, the Get started page): the checks read Docker and GitHub,
+// so a page starts from what is known, and one request answers every part of it.
 let kept: SetupReport | null = null;
+let keptAt = 0;
+let flying: { refresh: boolean; answer: Promise<SetupReport> } | null = null;
+const watchers = new Set<(r: SetupReport) => void>();
+
+/** How long the sidebar goes on what it knows before asking again; the engine keeps its answer as long. */
+const FRESH_MS = 60_000;
+/** A part that arrives this soon after an answer takes it instead of asking again. */
+const JUST_NOW_MS = 5_000;
+
+/** Asks once however many parts of the page ask together. A refresh never settles for a request that is not one. */
+function load(refresh: boolean): Promise<SetupReport> {
+  if (flying && (flying.refresh || !refresh)) return flying.answer;
+  const answer = getJson<SetupReport>(`/api/setup${refresh ? '?refresh=1' : ''}`)
+    .then((r) => {
+      kept = r;
+      keptAt = Date.now();
+      for (const tell of watchers) tell(r);
+      return r;
+    })
+    .finally(() => {
+      if (flying?.answer === answer) flying = null;
+    });
+  flying = { refresh, answer };
+  return answer;
+}
 
 export interface SetupReportState {
   report: SetupReport | null;
@@ -22,8 +48,11 @@ export interface SetupReportState {
   check: (refresh: boolean) => Promise<void>;
 }
 
-/** The setup checks. `again` changes when setup work ends (a build, a sign-in), which is a reason to look. */
-export function useSetupReport(again = ''): SetupReportState {
+/**
+ * The setup checks. `again` changes when setup work ends (a build, a sign-in), which is a reason to
+ * look. `quiet`: for a part that is on every page (the sidebar), which asks only when nothing recent is known.
+ */
+export function useSetupReport(again = '', quiet = false): SetupReportState {
   const [report, setReport] = useState<SetupReport | null>(kept);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,8 +62,7 @@ export function useSetupReport(again = ''): SetupReportState {
   const check = useCallback(async (refresh: boolean) => {
     setBusy(true);
     try {
-      const r = await getJson<SetupReport>(`/api/setup${refresh ? '?refresh=1' : ''}`);
-      kept = r;
+      const r = await load(refresh);
       setReport(r);
       setError(null);
       try {
@@ -57,7 +85,22 @@ export function useSetupReport(again = ''): SetupReportState {
     }
   }, []);
 
-  useEffect(() => void check(false), [check, again]);
+  // What another part of the page learned shows here too.
+  useEffect(() => {
+    watchers.add(setReport);
+    if (kept) setReport(kept);
+    return () => void watchers.delete(setReport);
+  }, []);
+
+  const first = useRef(true);
+  useEffect(() => {
+    // On arriving, an answer from a moment ago (another part of this page asked) is the answer.
+    // After that, `again` changing means setup work ended, which is always a reason to look.
+    const age = first.current && kept ? Date.now() - keptAt : Infinity;
+    first.current = false;
+    if (age < (quiet ? FRESH_MS : JUST_NOW_MS)) return;
+    void check(false);
+  }, [check, again, quiet]);
 
   // A key, a project or the GitHub App changed, here or in another tab.
   useEffect(
