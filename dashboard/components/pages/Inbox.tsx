@@ -89,10 +89,12 @@ export function Inbox() {
     return (
       <div className="flex w-full min-h-0 flex-1 flex-row">
         <h1 className="sr-only">Inbox for {project}</h1>
-        <div className="flex w-[340px] shrink-0 flex-col overflow-y-auto border-r border-line px-2 pt-1.5 pb-3.5">
+        <div className="sf-list w-[340px] shrink-0 overflow-y-auto border-r border-line">
+          <div className="flex min-h-full flex-col px-2 pt-1.5 pb-3.5">
           {error && <State kind="error" text={error} />}
           {list}
           {rest}
+          </div>
         </div>
         <p className="grid flex-1 place-items-center px-6 text-center text-[13px] text-faint">No task is open. When one needs you, it opens here.</p>
       </div>

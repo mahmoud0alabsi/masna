@@ -305,3 +305,56 @@ select option {
   background-image: radial-gradient(var(--grid) 1px, transparent 1px);
   background-size: 22px 22px;
 }
+
+/* Scroll bars (split view pass). Thin, in the line colour, with no track, in both themes. Chromium
+   (the desktop app included) and Safari take the ::-webkit rules; the two standard properties are
+   for browsers without them, since setting both would switch the ::-webkit rules off. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-2) transparent;
+  }
+}
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  /* A clear edge around the thumb, so it is a 6px pill inside the 8px bar. */
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background-color: var(--line-2);
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  background-color: color-mix(in srgb, var(--faint) 70%, transparent);
+}
+/* The list beside a task: room for its bar is always kept, so rows never move when it comes, and
+   the bar shows only while the pointer or the keyboard is in the list. */
+.sf-list {
+  scrollbar-gutter: stable;
+  /* The thumb reads its colour from the list, which is what changes on hover. */
+  --sf-thumb: transparent;
+}
+.sf-list:hover,
+.sf-list:focus-within {
+  --sf-thumb: var(--line-2);
+}
+.sf-list::-webkit-scrollbar-thumb {
+  background-color: var(--sf-thumb);
+}
+.sf-list::-webkit-scrollbar-thumb:hover,
+.sf-list::-webkit-scrollbar-thumb:active {
+  background-color: color-mix(in srgb, var(--faint) 70%, transparent);
+}
+@supports selector(::-webkit-scrollbar) {
+  /* The kept room stands in for the list's own right padding. */
+  .sf-list > * {
+    padding-right: 0;
+  }
+}
