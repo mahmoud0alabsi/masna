@@ -1,6 +1,8 @@
 // Which buttons a task shows. The server enforces the same rules; this only hides what would be refused.
 
 import type { PipelineStage, PipelineStageId, SessionView, Task, TaskRow } from '@api/types.ts';
+import { durationText, usd } from './format.ts';
+import { stagesFor, type StageInput } from './pipeline.ts';
 
 export type TaskAction = 'approve' | 'revise' | 'retry' | 'cancel' | 'tests-approve' | 'tests-revise';
 
@@ -109,6 +111,56 @@ export function matchesFilter(t: Pick<TaskRow, 'state' | 'prNumber' | 'updatedAt
     default:
       return !((g === 'done' || g === 'cancelled') && !withinWeek(t.updatedAt, nowMs));
   }
+}
+
+/** The three views of the Tasks table. */
+export type TaskView = 'open' | 'done' | 'all';
+export const TASK_VIEWS: TaskView[] = ['open', 'done', 'all'];
+
+/** The view a `?filter=` value names. The finer filters the page once had land in the view that holds their tasks. */
+export function taskViewFrom(value: string | null | undefined): TaskView {
+  if (value === 'done' || value === 'cancelled') return 'done';
+  return value === 'all' ? 'all' : 'open';
+}
+
+/**
+ * Which tasks a view lists. Open is what is on its way (waiting for you, stuck, or with the agents)
+ * plus what finished in the last week, so a merge does not vanish the moment it lands. Done is
+ * everything finished or cancelled, however old.
+ */
+export function inTaskView(t: Pick<TaskRow, 'state' | 'prNumber' | 'updatedAt'>, view: TaskView, nowMs: number, waitingPrs: ReadonlySet<number> = new Set()): boolean {
+  if (view === 'all') return true;
+  if (view === 'done') return t.state === 'done' || t.state === 'cancelled';
+  return matchesFilter(t, 'default', nowMs, waitingPrs);
+}
+
+/** The number on a view's pill: tasks still open, or tasks done (cancelled ones are listed under Done but not counted as done). */
+export function taskViewCount(tasks: Pick<TaskRow, 'state'>[], view: Exclude<TaskView, 'all'>): number {
+  return tasks.filter((t) => (view === 'done' ? t.state === 'done' : t.state !== 'done' && t.state !== 'cancelled')).length;
+}
+
+/** Which step of its workflow a task is on, counted from 1: "step 4 of 9". Null once it is finished. */
+export function stepProgress(t: StageInput): { n: number; of: number; title: string } | null {
+  if (t.state === 'done' || t.state === 'cancelled') return null;
+  const stages = stagesFor(t);
+  const at = stages.findIndex((s) => s.state === 'now' || s.state === 'needs' || s.state === 'stuck');
+  return at < 0 ? null : { n: at + 1, of: stages.length, title: stages[at].title };
+}
+
+/**
+ * The sentence beside the filters: how many tasks are done, and what one took on average.
+ * Agent time and cost are averaged over the done tasks that recorded them; a part nobody recorded
+ * is left out, and with no done task there is no sentence.
+ */
+export function doneSummary(tasks: Pick<TaskRow, 'state' | 'agentMs' | 'costUsd'>[]): string | null {
+  const done = tasks.filter((t) => t.state === 'done');
+  if (!done.length) return null;
+  const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  const times = done.map((t) => t.agentMs).filter((x): x is number => typeof x === 'number');
+  const costs = done.map((t) => t.costUsd).filter((x): x is number => typeof x === 'number');
+  const parts = [...(times.length ? [`${durationText(mean(times))} of agent time`] : []), ...(costs.length ? [usd(mean(costs))] : [])];
+  const n = `${done.length} done task${done.length === 1 ? '' : 's'}`;
+  return parts.length ? `${n} took ${parts.join(' and ')} on average` : n;
 }
 
 /** Whether a task matches what was typed in the search box: its number, title, outside key or pull request. */

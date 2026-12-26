@@ -3,7 +3,7 @@
 // The right-hand panel on wide screens: drag its left edge to resize it, or collapse it to a
 // thin strip. Both are remembered per browser. On narrower screens it is an ordinary block.
 
-import { PanelRightClose, PanelRightOpen } from 'lucide-react';
+import { PanelRightClose, PanelRightOpen, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { clampWidth, readPanel, type PanelState } from '../lib/panelWidth';
 
@@ -27,8 +27,11 @@ export function RightPanel({
   defaultWidth,
   className = '',
   expand,
+  onClose,
   children,
 }: {
+  /** Given, the panel has a close button instead of folding to a strip: what it shows was asked for, and can be put away. */
+  onClose?: () => void;
   /** Changing this to a new truthy value opens the panel if it is collapsed. */
   expand?: number;
   /** Names the saved width, so each page keeps its own. */
@@ -115,15 +118,28 @@ export function RightPanel({
     e.preventDefault();
   };
 
+  const close = onClose && (
+    <button
+      type="button"
+      onClick={onClose}
+      className="absolute top-3 right-3 z-10 grid size-8 place-items-center rounded-md text-dim hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-masna"
+      aria-label={`Close ${label.toLowerCase()}`}
+      title={`Close ${label.toLowerCase()}`}
+    >
+      <X className="size-4" />
+    </button>
+  );
+
   if (!wide) {
     return (
-      <aside aria-label={label} className={className}>
+      <aside aria-label={label} className={`${onClose ? 'relative ' : ''}${className}`}>
+        {close}
         {children}
       </aside>
     );
   }
 
-  if (state.collapsed) {
+  if (state.collapsed && !onClose) {
     return (
       <aside aria-label={label} className="flex w-11 shrink-0 flex-col items-center gap-3 border-l border-line bg-panel py-3">
         <button
@@ -162,15 +178,17 @@ export function RightPanel({
           className={`absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 transition-colors group-hover:bg-masna group-focus-visible:bg-masna ${dragging ? 'bg-masna' : 'bg-transparent'}`}
         />
       </div>
-      <button
-        type="button"
-        onClick={() => save({ ...state, collapsed: true })}
-        className="absolute right-3 top-3 z-10 grid size-8 place-items-center rounded-md text-dim hover:bg-sunk hover:text-ink"
-        aria-label={`Hide ${label.toLowerCase()}`}
-        title={`Hide ${label.toLowerCase()}`}
-      >
-        <PanelRightClose className="size-4" />
-      </button>
+      {close ?? (
+        <button
+          type="button"
+          onClick={() => save({ ...state, collapsed: true })}
+          className="absolute right-3 top-3 z-10 grid size-8 place-items-center rounded-md text-dim hover:bg-sunk hover:text-ink"
+          aria-label={`Hide ${label.toLowerCase()}`}
+          title={`Hide ${label.toLowerCase()}`}
+        >
+          <PanelRightClose className="size-4" />
+        </button>
+      )}
       {children}
     </aside>
   );

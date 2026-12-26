@@ -2,39 +2,31 @@
 
 // Every task of a project in one table, grouped by whose turn it is: Needs you, Agents are
 // working, Done. The groups follow the same rule as the Inbox, so a task that waits for you there
-// waits for you here.
+// waits for you here. Open is the default view: what is on its way, and what finished this week.
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { TaskRow } from '@api/types.ts';
-import { PILL_TAB, riskChip } from '../../lib/chip';
-import { ago, usd } from '../../lib/format';
+import { riskChip } from '../../lib/chip';
+import { ago, durationText, usd } from '../../lib/format';
 import { waitingPrs } from '../../lib/inbox';
 import { RISK_LABEL } from '../../lib/reasons';
 import { prsHref, taskHref, tasksHref } from '../../lib/route';
-import { matchesFilter, matchesSearch, TASK_GROUPS, taskGroup, whereItIs, type Actor, type ListPr, type TaskFilter, type TaskGroup } from '../../lib/tasks';
+import { doneSummary, inTaskView, matchesSearch, stepProgress, TASK_GROUPS, TASK_VIEWS, taskGroup, taskViewCount, taskViewFrom, whereItIs, type Actor, type ListPr, type TaskGroup, type TaskView } from '../../lib/tasks';
 import { externalLabel } from '../../lib/words';
 import { Chip } from '../Chip';
 import { useProjects } from '../LiveProvider';
 import { State } from '../State';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
-import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group';
 import { useInbox } from '../useInbox';
 import { useNow } from '../useNow';
 import { useQueryParam } from '../useQuery';
 import { useRoute } from '../useRoute';
 import { NewTaskForm } from './NewTask';
 
-const FILTERS: { key: Exclude<TaskFilter, 'default'>; label: string }[] = [
-  { key: 'needs', label: 'Needs you' },
-  { key: 'running', label: 'Working' },
-  { key: 'stuck', label: 'Stuck' },
-  { key: 'done', label: 'Done' },
-  { key: 'cancelled', label: 'Cancelled' },
-  { key: 'all', label: 'All' },
-];
+const VIEW_NAME: Record<TaskView, string> = { open: 'Open', done: 'Done', all: 'All' };
 
 const INK: Record<Actor, string> = { you: 'text-you', bad: 'text-bad', agent: 'text-agent', masna: 'text-masna', ok: 'text-ok', off: 'text-faint' };
 const DOT: Record<Actor, string> = { you: 'bg-you', bad: 'bg-bad', agent: 'bg-agent', masna: 'bg-masna', ok: 'bg-ok', off: 'bg-faint' };
@@ -45,21 +37,36 @@ const GROUP: Record<TaskGroup, { title: string; who: Actor }> = {
   cancelled: { title: 'Cancelled', who: 'off' },
 };
 
-const TH = 'px-2.5 pt-1 pb-1.5 text-left text-xs font-medium text-faint';
+const TH = 'px-2.5 pt-1 pb-1.5 text-left text-xs font-medium text-faint whitespace-nowrap';
 const TD = 'border-t border-line px-2.5 py-[9px] align-middle';
 const NUM = 'text-right whitespace-nowrap text-dim tabular-nums';
+
+/** "Your review PR #31", "Stuck at build", "Building ▬ step 4 of 9": a few words in the colour of whoever acts. */
+function Where({ t, where }: { t: TaskRow; where: ReturnType<typeof whereItIs> }) {
+  const step = stepProgress(t);
+  // A stuck task says where it stopped; the whole reason is on its page and in the tooltip.
+  const detail = t.state === 'stuck' ? (step ? `at ${step.title.toLowerCase()}` : '') : where.detail;
+  return (
+    <span title={t.state === 'stuck' ? (t.stuckReason ?? undefined) : undefined}>
+      <span className={`mr-1.5 text-[12.5px] font-semibold ${INK[where.actor]}`}>{where.label}</span>
+      {where.actor === 'agent' && step ? (
+        <>
+          <span aria-hidden className="mx-1 inline-block h-1 w-[54px] overflow-hidden rounded-sm bg-sunk align-middle">
+            <span className="block h-full rounded-sm bg-agent" style={{ width: `${Math.round((step.n / step.of) * 100)}%` }} />
+          </span>{' '}
+          step {step.n} of {step.of}
+        </>
+      ) : (
+        detail
+      )}
+    </span>
+  );
+}
 
 function Row({ t, where, risk, first, now }: { t: TaskRow; where: ReturnType<typeof whereItIs>; risk?: string; first: boolean; now: number }) {
   const router = useRouter();
   const href = taskHref(t.project, t.id);
   const top = first ? 'border-t-0' : '';
-  const from = externalLabel(t);
-  const status = (
-    <>
-      <span className={`text-[12.5px] font-semibold ${INK[where.actor]}`}>{where.label}</span>
-      {where.detail && <span className="text-dim"> {where.detail}</span>}
-    </>
-  );
   return (
     <tr
       // The title is the real link (keyboard, new tab); a click anywhere else on the row follows it.
@@ -69,24 +76,25 @@ function Row({ t, where, risk, first, now }: { t: TaskRow; where: ReturnType<typ
       className="cursor-pointer hover:bg-sunk/60"
     >
       <td className={`${TD} ${top}`}>
-        <div className="flex items-baseline gap-2.5">
-          <span className="mono shrink-0 text-xs text-faint">#{t.id}</span>
+        <div className="flex items-baseline">
+          <span className="mono mr-2.5 shrink-0 text-xs text-faint">#{t.id}</span>
           <span className="flex min-w-0 flex-col gap-0.5">
-            <Link href={href} className="font-medium text-ink hover:underline">
+            {/* Where the task came from (its Linear issue or board card) is in the tooltip and on its page. */}
+            <Link href={href} title={[t.title, externalLabel(t)].filter(Boolean).join(' · ')} className="truncate text-ink hover:underline max-md:whitespace-normal">
               {t.title}
             </Link>
-            {from && <span className="text-xs text-faint">{from}</span>}
-            <span className="line-clamp-2 text-[12.5px] md:hidden">{status}</span>
+            <span className="text-[12.5px] md:hidden">
+              <Where t={t} where={where} />
+            </span>
           </span>
         </div>
       </td>
-      <td className={`${TD} ${top} hidden max-w-[22rem] md:table-cell`}>
-        <span className="line-clamp-2" title={where.detail.length > 60 ? where.detail : undefined}>
-          {status}
-        </span>
+      <td className={`${TD} ${top} hidden truncate md:table-cell`}>
+        <Where t={t} where={where} />
       </td>
       <td className={`${TD} ${top} hidden sm:table-cell`}>{risk && RISK_LABEL[risk as keyof typeof RISK_LABEL] && <Chip tone={riskChip(risk)}>{risk === 'medium' ? 'Medium' : RISK_LABEL[risk as keyof typeof RISK_LABEL]}</Chip>}</td>
-      <td className={`${TD} ${top} ${NUM} mono hidden text-[12.5px] sm:table-cell`}>{t.costUsd === undefined ? '' : usd(t.costUsd)}</td>
+      <td className={`${TD} ${top} ${NUM} hidden lg:table-cell`}>{t.agentMs === undefined ? '' : durationText(t.agentMs)}</td>
+      <td className={`${TD} ${top} ${NUM} hidden sm:table-cell`}>{t.costUsd === undefined ? '' : usd(t.costUsd)}</td>
       <td className={`${TD} ${top} ${NUM}`}>{ago(t.updatedAt, now)}</td>
     </tr>
   );
@@ -107,16 +115,16 @@ export function Tasks() {
   if (error && !sources) return <State kind="error" text={error} />;
   if (!sources) return <State kind="loading" text="Loading tasks…" layout="list" />;
 
-  const { tasks, view, prs } = sources[0];
-  const waiting = waitingPrs(view.items);
+  const { tasks, view: marks, prs } = sources[0];
+  const waiting = waitingPrs(marks.items);
   const prOf = new Map<number, ListPr>((prs ?? []).map((r) => [r.decision.prNumber, r]));
-  const filter: TaskFilter = FILTERS.some((f) => f.key === show) ? (show as TaskFilter) : 'default';
+  const view = taskViewFrom(show);
   const found = tasks.filter((t) => matchesSearch(t, q));
-  const rows = found.filter((t) => matchesFilter(t, filter, now, waiting)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const hidden = filter === 'default' ? found.length - rows.length : 0;
+  const rows = found.filter((t) => inTaskView(t, view, now, waiting)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   // Pull requests nobody wrote a task for: the gate judges them too, on their own page.
   const loose = (prs ?? []).filter((r) => r.taskId === null && (!r.outcome || r.outcome.state === 'open')).length;
   const canCreate = (projects ?? []).some((p) => p.id === project && p.pipeline);
+  const summary = doneSummary(tasks);
   const home = tasksHref(project);
   const closeNew = () => {
     setCreating(false);
@@ -124,37 +132,34 @@ export function Tasks() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-3.5">
+    <div className="flex w-full flex-col gap-4">
       <h1 className="sr-only">Tasks in {project}</h1>
       {error && <State kind="error" text={error} />}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <ToggleGroup type="single" spacing={1} value={filter === 'default' ? '' : filter} onValueChange={(v) => setShow(v)} aria-label="Show tasks" className="flex flex-wrap justify-start gap-1.5">
-          {FILTERS.map((f) => (
-            <ToggleGroupItem key={f.key} value={f.key} className={PILL_TAB}>
-              {f.label} <span className="mono text-faint">{found.filter((t) => matchesFilter(t, f.key, now, waiting)).length}</span>
-            </ToggleGroupItem>
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+        <div role="group" aria-label="Show tasks" className="inline-flex gap-0.5 rounded-lg bg-sunk p-0.5 shadow-[inset_0_0_0_1px_var(--line)]">
+          {TASK_VIEWS.map((v) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={view === v}
+              onClick={() => setShow(v === 'open' ? '' : v)}
+              className={`rounded-md px-[11px] py-[3px] text-[13px] font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:outline-masna ${view === v ? 'bg-panel text-ink shadow-[0_0_0_1px_var(--line-2)]' : 'text-dim hover:text-ink'}`}
+            >
+              {VIEW_NAME[v]}
+              {v !== 'all' && <span className="ml-1.5 font-medium text-faint">{taskViewCount(found, v)}</span>}
+            </button>
           ))}
-        </ToggleGroup>
+        </div>
         <input
           type="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search tasks"
           aria-label="Search tasks"
-          className="h-[30px] w-full rounded-md bg-sunk px-2.5 text-[13px] ring-1 ring-line ring-inset placeholder:text-faint sm:w-52"
+          className="h-[30px] w-full rounded-lg bg-sunk px-2.5 text-[13px] ring-1 ring-line ring-inset placeholder:text-faint sm:w-52"
         />
-        <Link href={prsHref(project)} className="text-[12.5px] text-dim underline-offset-2 hover:text-ink hover:underline sm:ml-auto">
-          Pull requests without a task{loose > 0 ? ` (${loose} open)` : ''}
-        </Link>
+        {summary && <p className="text-xs text-dim sm:ml-auto">{summary}</p>}
       </div>
-      {hidden > 0 && (
-        <p className="text-xs text-dim">
-          Done and cancelled tasks older than 7 days are hidden.{' '}
-          <button type="button" onClick={() => setShow('all')} className="text-masna underline underline-offset-2">
-            Show all
-          </button>
-        </p>
-      )}
       {tasks.length === 0 ? (
         <State kind="empty" text={canCreate ? 'No tasks yet. Write one with New task, or label a Linear issue or move a board card to Ready for Masna.' : 'No tasks yet. Turn tasks on for this project in its settings to start writing them.'}>
           {canCreate && (
@@ -166,24 +171,28 @@ export function Tasks() {
           )}
         </State>
       ) : rows.length === 0 ? (
-        <State kind="empty" text={q ? 'No task matches this search.' : 'No tasks match this filter.'} />
+        <State kind="empty" text={q ? 'No task matches this search.' : view === 'done' ? 'No task is done yet.' : 'No open tasks, and none finished this week.'} />
       ) : (
-        <table className="w-full border-collapse text-[13.5px]">
+        // Fixed columns: the task takes the room the others leave, and they keep their places from group to group.
+        <table className="w-full table-fixed border-collapse text-[13.5px]">
           <thead>
             <tr>
               <th scope="col" className={TH}>
                 Task
               </th>
-              <th scope="col" className={`${TH} hidden md:table-cell`}>
+              <th scope="col" className={`${TH} hidden w-[25%] md:table-cell`}>
                 Where it is
               </th>
-              <th scope="col" className={`${TH} hidden sm:table-cell`}>
+              <th scope="col" className={`${TH} hidden w-20 sm:table-cell lg:w-[9%]`}>
                 Risk
               </th>
-              <th scope="col" className={`${TH} hidden text-right sm:table-cell`}>
+              <th scope="col" className={`${TH} hidden w-[8%] text-right lg:table-cell`}>
+                Agent time
+              </th>
+              <th scope="col" className={`${TH} hidden w-[4.5rem] text-right sm:table-cell lg:w-[7%]`}>
                 Cost
               </th>
-              <th scope="col" className={`${TH} text-right`}>
+              <th scope="col" className={`${TH} w-[5.5rem] text-right lg:w-[9%]`}>
                 Updated
               </th>
             </tr>
@@ -191,13 +200,14 @@ export function Tasks() {
           {TASK_GROUPS.map((g) => {
             const items = rows.filter((t) => taskGroup(t, waiting) === g);
             if (!items.length) return null;
-            const title = g === 'done' && filter === 'default' ? 'Done in the last 7 days' : GROUP[g].title;
+            const title = view === 'open' && (g === 'done' || g === 'cancelled') ? `${GROUP[g].title} this week` : GROUP[g].title;
             return (
               <tbody key={g}>
                 <tr>
-                  <th scope="rowgroup" colSpan={5} className="px-2.5 pt-[18px] pb-1 text-left text-xs font-semibold text-dim">
+                  {/* One cell, not a span over all six: columns hidden on a small screen would come back as empty ones. */}
+                  <th scope="rowgroup" className="px-2.5 pt-[18px] pb-[9px] text-left text-xs font-semibold whitespace-nowrap text-dim">
                     <span aria-hidden className={`mr-2 inline-block size-[7px] rounded-full ${DOT[GROUP[g].who]}`} />
-                    {title} <span className="mono font-normal text-faint">{items.length}</span>
+                    {title}
                   </th>
                 </tr>
                 {items.map((t, i) => (
@@ -208,6 +218,20 @@ export function Tasks() {
           })}
         </table>
       )}
+      <p className="py-1 text-xs text-dim">
+        {view === 'open' && found.length > rows.length && (
+          <>
+            Tasks that finished more than a week ago are under{' '}
+            <button type="button" onClick={() => setShow('done')} className="underline underline-offset-2 hover:text-ink">
+              Done
+            </button>
+            .{' '}
+          </>
+        )}
+        <Link href={prsHref(project)} className="underline-offset-2 hover:text-ink hover:underline">
+          Pull requests without a task{loose > 0 ? ` (${loose} open)` : ''}
+        </Link>
+      </p>
       <Dialog open={creating} onOpenChange={(o) => (o ? setCreating(true) : closeNew())}>
         <DialogContent className="sm:max-w-xl">
           <DialogTitle>New task in {project}</DialogTitle>

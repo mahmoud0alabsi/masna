@@ -1,7 +1,8 @@
 'use client';
 
-// The repo's MASNA.md on the Workflow page: whether it is there, and a button that writes a first one
-// as an ordinary task (you approve its plan, then review its pull request).
+// "Rules agents follow" on the Workflow page: the repo's MASNA.md (whether it is there, and a
+// button that writes a first one as an ordinary task: you approve its plan, then review its pull
+// request), and under it the shared memory agents get.
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -9,9 +10,11 @@ import { useState } from 'react';
 import type { RulesView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
 import { useSession } from '../LiveProvider';
+import { Button } from '../ui/button';
 import { useApi } from '../useApi';
+import { ProjectMemory } from './ProjectMemory';
 
-const LINK = 'underline decoration-line underline-offset-2 hover:decoration-ink';
+const LINK = 'text-masna underline underline-offset-2';
 
 export function ProjectRules({ project }: { project: string }) {
   const router = useRouter();
@@ -19,7 +22,7 @@ export function ProjectRules({ project }: { project: string }) {
   const { data } = useApi<RulesView>(`/api/projects/${encodeURIComponent(project)}/rules`, { project });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  if (!data || data.state === 'unknown') return null;
+  if (!data) return null;
 
   const write = async () => {
     setBusy(true);
@@ -31,46 +34,47 @@ export function ProjectRules({ project }: { project: string }) {
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl bg-sunk px-3.5 py-2.5 text-sm shadow-[inset_0_0_0_1px_var(--line)]">
-      <span className="font-medium">Project rules</span>
-      {data.state === 'present' ? (
-        <>
-          <span className="text-dim">
-            Agents follow <span className="mono">{data.path}</span>
-            {data.reviewed ? ' and the reviewer checks each change against it.' : '. Agent review is off, so nothing checks changes against it.'}
-          </span>
-          {data.tooLong && <span className="text-you">It is too long: agents only get the first part.</span>}
-          {data.url && (
-            <a href={data.url} target="_blank" rel="noreferrer" className={LINK}>
-              Open on GitHub
-            </a>
-          )}
-        </>
-      ) : data.task ? (
-        <Link href={`/p/${encodeURIComponent(project)}/tasks/${data.task.id}`} className={LINK}>
-          Task #{data.task.id} is writing {data.path}
-        </Link>
-      ) : (
-        <>
-          <span className="text-dim">
-            {data.cannotDraft ?? (
-              <>
-                No <span className="mono">{data.path}</span> yet. Masna can draft one: you approve the plan, then review the PR.
-              </>
-            )}
-          </span>
-          {!data.cannotDraft && session?.can.tasks && (
-            <button type="button" onClick={write} disabled={busy} className="h-8 rounded-md border border-line px-3 text-sm font-medium hover:bg-sunk disabled:opacity-50">
-              {busy ? 'Creating…' : 'Draft it'}
-            </button>
-          )}
-        </>
+    <section aria-labelledby="wf-rules-h" className="flex flex-col gap-2 rounded-xl bg-sunk px-4 py-3.5 shadow-[inset_0_0_0_1px_var(--line)]">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h2 id="wf-rules-h" className="text-[13px] font-[550]">
+          Rules agents follow
+        </h2>
+        {data.state === 'present' && data.url ? (
+          <a href={data.url} target="_blank" rel="noreferrer" className={`${LINK} text-[13px]`}>
+            {data.path}
+          </a>
+        ) : (
+          <span className="mono text-xs text-dim">{data.path}</span>
+        )}
+      </div>
+      <p className="text-[13px]">
+        {data.state === 'present' ? (
+          <>
+            Agents read it before every step
+            {data.reviewed ? ', and reviewers check the change against it.' : '. Agent review is off, so nothing checks changes against it.'}
+            {data.tooLong && <span className="text-you"> It is too long: agents only get the first part.</span>}
+          </>
+        ) : data.state === 'unknown' ? (
+          <span className="text-dim">Masna could not check GitHub for this file just now.</span>
+        ) : data.task ? (
+          <Link href={`/p/${encodeURIComponent(project)}/tasks/${data.task.id}`} className={LINK}>
+            Task #{data.task.id} is writing it
+          </Link>
+        ) : (
+          <span className="text-dim">{data.cannotDraft ?? 'Not there yet. Masna can draft one: you approve the plan, then review the pull request.'}</span>
+        )}
+      </p>
+      {data.state === 'none' && !data.task && !data.cannotDraft && session?.can.tasks && (
+        <Button variant="outline" size="sm" onClick={write} disabled={busy} className="self-start">
+          {busy ? 'Creating…' : 'Draft it'}
+        </Button>
       )}
       {err && (
-        <span role="alert" className="text-bad">
+        <p role="alert" className="text-[13px] text-bad">
           {err}
-        </span>
+        </p>
       )}
-    </div>
+      <ProjectMemory project={project} />
+    </section>
   );
 }

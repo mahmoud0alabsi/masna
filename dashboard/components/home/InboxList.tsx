@@ -1,29 +1,60 @@
 'use client';
 
-// The Inbox's three groups: what needs you, what the agents are doing, what finished this week.
-// One row each, in the colour of whoever acts; a row opens the task (or the pull request, when no
-// task opened it).
+// The Inbox's list: what needs you, what the agents are doing, what finished this week. One row
+// each, in the colour of whoever acts; a row opens the task (or the pull request, when no task
+// opened it). The same list stands beside an open task, with that task's row marked.
 
 import { Check, CircleAlert, FileText, GitPullRequest, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { riskChip } from '../../lib/chip';
 import { ago, durationText } from '../../lib/format';
-import type { Inbox, InboxIcon, InboxRow } from '../../lib/inbox';
+import { inboxOrder, type Inbox, type InboxIcon, type InboxRow } from '../../lib/inbox';
+import { inboxStep, moveSelection } from '../../lib/nav';
 import type { Actor } from '../../lib/tasks';
 import { Chip } from '../Chip';
+import { keysBlocked } from '../shellEvents';
+import { KBD } from '../TopBar';
 
 const INK: Record<Actor, string> = { you: 'text-you', bad: 'text-bad', agent: 'text-agent', masna: 'text-masna', ok: 'text-ok', off: 'text-faint' };
 const DOT: Record<Actor, string> = { you: 'bg-you', bad: 'bg-bad', agent: 'bg-agent', masna: 'bg-masna', ok: 'bg-ok', off: 'bg-faint' };
 const ICON: Record<InboxIcon, LucideIcon> = { review: GitPullRequest, plan: FileText, stuck: CircleAlert, agent: Sparkles, gate: ShieldCheck, done: Check };
 const RISK: Record<string, string> = { low: 'Low risk', medium: 'Medium risk', high: 'High risk' };
 
-function Row({ r, quiet, showProject, now }: { r: InboxRow; quiet: boolean; showProject: boolean; now: number }) {
+const rowId = (r: InboxRow) => `inbox-row-${r.key.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+
+interface RowProps {
+  r: InboxRow;
+  quiet: boolean;
+  on: boolean;
+  href: string;
+  now: number;
+  onOpen?: (r: InboxRow) => void;
+  extra?: ReactNode;
+}
+
+function Row({ r, quiet, on, href, now, onOpen, extra }: RowProps) {
   const Icon = ICON[r.icon];
   const when = r.runningSince ? `${durationText(now - Date.parse(r.runningSince))} in` : ago(r.at, now);
   return (
-    <li>
-      <Link href={r.href} className="flex items-start gap-2.5 rounded-lg px-2.5 py-[9px] hover:bg-sunk/60 focus-visible:-outline-offset-2">
-        <Icon aria-hidden className={`mt-px size-[15px] shrink-0 ${INK[r.actor]}`} strokeWidth={1.75} />
+    <li id={rowId(r)} className={`scroll-my-10 rounded-lg ${on ? 'bg-sunk ring-1 ring-line ring-inset' : 'hover:bg-sunk/60'}`}>
+      <Link
+        href={href}
+        aria-current={on ? 'page' : undefined}
+        // The fuller reason the row has no room for.
+        title={r.size || r.chip ? r.reason : undefined}
+        onClick={(e) => {
+          // A plain click opens it beside the list; a modified one (new tab) follows the link.
+          if (!onOpen || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          onOpen(r);
+        }}
+        className="flex items-start gap-2.5 rounded-lg px-2.5 py-[9px] focus-visible:-outline-offset-2"
+      >
+        <span aria-hidden className="mt-px grid size-[18px] shrink-0 place-items-center">
+          <Icon className={`size-[15px] ${INK[r.actor]}`} strokeWidth={1.75} />
+        </span>
         <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
           {!quiet && (
             <span className={`flex justify-between gap-2 text-xs font-medium ${INK[r.actor]}`}>
@@ -34,37 +65,54 @@ function Row({ r, quiet, showProject, now }: { r: InboxRow; quiet: boolean; show
           <span className={`text-[13px] leading-[1.35] ${quiet ? 'font-[450] text-dim' : 'font-medium text-ink'}`}>{r.title}</span>
           <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-dim">
             <span>
-              {showProject ? `${r.project} ` : ''}
-              {r.ref}
+              {r.project} {r.ref}
             </span>
             {r.risk && RISK[r.risk] && <Chip tone={riskChip(r.risk)}>{RISK[r.risk]}</Chip>}
+            {r.chip && <Chip>{r.chip}</Chip>}
+            {r.size && <span>{r.size}</span>}
+            {!r.size && !r.chip && r.reason && <span className="line-clamp-2 min-w-0 break-words">{r.reason}</span>}
             {quiet && (
-              <span>
-                <span className={r.actor === 'masna' ? 'text-masna' : undefined}>{r.kicker}</span> · {when}
+              // Who merged it is the colour of the tick; in words here for a screen reader and on hover.
+              <span className="ml-auto shrink-0 text-faint" title={`${r.kicker}, ${when}`}>
+                <span className="sr-only">{r.kicker}, </span>
+                {when}
               </span>
             )}
-            {r.reason && <span className="min-w-0 break-words">{r.reason}</span>}
           </span>
+          {/* What to read: the thin three-part bar and "Read 444 of 2,218 lines" go here once a pull request's lines are split into read, covered by tests and mechanical. */}
         </span>
       </Link>
+      {extra}
     </li>
   );
 }
 
-function Group({ id, title, who, count, rows, empty, quiet = false, showProject, now }: { id: string; title: string; who: Actor; count: number; rows: InboxRow[]; empty: string; quiet?: boolean; showProject: boolean; now: number }) {
+interface ListProps {
+  now: number;
+  /** The task whose row is marked as open. */
+  selected?: number | null;
+  /** Where a row goes; its own page when not given. */
+  hrefOf?: (r: InboxRow) => string;
+  /** Opens a row's task in place instead of following the link. Rows without a task still follow it. */
+  onOpen?: (r: InboxRow) => void;
+  /** Something under a row, such as what its agent is doing right now. */
+  extra?: (r: InboxRow) => ReactNode;
+}
+
+function Group({ id, title, who, count, rows, empty, quiet = false, ...p }: { id: string; title: string; who: Actor; count: number; rows: InboxRow[]; empty: string; quiet?: boolean } & ListProps) {
   return (
     <section aria-labelledby={id}>
       <h2 id={id} className="flex items-center gap-2 px-2.5 pt-3 pb-[5px] text-xs font-medium text-dim">
         <span aria-hidden className={`size-[7px] rounded-full ${DOT[who]}`} />
         {title}
-        <span className="mono font-normal text-faint">{count}</span>
+        <span className="font-normal text-faint">{count}</span>
       </h2>
       {rows.length === 0 ? (
         <p className="px-2.5 pt-1 pb-2 text-[13px] text-faint">{empty}</p>
       ) : (
         <ul className="flex flex-col gap-px">
           {rows.map((r) => (
-            <Row key={r.key} r={r} quiet={quiet} showProject={showProject} now={now} />
+            <Row key={r.key} r={r} quiet={quiet} on={r.task !== undefined && r.task === p.selected} href={p.hrefOf ? p.hrefOf(r) : r.href} now={p.now} onOpen={p.onOpen && r.task !== undefined ? p.onOpen : undefined} extra={p.extra?.(r)} />
           ))}
         </ul>
       )}
@@ -73,20 +121,61 @@ function Group({ id, title, who, count, rows, empty, quiet = false, showProject,
 }
 
 /**
- * `needsYou` is the one count of what waits for you (needsYouTotal), the same number the header
- * pill and the sidebar badge show; the rows under it come from the same marks of the engine.
+ * `needsYou` is the one count of what waits for you (needsYouTotal), the same number the sidebar
+ * badge shows; the rows under it come from the same marks of the engine. With `keys`, J and K move
+ * through the rows and open each one, and the list says so at its foot.
  */
-export function InboxList({ inbox, needsYou, showProject, now, doneLimit }: { inbox: Inbox; needsYou: number; showProject: boolean; now: number; /** Show only this many finished rows, and say how many more there are. */ doneLimit?: number }) {
+export function InboxList({
+  inbox,
+  needsYou,
+  doneLimit,
+  keys = false,
+  ...p
+}: { inbox: Inbox; needsYou: number; /** Show only this many finished rows, and say how many more there are. */ doneLimit?: number; keys?: boolean } & ListProps) {
+  const router = useRouter();
   const done = doneLimit === undefined ? inbox.done : inbox.done.slice(0, doneLimit);
   const more = inbox.done.length - done.length;
+  // The latest rows and handlers, for the one key listener.
+  const live = useRef({ inbox, done, p });
+  live.current = { inbox, done, p };
+  useEffect(() => {
+    if (!keys) return;
+    const onKey = (e: KeyboardEvent) => {
+      const step = inboxStep(e, keysBlocked(e.target));
+      if (!step) return;
+      const { inbox, done, p } = live.current;
+      // In place only tasks can open; otherwise every row is a page to go to.
+      const rows = inboxOrder({ ...inbox, done }).filter((r) => !p.onOpen || r.task !== undefined);
+      const at = rows.find((r) => r.task !== undefined && r.task === p.selected) ?? null;
+      const next = moveSelection(rows, at, step);
+      if (!next || next === at) return;
+      e.preventDefault();
+      if (p.onOpen && next.task !== undefined) p.onOpen(next);
+      else router.push(p.hrefOf ? p.hrefOf(next) : next.href);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [keys, router]);
+  // Keep the open row in sight as J and K move it.
+  const selectedKey = inboxOrder(inbox).find((r) => r.task !== undefined && r.task === p.selected)?.key;
+  useEffect(() => {
+    if (!keys || !selectedKey) return;
+    const row = inboxOrder(live.current.inbox).find((r) => r.key === selectedKey);
+    if (row) document.getElementById(rowId(row))?.scrollIntoView({ block: 'nearest' });
+  }, [keys, selectedKey]);
+
   return (
-    <div className="flex flex-col gap-1.5">
-      <Group id="inbox-needs" title="Needs you" who="you" count={needsYou} rows={inbox.needs} empty="Nothing waits for you." showProject={showProject} now={now} />
-      <Group id="inbox-working" title="Agents are working" who="agent" count={inbox.working.length} rows={inbox.working} empty="No agent is working right now." showProject={showProject} now={now} />
-      {inbox.done.length > 0 && (
-        <Group id="inbox-done" title="Done in the last 7 days" who="ok" count={inbox.done.length} rows={done} empty="" quiet showProject={showProject} now={now} />
+    <div className="flex flex-1 flex-col gap-px">
+      <Group id="inbox-needs" title="Needs you" who="you" count={needsYou} rows={inbox.needs} empty="Nothing waits for you." {...p} />
+      <Group id="inbox-working" title="Agents are working" who="agent" count={inbox.working.length} rows={inbox.working} empty="No agent is working right now." {...p} />
+      {inbox.done.length > 0 && <Group id="inbox-done" title="Done this week" who="ok" count={inbox.done.length} rows={done} empty="" quiet {...p} />}
+      {more > 0 && <p className="px-2.5 pl-[38px] text-xs text-faint">And {more} more. Each project’s Inbox lists them all.</p>}
+      {keys && (
+        <p className="mt-auto hidden items-center gap-1 px-2.5 pt-3.5 text-xs text-faint md:flex">
+          Keys: <kbd className={KBD}>J</kbd>
+          <kbd className={KBD}>K</kbd> move
+        </p>
       )}
-      {more > 0 && <p className="px-2.5 pl-[35px] text-xs text-faint">And {more} more. Each project’s Inbox lists them all.</p>}
     </div>
   );
 }

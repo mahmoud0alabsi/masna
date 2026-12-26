@@ -59,3 +59,60 @@ export function crumbs(route: Route | null, project: string | null, title?: stri
       return [];
   }
 }
+
+/** The header bar: the page's name, then one sentence saying what the page is. */
+export interface PageHead {
+  title: string;
+  sub: string;
+}
+
+const acrossProjects = (n: number): string => (n === 2 ? ', across both projects' : n > 2 ? `, across all ${n} projects` : '');
+
+/**
+ * What the header bar says on each page. A task or a pull request keeps the name of the list it
+ * belongs to (the page itself shows where you are); the Inbox says whose it is.
+ * `projectCount` is how many projects this computer has, for the Inbox of all of them.
+ */
+export function pageHead(route: Route | null, projectCount = 0): PageHead | null {
+  if (!route) return null;
+  const tasks: PageHead = { title: 'Tasks', sub: 'Every request, from the day you asked to the merge' };
+  const prs: PageHead = { title: 'Pull requests', sub: 'Every pull request Masna judged, with or without a task' };
+  const insights: PageHead = { title: 'Insights', sub: 'What got merged, what it cost, and how much of it needed you' };
+  switch (route.kind) {
+    case 'home':
+      return { title: 'Inbox', sub: `Everything waiting for you${acrossProjects(projectCount)}` };
+    case 'project':
+      switch (route.tab) {
+        case 'inbox':
+          return { title: 'Inbox', sub: `Everything waiting for you in ${route.project}` };
+        case 'tasks':
+          return tasks;
+        case 'prs':
+          return prs;
+        case 'workflow':
+          return { title: 'Workflow', sub: 'The steps each task takes and the rules that decide what needs you' };
+        case 'settings':
+          return { title: 'Settings', sub: 'This project, its connections, and this computer' };
+        default:
+          return insights;
+      }
+    case 'insights':
+      return insights;
+    case 'task':
+    case 'tasks':
+      return tasks;
+    case 'pr':
+      return prs;
+    case 'newTask':
+      return { title: 'New task', sub: 'Agents plan it first, before anything is built' };
+    case 'ledger':
+      return { title: 'Ledger', sub: 'Everything Masna recorded, on every project' };
+    case 'queue':
+    case 'factory':
+      return { title: 'Settings', sub: 'This computer: its projects, connections and the queue' };
+    case 'notFound':
+      return { title: 'Not found', sub: '' };
+    default:
+      return null;
+  }
+}

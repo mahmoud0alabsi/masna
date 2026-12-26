@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ProjectSummary } from '@api/types.ts';
-import { activeKey, homeNav, needsYouCount, needsYouTotal, projectNav, readCollapsed, runningTasks, togglesSidebar } from '../lib/nav.ts';
+import { activeKey, engineStatus, homeNav, inboxStep, moveSelection, needsYouCount, needsYouTotal, opensNewTask, personName, projectNav, projectSubtitle, readCollapsed, runningTasks, togglesSidebar } from '../lib/nav.ts';
 import { parseRoute } from '../lib/route.ts';
 
 describe('sidebar', () => {
@@ -134,5 +134,79 @@ describe('sidebar shortcut', () => {
     assert.equal(togglesSidebar({ key: '[' }, true), false);
     assert.equal(togglesSidebar({ key: 'b', ctrlKey: true }, true), false);
     assert.equal(togglesSidebar({ key: 'b', metaKey: true }, true), false);
+  });
+});
+
+describe('single-letter shortcuts', () => {
+  it('N opens a new task, in either case, but not with a modifier and never while blocked', () => {
+    assert.equal(opensNewTask({ key: 'n' }, false), true);
+    assert.equal(opensNewTask({ key: 'N', shiftKey: true }, false), true);
+    assert.equal(opensNewTask({ key: 'n' }, true), false, 'typing, or a dialog is open');
+    assert.equal(opensNewTask({ key: 'n', ctrlKey: true }, false), false, 'Ctrl+N is the browser\'s new window');
+    assert.equal(opensNewTask({ key: 'n', metaKey: true }, false), false);
+    assert.equal(opensNewTask({ key: 'n', altKey: true }, false), false);
+    assert.equal(opensNewTask({ key: 'm' }, false), false);
+  });
+
+  it('J moves down and K up; nothing else moves, and nothing moves while blocked', () => {
+    assert.equal(inboxStep({ key: 'j' }, false), 1);
+    assert.equal(inboxStep({ key: 'K' }, false), -1);
+    assert.equal(inboxStep({ key: 'j' }, true), 0);
+    assert.equal(inboxStep({ key: 'k', metaKey: true }, false), 0);
+    assert.equal(inboxStep({ key: 'j', ctrlKey: true }, false), 0);
+    assert.equal(inboxStep({ key: 'a' }, false), 0, 'A and E are not shortcuts');
+    assert.equal(inboxStep({ key: 'e' }, false), 0);
+  });
+
+  it('the selection moves one row and stops at the ends; with none it starts at the first or the last', () => {
+    const rows = ['a', 'b', 'c'];
+    assert.equal(moveSelection(rows, 'a', 1), 'b');
+    assert.equal(moveSelection(rows, 'b', -1), 'a');
+    assert.equal(moveSelection(rows, 'c', 1), 'c');
+    assert.equal(moveSelection(rows, 'a', -1), 'a');
+    assert.equal(moveSelection(rows, null, 1), 'a');
+    assert.equal(moveSelection(rows, null, -1), 'c');
+    assert.equal(moveSelection(rows, 'gone', 1), 'a', 'the open row left the list');
+    assert.equal(moveSelection([], null, 1), null);
+  });
+});
+
+describe('the bottom of the sidebar', () => {
+  const cap = { jobs: 8, agents: 2 };
+  it('says who works and how much of the room is used', () => {
+    assert.deepEqual(engineStatus({ jobs: 0, agents: 1, waiting: 0, failed: 0, capacity: cap }), { tone: 'agent', label: '1 agent working', sub: '1 of 2 agents, 0 of 8 jobs' });
+    assert.deepEqual(engineStatus({ jobs: 2, agents: 2, waiting: 3, failed: 0, capacity: cap }), { tone: 'agent', label: '2 agents working', sub: '2 of 2 agents, 2 of 8 jobs' });
+    assert.deepEqual(engineStatus({ jobs: 1, agents: 0, waiting: 0, failed: 0, capacity: { jobs: 1, agents: 1 } }), { tone: 'masna', label: '1 job running', sub: '0 of 1 agent, 1 of 1 job' });
+  });
+
+  it('is idle with the same line of room, and says what waits', () => {
+    assert.deepEqual(engineStatus({ jobs: 0, agents: 0, waiting: 0, failed: 0, capacity: cap }), { tone: 'idle', label: 'Idle', sub: '0 of 2 agents, 0 of 8 jobs' });
+    assert.equal(engineStatus({ jobs: 0, agents: 0, waiting: 4, failed: 0, capacity: cap }).label, '4 waiting to start');
+  });
+
+  it('what is broken comes first: a failed check of GitHub, then jobs that gave up', () => {
+    assert.deepEqual(engineStatus({ jobs: 0, agents: 1, waiting: 0, failed: 2, capacity: cap }), { tone: 'bad', label: '2 jobs gave up', sub: '1 of 2 agents, 0 of 8 jobs' });
+    assert.equal(engineStatus({ jobs: 0, agents: 0, waiting: 0, failed: 1, capacity: cap }).label, '1 job gave up');
+    assert.deepEqual(engineStatus({ jobs: 0, agents: 1, waiting: 0, failed: 2, capacity: cap }, 'GitHub check failed for web'), { tone: 'bad', label: 'GitHub check failed for web', sub: '1 of 2 agents, 0 of 8 jobs' });
+  });
+
+  it('an engine that does not say how much room there is gets no second line', () => {
+    assert.equal(engineStatus({ jobs: 0, agents: 0, waiting: 0, failed: 0 }).sub, '');
+  });
+
+  it('the person is named by what the session acts as', () => {
+    assert.equal(personName('44245032+mahmoud0alabsi@users.noreply.github.com'), 'mahmoud0alabsi');
+    assert.equal(personName('octo@users.noreply.github.com'), 'octo');
+    assert.equal(personName('sam@example.com'), 'sam');
+    assert.equal(personName('Sam'), 'Sam');
+    assert.equal(personName('  '), null);
+    assert.equal(personName(null), null);
+  });
+
+  it('the line under the project says how many others there are, else its repository', () => {
+    assert.equal(projectSubtitle(2, 'me/app'), 'and 1 more project');
+    assert.equal(projectSubtitle(4, 'me/app'), 'and 3 more projects');
+    assert.equal(projectSubtitle(1, 'me/app'), 'me/app');
+    assert.equal(projectSubtitle(1), '');
   });
 });

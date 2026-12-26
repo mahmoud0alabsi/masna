@@ -98,7 +98,7 @@ export function Home() {
         <section aria-label="Inbox" className="w-full max-w-3xl">
           {inbox.error && <State kind="error" text={inbox.error} />}
           {inbox.sources ? (
-            <InboxList inbox={inboxOf(inbox.sources, nowMs)} needsYou={needsYouTotal(projects)} showProject={projects.length > 1} now={nowMs} doneLimit={3} />
+            <InboxList inbox={inboxOf(inbox.sources, nowMs)} needsYou={needsYouTotal(projects)} now={nowMs} doneLimit={3} />
           ) : (
             !inbox.error && <State kind="loading" text="Loading the inbox…" layout="rows" />
           )}

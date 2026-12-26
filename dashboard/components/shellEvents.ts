@@ -19,3 +19,9 @@ export const setCrumbTitle = (key: string, title: string) => {
   lastCrumb = { key, title };
   window.dispatchEvent(new CustomEvent(CRUMB_EVENT, { detail: lastCrumb }));
 };
+
+/** Whether the person is typing into something, where a letter is a letter and not a shortcut. */
+export const typing = (t: EventTarget | null): boolean => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+
+/** Single-letter shortcuts (N, J, K) also stay quiet while a dialog, a menu or the palette is open. */
+export const keysBlocked = (t: EventTarget | null): boolean => typing(t) || document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]') !== null;

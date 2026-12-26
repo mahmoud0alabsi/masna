@@ -5,7 +5,7 @@
 import { ChevronsUpDown, FolderOpen, LayoutGrid, Plus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import type { ProjectSummary } from '@api/types.ts';
-import { needsYouCount } from '../lib/nav';
+import { needsYouCount, projectSubtitle } from '../lib/nav';
 import { inboxHref } from '../lib/route';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu';
 
@@ -31,8 +31,13 @@ export function ProjectSwitcher({ project, projects, collapsed }: { project: str
         {!collapsed && (
           <>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13px] leading-tight font-semibold">{project ?? 'Choose a project'}</span>
-              {current && <span className="block truncate text-xs text-dim">{current.repo}</span>}
+              <span className="block truncate text-[13px] leading-[1.2] font-semibold">{project ?? 'All projects'}</span>
+              {/* The repository's name is in the menu, beside each project. */}
+              {current ? (
+                <span className="block truncate text-xs leading-[1.2] text-dim">{projectSubtitle(projects?.length ?? 1, current.repo)}</span>
+              ) : (
+                !project && projects && <span className="block truncate text-xs leading-[1.2] text-dim">{projects.length === 1 ? '1 project' : `${projects.length} projects`}</span>
+              )}
             </span>
             <ChevronsUpDown aria-hidden className="size-3.5 shrink-0 text-faint" />
           </>

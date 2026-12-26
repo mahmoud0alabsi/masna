@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { crumbs } from '../lib/crumbs.ts';
+import { parseRoute } from '../lib/route.ts';
+import { crumbs, pageHead } from '../lib/crumbs.ts';
 
 const show = (c: ReturnType<typeof crumbs>) => c.map((x) => `${x.label}${x.href ? `→${x.href}` : ''}${x.title ? ` "${x.title}"` : ''}`);
 
@@ -35,5 +36,43 @@ describe('top bar trail', () => {
     assert.deepEqual(show(crumbs({ kind: 'factory' }, null)), ['All projects→/', 'This computer']);
     assert.equal(crumbs({ kind: 'insights', project: 'p' }, 'p')[2].icon, 'insights'); // its own icon, not Spend's
     assert.deepEqual(show(crumbs({ kind: 'home' }, null)), ['All projects']);
+  });
+});
+
+describe('the header bar', () => {
+  const head = (path: string, n = 2) => pageHead(parseRoute(path), n);
+
+  it('names each of a project\'s pages and says in one sentence what it is', () => {
+    assert.deepEqual(head('/p/web/inbox'), { title: 'Inbox', sub: 'Everything waiting for you in web' });
+    assert.deepEqual(head('/p/web/tasks'), { title: 'Tasks', sub: 'Every request, from the day you asked to the merge' });
+    assert.deepEqual(head('/p/web/workflow'), { title: 'Workflow', sub: 'The steps each task takes and the rules that decide what needs you' });
+    assert.deepEqual(head('/p/web/insights'), { title: 'Insights', sub: 'What got merged, what it cost, and how much of it needed you' });
+    assert.deepEqual(head('/p/web/settings'), { title: 'Settings', sub: 'This project, its connections, and this computer' });
+    assert.equal(head('/p/web/prs')!.title, 'Pull requests');
+  });
+
+  it('a task or a pull request keeps the name of the list it belongs to', () => {
+    assert.equal(head('/p/web/tasks/17')!.title, 'Tasks');
+    assert.equal(head('/p/web/tasks/17')!.sub, head('/p/web/tasks')!.sub);
+    assert.equal(head('/p/web/prs/31')!.title, 'Pull requests');
+    assert.equal(head('/p/web/tasks/new')!.title, 'New task');
+  });
+
+  it('the old Spend, Activity and Ledger addresses are Insights', () => {
+    for (const tab of ['spend', 'activity', 'ledger']) assert.equal(head(`/p/web/${tab}`)!.title, 'Insights');
+  });
+
+  it('the Inbox of every project says how many projects it covers', () => {
+    assert.equal(head('/', 1)!.sub, 'Everything waiting for you');
+    assert.equal(head('/', 2)!.sub, 'Everything waiting for you, across both projects');
+    assert.equal(head('/', 5)!.sub, 'Everything waiting for you, across all 5 projects');
+    assert.equal(head('/', 0)!.title, 'Inbox');
+  });
+
+  it('this computer\'s settings, the old Queue address and an unknown page', () => {
+    assert.equal(head('/settings')!.title, 'Settings');
+    assert.equal(head('/queue')!.title, 'Settings');
+    assert.deepEqual(head('/nope/at/all/x/y'), { title: 'Not found', sub: '' });
+    assert.equal(pageHead(null), null);
   });
 });

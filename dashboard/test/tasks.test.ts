@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { PipelineStage, PipelineStageId } from '@api/types.ts';
 import type { TaskRow } from '@api/types.ts';
-import { defaultTaskTab, matchesFilter, matchesSearch, TASK_GROUPS, taskActions, taskGroup, whereItIs, withinWeek, TASK_TABS, taskTabFrom, taskTabs, whoMayApprove, workflowChips } from '../lib/tasks.ts';
+import { defaultTaskTab, doneSummary, inTaskView, matchesFilter, matchesSearch, stepProgress, taskViewCount, taskViewFrom, TASK_GROUPS, taskActions, taskGroup, whereItIs, withinWeek, TASK_TABS, taskTabFrom, taskTabs, whoMayApprove, workflowChips } from '../lib/tasks.ts';
 
 const all = { killOn: true, killOff: true, tiers: true, approve: true, merge: true, tasks: true, recheck: true, retryJobs: true, config: true };
 
@@ -139,5 +139,58 @@ describe('workflowChips', () => {
     const chips = workflowChips([st('request', 'you'), st('plan', 'agent'), st('approve', 'you'), st('build', 'agent'), st('review', 'agent', false), st('pr', 'factory'), st('gate', 'factory'), st('merge', 'factory'), st('watch', 'factory')]);
     assert.deepEqual(chips.map((c) => c.label), ['Plan', 'You approve', 'Build', 'Pr', 'Gate', 'Merge']);
     assert.equal(chips[1].actor, 'you');
+  });
+});
+
+describe('the Tasks table: Open, Done, All', () => {
+  const NOW2 = Date.parse('2026-12-25T16:10:00Z');
+  const recent = new Date(NOW2 - 3600_000).toISOString();
+  const old = new Date(NOW2 - 9 * 86_400_000).toISOString();
+  const row = (o: Partial<TaskRow>) => ({ id: 4, project: 'p', title: 'T', state: 'building', prNumber: null, updatedAt: recent, resumeState: null, fixRounds: 0, fixGrant: 3, linearKey: null, approvedBy: null, ...o }) as TaskRow;
+
+  it('the finer filters old links name land in the view that holds their tasks', () => {
+    assert.deepEqual(['', null, 'needs', 'running', 'stuck', 'nonsense'].map(taskViewFrom), ['open', 'open', 'open', 'open', 'open', 'open']);
+    assert.deepEqual(['done', 'cancelled', 'all'].map(taskViewFrom), ['done', 'done', 'all']);
+  });
+
+  it('Open lists what is on its way and what finished this week; Done lists everything finished or cancelled', () => {
+    const waiting = new Set([31]);
+    assert.equal(inTaskView(row({ state: 'stuck', updatedAt: old }), 'open', NOW2), true);
+    assert.equal(inTaskView(row({ state: 'pr_open', prNumber: 31 }), 'open', NOW2, waiting), true);
+    assert.equal(inTaskView(row({ state: 'done' }), 'open', NOW2), true);
+    assert.equal(inTaskView(row({ state: 'done', updatedAt: old }), 'open', NOW2), false);
+    assert.equal(inTaskView(row({ state: 'cancelled', updatedAt: old }), 'open', NOW2), false);
+    assert.equal(inTaskView(row({ state: 'done', updatedAt: old }), 'done', NOW2), true);
+    assert.equal(inTaskView(row({ state: 'cancelled', updatedAt: old }), 'done', NOW2), true);
+    assert.equal(inTaskView(row({ state: 'building' }), 'done', NOW2), false);
+    assert.equal(inTaskView(row({ state: 'cancelled', updatedAt: old }), 'all', NOW2), true);
+  });
+
+  it('the pills count open tasks and done tasks; a cancelled one is neither', () => {
+    const tasks = [row({ state: 'building' }), row({ state: 'stuck' }), row({ state: 'plan_review' }), row({ state: 'done' }), row({ state: 'done', updatedAt: old }), row({ state: 'cancelled' })];
+    assert.equal(taskViewCount(tasks, 'open'), 3);
+    assert.equal(taskViewCount(tasks, 'done'), 2);
+  });
+
+  it('a task on its way says which step it is on; a finished one does not', () => {
+    // No workflow recorded: request, plan, approve, build, review, PR, merge, watch.
+    assert.deepEqual(stepProgress(row({ state: 'building' })), { n: 4, of: 8, title: 'Build' });
+    assert.deepEqual(stepProgress(row({ state: 'plan_review' })), { n: 3, of: 8, title: 'Approve' });
+    assert.deepEqual(stepProgress(row({ state: 'stuck', resumeState: 'reviewing' })), { n: 5, of: 8, title: 'Review' });
+    assert.equal(stepProgress(row({ state: 'done' })), null);
+    assert.equal(stepProgress(row({ state: 'cancelled' })), null);
+  });
+
+  it('the summary averages agent time and cost over the done tasks that recorded them', () => {
+    const tasks = [
+      row({ state: 'done', agentMs: 20 * 60_000, costUsd: 0.5 }),
+      row({ state: 'done', agentMs: 26 * 60_000, costUsd: 0.62 }),
+      row({ state: 'done' }),
+      row({ state: 'building', agentMs: 99 * 60_000, costUsd: 9 }),
+    ];
+    assert.equal(doneSummary(tasks), '3 done tasks took 23m of agent time and $0.56 on average');
+    assert.equal(doneSummary([row({ state: 'done', costUsd: 0.5 })]), '1 done task took $0.50 on average');
+    assert.equal(doneSummary([row({ state: 'done' })]), '1 done task');
+    assert.equal(doneSummary([row({ state: 'building' })]), null);
   });
 });

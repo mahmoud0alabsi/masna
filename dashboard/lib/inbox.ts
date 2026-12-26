@@ -5,7 +5,7 @@
 import type { CanvasItem, OrchestrationView, PrRow, ReasonItem, TaskRow } from '@api/types.ts';
 import { whyItWaits } from './reasons.ts';
 import { prHref, taskHref } from './route.ts';
-import { taskGroup, whereItIs, withinWeek, type Actor } from './tasks.ts';
+import { stepProgress, taskGroup, whereItIs, withinWeek, type Actor } from './tasks.ts';
 
 export type InboxIcon = 'review' | 'plan' | 'stuck' | 'agent' | 'gate' | 'done';
 
@@ -26,6 +26,14 @@ export interface InboxRow {
   runningSince?: string;
   /** Why it waits, or what the agent is: one short line, when the lists say. */
   reason?: string;
+  /** The task behind the row; absent for a pull request no task opened. */
+  task?: number;
+  /** One boxed fact: "Plan touches 9 files", "Step 4 of 9". */
+  chip?: string;
+  /** How big its pull request is: "25 files". */
+  size?: string;
+  /** The agent run going on now, when it can be watched. */
+  liveRun?: number;
   /** The gate's risk tier of its pull request, when it has one that was judged. */
   risk?: string;
 }
@@ -58,6 +66,12 @@ const ROLE_WORDS: Record<string, string> = {
 };
 
 const newest = (a: InboxRow, b: InboxRow) => b.at.localeCompare(a.at);
+const sizeOf = (t: Pick<TaskRow, 'changes'> | undefined): { size: string } | object => (t?.changes ? { size: `${t.changes.files} file${t.changes.files === 1 ? '' : 's'}` } : {});
+const stepChip = (t: TaskRow): { chip: string } | object => {
+  const at = stepProgress(t);
+  return at ? { chip: `Step ${at.n} of ${at.of}` } : {};
+};
+const live = (t: TaskRow | undefined): { liveRun: number } | object => (t?.liveRun !== undefined ? { liveRun: t.liveRun } : {});
 const short = (s: string, max = 140) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 const waitsReason = (r: PrRow): string | undefined => {
   const why = whyItWaits(r as { decision: { verdict: string }; reasons: ReasonItem[]; outcome: { state: string } | null });
@@ -80,15 +94,16 @@ function projectInbox(src: InboxSource, nowMs: number): Inbox {
     if (i.kind === 'task' && i.task !== undefined) {
       const t = taskById.get(i.task);
       const state = t?.state;
-      const base = { key: `${project}:${i.id}`, project, ref: `#${i.task}`, title: i.title, href: taskHref(project, i.task), at: i.updatedAt, risk: risk(t?.prNumber) };
+      const base = { key: `${project}:${i.id}`, project, task: i.task, ref: `#${i.task}`, title: i.title, href: taskHref(project, i.task), at: i.updatedAt, risk: risk(t?.prNumber), ...live(t) };
       if (state === 'stuck' || (!t && i.subtitle.startsWith('stuck'))) {
         const why = t?.stuckReason ?? i.subtitle.replace(/^stuck:\s*/, '');
-        out.needs.push({ ...base, kicker: 'Stuck', actor: 'bad', icon: 'stuck', ...(why ? { reason: short(why) } : {}) });
+        const rounds = t?.fixRounds ?? 0;
+        out.needs.push({ ...base, kicker: rounds > 0 ? `Stuck after ${rounds} fix round${rounds === 1 ? '' : 's'}` : 'Stuck', actor: 'bad', icon: 'stuck', ...(why ? { reason: short(why) } : {}) });
       } else if (state === 'test_review') {
         out.needs.push({ ...base, kicker: 'Check the tests', actor: 'you', icon: 'plan' });
       } else {
         const n = t?.planFiles?.length ?? 0;
-        out.needs.push({ ...base, kicker: 'Approve the plan', actor: 'you', icon: 'plan', ...(n ? { reason: `Plan touches ${n} file${n === 1 ? '' : 's'}` } : {}) });
+        out.needs.push({ ...base, kicker: 'Approve the plan', actor: 'you', icon: 'plan', ...(n ? { chip: `Plan touches ${n} file${n === 1 ? '' : 's'}` } : {}) });
       }
       continue;
     }
@@ -96,7 +111,8 @@ function projectInbox(src: InboxSource, nowMs: number): Inbox {
     const row = prRow.get(i.pr);
     const task = row?.taskId ?? taskOfPr.get(i.pr)?.id ?? null;
     const base = {
-      key: `${project}:${i.id}`, project, ref: task ? `#${task}` : `PR #${i.pr}`, title: i.title, href: prHref(project, i.pr, task), at: i.updatedAt, risk: risk(i.pr),
+      key: `${project}:${i.id}`, project, ...(task ? { task } : {}), ref: task ? `#${task}` : `PR #${i.pr}`, title: i.title, href: prHref(project, i.pr, task), at: i.updatedAt, risk: risk(i.pr),
+      ...sizeOf(task ? taskById.get(task) : undefined),
     };
     if (i.kind === 'watch') {
       // After a merge Masna could not tell whether main still passes.
@@ -116,8 +132,8 @@ function projectInbox(src: InboxSource, nowMs: number): Inbox {
     const w = whereItIs(t, waiting, t.prNumber ? prRow.get(t.prNumber) : undefined);
     const agent = agentOf.get(t.id);
     out.working.push({
-      key: `${project}:task:${t.id}`, project, ref: `#${t.id}`, title: t.title, href: taskHref(project, t.id), at: t.updatedAt, risk: risk(t.prNumber),
-      kicker: w.label, actor: w.actor, icon: w.actor === 'agent' ? 'agent' : 'gate',
+      key: `${project}:task:${t.id}`, project, task: t.id, ref: `#${t.id}`, title: t.title, href: taskHref(project, t.id), at: t.updatedAt, risk: risk(t.prNumber),
+      kicker: w.label, actor: w.actor, icon: w.actor === 'agent' ? 'agent' : 'gate', ...stepChip(t), ...live(t),
       ...(agent ? { runningSince: agent.startedAt, reason: ROLE_WORDS[agent.role] ?? `${agent.role} agent` } : w.detail ? { reason: w.detail } : {}),
     });
   }
@@ -133,7 +149,7 @@ function projectInbox(src: InboxSource, nowMs: number): Inbox {
   for (const t of tasks) {
     if (t.state !== 'done' || !withinWeek(t.updatedAt, nowMs)) continue;
     const w = whereItIs(t, waiting);
-    out.done.push({ key: `${project}:task:${t.id}`, project, ref: `#${t.id}`, title: t.title, href: taskHref(project, t.id), at: t.updatedAt, risk: risk(t.prNumber), kicker: w.label, actor: w.actor, icon: 'done' });
+    out.done.push({ key: `${project}:task:${t.id}`, project, task: t.id, ref: `#${t.id}`, title: t.title, href: taskHref(project, t.id), at: t.updatedAt, risk: risk(t.prNumber), kicker: w.label, actor: w.actor, icon: 'done', ...sizeOf(t) });
   }
   for (const r of src.prs ?? []) {
     const at = r.outcome?.state === 'merged' ? r.outcome.mergedAt : undefined;
@@ -157,4 +173,19 @@ export function inboxOf(sources: InboxSource[], nowMs: number): Inbox {
   out.working.sort(newest);
   out.done.sort(newest);
   return out;
+}
+
+/** Every row in the order the list shows them: what J and K walk through. */
+export function inboxOrder(inbox: Inbox): InboxRow[] {
+  return [...inbox.needs, ...inbox.working, ...inbox.done];
+}
+
+/**
+ * The task the Inbox opens beside the list: the one the address names, else the first thing that
+ * needs you, else the first the agents are on, else the newest finished one. Rows without a task
+ * (a pull request nobody wrote a task for) have their own page and are skipped. Null when there is none.
+ */
+export function inboxOpens(inbox: Inbox, asked?: number | null): number | null {
+  if (asked && asked > 0) return asked;
+  return inboxOrder(inbox).find((r) => r.task !== undefined)?.task ?? null;
 }

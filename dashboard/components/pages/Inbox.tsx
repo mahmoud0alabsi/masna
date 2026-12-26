@@ -1,42 +1,108 @@
 'use client';
 
-// A project's home: what waits for you there, what the agents are doing, and what finished lately.
+// A project's home. On a wide window it is a split: the list of what waits for you, what the
+// agents are doing and what finished lately, with one of them open beside it (the first that needs
+// you, or the one `?task=` names). On a narrower one the list is the page and a row opens the task.
 
 import Link from 'next/link';
-import { inboxOf } from '../../lib/inbox';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { inboxOf, inboxOpens } from '../../lib/inbox';
 import { needsYouTotal } from '../../lib/nav';
-import { tasksHref } from '../../lib/route';
+import { inboxHref, taskHref, tasksHref } from '../../lib/route';
 import { InboxList } from '../home/InboxList';
 import { useProjects } from '../LiveProvider';
 import { State } from '../State';
-import { useInbox } from '../useInbox';
+import { InboxSelect, useInbox, useWide } from '../useInbox';
 import { useNow } from '../useNow';
-import { useRoute } from '../useRoute';
+import { RouteOverride, useRoute } from '../useRoute';
+import { TaskPage } from './TaskPage';
+
+const asked = (): number | null => {
+  const v = new URLSearchParams(location.search).get('task');
+  return v && /^[1-9]\d{0,9}$/.test(v) ? Number(v) : null;
+};
 
 export function Inbox() {
   const route = useRoute();
+  const router = useRouter();
   const project = route?.kind === 'project' ? route.project : null;
   const projects = useProjects();
   const now = useNow(30_000);
-  const { sources, error } = useInbox(project ? [project] : null);
+  const wide = useWide();
+  const ids = useMemo(() => (project ? [project] : null), [project]);
+  const { sources, error } = useInbox(ids);
+  // The task the address names. A row or a key changes it without leaving the page.
+  const [named, setNamed] = useState<number | null>(null);
+  // The task opened when the address names none: chosen once, so it does not jump away when the list changes.
+  const [first, setFirst] = useState<{ project: string; task: number | null } | null>(null);
+  useEffect(() => {
+    const read = () => setNamed(asked());
+    read();
+    window.addEventListener('popstate', read);
+    return () => window.removeEventListener('popstate', read);
+  }, [project]);
+  const select = useCallback(
+    (task: number) => {
+      if (!project) return;
+      history.pushState(history.state, '', `${inboxHref(project)}?task=${task}`);
+      setNamed(task);
+    },
+    [project],
+  );
+  const inbox = useMemo(() => (sources ? inboxOf(sources, now) : null), [sources, now]);
+  useEffect(() => {
+    if (inbox && project && first?.project !== project) setFirst({ project, task: inboxOpens(inbox) });
+  }, [inbox, first, project]);
+  // Without room for the split, a link that names a task goes to that task's own page.
+  useEffect(() => {
+    if (wide === false && named && project) router.replace(taskHref(project, named));
+  }, [wide, named, project, router]);
 
-  if (!project) return <State kind="loading" layout="rows" />;
-  if (error && !sources) return <State kind="error" text={error} />;
-  if (!sources) return <State kind="loading" text="Loading the inbox…" layout="rows" />;
+  if (!project || wide === null) return <State kind="loading" layout="rows" className="xl:p-6" />;
+  const open = named ?? (first?.project === project ? first.task : null);
+  if (wide && open)
+    return (
+      <InboxSelect.Provider value={select}>
+        <RouteOverride value={{ kind: 'task', project, task: open }}>
+          {/* A new task is a new page: its tab and its open run start over. */}
+          <TaskPage key={open} />
+        </RouteOverride>
+      </InboxSelect.Provider>
+    );
+  if (error && !sources) return <State kind="error" text={error} className="xl:p-6" />;
+  if (!inbox) return <State kind="loading" text="Loading the inbox…" layout="rows" className="xl:p-6" />;
 
   const pipeline = projects?.find((p) => p.id === project)?.pipeline;
+  const list = <InboxList inbox={inbox} needsYou={needsYouTotal(projects, project)} now={now} />;
+  const rest = (
+    <p className="px-2.5 pt-2 text-xs text-faint">
+      Everything else is in{' '}
+      <Link href={tasksHref(project)} className="text-dim underline underline-offset-2 hover:text-ink">
+        Tasks
+      </Link>
+      {pipeline === false ? '. Tasks are off for this project: Masna only judges its pull requests.' : '.'}
+    </p>
+  );
+  if (wide)
+    // Nothing to open yet: the list keeps its place, and the pane says so.
+    return (
+      <div className="flex w-full min-h-0 flex-1 flex-row">
+        <h1 className="sr-only">Inbox for {project}</h1>
+        <div className="flex w-[340px] shrink-0 flex-col overflow-y-auto border-r border-line px-2 pt-1.5 pb-3.5">
+          {error && <State kind="error" text={error} />}
+          {list}
+          {rest}
+        </div>
+        <p className="grid flex-1 place-items-center px-6 text-center text-[13px] text-faint">No task is open. When one needs you, it opens here.</p>
+      </div>
+    );
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-3">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-1">
       <h1 className="sr-only">Inbox for {project}</h1>
       {error && <State kind="error" text={error} />}
-      <InboxList inbox={inboxOf(sources, now)} needsYou={needsYouTotal(projects, project)} showProject={false} now={now} />
-      <p className="px-2.5 text-xs text-faint">
-        Everything else is in{' '}
-        <Link href={tasksHref(project)} className="text-dim underline underline-offset-2 hover:text-ink">
-          Tasks
-        </Link>
-        {pipeline === false ? '. Tasks are off for this project: Masna only judges its pull requests.' : '.'}
-      </p>
+      {list}
+      {rest}
     </div>
   );
 }

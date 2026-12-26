@@ -108,3 +108,78 @@ export function togglesSidebar(e: KeyPress, typing: boolean): boolean {
   if (e.key === '[') return !mod;
   return mod && !e.shiftKey && e.key.toLowerCase() === 'b';
 }
+
+/** Whether a key press opens the New task page: `N` alone, never while typing or with a dialog open. */
+export function opensNewTask(e: KeyPress, blocked: boolean): boolean {
+  if (blocked || e.metaKey || e.ctrlKey || e.altKey) return false;
+  return e.key.toLowerCase() === 'n';
+}
+
+/** Which way a key press moves the Inbox selection: `J` down (1), `K` up (-1), anything else nowhere (0). */
+export function inboxStep(e: KeyPress, blocked: boolean): -1 | 0 | 1 {
+  if (blocked || e.metaKey || e.ctrlKey || e.altKey) return 0;
+  const k = e.key.toLowerCase();
+  return k === 'j' ? 1 : k === 'k' ? -1 : 0;
+}
+
+/**
+ * The row a step lands on. With nothing selected (or a selection that left the list) `J` takes the
+ * first row and `K` the last; at either end the selection stays where it is. Null when there are no rows.
+ */
+export function moveSelection<T>(rows: readonly T[], current: T | null | undefined, step: -1 | 1): T | null {
+  if (!rows.length) return null;
+  const at = current === null || current === undefined ? -1 : rows.indexOf(current);
+  if (at < 0) return step > 0 ? rows[0] : rows[rows.length - 1];
+  return rows[Math.min(rows.length - 1, Math.max(0, at + step))];
+}
+
+/** What the workers are doing, as /api/queue/counts gives it. `capacity` is absent from an engine older than this dashboard. */
+export interface QueueNow {
+  jobs: number;
+  agents: number;
+  waiting: number;
+  failed: number;
+  capacity?: { jobs: number; agents: number };
+}
+
+export interface EngineStatus {
+  /** The dot's colour: an agent at work, Masna's own jobs, something waiting, something broken, or nothing. */
+  tone: 'agent' | 'masna' | 'you' | 'bad' | 'idle';
+  label: string;
+  /** "1 of 2 agents, 0 of 8 jobs": how much of the room is used. Empty when the engine does not say. */
+  sub: string;
+}
+
+const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+
+/** The sidebar's status block: what is broken first, then who works, then what waits, else idle. */
+export function engineStatus(q: QueueNow, pollFailed = ''): EngineStatus {
+  const sub = q.capacity ? `${q.agents} of ${many(q.capacity.agents, 'agent')}, ${q.jobs} of ${many(q.capacity.jobs, 'job')}` : '';
+  if (pollFailed) return { tone: 'bad', label: pollFailed, sub };
+  if (q.failed > 0) return { tone: 'bad', label: `${many(q.failed, 'job')} gave up`, sub };
+  if (q.agents > 0) return { tone: 'agent', label: `${many(q.agents, 'agent')} working`, sub };
+  if (q.jobs > 0) return { tone: 'masna', label: `${many(q.jobs, 'job')} running`, sub };
+  if (q.waiting > 0) return { tone: 'you', label: `${q.waiting} waiting to start`, sub };
+  return { tone: 'idle', label: 'Idle', sub };
+}
+
+/**
+ * The name on the person row, from who the session acts as. A GitHub no-reply address
+ * (`123+login@users.noreply.github.com`) gives the login, another address its part before the @,
+ * anything else is shown as it is. Null when the session names nobody.
+ */
+export function personName(actor: string | null | undefined): string | null {
+  const a = actor?.trim();
+  if (!a) return null;
+  const at = a.indexOf('@');
+  if (at <= 0) return a;
+  const local = a.slice(0, at);
+  return /@users\.noreply\.github\.com$/i.test(a) ? local.replace(/^\d+\+/, '') || local : local;
+}
+
+/** The line under the project's name in the sidebar: how many other projects there are, else its repository. */
+export function projectSubtitle(count: number, repo?: string | null): string {
+  const others = count - 1;
+  if (others >= 1) return `and ${others} more project${others === 1 ? '' : 's'}`;
+  return repo ?? '';
+}

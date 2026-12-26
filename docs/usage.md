@@ -41,8 +41,12 @@ The sidebar carries the Masna logo with the project switcher below it.
 - **Settings:** the project's settings, and the factory's own (GitHub identity, credentials, workers,
   kill switch, projects).
 - **⌘K** (Ctrl+K): jump to any page, PR or task, or run an action. Dark, Light or System theme.
+- **Keys:** `N` opens a new task, `J` and `K` move through the Inbox's list and open each item, `[` or
+  Ctrl+B (⌘B) folds the sidebar. None of them fire while you type.
+- The bottom of the sidebar says what Masna is doing (agents and jobs at work, of how many may run at
+  once) and opens the Queue; the menu on your name holds the theme.
 
-With `MASNA_DASHBOARD_PASSWORD` set, `/login` asks for it and **Sign out** sits in the header.
+With `MASNA_DASHBOARD_PASSWORD` set, `/login` asks for it and **Sign out** sits in the menu on your name.
 Old links from earlier PR comments and bookmarks redirect to the matching page.
 
 Without a password the dashboard answers only on localhost. Actions are CSRF-protected JSON POSTs, and

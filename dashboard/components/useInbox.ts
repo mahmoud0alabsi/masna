@@ -1,11 +1,30 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useEffect, useRef, useState } from 'react';
 import type { OrchestrationView, PrListView, TaskRow } from '@api/types.ts';
 import { getJson } from '../lib/api';
 import type { InboxSource } from '../lib/inbox';
 import { affects, type Scope } from '../lib/live';
 import { useLive } from './LiveProvider';
+
+/**
+ * Set by the Inbox page while it shows a task beside its list: the list's rows then open their task
+ * in that pane (the address stays the Inbox's) instead of going to the task's own page.
+ */
+export const InboxSelect = createContext<((task: number) => void) | null>(null);
+
+/** Whether the window is wide enough for a list with a page beside it. Null until the browser has said. */
+export function useWide(): boolean | null {
+  const [wide, setWide] = useState<boolean | null>(null);
+  useEffect(() => {
+    const m = window.matchMedia('(min-width: 1280px)');
+    const on = () => setWide(m.matches);
+    on();
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return wide;
+}
 
 /** The three lists of one project: its tasks, what the engine marked on each, and its judged pull requests. */
 async function load(project: string): Promise<InboxSource> {

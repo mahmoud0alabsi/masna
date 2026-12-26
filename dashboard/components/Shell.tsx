@@ -3,9 +3,9 @@
 // Every page: the sidebar on the left (a drawer on phones), the header bar, then the page on its
 // work panel. Sidebar and header sit straight on the page background; only the panel is raised.
 
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
-import { readCollapsed, SIDEBAR_KEY, togglesSidebar } from '../lib/nav';
+import { opensNewTask, readCollapsed, SIDEBAR_KEY, togglesSidebar } from '../lib/nav';
 import { isLoginPage } from '../lib/route';
 import { NotFound } from './NotFound';
 import { useProjects } from './LiveProvider';
@@ -15,13 +15,14 @@ import { TopBar } from './TopBar';
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
 import { useRoute } from './useRoute';
 
-export { openPalette, PALETTE_EVENT, setTheme, THEME_EVENT } from './shellEvents';
+import { keysBlocked, typing } from './shellEvents';
 
-const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+export { openPalette, PALETTE_EVENT, setTheme, THEME_EVENT } from './shellEvents';
 
 export function Shell({ children }: { children: ReactNode }) {
   const route = useRoute();
   const pathname = usePathname();
+  const router = useRouter();
   const projects = useProjects();
   const project = route && 'project' in route && route.project ? route.project : null;
   const [collapsed, setCollapsed] = useState(false);
@@ -43,8 +44,15 @@ export function Shell({ children }: { children: ReactNode }) {
       }
       return !c;
     });
+  // A task needs a project that takes tasks: this one, or any when none is open.
+  const newTask = (projects ?? []).some((p) => p.pipeline && (!project || p.id === project)) ? (project ? `/p/${encodeURIComponent(project)}/tasks/new` : '/tasks/new') : null;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (newTask && opensNewTask(e, keysBlocked(e.target))) {
+        e.preventDefault();
+        router.push(newTask);
+        return;
+      }
       if (!togglesSidebar(e, typing(e.target))) return;
       // Ctrl+B belongs to the browser in some of them (bookmarks); here it is the sidebar's.
       e.preventDefault();
@@ -52,15 +60,19 @@ export function Shell({ children }: { children: ReactNode }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [newTask, router]);
   useEffect(() => setDrawer(false), [pathname]);
 
   if (isLoginPage(route, pathname)) return <main className="mx-auto max-w-md px-4 py-16">{children}</main>;
 
   const unknown = project && projects && !projects.some((p) => p.id === project);
   const shownProject = unknown ? null : project;
-  // The workflow and a task's run fill the work panel on wide screens: a canvas with panels beside it.
-  const bleed = !unknown && (route?.kind === 'task' || (route?.kind === 'project' && route.tab === 'workflow' && !route.old));
+  // The workflow, a task and the Inbox (a list with the open task beside it) fill the work panel on
+  // wide screens: columns that scroll on their own.
+  const bleed = !unknown && (route?.kind === 'task' || (route?.kind === 'project' && (route.tab === 'workflow' || route.tab === 'inbox') && !route.old));
+
+  // A task's page pins its action bar to the panel's edges by the padding it knows; every other page gets the tighter one.
+  const taskPad = route?.kind === 'task';
 
   return (
     // From tablet width up the window itself does not scroll: the work panel does. Phones keep the
@@ -82,9 +94,9 @@ export function Shell({ children }: { children: ReactNode }) {
         </DialogContent>
       </Dialog>
       <div className="flex min-w-0 flex-1 flex-col md:min-h-0">
-        <TopBar route={route} project={shownProject} projects={projects} onMenu={() => setDrawer(true)} />
+        <TopBar route={route} projects={projects} onMenu={() => setDrawer(true)} />
         <main
-          className={`mx-1.5 mb-1.5 flex-1 rounded-xl bg-panel bg-[radial-gradient(70%_320px_at_55%_-80px,var(--glow),transparent)] px-4 py-6 shadow-card md:mr-2 md:mb-2 md:ml-0 md:min-h-0 md:overflow-y-auto md:px-8 ${
+          className={`mx-1.5 mb-1.5 flex-1 rounded-xl bg-panel bg-[radial-gradient(70%_320px_at_55%_-80px,var(--glow),transparent)] px-4 py-6 shadow-card md:mr-2.5 md:mb-2.5 md:ml-0 md:min-h-0 md:overflow-y-auto ${taskPad ? 'md:px-8' : 'md:px-[26px] md:pt-[18px] md:pb-7'} ${
             bleed ? 'xl:flex xl:overflow-hidden xl:p-0' : ''
           }`}
         >

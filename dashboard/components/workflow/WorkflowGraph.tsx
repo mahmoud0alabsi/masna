@@ -84,8 +84,8 @@ function activity(stages: PipelineStage[], forYou: boolean): Activity | null {
 const ROW_NOW: Record<Activity['kind'], string> = { you: 'text-you', stuck: 'text-bad', now: 'text-masna' };
 
 /** The member to open for a box that stands for several steps: the one with something going on. */
-function opens(stages: PipelineStage[], selected: PipelineStageId): PipelineStageId {
-  if (stages.some((s) => s.id === selected)) return selected;
+function opens(stages: PipelineStage[], selected: PipelineStageId | null): PipelineStageId {
+  if (selected !== null && stages.some((s) => s.id === selected)) return selected;
   const busy = stages.find((s) => counts(s).forYou) ?? stages.find((s) => counts(s).stuck) ?? stages.find((s) => counts(s).waiting);
   return (busy ?? stages.find((s) => s.id === 'review') ?? stages[0]).id;
 }
@@ -105,7 +105,8 @@ const CARD = 'rounded-[10px] bg-sunk shadow-[inset_0_0_0_1px_var(--line-2)]';
 interface BoxProps {
   node: LayoutNode;
   stages: Map<PipelineStageId, PipelineStage>;
-  selected: PipelineStageId;
+  /** The step whose panel is open; null while none is. */
+  selected: PipelineStageId | null;
   onSelect(id: PipelineStageId): void;
   markOf(id: PipelineStageId): StepMark | undefined;
   /** The graph draws "Your review", so what waits for you shows there, not on Merge. */
@@ -160,7 +161,7 @@ function Box({ node, stages, selected, onSelect, markOf, review }: BoxProps) {
   const count = node.count && !standIn && members.length === 1 ? members[0].stats.runs : null;
   const marks = node.ids.map(markOf).filter(Boolean);
   const mark: StepMark | undefined = standIn ? undefined : marks.length === 0 ? undefined : marks.length === node.ids.length && marks.every((m) => m === 'new') ? 'new' : 'changed';
-  const on = !standIn && node.ids.includes(selected);
+  const on = !standIn && selected !== null && node.ids.includes(selected);
   // The step that waits for the person is the one solid box on the canvas.
   const needs = now?.kind === 'you';
   const look = needs
@@ -237,7 +238,7 @@ export function WorkflowGraph({
   view: PipelineView;
   mode: WorkflowViewMode;
   limits: LoopLimits;
-  selected: PipelineStageId;
+  selected: PipelineStageId | null;
   onSelect(id: PipelineStageId): void;
   /** Drawn in the row above the canvas: the view switch and who does what. */
   legend?: ReactNode;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { AgentNow, CanvasItem, PrRow, TaskRow } from '@api/types.ts';
-import { inboxOf, waitingPrs, type InboxSource } from '../lib/inbox.ts';
+import { inboxOf, inboxOpens, inboxOrder, waitingPrs, type InboxSource } from '../lib/inbox.ts';
 import { taskGroup } from '../lib/tasks.ts';
 
 const NOW = Date.parse('2026-12-25T16:10:00Z');
@@ -54,7 +54,7 @@ describe('inbox', () => {
     const tests = task({ id: 20, state: 'test_review', updatedAt: at(30) });
     const stuck = task({ id: 19, title: 'Dark mode', state: 'stuck', stuckReason: 'still failing after 3 fix rounds', updatedAt: at(60) });
     const inbox = inboxOf([src([plan, tests, stuck], [taskItem(stuck, 'needs_person', 'stuck: still failing'), taskItem(tests, 'needs_person'), taskItem(plan, 'needs_person')])], NOW);
-    assert.deepEqual(inbox.needs.map((r) => [r.ref, r.kicker, r.actor, r.reason]), [
+    assert.deepEqual(inbox.needs.map((r) => [r.ref, r.kicker, r.actor, r.chip ?? r.reason]), [
       ['#18', 'Approve the plan', 'you', 'Plan touches 3 files'],
       ['#20', 'Check the tests', 'you', undefined],
       ['#19', 'Stuck', 'bad', 'still failing after 3 fix rounds'],
@@ -136,5 +136,56 @@ describe('pull requests that wait for a person', () => {
     const t = task({ id: 17, state: 'pr_open', prNumber: 31 });
     assert.equal(taskGroup(t, waitingPrs([prItem(31, 'needs_person')])), 'needs');
     assert.equal(taskGroup(t, waitingPrs([prItem(31, 'running')])), 'working');
+  });
+});
+
+describe('inbox rows as the list draws them', () => {
+  const wf = { settings: { review: 'debate', fixPrComments: true, buildTasks: true, localCi: true, ciFixRounds: 3 } } as TaskRow['workflow'];
+
+  it('a review row carries its task and the size of the pull request; the reason stays for the tooltip', () => {
+    const t17 = task({ id: 17, state: 'pr_open', prNumber: 31, changes: { files: 25, additions: 2077, deletions: 141 } });
+    const inbox = inboxOf([src([t17], [prItem(31, 'needs_person')], [prRow(31, { taskId: 17, reasons: [{ id: 'size', detail: '2218' }] })])], NOW);
+    const r = inbox.needs[0];
+    assert.deepEqual([r.task, r.size], [17, '25 files']);
+    assert.ok(r.reason);
+    const one = task({ id: 5, state: 'done', mergedBy: 'factory', prNumber: 18, changes: { files: 1, additions: 3, deletions: 0 } });
+    assert.equal(inboxOf([src([one], [])], NOW).done[0].size, '1 file');
+  });
+
+  it('a pull request nobody wrote a task for has no task, so the Inbox does not open it in the pane', () => {
+    const inbox = inboxOf([src([], [prItem(6, 'needs_person')], [prRow(6)])], NOW);
+    assert.equal(inbox.needs[0].task, undefined);
+    assert.equal(inboxOpens(inbox), null);
+  });
+
+  it('a stuck task says after how many fix rounds, when there were any', () => {
+    const none = task({ id: 19, state: 'stuck', stuckReason: 'x', fixRounds: 0 });
+    const three = task({ id: 20, state: 'stuck', stuckReason: 'x', fixRounds: 3 });
+    const one = task({ id: 21, state: 'stuck', stuckReason: 'x', fixRounds: 1 });
+    const inbox = inboxOf([src([none, three, one], [taskItem(none, 'needs_person'), taskItem(three, 'needs_person'), taskItem(one, 'needs_person')])], NOW);
+    assert.deepEqual(inbox.needs.map((r) => r.kicker).sort(), ['Stuck', 'Stuck after 1 fix round', 'Stuck after 3 fix rounds']);
+  });
+
+  it('a task the agents are on says which step of its workflow it is at, and names the run that can be watched', () => {
+    const t = task({ id: 20, state: 'building', resumeState: null, fixRounds: 0, fixGrant: 3, approvedBy: 'me', workflow: wf, liveRun: 77 });
+    const r = inboxOf([src([t], [taskItem(t, 'running')])], NOW).working[0];
+    // request, plan, approve, build, local CI, review, challenge, PR, fix PR comments, fix failing CI, merge, watch.
+    assert.equal(r.chip, 'Step 4 of 12');
+    assert.equal(r.liveRun, 77);
+    assert.equal(r.task, 20);
+  });
+
+  it('opens what the address names, else the first that needs you, then what the agents are on, then the newest done', () => {
+    const need = task({ id: 18, state: 'plan_review', updatedAt: at(12) });
+    const work = task({ id: 20, state: 'building', updatedAt: at(1) });
+    const done = task({ id: 5, state: 'done', mergedBy: 'person', updatedAt: at(100) });
+    const all = inboxOf([src([need, work, done], [taskItem(need, 'needs_person'), taskItem(work, 'running')])], NOW);
+    assert.deepEqual(inboxOrder(all).map((r) => r.task), [18, 20, 5]);
+    assert.equal(inboxOpens(all), 18);
+    assert.equal(inboxOpens(all, 5), 5);
+    assert.equal(inboxOpens(all, 999), 999, 'an older task the list no longer shows still opens');
+    assert.equal(inboxOpens(inboxOf([src([work, done], [taskItem(work, 'running')])], NOW)), 20);
+    assert.equal(inboxOpens(inboxOf([src([done], [])], NOW)), 5);
+    assert.equal(inboxOpens(inboxOf([src([], [])], NOW)), null);
   });
 });

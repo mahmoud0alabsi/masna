@@ -1,16 +1,19 @@
 'use client';
 
-// Header: how much the factory is doing right now. Hover for what each worker is on; click for the Queue page.
+// The bottom of the sidebar: how much Masna is doing right now, and how much room there is. Hover for
+// what each worker is on; click for the Queue in this computer's settings.
 
 import Link from 'next/link';
-import type { QueueView } from '@api/types.ts';
+import type { ProjectSummary, QueueView } from '@api/types.ts';
 import { elapsed } from '../lib/format';
+import { engineStatus, type EngineStatus, type QueueNow } from '../lib/nav';
+import { factoryLive } from '../lib/projects';
+import { COMPUTER_SETTINGS, QUEUE_SECTION } from '../lib/route';
 import { KIND_LABEL } from './pages/Queue';
 import { useApi } from './useApi';
 import { useNow } from './useNow';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from './ui/hover-card';
 
-type Counts = { jobs: number; agents: number; waiting: number; failed: number };
 
 function Bars() {
   return (
@@ -100,7 +103,7 @@ function QueueSummary() {
         <span>
           Last 24h: {done24} job{done24 === 1 ? '' : 's'} done, {failed24} failed
         </span>
-        <Link href="/settings#queue" className="font-medium text-ink hover:underline">
+        <Link href={`${COMPUTER_SETTINGS}#${QUEUE_SECTION}`} className="font-medium text-ink hover:underline">
           Open Queue ›
         </Link>
       </div>
@@ -108,24 +111,43 @@ function QueueSummary() {
   );
 }
 
-export function QueueIndicator({ active }: { active: boolean }) {
-  const { data } = useApi<Counts>('/api/queue/counts', { jobs: true });
-  const running = data ? data.jobs + data.agents : 0;
-  // One short word in the bar; the card and the Queue page have the detail.
-  const label = !data ? 'Queue' : data.failed ? `${data.failed} gave up` : running ? `${running} running` : data.waiting ? `${data.waiting} waiting` : 'Idle';
+const DOT: Record<EngineStatus['tone'], string> = {
+  agent: 'bg-agent shadow-[0_0_0_3px_var(--agent-bg)]',
+  masna: 'bg-masna shadow-[0_0_0_3px_var(--masna-bg)]',
+  you: 'bg-you',
+  bad: 'bg-bad',
+  idle: 'bg-faint',
+};
+
+/**
+ * "1 agent working" over "1 of 2 agents, 0 of 8 jobs". A failed check of GitHub or a job that gave
+ * up shows here in red, since nothing else on the page would say so.
+ */
+export function EngineBlock({ projects, collapsed, onNavigate }: { projects: ProjectSummary[] | null; collapsed: boolean; onNavigate?: () => void }) {
+  const { data } = useApi<QueueNow>('/api/queue/counts', { jobs: true, runs: true });
+  const now = useNow(15_000);
+  if (!data) return null;
+  const live = projects ? factoryLive(projects, now) : null;
+  const st = engineStatus(data, live?.tone === 'stuck' ? live.label : '');
   return (
     <HoverCard>
       <HoverCardTrigger asChild>
         <Link
-          href="/settings#queue"
-          aria-label={`Queue: ${label}. Open the Queue`}
-          className={`flex h-8 items-center gap-2 whitespace-nowrap rounded-[10px] bg-panel px-3 text-xs font-medium shadow-card focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-masna ${active ? 'text-ink' : 'text-dim hover:text-ink'}`}
+          href={`${COMPUTER_SETTINGS}#${QUEUE_SECTION}`}
+          onClick={onNavigate}
+          aria-label={`${st.label}${st.sub ? `. ${st.sub}` : ''}. Open the Queue`}
+          className={`flex items-start rounded-lg text-[13px] font-medium hover:bg-sunk focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-masna ${collapsed ? 'p-1.5' : 'gap-2.5 px-2.5 py-[7px]'}`}
         >
-          {running > 0 ? <Bars /> : <span aria-hidden className={`size-1.5 rounded-full ${data?.failed ? 'bg-bad' : data?.waiting ? 'bg-you' : 'bg-faint'}`} />}
-          <span className={data?.failed ? 'text-bad' : undefined}>{label}</span>
+          <span aria-hidden className={`size-2 shrink-0 rounded-full ${collapsed ? '' : 'mt-1.5'} ${DOT[st.tone]}`} />
+          {!collapsed && (
+            <span className="min-w-0">
+              <span className={`block truncate ${st.tone === 'bad' ? 'text-bad' : 'text-ink'}`}>{st.label}</span>
+              {st.sub && <span className="block truncate text-xs font-normal text-dim">{st.sub}</span>}
+            </span>
+          )}
         </Link>
       </HoverCardTrigger>
-      <HoverCardContent>
+      <HoverCardContent side="right" align="end">
         <QueueSummary />
       </HoverCardContent>
     </HoverCard>
