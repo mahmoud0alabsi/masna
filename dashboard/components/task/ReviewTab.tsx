@@ -1,14 +1,14 @@
 'use client';
 
-// The Review tab: what a person reads before they decide. Why the task needs them first, then the
-// reviewers' findings, the
+// The Review tab: what a person reads before they decide. Why the task needs them first, then
+// what to read of the change, the reviewers' findings, the
 // proof (tests, pictures, the plan checklist), the tests written first, and the pull request's
 // own facts: what has to be true before it merges, how the gate decided, and what happens to the
 // branch. The button that approves is on the action bar, not here.
 
 import { prPageHref } from '../../lib/route';
 import Link from 'next/link';
-import type { CheckState, PrDetail, TaskDetail } from '@api/types.ts';
+import type { CheckState, DiffView, PrDetail, TaskDetail } from '@api/types.ts';
 import { CircleAlert } from 'lucide-react';
 import { findingList } from '../../lib/findings';
 import { ago } from '../../lib/format';
@@ -27,6 +27,7 @@ import { WatchBlock } from '../WatchBlock';
 import { Findings } from './Findings';
 import { ProofTab } from './ProofTab';
 import { TestsFirst } from './TestsFirst';
+import { WhatToRead } from './WhatToRead';
 import { WhyBox } from './WhyBox';
 
 const H = 'text-[13px] font-[550]';
@@ -163,8 +164,12 @@ function Stuck({ d }: { d: TaskDetail }) {
   );
 }
 
-export function ReviewTab({ d, pr, prError, now, why, ruleHref, onPrChanged }: {
+export function ReviewTab({ d, pr, prError, now, why, ruleHref, onPrChanged, diff, onOpenFile }: {
   d: TaskDetail;
+  /** The pull request's files and how they split into what to read, once read. */
+  diff?: DiffView | null;
+  /** Opens a file in the Changes tab, or the tab itself. */
+  onOpenFile?: (path?: string) => void;
   /** The task's pull request in full, once it is read. */
   pr: PrDetail | null;
   prError: string | null;
@@ -181,6 +186,7 @@ export function ReviewTab({ d, pr, prError, now, why, ruleHref, onPrChanged }: {
   return (
     <div className="flex flex-col gap-[22px]">
       {why && <WhyBox why={why} ruleHref={ruleHref} />}
+      {diff && onOpenFile && <WhatToRead diff={diff} onOpen={onOpenFile} />}
       {t.state === 'stuck' && <Stuck d={d} />}
       {t.state === 'test_review' && testsFirst}
       {(t.findings.length > 0 || reviewed) && (

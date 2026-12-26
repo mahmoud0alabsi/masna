@@ -9,11 +9,13 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { riskChip } from '../../lib/chip';
+import { barParts, readBarText } from '../../lib/diff';
 import { ago, durationText } from '../../lib/format';
 import { inboxOrder, type Inbox, type InboxIcon, type InboxRow } from '../../lib/inbox';
 import { inboxStep, moveSelection } from '../../lib/nav';
 import type { Actor } from '../../lib/tasks';
 import { Chip } from '../Chip';
+import { ReadBar } from '../diff/ReadBar';
 import { keysBlocked } from '../shellEvents';
 import { KBD } from '../TopBar';
 
@@ -79,7 +81,13 @@ function Row({ r, quiet, on, href, now, onOpen, extra }: RowProps) {
               </span>
             )}
           </span>
-          {/* What to read: the thin three-part bar and "Read 444 of 2,218 lines" go here once a pull request's lines are split into read, covered by tests and mechanical. */}
+          {/* What to read of its pull request, while it waits: the three-part bar and the count in words. */}
+          {!quiet && r.read && (
+            <>
+              <ReadBar parts={barParts(r.read)} className="mt-1" />
+              <span className="text-xs text-dim">{readBarText(r.read)}</span>
+            </>
+          )}
         </span>
       </Link>
       {extra}

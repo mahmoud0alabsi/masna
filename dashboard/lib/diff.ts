@@ -1,0 +1,216 @@
+// The diff inside the task page and "What to read": the words of the three groups, the file
+// list of the Changes tab, where a reviewer's note goes in a file's diff, and which files the
+// person has ticked as viewed. The split itself is decided by the engine (src/api/reading.ts);
+// everything here is how it is shown. Pure, so each rule is tested alone.
+
+import type { DiffFile, DiffLine, DiffView, ReadGroup, ReadSplit } from '@api/types.ts';
+import type { FindingRow } from './findings';
+
+const n = (x: number) => x.toLocaleString('en-US');
+
+export const GROUPS: ReadGroup[] = ['read', 'covered', 'mechanical'];
+/** The group names in the file list of the Changes tab. */
+export const GROUP_TITLES: Record<ReadGroup, string> = { read: 'Read', covered: 'Covered by tests', mechanical: 'Mechanical' };
+
+/** "1,096 of 2,218 lines": how much of the change is to read. */
+export const readCount = (r: { lines: number; total: number }): string => `${n(r.lines)} of ${n(r.total)} line${r.total === 1 ? '' : 's'}`;
+/** The line under an Inbox row's bar. */
+export const readBarText = (r: { lines: number; total: number }): string => `Read ${readCount(r)}`;
+
+/** The three parts of the bar, as line counts. Parts with no lines are left out. */
+export function barParts(r: { lines: number; covered: number; total: number }): { group: ReadGroup; lines: number }[] {
+  const parts: { group: ReadGroup; lines: number }[] = [
+    { group: 'read', lines: r.lines },
+    { group: 'covered', lines: r.covered },
+    { group: 'mechanical', lines: Math.max(0, r.total - r.lines - r.covered) },
+  ];
+  return parts.filter((p) => p.lines > 0);
+}
+
+/**
+ * The legend under the bar. The words say what the engine's rule puts in each group: to read is
+ * what the reviewers flagged plus the code no test written first proves; the first part says "lines".
+ */
+export function readLegend(split: ReadSplit): { group: ReadGroup; text: string }[] {
+  const words: Record<ReadGroup, string> = {
+    read: 'Read: flagged by reviewers or not proven by a test',
+    covered: 'Covered by tests that failed before',
+    mechanical: 'Mechanical: tests, docs, styles',
+  };
+  const shown = GROUPS.filter((g) => split[g].lines > 0 || split[g].files > 0);
+  return shown.map((g, i) => ({ group: g, text: `${words[g]}, ${n(split[g].lines)}${i === 0 ? ` line${split[g].lines === 1 ? '' : 's'}` : ''}` }));
+}
+
+/** A path as its folder (with the last slash) and its file name. */
+export function splitPath(path: string): [string, string] {
+  const cut = path.lastIndexOf('/');
+  return cut < 0 ? ['', path] : [path.slice(0, cut + 1), path.slice(cut + 1)];
+}
+
+/** "+108 −13"; a side with nothing is left out, unless both are nothing. */
+export function lineCounts(f: { additions: number; deletions: number }): { added: string | null; removed: string | null } {
+  const added = f.additions > 0 || f.deletions === 0 ? `+${n(f.additions)}` : null;
+  const removed = f.deletions > 0 ? `−${n(f.deletions)}` : null;
+  return { added, removed };
+}
+
+/** Every file in the order the Changes tab lists them: to read (flagged first), covered, mechanical. */
+export function fileOrder(d: Pick<DiffView, 'files' | 'toRead'>): DiffFile[] {
+  const by = new Map(d.files.map((f) => [f.path, f]));
+  const read = d.toRead.map((p) => by.get(p)).filter((f): f is DiffFile => Boolean(f && f.group === 'read'));
+  const listed = new Set(read);
+  // A file the reading order does not name still shows, after the ones it names.
+  const others = d.files.filter((f) => f.group === 'read' && !listed.has(f));
+  return [...read, ...others, ...d.files.filter((f) => f.group === 'covered'), ...d.files.filter((f) => f.group === 'mechanical')];
+}
+
+/** How many files of a group that can be skimmed show before "N more". */
+export const TREE_LIMIT = 5;
+
+export interface TreeGroup {
+  group: ReadGroup;
+  title: string;
+  count: number;
+  files: DiffFile[];
+  /** Files folded under "N more". */
+  more: number;
+}
+
+/**
+ * The file list by group. Everything to read is listed; the other two groups show their first
+ * few files and fold the rest, except the open file and files with findings, which always show.
+ */
+export function fileTree(d: Pick<DiffView, 'files' | 'toRead'>, opts: { selected?: string | null; open?: ReadonlySet<ReadGroup>; limit?: number } = {}): TreeGroup[] {
+  const limit = opts.limit ?? TREE_LIMIT;
+  const order = fileOrder(d);
+  return GROUPS.map((g) => {
+    const all = order.filter((f) => f.group === g);
+    const fold = g !== 'read' && !opts.open?.has(g) && all.length > limit + 1;
+    const files = fold ? all.filter((f, i) => i < limit || f.path === opts.selected || f.findings > 0) : all;
+    return { group: g, title: GROUP_TITLES[g], count: all.length, files, more: all.length - files.length };
+  }).filter((g) => g.count > 0);
+}
+
+/** The file to open: the one asked for when the change has it, else the first in reading order. */
+export function pickFile(d: Pick<DiffView, 'files' | 'toRead'>, asked: string | null | undefined): DiffFile | null {
+  const order = fileOrder(d);
+  return order.find((f) => f.path === asked) ?? order[0] ?? null;
+}
+
+/** The file one step up or down the list from the open one; stays at the ends. */
+export function stepFile(order: DiffFile[], current: string | null | undefined, step: 1 | -1): DiffFile | null {
+  if (!order.length) return null;
+  const at = order.findIndex((f) => f.path === current);
+  if (at < 0) return order[0];
+  return order[Math.min(order.length - 1, Math.max(0, at + step))];
+}
+
+export type DiffRow =
+  | { kind: 'line'; line: DiffLine; notes: FindingRow[] }
+  /** Unchanged lines the diff does not carry, between two hunks or above the first. */
+  | { kind: 'gap'; lines: number; section?: string };
+
+/** The findings on one file, split into those that sit under a line of its diff and those that cannot. */
+export function placeNotes(file: Pick<DiffFile, 'path' | 'previousPath' | 'hunks'>, findings: FindingRow[]): { byLine: Map<number, FindingRow[]>; top: FindingRow[] } {
+  const byLine = new Map<number, FindingRow[]>();
+  const top: FindingRow[] = [];
+  const shown: number[] = [];
+  for (const h of file.hunks) for (const l of h.lines) if (l.new !== null) shown.push(l.new);
+  for (const f of findings) {
+    if (!f.file || (f.file !== file.path && f.file !== file.previousPath)) continue;
+    // Under the last line of its range that the diff shows, so the note follows the code it is about.
+    const at = f.lines ? shown.filter((x) => x >= f.lines![0] && x <= f.lines![1]).at(-1) : undefined;
+    if (at === undefined) top.push(f);
+    else byLine.set(at, [...(byLine.get(at) ?? []), f]);
+  }
+  return { byLine, top };
+}
+
+/** A file's diff as rows: its lines, each with the notes that go under it, and one row for each run of lines left out. */
+export function diffRows(file: Pick<DiffFile, 'path' | 'previousPath' | 'hunks'>, findings: FindingRow[] = []): { rows: DiffRow[]; top: FindingRow[] } {
+  const { byLine, top } = placeNotes(file, findings);
+  const rows: DiffRow[] = [];
+  let oldEnd = 1;
+  for (const h of file.hunks) {
+    // A new or emptied file starts at line 0: nothing is left out above it.
+    const skipped = Math.max(0, (h.oldStart || 1) - oldEnd);
+    if (skipped > 0 || rows.length > 0) rows.push({ kind: 'gap', lines: skipped, ...(h.section ? { section: h.section } : {}) });
+    for (const line of h.lines) rows.push({ kind: 'line', line, notes: line.new !== null ? (byLine.get(line.new) ?? []) : [] });
+    oldEnd = (h.oldStart || 1) + h.oldLines;
+  }
+  return { rows, top };
+}
+
+/** What a gap row says. */
+export const gapText = (lines: number): string => (lines > 0 ? `${n(lines)} unchanged line${lines === 1 ? '' : 's'}` : 'Further down');
+
+/** Where a note that has no line in the diff points: "Lines 95 to 108, not in this diff". */
+export function noteWhere(f: Pick<FindingRow, 'lines'>): string | null {
+  if (!f.lines) return null;
+  return f.lines[0] === f.lines[1] ? `Line ${f.lines[0]}, not in this diff` : `Lines ${f.lines[0]} to ${f.lines[1]}, not in this diff`;
+}
+
+/** "Reviewer, agreed by challenger": who raised a finding, as the note's heading. */
+export function noteHeading(who: string): string {
+  const s = who.trim().replace(/\.$/, '');
+  if (s === 'Reviewer and challenger agree') return 'Reviewer, agreed by challenger';
+  if (s === 'Raised by the challenger') return 'Challenger';
+  return s
+    .replace(/\. Challenger agrees$/, ', agreed by challenger')
+    .replace(/\. The challenger disagrees$/, ', the challenger disagrees')
+    .replace(/\. The challenger rated it lower$/, ', rated lower by the challenger');
+}
+
+/** Why a file shows no lines, or not all of them; null when its whole diff is there. */
+export function missingText(f: Pick<DiffFile, 'missing' | 'cut' | 'hunks' | 'status' | 'previousPath'>): string | null {
+  if (f.missing === 'binary') return 'This is a binary file, so there are no lines to show.';
+  if (f.missing === 'too_large') return 'This file is too large to show here.';
+  if (f.missing === 'not_read') return null;
+  if (f.cut) {
+    const shown = f.hunks.reduce((sum, h) => sum + h.lines.length, 0);
+    return `Only the first ${n(shown)} lines are shown. ${n(f.cut)} more are left out.`;
+  }
+  if (f.hunks.length === 0) return f.status === 'renamed' && f.previousPath ? `Renamed from ${f.previousPath}. No line changed.` : 'No line changed.';
+  return null;
+}
+
+/** What to say when the diff could not be read at all. */
+export function diffErrorText(error: DiffView['error']): string | null {
+  if (error === 'unreachable') return 'Masna could not get the diff from GitHub just now.';
+  if (error === 'too_large') return 'This change is too large for GitHub to give as one diff.';
+  return null;
+}
+
+/** Where the ticked "Viewed" files of one pull request at one commit are kept, per browser. A new commit starts fresh. */
+export const viewedKey = (project: string, pr: number, head: string | null): string => `sf:viewed:${project}#${pr}@${head ?? ''}`;
+
+/** The saved list of viewed paths; anything else that was stored reads as none. */
+export function readViewed(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const v: unknown = JSON.parse(raw);
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function setViewed(list: string[], path: string, on: boolean): string[] {
+  const rest = list.filter((p) => p !== path);
+  return on ? [...rest, path] : rest;
+}
+
+/** "3 of 25 viewed", once any file is ticked. */
+export const viewedCount = (files: { path: string }[], viewed: string[]): string | null => {
+  const seen = files.filter((f) => viewed.includes(f.path)).length;
+  return seen ? `${seen} of ${files.length} viewed` : null;
+};
+
+/**
+ * A short mark of everything the Changes tab draws from a diff. Two answers with the same mark
+ * show the same thing, so a live refresh that brings nothing new does not redraw thousands of lines.
+ */
+export function diffStamp(d: DiffView): string {
+  const files = d.files.map((f) => [f.path, f.group, f.reason, f.findings, f.additions, f.deletions, f.missing ?? '', f.cut ?? 0, f.hunks.length].join('|'));
+  return [d.project, d.pr, d.headSha ?? '', d.error ?? '', d.capped ? 1 : 0, d.toRead.join(','), ...files].join('\n');
+}

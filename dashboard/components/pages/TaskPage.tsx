@@ -7,14 +7,15 @@
 
 import { RightPanel } from '../RightPanel';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Eye } from 'lucide-react';
 import { setCrumbTitle } from '../shellEvents';
-import type { PrDetail, TaskDetail } from '@api/types.ts';
+import type { DiffView, PrDetail, TaskDetail } from '@api/types.ts';
 import type { ChipTone } from '../../lib/chip';
+import { diffStamp } from '../../lib/diff';
+import { findingList } from '../../lib/findings';
 import { stagesFor, taskOutcome } from '../../lib/pipeline';
 import { prHeading } from '../../lib/prHeading';
-import { flaggedFiles, prInput } from '../../lib/prStatus';
 import { runRounds, summaryOf } from '../../lib/runRounds';
 import { runTotals } from '../../lib/runs';
 import { inboxHref, workflowHref } from '../../lib/route';
@@ -25,7 +26,7 @@ import { defaultTaskTab, TASK_TAB_LABELS, taskTabFrom, taskTabs, type TaskTab } 
 import { doing } from '../../lib/watch';
 import { externalLabel, plural, prUrl, safeHttp } from '../../lib/words';
 import { Chip } from '../Chip';
-import { FileList } from '../pr/FileList';
+import { ChangesView } from '../diff/ChangesView';
 import { State } from '../State';
 import { ActionBar } from '../task/ActionBar';
 import { NowTab } from '../task/NowTab';
@@ -63,7 +64,19 @@ export function TaskPage() {
   const prNumber = data?.task.prNumber ?? null;
   const prProject = data?.task.project ?? null;
   const prApi = useApi<PrDetail>(prNumber && prProject ? `/api/projects/${encodeURIComponent(prProject)}/prs/${prNumber}` : null, { project: prProject ?? undefined, pr: prNumber ?? undefined, jobs: true });
+  // Its diff and what to read of it, for the Review and Changes tabs. The same answer is kept while a refresh brings nothing new.
+  const diffApi = useApi<DiffView>(id && prNumber && prProject ? `/api/tasks/${id}/diff` : null, { task: id ?? undefined, project: prProject ?? undefined, pr: prNumber ?? undefined });
+  const lastDiff = useRef<{ stamp: string; diff: DiffView } | null>(null);
+  const diff = useMemo(() => {
+    if (!diffApi.data) return null;
+    const stamp = diffStamp(diffApi.data);
+    if (lastDiff.current?.stamp !== stamp) lastDiff.current = { stamp, diff: diffApi.data };
+    return lastDiff.current.diff;
+  }, [diffApi.data]);
+  const findings = data?.task.findings;
+  const notes = useMemo(() => (findings ? findingList(findings).look : []), [findings]);
   const [tab, setTab] = useQueryParam('tab', '');
+  const [fileParam, setFile] = useQueryParam('file', '');
   const [watchParam, setWatch] = useQueryParam('run', '');
   const [fullParam, setFull] = useQueryParam('full', '');
   // The step last picked in the pipeline, for the timeline to show.
@@ -271,17 +284,19 @@ export function TaskPage() {
               )}
               {tabs.includes('review') && (
                 <TabsContent value="review" className={`${BODY} max-w-[952px]`}>
-                  <ReviewTab d={data} pr={pr} prError={prApi.error} now={now} why={home === 'review' ? why : null} ruleHref={ruleHref} onPrChanged={() => void prApi.reload()} />
+                  <ReviewTab d={data} pr={pr} prError={prApi.error} now={now} why={home === 'review' ? why : null} ruleHref={ruleHref} onPrChanged={() => void prApi.reload()}
+                    diff={diff && diff.taskId === t.id ? diff : null}
+                    onOpenFile={(path) => {
+                      if (path) setFile(path);
+                      setTab('changes');
+                    }}
+                  />
                 </TabsContent>
               )}
               {tabs.includes('changes') && (
-                <TabsContent value="changes" className={BODY}>
-                  <FileList
-                    files={files}
-                    flagged={pr?.history.length ? flaggedFiles(prInput(pr, false)) : new Map()}
-                    gh={gh}
-                    empty="The gate has not read this pull request’s files yet."
-                  />
+                <TabsContent value="changes" className="flex flex-col">
+                  {/* No `actions` yet: the buttons under a reviewer note are passed here as `noteActions`. */}
+                  <ChangesView diff={diff && diff.taskId === t.id ? diff : null} error={diffApi.error} findings={notes} selected={fileParam} onSelect={setFile} gh={gh} />
                 </TabsContent>
               )}
               <TabsContent value="timeline" className={`${BODY} max-w-[952px] !gap-4`}>

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { setCrumbTitle } from '../shellEvents';
-import type { PrDetail, Signal } from '@api/types.ts';
+import type { DiffView, PrDetail, Signal } from '@api/types.ts';
 import { postAction } from '../../lib/api';
 import { riskChip, toneChip } from '../../lib/chip';
 import { Chip } from '../Chip';
@@ -23,6 +23,8 @@ import { useRoute } from '../useRoute';
 import { WatchBlock } from '../WatchBlock';
 import { ApproveMergeDialog } from '../pr/ApproveMergeDialog';
 import { FileList } from '../pr/FileList';
+import { ChangesView } from '../diff/ChangesView';
+import { useQueryParam } from '../useQuery';
 import { GateFlow } from '../pr/GateFlow';
 import { MergeBox } from '../pr/MergeBox';
 import { BranchCard } from '../pr/BranchCard';
@@ -35,6 +37,8 @@ import { policyWords } from '../../lib/taskHead';
 import { prMovedTo } from '../../lib/route';
 
 const H2 = 'text-[13px] font-[550]';
+/** The pull request page has no task's findings to put under lines. */
+const NO_FINDINGS: never[] = [];
 const CARD = 'flex flex-col gap-2 rounded-xl bg-sunk p-4 ring-1 ring-line ring-inset';
 const TONE: Record<Signal, Tone> = { running: 'working', needs_person: 'needs', broke_main: 'stuck', done: 'done', idle: 'idle' };
 const verdictLight = (v: string) => ({ tone: TONE[verdictSignal(v)], label: VERDICT_LABELS[v as keyof typeof VERDICT_LABELS] ?? v });
@@ -48,6 +52,9 @@ export function PrPage() {
   const { projects } = useLive();
   const now = useNow(30_000);
   const { data, error, reload } = useApi<PrDetail>(project && pr ? `/api/projects/${enc}/prs/${pr}` : null, { project: project ?? undefined, pr: pr ?? undefined, jobs: true });
+  // The diff inside the page. Until it is read (or when it cannot be), the plain list of files stands in.
+  const diffApi = useApi<DiffView>(project && pr ? `/api/projects/${enc}/prs/${pr}/diff` : null, { project: project ?? undefined, pr: pr ?? undefined });
+  const [fileParam, setFile] = useQueryParam('file', '');
   const [noteFor, setNoteFor] = useState<{ key: string; ok: boolean; text: string } | null>(null);
   const note = noteFor && noteFor.key === `${project}#${pr}` ? noteFor : null; // a note never follows you to another PR
   const [confirming, setConfirming] = useState(false);
@@ -198,7 +205,18 @@ export function PrPage() {
             }
           />
           <PrWhy sentence={waits ? undefined : summary(input)} rows={reasonRows(input)} concerns={d.llm?.concerns ?? []} policy={d.policySource} riskTone={riskTone} />
-          <FileList files={data.files} flagged={flaggedFiles(input)} gh={gh} />
+          {diffApi.data && diffApi.data.pr === pr && diffApi.data.files.length > 0 ? (
+            <section aria-labelledby="files-h" className="flex flex-col gap-2">
+              <h2 id="files-h" className={H2}>
+                Changed files <span className="mono font-normal text-faint">{diffApi.data.files.length}</span>
+              </h2>
+              <div className="overflow-hidden rounded-[10px] bg-panel ring-1 ring-line ring-inset">
+                <ChangesView diff={diffApi.data} error={null} findings={NO_FINDINGS} selected={fileParam} onSelect={setFile} gh={gh} />
+              </div>
+            </section>
+          ) : (
+            <FileList files={data.files} flagged={flaggedFiles(input)} gh={gh} />
+          )}
           {data.watch && (
             <section aria-labelledby="after-h" className={CARD}>
               <h2 id="after-h" className={H2}>

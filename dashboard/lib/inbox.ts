@@ -32,6 +32,8 @@ export interface InboxRow {
   chip?: string;
   /** How big its pull request is: "25 files". */
   size?: string;
+  /** Of its pull request's lines, how many are to read and how many tests written first cover. */
+  read?: { lines: number; covered: number; total: number };
   /** The agent run going on now, when it can be watched. */
   liveRun?: number;
   /** The gate's risk tier of its pull request, when it has one that was judged. */
@@ -66,7 +68,8 @@ const ROLE_WORDS: Record<string, string> = {
 };
 
 const newest = (a: InboxRow, b: InboxRow) => b.at.localeCompare(a.at);
-const sizeOf = (t: Pick<TaskRow, 'changes'> | undefined): { size: string } | object => (t?.changes ? { size: `${t.changes.files} file${t.changes.files === 1 ? '' : 's'}` } : {});
+const sizeOf = (t: Pick<TaskRow, 'changes' | 'read'> | undefined): { size?: string; read?: InboxRow['read'] } =>
+  t?.changes ? { size: `${t.changes.files} file${t.changes.files === 1 ? '' : 's'}`, ...(t.read && t.read.total > 0 ? { read: t.read } : {}) } : {};
 const stepChip = (t: TaskRow): { chip: string } | object => {
   const at = stepProgress(t);
   return at ? { chip: `Step ${at.n} of ${at.of}` } : {};
