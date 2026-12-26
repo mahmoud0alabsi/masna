@@ -14,7 +14,7 @@ describe('agent stacks', () => {
       const df = agentDockerfile({ stack: name });
       assert.match(df, new RegExp(`^FROM ${STACKS[name].base.replace(/[.]/g, '\\.')}$`, 'm'), name);
       assert.match(df, /COPY --from=factory-tools \/opt\/sf \/opt\/sf/, name);
-      assert.match(df, /@anthropic-ai\/claude-code @openai\/codex @opencode\/cli@/, name);
+      assert.match(df, /'@anthropic-ai\/claude-code@>=[\d.]+' @openai\/codex @opencode\/cli@/, name);
       assert.match(df, /ENV PATH="\$PATH:\/opt\/sf\/bin"/, name);
       assert.match(df, /chmod 1777 \/tmp\/home/, name);
       assert.match(df, /apt-get not found/, name);

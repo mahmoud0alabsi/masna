@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
+import { agentDockerfile } from '../src/agents/stacks.ts';
 import { DEFAULT_PRICES } from '../src/cost/spend.ts';
 import { MODEL_CHOICES } from '../src/workflow/workflow.ts';
 
@@ -20,4 +21,8 @@ test('every Claude model on offer has a price and a name in Spend', () => {
     assert.ok(DEFAULT_PRICES[id], `no price for ${id}`);
     assert.ok(labels.includes(`'${id}': '${name}'`), `dashboard/lib/format.ts has no name for ${id}`);
   }
+});
+
+test('the agents image asks for a Claude Code that knows the 5.6 models', () => {
+  assert.match(agentDockerfile({ stack: 'node' }), /'@anthropic-ai\/claude-code@>=2\.1\.354'/);
 });
