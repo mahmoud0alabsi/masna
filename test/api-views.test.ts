@@ -136,6 +136,18 @@ describe('api views', () => {
     assert.equal(v.items.find((i) => i.id === `task:${t}`)!.stage, 'gate');
   });
 
+  it('a stuck task and its pull request are one thing waiting, not two', async () => {
+    const t = await taskIn('stuck in review', ['planning', 'plan_review', 'approved', 'building', 'reviewing', 'pr_open', 'stuck'], { prNumber: 7, prUrl: 'u', resumeState: 'pr_open', stuckReason: 'fix agent failed' });
+    await decide(7, 'needs_human');
+    await decide(8, 'needs_human');
+    const v = (await orchestration(deps, 'web'))!;
+    const signal = (id: string) => v.items.find((i) => i.id === id)!.signal;
+    assert.equal(signal(`task:${t}`), 'needs_person');
+    assert.equal(signal('pr:7'), 'idle', 'its task already says so');
+    assert.equal(signal('pr:8'), 'needs_person', 'a pull request with no waiting task still counts');
+    assert.equal(v.strip.needsYou, 2);
+  });
+
   it('agents lists the running run per task with its finished steps', async () => {
     const t = await taskIn('build me', ['planning', 'plan_review', 'approved', 'building']);
     const run = async (role: any, ok: boolean | null) => {

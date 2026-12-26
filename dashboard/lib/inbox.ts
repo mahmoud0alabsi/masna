@@ -101,7 +101,7 @@ function projectInbox(src: InboxSource, nowMs: number): Inbox {
       if (state === 'stuck' || (!t && i.subtitle.startsWith('stuck'))) {
         const why = t?.stuckReason ?? i.subtitle.replace(/^stuck:\s*/, '');
         const rounds = t?.fixRounds ?? 0;
-        out.needs.push({ ...base, kicker: rounds > 0 ? `Stuck after ${rounds} fix round${rounds === 1 ? '' : 's'}` : 'Stuck', actor: 'bad', icon: 'stuck', ...(why ? { reason: short(why) } : {}) });
+        out.needs.push({ ...base, kicker: rounds > 0 ? `Stuck after ${rounds} fix round${rounds === 1 ? '' : 's'}` : 'Stuck', actor: 'bad', icon: 'stuck', ...sizeOf(t), ...(why ? { reason: short(why) } : {}) });
       } else if (state === 'test_review') {
         out.needs.push({ ...base, kicker: 'Check the tests', actor: 'you', icon: 'plan' });
       } else {

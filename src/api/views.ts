@@ -260,6 +260,9 @@ export async function orchestration(d: ApiDeps, project: string): Promise<Orches
   const moving = tasks.filter((t) => t.state !== 'done' && t.state !== 'cancelled');
   for (const t of moving) items.push(taskItem(t));
 
+  // A task that already waits for the person (stuck, a plan or tests to read) speaks for its pull
+  // request too: one thing to look at, counted once, wherever the list is read.
+  const spokenFor = new Set(items.filter((i) => i.signal === 'needs_person' && i.pr !== undefined).map((i) => i.pr));
   const busy = new Set(jobs.filter((j) => j.project === p.id && j.kind === 'gate' && (j.status === 'queued' || j.status === 'running')).map((j) => j.prNumber));
   const ctx = await autoMergeContext(d, p);
   let merged7d = 0;
@@ -273,7 +276,8 @@ export async function orchestration(d: ApiDeps, project: string): Promise<Orches
     }
     if (o?.state === 'closed' || dec.verdict === 'not_ready') continue;
     const bucket = prBucket(dec, ctx);
-    const signal: Signal = bucket === 'needs_you' || bucket === 'ci_failing' ? 'needs_person' : busy.has(dec.prNumber) || bucket === 'pending' ? 'running' : 'idle';
+    const waits = (bucket === 'needs_you' || bucket === 'ci_failing') && !spokenFor.has(dec.prNumber);
+    const signal: Signal = waits ? 'needs_person' : busy.has(dec.prNumber) || bucket === 'pending' ? 'running' : 'idle';
     items.push({ ...base, signal, subtitle: `${dec.verdict.replaceAll('_', ' ')} · ${dec.finalTier} risk`, updatedAt: dec.createdAt });
   }
 
