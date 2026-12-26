@@ -57,6 +57,7 @@ const SOURCE_LABEL: Record<string, string> = {
 
 /** Short names for the models the factory knows; anything else shows as written. */
 const MODEL_LABEL: Record<string, string> = {
+  'claude-opus-5-6': 'Opus 5.6', 'claude-sonnet-5-6': 'Sonnet 5.6',
   'claude-opus-5-5': 'Opus 5.5', 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-haiku-5-5': 'Haiku 5.5', 'claude-fable-5-2': 'Fable 5.2',
   opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', fable: 'Fable', unknown: 'Not recorded',
 };

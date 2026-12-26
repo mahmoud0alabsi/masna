@@ -99,17 +99,19 @@ export const MODEL_STEP_NAMES: Record<ModelStep, string> = {
  */
 export const MODEL_CHOICES: Record<AgentKind, { id: string; name: string }[]> = {
   'claude-code': [
-    { id: 'claude-opus-5-5', name: 'Opus 5.5' },
-    { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' },
+    { id: 'claude-opus-5-6', name: 'Opus 5.6' },
+    { id: 'claude-sonnet-5-6', name: 'Sonnet 5.6' },
     { id: 'claude-haiku-5-5', name: 'Haiku 5.5' },
     { id: 'claude-fable-5-2', name: 'Fable 5.2' },
+    { id: 'claude-opus-5-5', name: 'Opus 5.5' },
+    { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' },
   ],
   codex: [],
   opencode: [
     { id: 'opencode-go/kimi-k3', name: 'Kimi K3 (Go)' },
     { id: 'opencode-go/glm-5.3', name: 'GLM 5.3 (Go)' },
     { id: 'opencode-go/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash (Go)' },
-    { id: 'opencode/claude-sonnet-5-5', name: 'Sonnet 5.5 (Zen)' },
+    { id: 'opencode/claude-sonnet-5-6', name: 'Sonnet 5.6 (Zen)' },
     { id: 'opencode/gpt-6.1-sol', name: 'GPT 6.1 Sol (Zen)' },
     { id: 'opencode/deepseek-v4.1-flash-free', name: 'DeepSeek V4.1 Flash (free, no training)' },
     { id: 'opencode/mimo-v2.6-flash-free', name: 'MiMo V2.6 Flash (free)' },

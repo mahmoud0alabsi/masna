@@ -12,9 +12,11 @@ export interface Price {
   output: number;
 }
 
-/** Anthropic first-party API list prices, checked 2026-12-11 (price list dated 2026-11-03). Config `prices:` overrides. */
+/** Anthropic first-party API list prices, checked 2026-12-26. Config `prices:` overrides. */
 export const DEFAULT_PRICES: Record<string, Price> = {
   'claude-fable-5-2': { input: 8, output: 40 },
+  'claude-opus-5-6': { input: 4, output: 20 },
+  'claude-sonnet-5-6': { input: 2, output: 10 },
   'claude-opus-5-5': { input: 4, output: 20 },
   'claude-sonnet-5-5': { input: 2, output: 10 },
   'claude-haiku-5-5': { input: 0.1, output: 0.5 }, // prompts up to 100K tokens; longer ones cost more
