@@ -78,6 +78,10 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     if (path === '/api/factory/app/existing') return answer(await actions.useExistingApp(body.appId, body.keyFile));
     if (path === '/api/factory/app/disconnect') return answer(await actions.disconnectApp());
     if (path === '/api/factory/workers') return answer(await actions.setWorkers(body.workers));
+    if (path === '/api/factory/agent-updates') {
+      if (typeof body.on !== 'boolean') return json(400, { ok: false, error: 'on must be true or false' }), true;
+      return answer(await actions.setAgentUpdates(body.on));
+    }
     if (path === '/api/factory/projects') return answer(await actions.addProject(body.id, body.repo));
     if (path === '/api/setup/build-image') return answer(actions.buildAgentImage());
     if (path === '/api/setup/claude/start') return answer(actions.claudeSignIn('start'));

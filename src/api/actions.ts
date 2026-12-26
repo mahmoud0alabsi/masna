@@ -362,6 +362,17 @@ export class Actions {
     return this.done(ok({ note: `Now ${r.next.jobs} job${r.next.jobs === 1 ? '' : 's'} and ${r.next.agents} agent${r.next.agents === 1 ? '' : 's'} at once; each agent gets ${r.next.containerCpus} CPUs and ${r.next.containerMemoryGb} GB. Running work finishes first.` }));
   }
 
+  /** The weekly rebuild of the agent images, on or off. */
+  async setAgentUpdates(on: boolean): Promise<ActionResult> {
+    const no = this.individualOnly();
+    if (no) return no;
+    const { service } = this.d;
+    service.cfg.agentUpdates = on;
+    saveConfig(service.cfg);
+    await this.recordAll('config.agent_updates', { on });
+    return this.done(ok({ note: on ? 'Agent tools update weekly.' : 'Agent tools stay as they are until you build the image again.' }));
+  }
+
   private async recordAll(type: string, payload: unknown): Promise<void> {
     for (const p of this.d.service.cfg.projects) await this.d.service.ledger.recordEvent(p.id, type, { ...(payload as object), by: this.d.actor ?? 'dashboard' });
   }

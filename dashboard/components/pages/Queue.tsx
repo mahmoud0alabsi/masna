@@ -15,6 +15,7 @@ import { useApi } from '../useApi';
 import { useNow } from '../useNow';
 import { SettingsSection } from '../ProjectConfig';
 import { SkeletonRows } from '../Skeleton';
+import { AgentUpdates } from '../AgentUpdates';
 import { WorkersSettings } from '../WorkersSettings';
 
 // Each part of the section: a heading row, then its list.
@@ -269,6 +270,7 @@ export function EngineSection({ editable }: { editable: boolean }) {
         )}
       </section>
       <WorkersSettings editable={editable} />
+      <AgentUpdates editable={editable} />
     </SettingsSection>
   );
 }

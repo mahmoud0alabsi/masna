@@ -39,9 +39,10 @@ const BUILD_TIMEOUT_MS = 30 * 60_000;
 const TAIL = 2000;
 
 /** Builds one image. Null when it worked, otherwise the end of what Docker printed. */
-export async function buildImage(exec: Exec, w: WantedImage, o: { onStep?: (step: string) => void; signal?: AbortSignal } = {}): Promise<string | null> {
+export async function buildImage(exec: Exec, w: WantedImage, o: { onStep?: (step: string) => void; signal?: AbortSignal; tag?: string; fresh?: boolean } = {}): Promise<string | null> {
   let last = '';
-  const r = await exec('docker', ['build', '-t', w.tag, '-'], {
+  // `fresh` reuses no layer and asks for the base image again: what an update is.
+  const r = await exec('docker', ['build', ...(o.fresh ? ['--no-cache', '--pull'] : []), '-t', o.tag ?? w.tag, '-'], {
     input: agentDockerfile(w.src),
     timeoutMs: BUILD_TIMEOUT_MS,
     signal: o.signal,

@@ -615,6 +615,8 @@ export interface WorkerSettingsView {
 }
 
 export interface QueueView {
+  /** Whether the agent images are rebuilt weekly. */
+  agentUpdates: boolean;
   settings: WorkerSettingsView;
   /** True when the settings are the defaults (nothing in masna.yml). */
   defaults: boolean;

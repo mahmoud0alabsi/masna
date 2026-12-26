@@ -296,6 +296,8 @@ export interface FactoryConfig {
   githubLogin?: string;
   /** How much the factory runs at once, and how big each agent container is (defaults: WORKER_DEFAULTS). */
   workers?: Partial<WorkerSettings>;
+  /** False stops the weekly rebuild of the agent images (`agent_updates: off`). Absent: on. */
+  agentUpdates?: boolean;
 }
 
 export interface WorkerSettings {
@@ -392,9 +394,11 @@ export function loadConfig(home = factoryHome()): FactoryConfig {
   const prices = parsePrices(raw.prices);
   const githubApp = parseGitHubApp(raw.github_app);
   const workers = parseWorkers(raw.workers);
+  const updates = raw.agent_updates;
+  if (![undefined, null, 'weekly', 'off', false].includes(updates)) throw new Error('agent_updates must be weekly or off');
   const githubLogin = raw.github_login === undefined || raw.github_login === null ? undefined : String(raw.github_login).trim();
   if (githubLogin !== undefined && !GITHUB_LOGIN.test(githubLogin)) throw new Error('github_login must be a GitHub username');
-  return { home, deployment, projects, ...(prices ? { prices } : {}), ...(githubApp ? { githubApp } : {}), ...(workers && Object.keys(workers).length ? { workers } : {}), ...(githubLogin ? { githubLogin } : {}) };
+  return { home, deployment, projects, ...(prices ? { prices } : {}), ...(githubApp ? { githubApp } : {}), ...(workers && Object.keys(workers).length ? { workers } : {}), ...(githubLogin ? { githubLogin } : {}), ...(updates === 'off' || updates === false ? { agentUpdates: false } : {}) };
 }
 
 export function saveConfig(cfg: FactoryConfig): void {
@@ -470,6 +474,7 @@ export function saveConfig(cfg: FactoryConfig): void {
       ...(serializeWorkflow(p.workflow) ? { workflow: serializeWorkflow(p.workflow) } : {}),
     })),
     ...(cfg.githubLogin ? { github_login: cfg.githubLogin } : {}),
+    ...(cfg.agentUpdates === false ? { agent_updates: 'off' } : {}),
     ...(cfg.prices && Object.keys(cfg.prices).length ? { prices: cfg.prices } : {}),
     ...(cfg.workers && Object.keys(cfg.workers).length
       ? {

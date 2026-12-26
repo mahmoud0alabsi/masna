@@ -105,6 +105,11 @@ The models offered for Claude Code and Codex come from the tools in the project'
 asked (with no sign-in and no network) when the image changes, so a newer image brings its newer models.
 Masna's own list shows until they have answered.
 
+Once a week, while no agent is running, `masna serve` builds the agent images again from scratch, so Claude
+Code and Codex are current (OpenCode stays at its pinned version). The image in use is replaced only once the
+new one's tools start. New tool versions arrive without you checking them first: turn it off under Settings,
+This computer, or with `agent_updates: off` in `masna.yml`.
+
 Beside each model on the Workflow page is an effort level (`low` to `max` for Claude, `low` to `xhigh` for
 Codex): how hard the model thinks, at the cost of time and usage. In `masna.yml` it is `efforts:`, keyed like
 `models:` (`efforts: { plan: high }`). Left unset, the agent uses its own default. OpenCode steps have none.

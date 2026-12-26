@@ -8,6 +8,8 @@
 //  - Everything else under / is the dashboard app (a static Next.js export), GET and HEAD only.
 
 import { ModelCatalog } from './agents/catalog.ts';
+import { ImageUpdater } from './agents/image-update.ts';
+import { runningContainers } from './agents/running.ts';
 import { realExec } from './agents/runner.ts';
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -69,6 +71,8 @@ export function createServer(opts: ServerOptions): http.Server {
   const actions = new Actions({ service, actor: opts.actor ?? null, passwordSet: Boolean(opts.dashboardPassword), setup: opts.setupWork });
   const catalog = new ModelCatalog(realExec, service.cfg.home);
   const apiDeps: ApiDeps = { service, spend, serve: { webhooks: Boolean(opts.webhookSecret), password: Boolean(opts.dashboardPassword) }, detected: (image) => catalog.get(image) };
+  const updater = new ImageUpdater({ exec: realExec, cfg: () => service.cfg, busy: () => runningContainers().length > 0 });
+  const update = () => void updater.tick().catch((e) => console.error(`agent tools: ${(e as Error).message}`));
   const watcher = new ChangeWatcher({ db: ledger.db });
   actions.onChange = () => void watcher.nudge();
   actions.setup.onChange = () => watcher.tell({ type: 'setup', project: null });
@@ -230,6 +234,12 @@ export function createServer(opts: ServerOptions): http.Server {
   });
   server.on('listening', () => watcher.start());
   server.on('close', () => watcher.stop());
+  // Looked at hourly; an image is rebuilt when it is a week old.
+  server.once('listening', () => {
+    const timers = [setTimeout(update, 5 * 60_000), setInterval(update, 60 * 60_000)];
+    for (const t of timers) t.unref();
+    server.on('close', () => timers.forEach(clearInterval));
+  });
   // Open event streams would otherwise keep close() waiting until every browser tab goes away.
   const close = server.close.bind(server);
   server.close = ((cb?: (err?: Error) => void) => {

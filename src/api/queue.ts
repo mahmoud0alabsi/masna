@@ -68,6 +68,7 @@ export async function queueView(service: FactoryService, o: { machine: MachineIn
 
   return {
     settings: w,
+    agentUpdates: service.cfg.agentUpdates !== false,
     defaults: !service.cfg.workers || Object.keys(service.cfg.workers).length === 0,
     machine: o.machine,
     suggested: suggestWorkers(o.machine, w),

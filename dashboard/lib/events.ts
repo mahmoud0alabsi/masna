@@ -107,6 +107,7 @@ const LABELS: Record<string, string> = {
   'config.changed': 'Settings changed',
   'config.project_added': 'Project added',
   'config.workers_changed': 'Limits changed',
+  'config.agent_updates': 'Agent tool updates switched',
   'config.key_saved': 'Key saved',
   'config.approver_set': 'Approver set',
   'config.policy_pr_opened': 'Policy file pull request opened',
