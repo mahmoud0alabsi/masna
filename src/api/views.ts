@@ -30,6 +30,8 @@ import { PRESET_INFO, type PresetName, type WorkflowSettings } from '../workflow
 import { buildHistory } from './history.ts';
 import { settleRuns } from '../tasks/runs.ts';
 import { parseReasons } from './reasons.ts';
+import { readingInput } from './diff.ts';
+import { splitReading } from './reading.ts';
 import type { AgentRun, Task, TaskState } from '../tasks/types.ts';
 import type {
   RunFeed,
@@ -698,6 +700,9 @@ export async function taskRows(d: ApiDeps, project?: string): Promise<TaskRow[]>
     const agentMs = agentTimeOf(runs, now);
     const dec = t.prNumber ? judged.get(`${t.project}#${t.prNumber}`) : undefined;
     const files = dec ? (await d.service.ledger.decisionFacts(dec.id))?.files : undefined;
+    // What to read of it, from the same record (no diff is fetched for a list). Only while it is open: a finished task's row does not show it.
+    const p = files?.length && !FINISHED.includes(t.state) ? d.service.project(t.project) : undefined;
+    const split = p && files && dec ? splitReading(await readingInput(d, p, files, dec, t)).split : null;
     out.push({
       ...t,
       ...(by ? { mergedBy: by } : {}),
@@ -708,6 +713,7 @@ export async function taskRows(d: ApiDeps, project?: string): Promise<TaskRow[]>
       ...(last && !last.endedAt && last.runner in AGENT_NAME ? { liveRun: last.id } : {}),
       ...(agentMs === null ? {} : { agentMs }),
       ...(files?.length ? { changes: { files: files.length, additions: files.reduce((n, f) => n + f.additions, 0), deletions: files.reduce((n, f) => n + f.deletions, 0) } } : {}),
+      ...(split ? { read: { lines: split.read.lines, covered: split.covered.lines, total: split.total.lines } } : {}),
     });
   }
   return out;

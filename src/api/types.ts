@@ -290,6 +290,11 @@ export type TaskRow = Task & {
   agentMs?: number;
   /** The size of its pull request as the gate last judged it. Absent before the first judgement. */
   changes?: { files: number; additions: number; deletions: number };
+  /**
+   * Of the lines its pull request changes (`total`), how many are to read (`lines`) and how many are
+   * covered by tests written first; the rest is mechanical. Only while the task is open, and once the gate has judged it.
+   */
+  read?: { lines: number; covered: number; total: number };
 };
 
 /** What the workers are doing now, and how many of each kind may run at once. */
@@ -742,4 +747,86 @@ export interface RulesView {
   draft: { title: string; body: string };
   /** Why a task cannot write it here, or null. */
   cannotDraft: string | null;
+}
+
+/** The three groups a changed file can be in: to read, covered by tests written first, or mechanical. */
+export type ReadGroup = 'read' | 'covered' | 'mechanical';
+
+/** How a pull request's changed lines split into the three groups. Lines are added plus removed. */
+export interface ReadSplit {
+  read: { files: number; lines: number };
+  covered: { files: number; lines: number };
+  mechanical: { files: number; lines: number };
+  total: { files: number; lines: number };
+}
+
+export interface DiffLine {
+  kind: 'add' | 'del' | 'ctx';
+  /** The line's number in the old file; null on an added line. */
+  old: number | null;
+  /** The line's number in the new file; null on a removed line. */
+  new: number | null;
+  text: string;
+  /** The file does not end with a line break after this line. */
+  noNewline?: true;
+}
+
+export interface DiffHunk {
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+  /** What git prints after the second @@: usually the function the lines are in. */
+  section?: string;
+  lines: DiffLine[];
+}
+
+export interface DiffFile {
+  path: string;
+  /** The path before the change, on a renamed file. */
+  previousPath?: string;
+  status: 'added' | 'modified' | 'removed' | 'renamed';
+  additions: number;
+  deletions: number;
+  group: ReadGroup;
+  /** One line saying why the file is in its group. */
+  reason: string;
+  /** Reviewer findings still standing on this file. */
+  findings: number;
+  hunks: DiffHunk[];
+  /**
+   * Why `hunks` is empty or incomplete: a binary file, a file or a whole diff over the size cap
+   * (`cut` says how many lines were left out when some are shown), or a diff that could not be read.
+   * A renamed file with no changed line has no hunks and no `missing`.
+   */
+  missing?: 'binary' | 'too_large' | 'not_read';
+  /** Changed and context lines left out of `hunks` because the file is over the per-file cap. */
+  cut?: number;
+}
+
+/** A pull request's diff and its reading split (GET /api/tasks/:n/diff and /api/projects/:id/prs/:n/diff). */
+export interface DiffView {
+  project: string;
+  repo: string;
+  pr: number;
+  taskId: number | null;
+  /** The commit the gate last judged, which the file list and the split are for; null before the first judgement. */
+  headSha: string | null;
+  /** The pull request on GitHub. */
+  url: string | null;
+  /** In the pull request's own order. */
+  files: DiffFile[];
+  split: ReadSplit;
+  /** The files to read, in the order to read them: the ones the reviewers flagged first. */
+  toRead: string[];
+  /** Whether tests written first could put files in the covered group at all. */
+  testsFirst: boolean;
+  /** Set when some file's lines were left out to keep the answer small; each such file says so itself. */
+  capped?: true;
+  /**
+   * Set when the diff itself could not be read: `files` and `split` then come from the gate's
+   * record alone and no file has hunks. `unreachable`: GitHub did not answer or refused.
+   * `too_large`: GitHub will not give a diff this big.
+   */
+  error?: 'unreachable' | 'too_large';
 }
