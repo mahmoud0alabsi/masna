@@ -43,6 +43,7 @@ import type { Tracker } from './wiring.ts';
 import type { Policy } from '../policy.ts';
 import { approveTask, cancelTask, reviseTask, type ApprovalResult } from './actions.ts';
 import { addNote, asksBlock, dismissedKey, findingKey, MAX_NOTE, noteFinding, notesKey, type Dismissed, type PersonNote } from './asks.ts';
+import { addEarlierPlan, earlierPlansKey, lastNote, parseEarlierPlans, replacedWhy } from './earlier-plans.ts';
 import { checkApproval, planIsLowRisk, publicName, requiredApprovers, type Actor } from './approvals.ts';
 import { hashText, type TaskStore } from './store.ts';
 import { rulesBlock } from '../rules.ts';
@@ -470,8 +471,24 @@ export class Pipeline {
       { plan: plan.markdown, planHash: hashText(plan.markdown), planFiles: plan.files, planBodyHash: task.bodyHash, attempts: 0, fixRounds: 0, findings: [] },
       { type: 'task.planned', payload: { files: plan.files.length, plan_hash: hashText(plan.markdown) } },
     );
+    if (t) await this.keepEarlierPlan(task, t);
     await this.moved(p, t, { plan: true });
     if (t) await this.maybeStartWithoutApproval(p, t);
+  }
+
+  /** The plan this one replaced stays readable: its text, its files, when it was written and why it went. */
+  private async keepEarlierPlan(before: Task, now: Task): Promise<void> {
+    if (!before.plan || before.planHash === now.planHash) return;
+    try {
+      const { why, writtenAt } = replacedWhy(await this.d.store.ledger.taskEvents(now.project, now.id));
+      const note = why === 'asked' ? lastNote(before.reviseNotes) : undefined;
+      const list = parseEarlierPlans(await this.d.store.getCursor(earlierPlansKey(now.id)));
+      const entry = { markdown: before.plan, files: before.planFiles, planHash: before.planHash, writtenAt, replacedAt: now.updatedAt, why, ...(note ? { note } : {}) };
+      await this.d.store.setCursor(earlierPlansKey(now.id), JSON.stringify(addEarlierPlan(list, entry)));
+    } catch (e) {
+      // A record for reading only: the new plan stands whether or not the old one could be kept.
+      this.d.log(`[${now.project}] task ${now.id}: could not keep the earlier plan (${(e as Error).message})`);
+    }
   }
 
   /** Under a workflow with plan approval "skip-low-risk", a low-risk plan goes straight to building. */

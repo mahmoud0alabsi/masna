@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { countItems, filesByFolder, planFileRows, planLayout, planRole, planSteps, planStory, splitLead } from '../lib/plan.ts';
+import { countItems, earlierSummary, filesByFolder, planFileRows, planLayout, planRole, planSteps, planStory, replacedBecause, splitLead } from '../lib/plan.ts';
 
 const PLAN = [
   '### What will change and why',
@@ -148,5 +148,34 @@ describe('the plan in the timeline', () => {
 
   it('has nothing to say before a plan is written', () => {
     assert.deepEqual(planStory([]), { writtenAt: null, earlier: 0, why: null, approvedAt: null });
+  });
+});
+
+describe('the line about earlier plans', () => {
+  const none = { earlier: 0, why: null };
+
+  it('says nothing for a first plan', () => {
+    assert.equal(earlierSummary(none, []), null);
+  });
+
+  it('keeps the old line, with every earlier plan unkept, for a task replanned before plans were kept', () => {
+    assert.deepEqual(earlierSummary({ earlier: 1, why: 'asked' }, []), { line: 'It replaces an earlier plan you asked to change', unkept: 1 });
+    assert.deepEqual(earlierSummary({ earlier: 1, why: 'request' }, []), { line: 'It replaces an earlier plan written before the request changed', unkept: 1 });
+    assert.deepEqual(earlierSummary({ earlier: 3, why: null }, []), { line: 'It replaces 3 earlier plans', unkept: 3 });
+  });
+
+  it('takes the reason from the newest kept plan, and counts the plans that were not kept', () => {
+    assert.deepEqual(earlierSummary({ earlier: 1, why: null }, [{ why: 'asked' }]), { line: 'It replaces an earlier plan you asked to change', unkept: 0 });
+    assert.deepEqual(earlierSummary({ earlier: 3, why: 'asked' }, [{ why: 'request' }, { why: 'asked' }]), { line: 'It replaces 3 earlier plans, the last written before the request changed', unkept: 1 });
+    // Planned again after a Retry: no reason to give, whatever the timeline guessed.
+    assert.deepEqual(earlierSummary({ earlier: 1, why: 'asked' }, [{ why: 'again' }]), { line: 'It replaces an earlier plan', unkept: 0 });
+  });
+
+  it('counts the kept plans when the timeline shows fewer', () => {
+    assert.deepEqual(earlierSummary(none, [{ why: 'asked' }, { why: 'asked' }]), { line: 'It replaces 2 earlier plans, the last you asked to change', unkept: 0 });
+  });
+
+  it('finishes "Replaced because"', () => {
+    assert.deepEqual((['asked', 'request', 'again'] as const).map(replacedBecause), ['you asked for changes', 'the request changed', 'the task was planned again']);
   });
 });

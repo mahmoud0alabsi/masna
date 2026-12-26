@@ -1,4 +1,5 @@
 import { dismissedKey, findingKey, type Dismissed } from '../tasks/asks.ts';
+import { earlierPlansKey, parseEarlierPlans } from '../tasks/earlier-plans.ts';
 import { overlapsOf } from '../tasks/overlap.ts';
 import { isBoardCard } from '../tasks/types.ts';
 // Read views for the dashboard API. Each one gathers what a screen shows from the engine's
@@ -613,8 +614,10 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
   const unknown = team ? 'The team dashboard cannot tell who you are yet, so it cannot take this from you.' : actor ? null : 'Set MASNA_USER to your email to ask here.';
   const off = 'Tasks are turned off in this Masna.';
   const may = d.service.tasks ? await d.service.tasks.pipeline.asksFor(task) : { fix: off, dismiss: off, hint: off, moreRounds: null };
+  const earlierPlans = parseEarlierPlans(await store.getCursor(earlierPlansKey(task.id)));
   return {
     ...(overlaps.length ? { overlaps } : {}),
+    ...(earlierPlans.length ? { earlierPlans } : {}),
     task: { ...task, findings },
     asks: { fix: may.fix ?? unknown, dismiss: may.dismiss ?? unknown, hint: may.hint ?? unknown, moreRounds: may.moreRounds },
     history: buildHistory(task, events, runs, actor),

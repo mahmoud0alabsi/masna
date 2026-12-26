@@ -13,6 +13,7 @@ import type { Job, LedgerEvent, Outcome, Report, StoredDecision } from '../ledge
 import type { ProjectReport, TierStats } from '../outcomes.ts';
 import type { Proof } from '../proof/store.ts';
 import type { MergeWatch, WatchStatus } from '../revert/store.ts';
+import type { EarlierPlan } from '../tasks/earlier-plans.ts';
 import type { AgentRole, AgentRun, Task, TaskState } from '../tasks/types.ts';
 import type { ActivityEntry, ChangedFile, ChecksState, PollStatus } from '../types.ts';
 import type { FailingCheck } from '../hosts/host.ts';
@@ -334,6 +335,12 @@ export interface TaskDetail {
   workflow: TaskWorkflowView;
   /** While the plan waits for you: unmerged tasks that touch the same files. Absent when there are none. */
   overlaps?: Overlap[];
+  /**
+   * The plans this task had before the one in `task.plan`, newest first, each with why it was
+   * replaced. Absent when none is kept: the task had one plan, or its plans were replaced before
+   * Masna kept them.
+   */
+  earlierPlans?: EarlierPlan[];
   /**
    * What the person may ask of the agents on this task now: each is null when it can be asked, else
    * the sentence that says why not. `moreRounds`: for a stuck task whose rounds ran out, how many more a retry allows.

@@ -208,6 +208,33 @@ export function planStory(history: StoryStep[]): PlanStory {
   return { writtenAt: at, earlier: Math.max(0, written.length - 1), why: written.length > 1 ? why : null, approvedAt: approved && at && approved.at >= at ? approved.at : null };
 }
 
+/** Why a kept plan was replaced, to finish "Replaced because …". */
+export function replacedBecause(why: 'asked' | 'request' | 'again'): string {
+  return why === 'asked' ? 'you asked for changes' : why === 'request' ? 'the request changed' : 'the task was planned again';
+}
+
+export interface EarlierSummary {
+  /** The folded line above the plan. */
+  line: string;
+  /** Earlier plans the timeline knows of whose text was not kept (replaced before Masna kept them, or past the last few). */
+  unkept: number;
+}
+
+/**
+ * What the page says about the plans before this one, or null when it is the first. `kept`: the
+ * stored earlier plans, newest first. The timeline counts every plan written; the stored ones can
+ * be fewer, and on a task whose timeline was cut they can be more.
+ */
+export function earlierSummary(story: Pick<PlanStory, 'earlier' | 'why'>, kept: { why: 'asked' | 'request' | 'again' }[]): EarlierSummary | null {
+  const count = Math.max(story.earlier, kept.length);
+  if (!count) return null;
+  const last = kept[0]?.why;
+  const why = last === 'asked' || last === 'request' ? last : last === 'again' ? null : story.why;
+  const what = count === 1 ? 'an earlier plan' : `${count} earlier plans`;
+  const line = why === 'asked' ? `It replaces ${what}${count === 1 ? '' : ', the last'} you asked to change` : why === 'request' ? `It replaces ${what}${count === 1 ? '' : ', the last'} written before the request changed` : `It replaces ${what}`;
+  return { line, unkept: Math.max(0, story.earlier - kept.length) };
+}
+
 /** Keeps the line breaks a person typed: markdown would otherwise run plain lines together. */
 export function keepLines(text: string): string {
   let fence = false;

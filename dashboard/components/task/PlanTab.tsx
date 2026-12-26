@@ -5,11 +5,11 @@
 // A plan that does not follow the planner's headings is shown as written.
 
 import type { TaskDetail } from '@api/types.ts';
-import { ChevronRight, CircleAlert, FilePen, GitCompareArrows, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ChevronRight, CircleAlert, FilePen, GitCompareArrows, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode, type Ref } from 'react';
 import { ago } from '../../lib/format';
-import { countItems, filesByFolder, keepLines, planFileRows, planLayout, planSteps, planStory, shownSteps, splitLead, type PlanFile } from '../../lib/plan';
+import { countItems, earlierSummary, filesByFolder, keepLines, planFileRows, planLayout, planSteps, planStory, replacedBecause, shownSteps, splitLead, type PlanFile } from '../../lib/plan';
 import { Chip } from '../Chip';
 import { InlineMarkdown } from '../Markdown';
 import { StatusIcon } from './parts';
@@ -152,6 +152,160 @@ function Files({ rows }: { rows: PlanFile[] }) {
   );
 }
 
+/** What a plan's text holds, for the parts and for the numbers above them. */
+function readPlan(markdown: string, planFiles: string[], checklist: Row[] | null) {
+  const plan = planLayout(markdown);
+  const files = planFileRows(planFiles, plan.files?.body ?? '');
+  const listed = plan.steps ? planSteps(plan.steps.body) : null;
+  const steps: { step: number; text: string; status?: Row['status'] }[] | undefined = checklist ?? listed?.map((text, i) => ({ step: i + 1, text }));
+  return { plan, files, steps, tests: plan.tests ? countItems(plan.tests.body) : 0 };
+}
+
+/**
+ * The plan itself: its opening, what the planner is unsure of, then steps, files, tests and the
+ * rest. `reading`: it waits for a decision, so its risks are marked. `all`: nothing is folded, as
+ * for a plan read on its own. The current plan and an earlier one are the same parts.
+ */
+function PlanBody({ markdown, files: planFiles, checklist, reading, all = false }: { markdown: string; files: string[]; checklist: Row[] | null; reading: boolean; all?: boolean }) {
+  const { plan, files, steps, tests } = readPlan(markdown, planFiles, checklist);
+  const { lead, rest } = splitLead(plan.intro || plan.summary?.body || '');
+  const done = checklist?.filter((c) => c.status === 'done' || c.status === 'changed').length;
+  const unfold = reading || all;
+  return (
+    <>
+      {!plan.shaped ? (
+        <PlanProse text={markdown} />
+      ) : (
+        <>
+          {(lead || rest) && (
+            <div className="flex flex-col gap-2.5">
+              {plan.summary && !plan.intro && <h4 className="text-[12.5px] font-medium text-dim">{plan.summary.title}</h4>}
+              {lead && <PlanProse size="lead" text={lead} />}
+              {rest && <PlanProse text={rest} />}
+            </div>
+          )}
+          {plan.intro && plan.summary && (
+            <div className="flex flex-col gap-2">
+              <h4 className="text-[12.5px] font-medium text-dim">{plan.summary.title}</h4>
+              <PlanProse text={plan.summary.body} />
+            </div>
+          )}
+        </>
+      )}
+
+      {/* What the planner is unsure of is what most needs reading: it is the one tinted part. */}
+      {plan.questions.map((x, i) => (
+        <section key={`${x.title}-${i}`} id={i === 0 ? 'plan-risks' : undefined} aria-label={x.title} className="scroll-mt-4 rounded-[10px] bg-sunk px-4 py-3.5 ring-1 ring-line-2 ring-inset">
+          <h4 className={`flex items-center gap-2 ${H}`}>
+            <CircleAlert aria-hidden className={`size-[15px] ${reading ? 'text-you' : 'text-dim'}`} strokeWidth={1.9} />
+            {x.title}
+            {countItems(x.body) > 0 && <span className={COUNT}>{countItems(x.body)}</span>}
+          </h4>
+          <PlanProse text={x.body} className="mt-2.5" />
+        </section>
+      ))}
+
+      {steps ? (
+        <Part id="plan-steps" title="Steps" count={steps.length}>
+          {checklist && (
+            <p className="mb-2.5 text-xs text-dim">
+              {done} of {checklist.length} shown as done in the review
+            </p>
+          )}
+          <Steps steps={steps} all={unfold || !checklist} />
+        </Part>
+      ) : (
+        plan.steps && (
+          <Part id="plan-steps" title={plan.steps.title}>
+            <PlanProse text={plan.steps.body} />
+          </Part>
+        )
+      )}
+
+      {files.rows.length > 0 ? (
+        <Part id="plan-files" title="Files it will touch" count={files.rows.length} open={unfold || files.rows.length <= 8}>
+          <Files rows={files.rows} />
+          {files.extra && plan.files && (
+            <details className="mt-3 text-[12.5px] text-dim">
+              <summary className="cursor-pointer rounded-sm underline-offset-2 hover:text-ink hover:underline">In the planner's words</summary>
+              <PlanProse size="small" text={plan.files.body} className="mt-2" />
+            </details>
+          )}
+        </Part>
+      ) : (
+        plan.files && (
+          <Part id="plan-files" title={plan.files.title} open={unfold}>
+            <PlanProse text={plan.files.body} />
+          </Part>
+        )
+      )}
+
+      {plan.tests && (
+        <Part id="plan-tests" title="Tests it will add" count={tests} open={unfold}>
+          <PlanProse text={plan.tests.body} />
+        </Part>
+      )}
+
+      {plan.scope.map((x, i) => (
+        <Part key={`${x.title}-${i}`} id={`plan-scope-${i}`} title={x.title} count={countItems(x.body)}>
+          <PlanProse text={x.body} />
+        </Part>
+      ))}
+
+      {/* The rest is how the planner means to do it: open while you decide, folded once it is built. */}
+      {plan.other.map((x, i) => (
+        <Part key={`${x.title}-${i}`} id={`plan-part-${i}`} title={x.title} open={unfold}>
+          <PlanProse text={x.body} />
+        </Part>
+      ))}
+    </>
+  );
+}
+
+type Earlier = NonNullable<TaskDetail['earlierPlans']>[number];
+
+const dayTime = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+/** A plan that was replaced, read on its own in the same layout: marked so it is not taken for the plan in force. */
+function EarlierPlan({ plan, now, onBack, ref }: { plan: Earlier; now: number; onBack: () => void; ref: Ref<HTMLElement> }) {
+  return (
+    <section ref={ref} id="plan" aria-labelledby="plan-h" className="@container flex scroll-mt-20 flex-col gap-4">
+      <header className="flex flex-col gap-2">
+        <button type="button" onClick={onBack} className="sf-tap -ml-0.5 flex items-center gap-1 self-start rounded-sm text-[12.5px] text-dim hover:text-ink">
+          <ArrowLeft aria-hidden className="size-3.5" strokeWidth={1.75} />
+          The current plan
+        </button>
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <h3 id="plan-h" className={H}>
+            An earlier plan
+          </h3>
+          <Chip tone="neutral">Replaced</Chip>
+          {plan.writtenAt && (
+            <span className="ml-auto text-xs text-dim">
+              Written <time dateTime={plan.writtenAt}>{dayTime(plan.writtenAt)}</time>
+            </span>
+          )}
+        </div>
+        <p className="text-[12.5px] text-dim">
+          Replaced{' '}
+          <time dateTime={plan.replacedAt} title={new Date(plan.replacedAt).toLocaleString()}>
+            {dayTime(plan.replacedAt)} ({ago(plan.replacedAt, now)})
+          </time>{' '}
+          because {replacedBecause(plan.why)}. Nothing is built from it.
+        </p>
+      </header>
+      {plan.note && (
+        <section aria-label="What you asked for" className="rounded-[10px] bg-sunk px-3.5 py-3 ring-1 ring-line-2 ring-inset">
+          <h4 className={H}>What you asked for</h4>
+          <PlanProse size="small" text={keepLines(plan.note)} className="mt-1" />
+        </section>
+      )}
+      <PlanBody markdown={plan.markdown} files={plan.files} checklist={null} reading={false} all />
+      {plan.cut && <p className="text-[12.5px] text-dim">This plan was longer than Masna keeps; it ends here.</p>}
+    </section>
+  );
+}
+
 /** The plan's heading says where it stands: waiting for you, approved by you, or started without asking. */
 function planTitle(t: TaskDetail['task']): string {
   if (t.state === 'plan_review') return 'The plan';
@@ -161,27 +315,34 @@ function planTitle(t: TaskDetail['task']): string {
 
 const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth'];
 
-export function PlanTab({ t, checklist, overlaps, history, now }: {
+export function PlanTab({ t, checklist, overlaps, history, earlier = [], now }: {
   t: TaskDetail['task'];
   checklist: Row[] | null;
   overlaps?: TaskDetail['overlaps'];
   history: TaskDetail['history'];
+  /** The plans kept from before this one, newest first. */
+  earlier?: Earlier[];
   now: number;
 }) {
+  // The earlier plan being read in place of the current one, by when it was replaced.
+  const [openAt, setOpenAt] = useState<string | null>(null);
+  const top = useRef<HTMLElement>(null);
   if (!t.plan) return null;
+  const show = (at: string | null) => {
+    setOpenAt(at);
+    // The plan changed under the reader: start it from its top.
+    requestAnimationFrame(() => top.current?.scrollIntoView({ block: 'nearest' }));
+  };
+  const old = earlier.find((e) => e.replacedAt === openAt);
+  if (old) return <EarlierPlan ref={top} plan={old} now={now} onBack={() => show(null)} />;
   // Only a plan that is not built yet is written again when the request changes.
   const stale = Boolean(t.planBodyHash && t.planBodyHash !== t.bodyHash && (t.state === 'plan_review' || t.state === 'approved'));
   const reading = t.state === 'plan_review';
-  const plan = planLayout(t.plan);
   const story = planStory(history);
-  const { lead, rest } = splitLead(plan.intro || plan.summary?.body || '');
-  const files = planFileRows(t.planFiles, plan.files?.body ?? '');
-  const listed = plan.steps ? planSteps(plan.steps.body) : null;
-  const steps = checklist ?? listed?.map((text, i) => ({ step: i + 1, text }));
-  const done = checklist?.filter((c) => c.status === 'done' || c.status === 'changed').length;
+  const { plan, files, steps, tests } = readPlan(t.plan, t.planFiles, checklist);
   const risks = plan.questions.reduce((n, x) => n + countItems(x.body), 0);
-  const tests = plan.tests ? countItems(plan.tests.body) : 0;
   const news = files.rows.filter((r) => r.isNew).length;
+  const before = earlierSummary(story, earlier);
 
   const go = (id: string) => {
     const el = document.getElementById(id);
@@ -197,7 +358,7 @@ export function PlanTab({ t, checklist, overlaps, history, now }: {
   ].filter((x): x is { id: string; n: number; word: string; mark?: boolean } => Boolean(x));
 
   return (
-    <section id="plan" aria-labelledby="plan-h" className="@container flex scroll-mt-20 flex-col gap-4">
+    <section ref={top} id="plan" aria-labelledby="plan-h" className="@container flex scroll-mt-20 flex-col gap-4">
       <header className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <h3 id="plan-h" className={H}>
@@ -248,117 +409,54 @@ export function PlanTab({ t, checklist, overlaps, history, now }: {
           </ul>
         </Notice>
       )}
-      {story.earlier > 0 && (
+      {before && (
         <details className="group/earlier text-[12.5px] text-dim">
           <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-sm [&::-webkit-details-marker]:hidden">
             <ChevronRight aria-hidden className="size-3.5 text-faint transition-transform group-open/earlier:rotate-90 motion-reduce:transition-none" />
-            {story.why === 'asked' ? 'It replaces an earlier plan you asked to change' : story.why === 'request' ? 'It replaces an earlier plan, written before the request changed' : `It replaces ${story.earlier === 1 ? 'an earlier plan' : `${story.earlier} earlier plans`}`}
+            {before.line}
           </summary>
-          <div className="mt-2 flex flex-col gap-2 pl-5">
-            {t.reviseNotes && (
-              <div>
-                <p className="font-medium text-ink">What you asked for</p>
-                <PlanProse size="small" text={keepLines(t.reviseNotes)} />
-              </div>
+          <div className="mt-2 flex flex-col gap-2.5 pl-5">
+            {earlier.length > 0 ? (
+              <ul aria-label="Earlier plans" className="flex flex-col">
+                {earlier.map((e) => (
+                  <li key={e.replacedAt} className="border-line not-first:border-t">
+                    <button type="button" onClick={() => show(e.replacedAt)} className="sf-tap group/row flex w-full items-baseline gap-x-3 rounded-sm py-1.5 text-left">
+                      <span className="flex min-w-0 flex-1 flex-wrap gap-x-2.5 gap-y-0.5">
+                        <span className="font-medium text-ink underline-offset-2 group-hover/row:underline">{e.writtenAt ? <>Plan of {dayTime(e.writtenAt)}</> : 'Earlier plan'}</span>
+                        <span>
+                          replaced <time dateTime={e.replacedAt}>{ago(e.replacedAt, now)}</time> because {replacedBecause(e.why)}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-masna">Read it</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              t.reviseNotes && (
+                <div>
+                  <p className="font-medium text-ink">What you asked for</p>
+                  <PlanProse size="small" text={keepLines(t.reviseNotes)} />
+                </div>
+              )
             )}
-            <p>
-              Masna keeps the newest plan only. When each plan was written is in the{' '}
-              <a href="#timeline" className="text-masna underline underline-offset-2">
-                timeline
-              </a>
-              .
-            </p>
+            {before.unkept > 0 && (
+              <p>
+                {earlier.length > 0 ? `${before.unkept === 1 ? 'One plan' : `${before.unkept} plans`} before ${earlier.length === 1 ? 'it' : 'them'} ${before.unkept === 1 ? 'was' : 'were'} not kept.` : 'Masna keeps the text of plans replaced from now on; this one was replaced before that.'} When each
+                plan was written is in the{' '}
+                <a href="#timeline" className="text-masna underline underline-offset-2">
+                  timeline
+                </a>
+                .
+              </p>
+            )}
           </div>
         </details>
       )}
 
       {/* A plan set aside stays readable, a step back from the page. */}
       <div className={`flex flex-col gap-4 ${stale ? 'opacity-60' : ''}`}>
-        {!plan.shaped ? (
-          <PlanProse text={t.plan} />
-        ) : (
-          <>
-            {(lead || rest) && (
-              <div className="flex flex-col gap-2.5">
-                {plan.summary && !plan.intro && <h4 className="text-[12.5px] font-medium text-dim">{plan.summary.title}</h4>}
-                {lead && <PlanProse size="lead" text={lead} />}
-                {rest && <PlanProse text={rest} />}
-              </div>
-            )}
-            {plan.intro && plan.summary && (
-              <div className="flex flex-col gap-2">
-                <h4 className="text-[12.5px] font-medium text-dim">{plan.summary.title}</h4>
-                <PlanProse text={plan.summary.body} />
-              </div>
-            )}
-          </>
-        )}
-
-        {/* What the planner is unsure of is what most needs reading: it is the one tinted part. */}
-        {plan.questions.map((x, i) => (
-          <section key={`${x.title}-${i}`} id={i === 0 ? 'plan-risks' : undefined} aria-label={x.title} className="scroll-mt-4 rounded-[10px] bg-sunk px-4 py-3.5 ring-1 ring-line-2 ring-inset">
-            <h4 className={`flex items-center gap-2 ${H}`}>
-              <CircleAlert aria-hidden className={`size-[15px] ${reading ? 'text-you' : 'text-dim'}`} strokeWidth={1.9} />
-              {x.title}
-              {countItems(x.body) > 0 && <span className={COUNT}>{countItems(x.body)}</span>}
-            </h4>
-            <PlanProse text={x.body} className="mt-2.5" />
-          </section>
-        ))}
-
-        {steps ? (
-          <Part id="plan-steps" title="Steps" count={steps.length}>
-            {checklist && (
-              <p className="mb-2.5 text-xs text-dim">
-                {done} of {checklist.length} shown as done in the review
-              </p>
-            )}
-            <Steps steps={steps} all={reading || !checklist} />
-          </Part>
-        ) : (
-          plan.steps && (
-            <Part id="plan-steps" title={plan.steps.title}>
-              <PlanProse text={plan.steps.body} />
-            </Part>
-          )
-        )}
-
-        {files.rows.length > 0 ? (
-          <Part id="plan-files" title="Files it will touch" count={files.rows.length} open={reading || files.rows.length <= 8}>
-            <Files rows={files.rows} />
-            {files.extra && plan.files && (
-              <details className="mt-3 text-[12.5px] text-dim">
-                <summary className="cursor-pointer rounded-sm underline-offset-2 hover:text-ink hover:underline">In the planner's words</summary>
-                <PlanProse size="small" text={plan.files.body} className="mt-2" />
-              </details>
-            )}
-          </Part>
-        ) : (
-          plan.files && (
-            <Part id="plan-files" title={plan.files.title} open={reading}>
-              <PlanProse text={plan.files.body} />
-            </Part>
-          )
-        )}
-
-        {plan.tests && (
-          <Part id="plan-tests" title="Tests it will add" count={tests} open={reading}>
-            <PlanProse text={plan.tests.body} />
-          </Part>
-        )}
-
-        {plan.scope.map((x, i) => (
-          <Part key={`${x.title}-${i}`} id={`plan-scope-${i}`} title={x.title} count={countItems(x.body)}>
-            <PlanProse text={x.body} />
-          </Part>
-        ))}
-
-        {/* The rest is how the planner means to do it: open while you decide, folded once it is built. */}
-        {plan.other.map((x, i) => (
-          <Part key={`${x.title}-${i}`} id={`plan-part-${i}`} title={x.title} open={reading}>
-            <PlanProse text={x.body} />
-          </Part>
-        ))}
+        <PlanBody markdown={t.plan} files={t.planFiles} checklist={checklist} reading={reading} />
       </div>
     </section>
   );

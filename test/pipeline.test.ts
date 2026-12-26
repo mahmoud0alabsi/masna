@@ -14,6 +14,7 @@ import { Ledger, type Outcome } from '../src/ledger.ts';
 import { LinearSync } from '../src/linear/sync.ts';
 import { parsePolicy } from '../src/policy.ts';
 import { findingKey } from '../src/tasks/asks.ts';
+import { earlierPlansKey, parseEarlierPlans } from '../src/tasks/earlier-plans.ts';
 import { CONFLICT_MARKER, Pipeline } from '../src/tasks/pipeline.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import { resolveWorkflow } from '../src/workflow/workflow.ts';
@@ -346,6 +347,39 @@ describe('task pipeline', () => {
     await s.runUntilIdle(t.id);
     const build = s.runner.calls.find((c) => c.role === 'build')!;
     assert.match(build.prompt, /Do not add a library[\s\S]*Keep the date format/);
+  });
+
+  it('keeps a replaced plan with why it went, and nothing when the plan comes back the same', async () => {
+    const s = await setup();
+    const plan = (what: string, file: string) => `### What will change\n${what}\n## Steps\n1. ${what}\n\n${fence({ files: [file], steps: [what] })}`;
+    const kept = async (id: number) => parseEarlierPlans(await s.store.getCursor(earlierPlansKey(id)));
+    s.runner.scripts.plan = [plan('Add a library', 'src/lib.ts'), plan('Write it by hand', 'src/export.ts'), plan('Write it by hand', 'src/export.ts'), plan('Export as TSV', 'src/tsv.ts')];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: 'Users want CSV' });
+    await s.runUntilIdle(t.id);
+    const first = (await s.store.get(t.id))!;
+    assert.deepEqual(await kept(t.id), []);
+
+    // The person asks for changes: the first plan is kept with their note.
+    await s.pipe.revise(t.id, 'Do not add a library', { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    const second = (await s.store.get(t.id))!;
+    let list = await kept(t.id);
+    assert.equal(list.length, 1);
+    assert.deepEqual([list[0].markdown, list[0].files, list[0].planHash, list[0].why, list[0].note], [first.plan, ['src/lib.ts'], first.planHash, 'asked', 'Do not add a library']);
+    assert.equal(list[0].replacedAt, second.updatedAt);
+    assert.equal(list[0].writtenAt, (await s.ledger.taskEvents('web', t.id)).filter((e) => e.type === 'task.planned').at(-1)!.ts);
+
+    // Asked again, the planner writes the same plan: nothing was replaced.
+    await s.pipe.revise(t.id, 'Keep the date format', { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    assert.equal((await kept(t.id)).length, 1);
+
+    // The request changes under the plan (as an edit in Linear does): the newest is first.
+    await s.store.transition(t.id, ['plan_review'], 'planning', { attempts: 0 }, { type: 'task.plan_stale', payload: { reason: 'the Linear description changed after the plan was written' } });
+    await s.runUntilIdle(t.id);
+    list = await kept(t.id);
+    assert.deepEqual(list.map((x) => [x.why, x.files[0], x.note]), [['request', 'src/export.ts', undefined], ['asked', 'src/lib.ts', 'Do not add a library']]);
+    assert.equal((await s.store.get(t.id))!.planFiles[0], 'src/tsv.ts');
   });
 
   it('builds on the default branch as it is now, not as it was when the plan was written', async () => {

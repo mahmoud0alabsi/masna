@@ -16,6 +16,7 @@ import { dismissedKey, findingKey } from '../src/tasks/asks.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import { resolveWorkflow } from '../src/workflow/workflow.ts';
 import type { AgentRun, TaskState } from '../src/tasks/types.ts';
+import { addEarlierPlan, earlierPlansKey } from '../src/tasks/earlier-plans.ts';
 import { agentTimeOf, eventText, healthOf, ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, signalOfWatch, spendView, runFeed, taskDetail, taskRows, type ApiDeps } from '../src/api/views.ts';
 import { pipelineView, stageOfTask } from '../src/api/pipeline.ts';
 import { rulesView } from '../src/api/rules-view.ts';
@@ -249,6 +250,15 @@ describe('api views', () => {
     const d = (await taskDetail(deps, early.id, null))!;
     assert.ok(d.history.some((h) => h.stage === 'request'));
     assert.ok(d.history.every((h) => !h.text.startsWith('Attempt')));
+  });
+
+  it('task detail lists the plans kept from before the current one, and no list when there are none', async () => {
+    const t = await store.create({ project: 'web', source: 'dashboard', title: 'replanned', body: 'b' });
+    assert.equal('earlierPlans' in (await taskDetail(deps, t.id, null))!, false);
+    const older = { markdown: '## Steps\n1. Old', files: ['a.ts'], planHash: 'h1', writtenAt: '2026-01-01T10:00:00.000Z', replacedAt: '2026-01-01T11:00:00.000Z', why: 'asked' as const, note: 'Smaller' };
+    const newer = { markdown: '## Steps\n1. Newer', files: ['b.ts'], planHash: 'h2', writtenAt: '2026-01-01T11:00:00.000Z', replacedAt: '2026-01-01T12:00:00.000Z', why: 'request' as const };
+    await store.setCursor(earlierPlansKey(t.id), JSON.stringify(addEarlierPlan(addEarlierPlan([], older), newer)));
+    assert.deepEqual((await taskDetail(deps, t.id, null))!.earlierPlans, [newer, older]);
   });
 
   it('task detail and rows carry the workflow the task runs under', async () => {
