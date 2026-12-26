@@ -479,3 +479,9 @@ html[data-masna-top] :is([role='dialog'], [role='menu'], [role='listbox'], [role
     animation: sf-pulse 1.6s ease-in-out infinite;
   }
 }
+
+/* Select menu (custom menus pass). The option the keys are on is the one on the sunk tone; a ring
+   around it as well would be a second mark for the same thing. */
+[data-slot='select-item']:focus-visible {
+  outline: none;
+}
