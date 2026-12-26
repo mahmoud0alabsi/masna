@@ -13,7 +13,7 @@
 
 import { lensesFor } from './lenses.ts';
 import { RunRecorder, runEventsFile } from '../agents/run-log.ts';
-import type { RunEventBody, TaskTests } from '../api/types.ts';
+import type { RunEventBody, TaskAsks, TaskTests } from '../api/types.ts';
 import { BRANCH_PREFIX, MEMORY_FILE, PROOF_BRANCH, RULES_FILE } from '../names.ts';
 import { githubAccess, type GitHubAccess, type TokenKind } from '../hosts/identity.ts';
 import fs from 'node:fs';
@@ -42,6 +42,7 @@ import { needsPersonKey } from '../board/sync.ts';
 import type { Tracker } from './wiring.ts';
 import type { Policy } from '../policy.ts';
 import { approveTask, cancelTask, reviseTask, type ApprovalResult } from './actions.ts';
+import { addNote, asksBlock, dismissedKey, findingKey, MAX_NOTE, noteFinding, notesKey, type Dismissed, type PersonNote } from './asks.ts';
 import { checkApproval, planIsLowRisk, publicName, requiredApprovers, type Actor } from './approvals.ts';
 import { hashText, type TaskStore } from './store.ts';
 import { rulesBlock } from '../rules.ts';
@@ -166,6 +167,18 @@ export interface PipelineDeps {
   /** How the factory reaches GitHub for a project (default: the factory's App when set up, else the project's token env vars). */
   access?: (p: ProjectConfig) => GitHubAccess;
 }
+
+/** What a person's request about a task's pull request came to: the task as it is now, or why it was refused. */
+export type AskResult = { ok: true; task: Task } | { ok: false; status: number; reason: string };
+
+/** A finding as a ledger event names it: enough to know which one, never its evidence. */
+const briefFinding = (f: Finding) => ({
+  key: findingKey(f), ...(f.file ? { file: f.file } : {}), ...(f.lines ? { line: f.lines[0] } : {}), ...(f.priority ? { priority: f.priority } : {}),
+  severity: f.severity, by: f.debate === 'added' ? 'Challenger' : f.foundBy && f.foundBy !== 'General' ? `${f.foundBy} reviewer` : 'Reviewer',
+  message: f.message.replace(/\s+/g, ' ').trim().slice(0, 300),
+});
+
+const refuse = (status: number, reason: string): { ok: false; status: number; reason: string } => ({ ok: false, status, reason });
 
 /** A step failed in a way a retry might fix. */
 class StepError extends Error {}
@@ -515,7 +528,7 @@ export class Pipeline {
     const state = await this.testState(task.id);
     const extras = await this.d.store.extras(task.id);
     const visual = Boolean(policy.proof.screenshots) && settings.screenshots;
-    const built = await this.agent(p, task, 'build', buildPrompt(task, extras.planSteps, visual, await this.testRules(task.id)), false);
+    const built = await this.agent(p, task, 'build', buildPrompt(task, extras.planSteps, visual, await this.testRules(task.id), await this.asks(task, 'writer')), false);
     // Without a usable list from the builder, the check opens the plan's pages as they load.
     const listed = visual ? parseViews(built) : null;
     if (visual) await this.setViews(task.id, listed?.length ? listed : extras.planPages.map((x) => ({ path: x, steps: [] })));
@@ -835,7 +848,8 @@ export class Pipeline {
     } else {
       // After a merge of the default branch the change is all committed: review the whole change then.
       const screens = this.screensFor(p, task, visual);
-      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', reviewPrompt(task, diff.files.length ? diff.patch : whole.patch, tests, extras.planSteps, extras.deviations, screens?.prompt), true, undefined, undefined, screens?.images));
+      const asks = await this.asks(task, 'reviewer');
+      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', reviewPrompt(task, diff.files.length ? diff.patch : whole.patch, tests, extras.planSteps, extras.deviations, screens?.prompt, asks), true, undefined, undefined, screens?.images));
       await this.d.workspace.reset(repo); // the reviewer may not edit; staged build changes survive
       try {
         review = parseReview(output);
@@ -960,8 +974,9 @@ export class Pipeline {
     if (!lenses.length) return review;
     const findings: Finding[] = review.findings.map((f) => ({ ...f, foundBy: 'General' }));
     const said: string[] = [];
+    const asks = await this.asks(task, 'reviewer');
     for (const lens of lenses) {
-      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', lensPrompt(task, patch, tests, lens, findings), true, undefined, undefined, undefined, `${lens.name} reviewer: `));
+      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', lensPrompt(task, patch, tests, lens, findings, asks), true, undefined, undefined, undefined, `${lens.name} reviewer: `));
       await this.d.workspace.reset(this.dirs(p, task).repo);
       let own: ReturnType<typeof parseReview>;
       try {
@@ -1210,9 +1225,11 @@ ${debateSummary(name, r.counts, note)}` };
     const extras = await this.d.store.extras(task.id);
     // Review comments from a person on the PR are the PR-comments step; the reviewer's findings are Fix.
     const step: ModelStep = task.findings.some((f) => f.author) ? 'pr_comments' : 'fix';
+    // A round a person asked for in Masna is recorded as theirs.
+    const askedBy = task.findings.find((f) => f.askedBy)?.askedBy;
     const { policy } = await this.d.loadPolicy(p);
     const visual = Boolean(policy.proof.screenshots) && (await this.d.store.workflow(task.id)).settings.screenshots;
-    const output = await this.agent(p, task, 'fix', fixPrompt(task, task.findings, extras.planSteps, visual ? await this.views(task.id) : undefined, await this.testRules(task.id)), false, undefined, step);
+    const output = await this.agent(p, task, 'fix', fixPrompt(task, task.findings, extras.planSteps, visual ? await this.views(task.id) : undefined, await this.testRules(task.id), await this.asks(task, 'writer')), false, undefined, step);
     const views = visual ? parseViews(output) : null;
     if (views?.length) await this.setViews(task.id, views);
     const fixed = parseDeviations(output);
@@ -1231,7 +1248,7 @@ ${debateSummary(name, r.counts, note)}` };
     const merged = new Map(extras.deviations.map((d) => [d.step, d]));
     for (const d of fixed) merged.set(d.step, d);
     await this.d.store.setExtras(task.id, { deviations: [...merged.values()].sort((a, b) => a.step - b.step) });
-    await this.moved(p, await this.d.store.transition(task.id, ['fixing'], 'reviewing', { fixRounds: task.fixRounds + 1, attempts: 0 }, { type: 'task.fixed', payload: { round: task.fixRounds + 1 } }));
+    await this.moved(p, await this.d.store.transition(task.id, ['fixing'], 'reviewing', { fixRounds: task.fixRounds + 1, attempts: 0 }, { type: 'task.fixed', payload: { round: task.fixRounds + 1, ...(askedBy ? { asked_by: askedBy } : {}) } }));
   }
 
   /** If a person pushed to the task's branch since the factory did, carry on from their commits. */
@@ -1443,9 +1460,169 @@ ${debateSummary(name, r.counts, note)}` };
     if (resume === 'fixing' && isConflictFix(task)) await this.setConflictState(task.id, { rounds: 0 });
     const t = await this.d.store.transition(task.id, ['stuck'], resume, { stuckReason: null, resumeState: null, attempts: 0, fixGrant: grant }, {
       type: 'task.retried',
-      payload: { by, resume, fix_grant: grant },
+      payload: { by, resume, fix_grant: grant, ...(grant > task.fixGrant ? { more: grant - task.fixGrant } : {}) },
     });
     return this.moved(p, t);
+  }
+
+  // --- what a person asks once there is a pull request ----------------------------
+
+  private async personNotes(taskId: number): Promise<PersonNote[]> {
+    return JSON.parse((await this.d.store.getCursor(notesKey(taskId))) || '[]');
+  }
+
+  /** The findings of a task that the person said are not a problem, oldest first. */
+  async dismissed(taskId: number): Promise<Dismissed[]> {
+    return JSON.parse((await this.d.store.getCursor(dismissedKey(taskId))) || '[]');
+  }
+
+  /** The person's notes and dismissed findings as a part of an agent's prompt. The fix agent is not told twice a note that is this round's finding. */
+  private async asks(task: Task, reader: 'writer' | 'reviewer'): Promise<string> {
+    const now = new Set(reader === 'writer' ? task.findings.filter((f) => f.note).map((f) => f.message) : []);
+    const notes = (await this.personNotes(task.id)).filter((n) => !now.has(n.text));
+    return asksBlock(notes, reader === 'reviewer' ? await this.dismissed(task.id) : [], reader);
+  }
+
+  /**
+   * Why this task's pull request cannot be handed back to an agent, from what Masna itself knows
+   * (Docker and GitHub are asked only when the person presses the button); null when it can.
+   * Masna pushes only to pull requests it opened, so a review of your own PR is always refused.
+   */
+  private fixBlocked(task: Task): { status: number; reason: string } | null {
+    if (task.source === 'pr') return { status: 409, reason: 'Masna did not open this pull request, so it does not change its code.' };
+    if (AUTOMATIC_STATES.includes(task.state)) return { status: 409, reason: 'An agent is already working on this task.' };
+    if (task.state !== 'pr_open') return { status: 409, reason: `The task is ${task.state.replace('_', ' ')}. An agent can be asked for a fix only while its pull request is open.` };
+    if (!task.prNumber || !task.branch) return { status: 409, reason: 'The task has no pull request.' };
+    const p = this.d.cfg.projects.find((x) => x.id === task.project);
+    if (!p) return { status: 409, reason: `Project ${task.project} is no longer configured.` };
+    if (!p.pipeline) return { status: 409, reason: `The pipeline is turned off for ${p.id}.` };
+    return null;
+  }
+
+  /** How many more rounds a retry of this stuck task allows, when it is stuck because they ran out; else null. */
+  private async moreRounds(task: Task): Promise<number | null> {
+    if (task.state !== 'stuck' || task.resumeState !== 'fixing') return null;
+    const { settings } = await this.d.store.workflow(task.id);
+    if (isCiFix(task)) return settings.ciFixRounds > 0 && (await this.ciState(task.id)).rounds >= settings.ciFixRounds ? settings.ciFixRounds : null;
+    if (isConflictFix(task)) return settings.ciFixRounds > 0 && (await this.conflictState(task.id)).rounds >= settings.ciFixRounds ? settings.ciFixRounds : null;
+    return task.fixRounds >= task.fixGrant ? retryRounds(settings.fixRounds) : null;
+  }
+
+  /** What the person may ask on this task now, for the dashboard's buttons. Who they are is checked when they ask. */
+  async asksFor(task: Task): Promise<TaskAsks> {
+    const waits = task.state === 'pr_open' || task.state === 'stuck';
+    const hintable = task.state === 'stuck' && (task.resumeState === 'building' || task.resumeState === 'fixing');
+    return {
+      fix: this.fixBlocked(task)?.reason ?? null,
+      dismiss: waits ? null : 'Findings can be set aside only while the task waits for you.',
+      hint: hintable ? null : task.state === 'stuck' ? 'A hint reaches the agents that build and fix. This task stopped earlier, so retry it instead.' : 'Only a stuck task takes a hint.',
+      moreRounds: await this.moreRounds(task),
+    };
+  }
+
+  /**
+   * A person hands the task's open pull request back to the fix agent: with findings they picked
+   * (`keys`), or with a note in their own words. It is the same fix round as any other: the agent
+   * works on the task's branch, the change is tested and reviewed again, and the same pull request
+   * is updated. The round is the person's: it does not use up the workflow's own fix rounds, which
+   * start again after it, as they do after review comments on the PR.
+   */
+  async askFix(taskId: number, actor: Actor, ask: { keys?: string[]; note?: string }): Promise<AskResult> {
+    const task = await this.d.store.get(taskId);
+    if (!task) return refuse(404, 'No such task.');
+    const blocked = this.fixBlocked(task);
+    if (blocked) return { ok: false, ...blocked };
+    const p = this.project(task);
+    const wf = await this.d.store.workflow(task.id);
+    if (!wf.settings.buildTasks) return refuse(409, 'This task runs under a workflow that does not build or fix code.');
+    const policy = await this.policyFor(p);
+    if ('error' in policy) return refuse(409, `Masna ${policy.error}.`);
+    const check = checkApproval(policy, task.planFiles, actor);
+    if (!check.ok) return refuse(403, check.need.length ? `Only ${check.need.join(' or ')} can send this task back: its plan needs their approval.` : 'Masna could not tell who is asking.');
+    const note = (ask.note ?? '').trim().slice(0, MAX_NOTE);
+    const keys = [...new Set(ask.keys ?? [])];
+    if (!note && !keys.length) return refuse(400, 'Pick a finding, or write what should change.');
+    const picked = keys.map((k) => task.findings.find((f) => findingKey(f) === k));
+    if (picked.some((f) => !f)) return refuse(409, 'The findings changed since you opened the page. Reload and pick again.');
+    const pr = task.prNumber!;
+    // Asked of GitHub now, so a pull request merged or closed a moment ago is never pushed to.
+    if (this.d.prState) {
+      let state: 'open' | 'merged' | 'closed';
+      try {
+        state = await this.d.prState(p, pr);
+      } catch (e) {
+        return refuse(502, `Masna could not read PR #${pr} from GitHub: ${(e as Error).message.slice(0, 200)}`);
+      }
+      if (state !== 'open') return refuse(409, `PR #${pr} is already ${state}.`);
+    }
+    if (!(await this.d.sandbox.available())) return refuse(409, 'Docker is not running, and the agents work in it. Start Docker, then ask again.');
+    const who = stepSetup(p, wf.settings, 'fix');
+    const env = this.d.env ?? process.env;
+    if (!env[who.credentialEnv] && !(who.kind === 'opencode' && who.model !== null && isFreeOpenCodeModel(who.model))) {
+      return refuse(409, `${who.credentialEnv} is not set, so the fix agent (${AGENT_NAME[who.kind]}) cannot sign in.`);
+    }
+    if (!(await this.tokenOrNull(p, 'push'))) return refuse(409, `Masna has no GitHub access that can push to ${p.repo}.`);
+    if (!fs.existsSync(this.dirs(p, task).repo)) return refuse(409, "The task's working copy is no longer on this computer, so the agent has nothing to work on.");
+    const findings = note ? [noteFinding(note, check.who)] : picked.map((f) => ({ ...f!, askedBy: check.who }));
+    const round = task.fixRounds + 1;
+    const t = await this.d.store.transition(task.id, ['pr_open'], 'fixing', { findings, attempts: 0, fixGrant: round + wf.settings.fixRounds }, {
+      type: note ? 'task.sent_back' : 'task.fix_requested',
+      payload: { by: check.who, pr, round, ...(note ? { note } : { findings: picked.map((f) => briefFinding(f!)) }) },
+    });
+    if (!t) return refuse(409, 'The task changed while you asked. Reload and try again.');
+    if (note) await this.d.store.setCursor(notesKey(task.id), JSON.stringify(addNote(await this.personNotes(task.id), { by: check.who, at: t.updatedAt, text: note, kind: 'note' })));
+    // What the person wanted changed is worth remembering, like a comment on the PR.
+    await this.signal(task.id, note ? 'comment' : 'review', note ? [note] : picked.map((f) => `${f!.file ? `${f!.file}: ` : ''}${f!.message}`));
+    await this.moved(p, t);
+    return { ok: true, task: t };
+  }
+
+  /**
+   * "Not a problem" on a finding, and "Bring back": kept beside the task and in the ledger. Nothing is
+   * written to GitHub and the gate is not told; the reviewers are, so they do not raise it again.
+   */
+  async dismissFinding(taskId: number, by: string, key: string, on: boolean): Promise<AskResult> {
+    const task = await this.d.store.get(taskId);
+    if (!task) return refuse(404, 'No such task.');
+    const list = await this.dismissed(task.id);
+    const had = list.find((d) => d.key === key);
+    if (!on) {
+      if (!had) return refuse(409, 'That finding is not set aside.');
+      await this.d.store.setCursor(dismissedKey(task.id), JSON.stringify(list.filter((d) => d.key !== key)));
+      await this.d.store.ledger.recordEvent(task.project, 'task.finding_restored', { task: task.id, by, finding: { key, ...(had.file ? { file: had.file } : {}), message: had.message.slice(0, 300) } });
+      return { ok: true, task };
+    }
+    if (task.state !== 'pr_open' && task.state !== 'stuck') return refuse(409, 'Findings can be set aside only while the task waits for you.');
+    const f = task.findings.find((x) => findingKey(x) === key);
+    if (!f) return refuse(409, 'The findings changed since you opened the page. Reload and try again.');
+    if (had) return { ok: true, task };
+    const entry: Dismissed = { key, by, at: new Date().toISOString(), ...(f.file ? { file: f.file } : {}), message: f.message.slice(0, 1000) };
+    await this.d.store.setCursor(dismissedKey(task.id), JSON.stringify([...list, entry].slice(-100)));
+    await this.d.store.ledger.recordEvent(task.project, 'task.finding_dismissed', { task: task.id, by, finding: briefFinding(f) });
+    return { ok: true, task };
+  }
+
+  /**
+   * "Give the agents a hint" on a stuck task: the person's words reach the agent that picks the task
+   * up again (and every one after it), and the task is retried as Retry does.
+   */
+  async hint(taskId: number, actor: Actor, text: string): Promise<AskResult> {
+    const task = await this.d.store.get(taskId);
+    if (!task) return refuse(404, 'No such task.');
+    if (task.state !== 'stuck') return refuse(409, `The task is ${task.state.replace('_', ' ')}. Only a stuck task takes a hint.`);
+    if (task.resumeState !== 'building' && task.resumeState !== 'fixing') return refuse(409, 'A hint reaches the agents that build and fix. This task stopped earlier, so retry it instead.');
+    const note = text.trim().slice(0, MAX_NOTE);
+    if (!note) return refuse(400, 'Write the hint first.');
+    const p = this.project(task);
+    const policy = await this.policyFor(p);
+    if ('error' in policy) return refuse(409, `Masna ${policy.error}.`);
+    const check = checkApproval(policy, task.planFiles, actor);
+    if (!check.ok) return refuse(403, check.need.length ? `Only ${check.need.join(' or ')} can steer this task: its plan needs their approval.` : 'Masna could not tell who is asking.');
+    await this.d.store.setCursor(notesKey(task.id), JSON.stringify(addNote(await this.personNotes(task.id), { by: check.who, at: new Date().toISOString(), text: note, kind: 'hint' })));
+    await this.d.store.ledger.recordEvent(p.id, 'task.hint', { task: task.id, by: check.who, note, resume: task.resumeState });
+    await this.signal(task.id, 'comment', [note]);
+    const t = await this.retry(task.id, check.who);
+    return t ? { ok: true, task: t } : refuse(409, 'The task changed while you wrote. Reload and try again.');
   }
 
   async cancel(taskId: number, by = 'dashboard'): Promise<Task | null> {
@@ -1758,7 +1935,7 @@ ${debateSummary(name, r.counts, note)}` };
     await this.d.workspace.resetTo(repo, remote);
     await this.relock(p, task);
     const names = [...new Set(task.findings.map((f) => `\`${f.ci}\``))].join(', ');
-    const output = await this.agent(p, task, 'fix', ciFixPrompt(task, task.findings), false, undefined, 'ci_fix');
+    const output = await this.agent(p, task, 'fix', ciFixPrompt(task, task.findings, await this.asks(task, 'writer')), false, undefined, 'ci_fix');
     const summary = output.replace(/```json[\s\S]*$/, '').trim().slice(0, 1200);
     const notFixable = output.split('\n').map((l) => l.trim()).find((l) => l.startsWith(CI_NOT_FIXABLE));
     const diff = await this.d.workspace.diff(repo);
@@ -1904,7 +2081,7 @@ ${debateSummary(name, r.counts, note)}` };
     await this.relock(p, task);
     if (merged.conflicts.length) {
       const before = await this.d.workspace.treeHash(repo);
-      const output = await this.agent(p, task, 'fix', conflictPrompt(task, merged.conflicts, defaultBranch), false, undefined, 'conflict');
+      const output = await this.agent(p, task, 'fix', conflictPrompt(task, merged.conflicts, defaultBranch, await this.asks(task, 'writer')), false, undefined, 'conflict');
       summary = output.replace(/```json[\s\S]*$/, '').trim().slice(0, 1200);
       const left = withMarkers(repo, merged.conflicts);
       const touched = await this.d.workspace.changedSince(repo, before);

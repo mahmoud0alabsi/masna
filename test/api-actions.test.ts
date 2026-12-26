@@ -7,6 +7,7 @@ import { SqliteDb } from '../src/db.ts';
 import { Ledger } from '../src/ledger.ts';
 import { parsePolicy } from '../src/policy.ts';
 import { FactoryService } from '../src/service.ts';
+import { findingKey } from '../src/tasks/asks.ts';
 import { Pipeline } from '../src/tasks/pipeline.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import type { TaskSystem } from '../src/tasks/wiring.ts';
@@ -82,6 +83,62 @@ describe('actions', () => {
     assert.equal((await me.taskAction(t.id, 'approve', 'stale-hash', '')).status, 403);
     assert.equal((await me.taskAction(t.id, 'approve', t.planHash!, '')).ok, true);
     assert.equal((await store.get(t.id))!.state, 'approved');
+  });
+
+  const withPr = async (findings = [{ severity: 'minor' as const, file: 'a.ts', message: 'A small thing.' }]) => {
+    const t = await store.create({ project: 'web', source: 'dashboard', title: 'T', body: 'b' });
+    return (await store.transition(t.id, ['new'], 'pr_open', { findings, prNumber: 100 + t.id, branch: `masna/${t.id}-t`, planFiles: ['a.ts'] }, { type: 't' }))!;
+  };
+
+  it('asking an agent for a fix, a note or a hint needs one known person, like approving a plan', async () => {
+    const t = await withPr();
+    const key = findingKey(t.findings[0]);
+    const teamActions = new Actions({ service: team, actor: null, passwordSet: true });
+    const noActor = new Actions({ service: individual, actor: null, passwordSet: false });
+    for (const [what, body] of [['fix', { keys: [key] }], ['send-back', { note: 'x' }], ['hint', { note: 'x' }], ['dismiss', { key }], ['restore', { key }]] as const) {
+      const a = await teamActions.taskAsk(t.id, what, body);
+      assert.deepEqual([a.status, a.error], [403, 'The team dashboard cannot tell who you are yet, so it cannot take this from you.'], what);
+      const b = await noActor.taskAsk(t.id, what, body);
+      assert.equal(b.status, 403, what);
+      assert.match(b.error!, /MASNA_USER/, what);
+    }
+    assert.equal((await store.get(t.id))!.state, 'pr_open');
+    assert.equal((await new Actions({ service: individual, actor: 'me@example.com', passwordSet: false }).taskAsk(99999, 'fix', { keys: [key] })).status, 404);
+  });
+
+  it('a fix or a note that cannot start is refused with the reason, and nothing changes', async () => {
+    const t = await withPr();
+    const me = new Actions({ service: individual, actor: 'me@example.com', passwordSet: false });
+    let changed = 0;
+    me.onChange = () => changed++;
+    assert.deepEqual([(await me.taskAsk(t.id, 'fix', {})).status, (await me.taskAsk(t.id, 'fix', { keys: 'x' })).error], [400, 'Pick a finding first.']);
+    assert.deepEqual([(await me.taskAsk(t.id, 'send-back', { note: '   ' })).status, (await me.taskAsk(t.id, 'send-back', {})).error], [400, 'Write what should change first.']);
+    // This factory has no Docker: the reason comes back as it is, for the page to show.
+    const r = await me.taskAsk(t.id, 'send-back', { note: 'Use tabs.' });
+    assert.deepEqual([r.ok, r.status, r.error], [false, 409, 'Docker is not running, and the agents work in it. Start Docker, then ask again.']);
+    assert.equal((await me.taskAsk(t.id, 'fix', { keys: ['nope'] })).status, 409);
+    const waiting = await inReview();
+    assert.match((await me.taskAsk(waiting.id, 'fix', { keys: ['k'] })).error!, /only while its pull request is open/);
+    assert.match((await me.taskAsk(waiting.id, 'hint', { note: 'x' })).error!, /Only a stuck task takes a hint/);
+    assert.equal((await store.get(t.id))!.state, 'pr_open');
+    assert.equal(changed, 0);
+  });
+
+  it('a finding is set aside and brought back by the person, and the stream is nudged', async () => {
+    const t = await withPr();
+    const key = findingKey(t.findings[0]);
+    const me = new Actions({ service: individual, actor: 'me@example.com', passwordSet: false });
+    let changed = 0;
+    me.onChange = () => changed++;
+    assert.equal((await me.taskAsk(t.id, 'dismiss', { key })).ok, true);
+    assert.deepEqual((await individual.tasks!.pipeline.dismissed(t.id)).map((d) => [d.key, d.by]), [[key, 'me@example.com']]);
+    assert.equal((await me.taskAsk(t.id, 'dismiss', { key: 'nope' })).status, 409);
+    assert.equal((await me.taskAsk(t.id, 'restore', { key })).ok, true);
+    assert.deepEqual(await individual.tasks!.pipeline.dismissed(t.id), []);
+    assert.equal((await me.taskAsk(t.id, 'restore', { key })).status, 409);
+    assert.equal(changed, 2);
+    const types = (await store.ledger.taskEvents('web', t.id)).map((e) => e.type);
+    assert.deepEqual(types.filter((x) => x.startsWith('task.finding_')), ['task.finding_restored', 'task.finding_dismissed']);
   });
 
   it('createTask needs a pipeline project and a title, and trims the title to 200', async () => {

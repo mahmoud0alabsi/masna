@@ -23,6 +23,8 @@ const ok = (extra: Partial<ActionResult> = {}): ActionResult => ({ ok: true, sta
 const fail = (status: number, title: string, error: string): ActionResult & { title: string } => ({ ok: false, status, title, error });
 
 export type TaskActionName = 'approve' | 'revise' | 'retry' | 'cancel' | 'tests-approve' | 'tests-revise';
+/** What a person asks about a task's pull request and its findings (tasks/pipeline.ts askFix, dismissFinding, hint). */
+export type TaskAskName = 'fix' | 'send-back' | 'dismiss' | 'restore' | 'hint';
 
 export class Actions {
   /** Called after every successful action (the live stream nudges its watcher). */
@@ -404,6 +406,36 @@ export class Actions {
       if (!r.ok) return fail(403, 'Not allowed', `${actor} cannot do that: ${r.reason}.`);
     } else if (action === 'retry') await tasks.pipeline.retry(id, actor ?? 'dashboard');
     else await tasks.pipeline.cancel(id, actor ?? 'dashboard');
+    void service.drain();
+    return this.done(ok({ id }));
+  }
+
+  /**
+   * Asking an agent to fix findings, sending the pull request back with a note, giving a stuck task
+   * a hint, and setting a finding aside or bringing it back. The first three make an agent write code
+   * and push to the task's branch, so they need what approving a plan needs: one known person.
+   */
+  async taskAsk(id: number, what: TaskAskName, body: { keys?: unknown; key?: unknown; note?: unknown }): Promise<ActionResult> {
+    const { service, actor } = this.d;
+    const tasks = service.tasks;
+    const task = tasks ? await tasks.store.get(id) : null;
+    if (!tasks || !task) return fail(404, 'Not found', 'No such task.');
+    const title = what === 'dismiss' || what === 'restore' ? 'Not changed' : 'Not started';
+    if (service.cfg.deployment === 'team') return fail(403, title, 'The team dashboard cannot tell who you are yet, so it cannot take this from you.');
+    if (!actor) return fail(403, 'Who are you?', 'Set MASNA_USER to your email (or set git user.email) and restart the factory to do this here.');
+    const text = (v: unknown) => (typeof v === 'string' ? v : '');
+    const who = { email: actor };
+    let r;
+    if (what === 'fix') {
+      const keys = Array.isArray(body.keys) ? body.keys.filter((k): k is string => typeof k === 'string').slice(0, 50) : [];
+      if (!keys.length) return fail(400, title, 'Pick a finding first.');
+      r = await tasks.pipeline.askFix(id, who, { keys });
+    } else if (what === 'send-back') {
+      if (!text(body.note).trim()) return fail(400, title, 'Write what should change first.');
+      r = await tasks.pipeline.askFix(id, who, { note: text(body.note) });
+    } else if (what === 'hint') r = await tasks.pipeline.hint(id, who, text(body.note));
+    else r = await tasks.pipeline.dismissFinding(id, actor, text(body.key), what === 'dismiss');
+    if (!r.ok) return fail(r.status, title, r.reason);
     void service.drain();
     return this.done(ok({ id }));
   }

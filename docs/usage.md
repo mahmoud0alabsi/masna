@@ -14,8 +14,17 @@
   [Test first](workflows.md#test-first).
 - **Follow it:** the task's page shows its graph (the steps its workflow runs), every agent run with
   its cost and time, findings, and the proof of work. The Queue page shows what is running and waiting.
-- **When it is Stuck:** fix it yourself on the PR (green CI reopens the task) or press **Retry** for
-  as many rounds again. `masna task cancel <id>` stops it.
+- **Send a pull request back:** while a task's PR waits for you, its page has **Ask agent to fix** on
+  each finding and **Send back with a note** beside Approve and merge. Either starts one fix round on
+  the same branch and PR: the fix agent works on what you picked or wrote, the change is tested and
+  reviewed again, and the PR comes back to you. That round is yours; the workflow's own fix rounds
+  start again after it. **Not a problem** sets a finding aside (and **Bring back** undoes it): it is
+  recorded in the ledger, nothing is written to GitHub, and the reviewers are told not to raise it
+  again. Only on PRs Masna opened, and only by the person who may approve the task's plan.
+- **When it is Stuck:** fix it yourself on the PR (green CI reopens the task), press **Allow N more
+  rounds** (Retry, when the rounds ran out) for as many rounds again, or **Give the agents a hint**:
+  your words go to the agent that picks the task up, and the task is retried. `masna task cancel <id>`
+  stops it.
 - **Your own PRs:** with `review_own_prs` (the Review only workflow) Masna reviews the PRs you open and
   keeps one comment with its findings, without pushing to your branch. With `fix_own_pr_ci` it fixes
   failing CI on them.

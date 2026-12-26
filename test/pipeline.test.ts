@@ -13,6 +13,7 @@ import { SqliteDb } from '../src/db.ts';
 import { Ledger, type Outcome } from '../src/ledger.ts';
 import { LinearSync } from '../src/linear/sync.ts';
 import { parsePolicy } from '../src/policy.ts';
+import { findingKey } from '../src/tasks/asks.ts';
 import { CONFLICT_MARKER, Pipeline } from '../src/tasks/pipeline.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import { resolveWorkflow } from '../src/workflow/workflow.ts';
@@ -66,6 +67,10 @@ async function setup(
     you?: string;
     /** Local CI results in order, or 'missing' when act is not installed. */
     localCi?: LocalCiResult[] | 'missing';
+    /** The agents' sign-in token is not set. */
+    noAgentKey?: boolean;
+    /** No token that can push is set. */
+    noPushToken?: boolean;
   } = {},
 ) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-pipe-'));
@@ -112,14 +117,16 @@ async function setup(
   let headSha = 'base000';
   const memory = memoryRepo(opts.memory);
   const learns: number[] = [];
+  /** What is true outside Masna right now; a test changes it to see an action refused. */
+  const world = { dockerUp: opts.dockerUp ?? true, prState: opts.prState ?? ('open' as 'open' | 'merged' | 'closed'), prError: null as string | null };
   const sync = opts.linear ? new LinearSync(p, store, api, async () => policy, () => {}) : null;
   const pipe = new Pipeline({
     store,
     cfg,
-    env: { WEB_PUSH: 'push-token', GITHUB_TOKEN: 'read-token', ...(opts.openai ? { OPENAI_API_KEY: 'sk-test' } : {}) },
+    env: { ...(opts.noPushToken ? {} : { WEB_PUSH: 'push-token' }), GITHUB_TOKEN: 'read-token', ...(opts.noAgentKey ? {} : { CLAUDE_CODE_OAUTH_TOKEN: 'agent-token' }), ...(opts.openai ? { OPENAI_API_KEY: 'sk-test' } : {}) },
     runnerFor: (_p, _role, kind) => ((runner.kind = kind), runner),
     sandbox: {
-      available: async () => opts.dockerUp ?? true,
+      available: async () => world.dockerUp,
       run: async (o) => {
         sandboxCalls.push(o.command);
         if (o.image === 'shots:1') {
@@ -183,7 +190,10 @@ async function setup(
       postComment: async (n, body) => void replies.push({ n, to: 'conversation', body }),
       resolveReviewThreads: async (n, ids) => (resolved.push({ n, ids }), ids.length),
     }),
-    prState: async () => opts.prState ?? 'open',
+    prState: async () => {
+      if (world.prError) throw new Error(world.prError);
+      return world.prState;
+    },
     prMergeable: async () => merge.mergeable,
     prFeedback: async (_p, _n, _t, skipped) => (skipped?.(others), feedback),
     ciFailures: async () => ci,
@@ -218,7 +228,7 @@ async function setup(
   };
   const setRemote = (r: { sha: string; ancestor: boolean } | null) => void (remote = r);
   const setDiff = (files: string[] | null) => void (diffNow = files);
-  return { memory, learns, others, resolved, replies, merge, localCiRuns, prBranchPushes, ci, setDiff, comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
+  return { world, memory, learns, others, resolved, replies, merge, localCiRuns, prBranchPushes, ci, setDiff, comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
 }
 
 describe('task pipeline', () => {
@@ -1586,5 +1596,280 @@ describe('task pipeline under a workflow', () => {
     s2.project.workflow = { preset: 'standard', overrides: { fixOwnPrCi: true } };
     assert.equal(await s2.pipe.onCi(s2.project, YOUR_PR, 'failure'), null);
     assert.equal((await s.store.list('web')).length, 0);
+  });
+});
+
+describe('what a person asks on an open pull request', () => {
+  type S = Awaited<ReturnType<typeof setup>>;
+  const ME = { email: 'me@example.com' };
+  const MINOR = fence({ summary: 'One note.', findings: [
+    { severity: 'P3', file: 'src/export.ts', lines: [1, 1], message: 'An empty export writes no header row.' },
+    { severity: 'P2', file: 'src/export.ts', message: 'The file name has no date.' },
+  ] });
+  const events = async (s: S, type: string) => (await s.ledger.events({ project: 'web', limit: 200 })).filter((e) => e.type === type);
+  const keyOf = (f: { file?: string; message: string }) => findingKey(f);
+
+  /** A task with an open pull request and two minor findings on it. */
+  async function open(s: S, reviews: string[] = [MINOR]) {
+    s.runner.scripts.review = reviews;
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: '' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, ME);
+    await s.runUntilIdle(t.id);
+    const cur = (await s.store.get(t.id))!;
+    assert.equal(cur.state, 'pr_open');
+    return cur;
+  }
+
+  it('asks the agent to fix one finding: a fix round on the same branch and pull request, recorded as asked by the person', async () => {
+    const s = await setup();
+    const t = await open(s);
+    assert.equal(t.findings.length, 2);
+    const queuedBefore = s.queued.length;
+    const r = await s.pipe.askFix(t.id, ME, { keys: [keyOf(t.findings[0])] });
+    assert.equal(r.ok, true);
+    const fixing = (await s.store.get(t.id))!;
+    assert.equal(fixing.state, 'fixing', 'it no longer waits for the person');
+    assert.deepEqual(fixing.findings.map((f) => [f.message, f.askedBy]), [['An empty export writes no header row.', 'me@example.com']], 'only the finding they picked');
+    assert.equal(s.queued.length, queuedBefore + 1, 'the fix is queued like any other step');
+    const [asked] = await events(s, 'task.fix_requested');
+    assert.equal((asked.payload as any).by, 'me@example.com');
+    assert.equal((asked.payload as any).pr, t.prNumber);
+    assert.deepEqual((asked.payload as any).findings.map((f: any) => [f.key, f.file, f.line, f.by, f.message]), [[keyOf(t.findings[0]), 'src/export.ts', 1, 'Reviewer', 'An empty export writes no header row.']]);
+
+    await s.runUntilIdle(t.id);
+    const fix = s.runner.calls.filter((c) => c.role === 'fix');
+    assert.equal(fix.length, 1);
+    assert.match(fix[0].prompt, /src\/export\.ts:1-1: An empty export writes no header row\./);
+    assert.match(fix[0].prompt, /The person reviewing the pull request picked these findings to be fixed/);
+    assert.doesNotMatch(fix[0].prompt, /The file name has no date/, 'the finding they did not pick is not handed over');
+    const after = (await s.store.get(t.id))!;
+    assert.equal(after.state, 'pr_open', 'it comes back to the person');
+    assert.equal(after.prNumber, t.prNumber);
+    assert.equal(s.prs.length, 1, 'no second pull request');
+    assert.deepEqual(s.pushes, [t.branch, t.branch], 'pushed to the same branch');
+    assert.equal(s.bodies.length, 1, 'the description is updated, as after any fix round');
+    assert.deepEqual([s.replies.length, s.comments.length], [0, 0], 'nothing new is written on the pull request');
+    assert.equal(after.fixRounds, 1);
+    assert.equal(((await events(s, 'task.fixed'))[0].payload as any).asked_by, 'me@example.com');
+    assert.equal(s.runner.calls.filter((c) => c.role === 'review').length, 2, 'the change is reviewed again');
+    assert.equal(s.sandboxCalls.filter((c) => c.join(' ').includes('npm test')).length, 2, 'and tested again');
+  });
+
+  it('takes several findings in one round', async () => {
+    const s = await setup();
+    const t = await open(s);
+    assert.equal((await s.pipe.askFix(t.id, ME, { keys: t.findings.map(keyOf) })).ok, true);
+    assert.equal((await s.store.get(t.id))!.findings.length, 2);
+    assert.equal(((await events(s, 'task.fix_requested'))[0].payload as any).findings.length, 2);
+  });
+
+  it("the person's round does not use up the workflow's own fix rounds", async () => {
+    const s = await setup();
+    // After the round they asked for, the reviewer blocks twice; the workflow's two rounds are still there.
+    const t = await open(s, [MINOR, BLOCKING, BLOCKING, CLEAN]);
+    assert.deepEqual([t.fixRounds, t.fixGrant], [0, 2]);
+    await s.pipe.askFix(t.id, ME, { keys: [keyOf(t.findings[0])] });
+    assert.equal((await s.store.get(t.id))!.fixGrant, 3, 'their round, then the two of the Standard workflow');
+    await s.runUntilIdle(t.id);
+    const after = (await s.store.get(t.id))!;
+    assert.equal(after.state, 'pr_open');
+    assert.equal(after.fixRounds, 3);
+    assert.deepEqual((await events(s, 'task.fixed')).map((e) => [(e.payload as any).round, (e.payload as any).asked_by]).sort(), [[1, 'me@example.com'], [2, undefined], [3, undefined]]);
+  });
+
+  it('sends the pull request back with a note: the fix agent gets it, the reviewer checks it, the ledger keeps it', async () => {
+    const s = await setup();
+    const t = await open(s);
+    const r = await s.pipe.askFix(t.id, ME, { note: '  Write the header row even when there are no rows.  ' });
+    assert.equal(r.ok, true);
+    const fixing = (await s.store.get(t.id))!;
+    assert.deepEqual(fixing.findings.map((f) => [f.note, f.askedBy, f.severity, f.message]), [[true, 'me@example.com', 'blocking', 'Write the header row even when there are no rows.']]);
+    const [sent] = await events(s, 'task.sent_back');
+    assert.deepEqual([(sent.payload as any).by, (sent.payload as any).note, (sent.payload as any).pr], ['me@example.com', 'Write the header row even when there are no rows.', t.prNumber]);
+    await s.runUntilIdle(t.id);
+    const fix = s.runner.calls.find((c) => c.role === 'fix')!;
+    assert.match(fix.prompt, /A note from the person reviewing the pull request: Write the header row even when there are no rows\./);
+    assert.match(fix.prompt, /Do what it asks when it is a change to this task's code/);
+    assert.equal(fix.prompt.split('Write the header row even when there are no rows.').length - 1, 1, 'the note is said once');
+    const review = s.runner.calls.filter((c) => c.role === 'review').at(-1)!;
+    assert.match(review.prompt, /What the person asked for after reading the change[\s\S]*Write the header row even when there are no rows\.[\s\S]*Report as a finding anything they asked for that the change does not do/);
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+    assert.deepEqual([s.prs.length, s.replies.length, s.comments.length], [1, 0, 0]);
+    const cur = (await s.store.get(t.id))!;
+    const history = buildHistory(cur, await s.ledger.taskEvents('web', t.id), await s.store.runs(t.id), 'me@example.com');
+    const step = history.find((h) => h.text === 'Sent the pull request back with a note')!;
+    assert.deepEqual([step.actor, step.note], ['You', 'Write the header row even when there are no rows.']);
+  });
+
+  it('refuses, and starts nothing, when the task is not one an agent may be sent back to', async () => {
+    const s = await setup();
+    const none = await s.pipe.askFix(999, ME, { note: 'x' });
+    assert.deepEqual([none.ok, (none as any).status], [false, 404]);
+
+    const waiting = await s.store.create({ project: 'web', source: 'dashboard', title: 'Plan first', body: '' });
+    await s.runUntilIdle(waiting.id);
+    const early = await s.pipe.askFix(waiting.id, ME, { note: 'x' });
+    assert.deepEqual([(early as any).status, (early as any).reason], [409, 'The task is plan review. An agent can be asked for a fix only while its pull request is open.']);
+
+    const t = await open(s);
+    const key = keyOf(t.findings[0]);
+    assert.equal(((await s.pipe.askFix(t.id, ME, {})) as any).status, 400);
+    assert.match(((await s.pipe.askFix(t.id, ME, { keys: ['nope'] })) as any).reason, /findings changed/);
+
+    assert.equal((await s.pipe.askFix(t.id, ME, { keys: [key] })).ok, true);
+    const busy = await s.pipe.askFix(t.id, ME, { keys: [key] });
+    assert.deepEqual([(busy as any).status, (busy as any).reason], [409, 'An agent is already working on this task.']);
+    assert.equal((await events(s, 'task.fix_requested')).length, 1);
+  });
+
+  it('never touches a pull request Masna did not open', async () => {
+    const s = await setup({ you: 'mahmoud' });
+    s.project.workflow = { preset: 'review-only', overrides: { review: 'single' } };
+    const own = (await s.pipe.reviewOwnPr(s.project, { number: 7, headSha: 'h1', title: 'My change' }))!;
+    await s.runUntilIdle(own.id);
+    const t = (await s.store.get(own.id))!;
+    assert.deepEqual([t.source, t.state, t.prNumber], ['pr', 'pr_open', 7]);
+    const r = await s.pipe.askFix(t.id, ME, { note: 'Rename it.' });
+    assert.deepEqual([(r as any).status, (r as any).reason], [409, 'Masna did not open this pull request, so it does not change its code.']);
+    assert.equal((await s.pipe.asksFor(t)).fix, 'Masna did not open this pull request, so it does not change its code.');
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+    assert.deepEqual([s.pushes.length, s.prBranchPushes.length], [0, 0]);
+  });
+
+  it('refuses when the pull request is merged, closed or cannot be read, when Docker is down, and when the working copy is gone', async () => {
+    const s = await setup();
+    const t = await open(s);
+    const ask = async () => (await s.pipe.askFix(t.id, ME, { keys: [keyOf(t.findings[0])] })) as { ok: false; status: number; reason: string };
+    s.world.prState = 'merged';
+    assert.deepEqual([(await ask()).status, (await ask()).reason], [409, `PR #${t.prNumber} is already merged.`]);
+    s.world.prState = 'closed';
+    assert.equal((await ask()).reason, `PR #${t.prNumber} is already closed.`);
+    s.world.prState = 'open';
+    s.world.prError = 'GitHub answered 403';
+    assert.deepEqual([(await ask()).status, (await ask()).reason], [502, `Masna could not read PR #${t.prNumber} from GitHub: GitHub answered 403`]);
+    s.world.prError = null;
+    s.world.dockerUp = false;
+    assert.match((await ask()).reason, /^Docker is not running/);
+    s.world.dockerUp = true;
+    const repo = path.join(projectWorkspace({ home: s.home } as FactoryConfig, 'web'), 'tasks', String(t.id), 'repo');
+    fs.renameSync(repo, `${repo}-away`);
+    assert.match((await ask()).reason, /working copy is no longer on this computer/);
+    fs.renameSync(`${repo}-away`, repo);
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open', 'every refusal left the task where it was');
+    assert.equal((await events(s, 'task.fix_requested')).length, 0);
+    assert.equal((await ask() as any).ok, true, 'and with all of that put right, it starts');
+  });
+
+  it('refuses when the fix agent cannot sign in, and when nothing can push', async () => {
+    const a = await setup({ noAgentKey: true });
+    const ta = await open(a);
+    assert.equal(((await a.pipe.askFix(ta.id, ME, { note: 'x' })) as any).reason, 'CLAUDE_CODE_OAUTH_TOKEN is not set, so the fix agent (Claude Code) cannot sign in.');
+    const b = await setup();
+    const tb = await open(b);
+    delete (b.pipe as any).d.env.WEB_PUSH;
+    assert.equal(((await b.pipe.askFix(tb.id, ME, { note: 'x' })) as any).reason, 'Masna has no GitHub access that can push to acme/web.');
+    assert.equal((await b.store.get(tb.id))!.state, 'pr_open');
+  });
+
+  it('needs the person who may approve the plan', async () => {
+    const s = await setup();
+    const t = await open(s);
+    await s.store.update(t.id, { planFiles: ['src/billing/total.ts'] });
+    const r = await s.pipe.askFix(t.id, ME, { note: 'x' });
+    assert.deepEqual([(r as any).status, (r as any).reason], [403, 'Only sara can send this task back: its plan needs their approval.']);
+    assert.equal((await s.pipe.askFix(t.id, { email: 'sara@example.com' }, { note: 'x' })).ok, true);
+    assert.equal(((await events(s, 'task.sent_back'))[0].payload as any).by, 'sara');
+  });
+
+  it('sets a finding aside and brings it back, in the ledger and nowhere on GitHub; the reviewer is told', async () => {
+    const s = await setup();
+    const t = await open(s, [MINOR, MINOR]);
+    const key = keyOf(t.findings[1]);
+    assert.equal((await s.pipe.dismissFinding(t.id, 'me@example.com', key, true)).ok, true);
+    assert.equal((await s.pipe.dismissFinding(t.id, 'me@example.com', key, true)).ok, true, 'twice is once');
+    assert.deepEqual((await s.pipe.dismissed(t.id)).map((d) => [d.key, d.by, d.message]), [[key, 'me@example.com', 'The file name has no date.']]);
+    const gone = await events(s, 'task.finding_dismissed');
+    assert.equal(gone.length, 1);
+    assert.deepEqual([(gone[0].payload as any).task, (gone[0].payload as any).by, (gone[0].payload as any).finding.key, (gone[0].payload as any).finding.message], [t.id, 'me@example.com', key, 'The file name has no date.']);
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open', 'the task does not move');
+    assert.deepEqual([s.bodies.length, s.replies.length, s.comments.length, s.pushes.length], [0, 0, 0, 1], 'nothing is written to GitHub');
+
+    // The next review is told, so the finding is not raised again.
+    await s.pipe.askFix(t.id, ME, { keys: [keyOf(t.findings[0])] });
+    await s.runUntilIdle(t.id);
+    const review = s.runner.calls.filter((c) => c.role === 'review').at(-1)!;
+    assert.match(review.prompt, /Findings the person already read and said are not a problem\n\n- src\/export\.ts: The file name has no date\./);
+    assert.doesNotMatch(s.runner.calls.find((c) => c.role === 'fix')!.prompt, /said are not a problem/);
+    // The same finding, word for word, is still set aside after the round.
+    assert.ok((await s.store.get(t.id))!.findings.some((f) => keyOf(f) === key));
+
+    assert.equal((await s.pipe.dismissFinding(t.id, 'me@example.com', key, false)).ok, true);
+    assert.deepEqual(await s.pipe.dismissed(t.id), []);
+    assert.equal(((await events(s, 'task.finding_restored'))[0].payload as any).finding.key, key);
+    assert.match(((await s.pipe.dismissFinding(t.id, 'me@example.com', key, false)) as any).reason, /not set aside/);
+    assert.match(((await s.pipe.dismissFinding(t.id, 'me@example.com', 'nope', true)) as any).reason, /findings changed/);
+    assert.equal(((await s.pipe.dismissFinding(999, 'me@example.com', key, true)) as any).status, 404);
+  });
+
+  it('does not set a finding aside while an agent is working on the task', async () => {
+    const s = await setup();
+    const t = await open(s);
+    await s.pipe.askFix(t.id, ME, { keys: [keyOf(t.findings[0])] });
+    const r = await s.pipe.dismissFinding(t.id, 'me@example.com', keyOf(t.findings[0]), true);
+    assert.deepEqual([(r as any).status, (r as any).reason], [409, 'Findings can be set aside only while the task waits for you.']);
+  });
+
+  it('a stuck task takes a hint: the next fix run reads it, and the rounds a retry allows are recorded', async () => {
+    const s = await setup();
+    s.runner.scripts.review = [BLOCKING, BLOCKING, BLOCKING, CLEAN];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: '' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, ME);
+    await s.runUntilIdle(t.id);
+    const stuck = (await s.store.get(t.id))!;
+    assert.deepEqual([stuck.state, stuck.resumeState, stuck.fixRounds, stuck.fixGrant], ['stuck', 'fixing', 2, 2]);
+    assert.deepEqual(await s.pipe.asksFor(stuck), { fix: 'The task is stuck. An agent can be asked for a fix only while its pull request is open.', dismiss: null, hint: null, moreRounds: 2 });
+    assert.equal(((await s.pipe.hint(t.id, ME, '   ')) as any).status, 400);
+    const r = await s.pipe.hint(t.id, ME, 'Quote every field, not only the ones with commas.');
+    assert.equal(r.ok, true);
+    assert.deepEqual([(r as any).task.state, (r as any).task.fixGrant], ['fixing', 4]);
+    const [hint] = await events(s, 'task.hint');
+    assert.deepEqual([(hint.payload as any).by, (hint.payload as any).note], ['me@example.com', 'Quote every field, not only the ones with commas.']);
+    const [retried] = await events(s, 'task.retried');
+    assert.deepEqual([(retried.payload as any).by, (retried.payload as any).more, (retried.payload as any).fix_grant], ['me@example.com', 2, 4]);
+    await s.runUntilIdle(t.id);
+    const fix = s.runner.calls.filter((c) => c.role === 'fix').at(-1)!;
+    assert.match(fix.prompt, /What the person asked for after reading the change \(their words, oldest first\)\n\n- Quote every field, not only the ones with commas\.\n\nThese came after the plan/);
+    assert.match(fix.prompt, /escape commas/, 'with the findings it was stuck on');
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+    const hinted = await s.pipe.hint(t.id, ME, 'again');
+    assert.deepEqual([(hinted as any).status, (hinted as any).reason], [409, 'The task is pr open. Only a stuck task takes a hint.']);
+  });
+
+  it('a plain retry after the fix limit records how many rounds it allowed, and a task stuck before the build takes no hint', async () => {
+    const s = await setup();
+    s.runner.scripts.review = [BLOCKING, BLOCKING, BLOCKING, CLEAN];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: '' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, ME);
+    await s.runUntilIdle(t.id);
+    await s.pipe.retry(t.id, 'me@example.com');
+    assert.equal(((await events(s, 'task.retried'))[0].payload as any).more, 2);
+
+    const down = await setup({ dockerUp: false });
+    const p = await down.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
+    await down.runUntilIdle(p.id);
+    const stopped = (await down.store.get(p.id))!;
+    assert.deepEqual([stopped.state, stopped.resumeState], ['stuck', 'planning']);
+    assert.equal((await down.pipe.asksFor(stopped)).moreRounds, null, 'a retry here is a plain retry');
+    assert.match(((await down.pipe.hint(p.id, ME, 'try harder')) as any).reason, /stopped earlier, so retry it instead/);
+    assert.equal((await events(down, 'task.hint')).length, 0);
+  });
+
+  it('says what may be asked of a task with an open pull request', async () => {
+    const s = await setup();
+    const t = await open(s);
+    assert.deepEqual(await s.pipe.asksFor(t), { fix: null, dismiss: null, hint: 'Only a stuck task takes a hint.', moreRounds: null });
   });
 });

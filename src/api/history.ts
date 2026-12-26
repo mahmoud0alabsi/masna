@@ -209,8 +209,28 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
       return step(stageOf(pl.from, pl.reason === 'fix limit' ? 'review' : prev), `Stuck: ${String(pl.reason ?? 'unknown reason')}`, { kind: 'stuck' });
     case 'task.step_failed':
       return step(stageOf(pl.state, prev), `Attempt ${Number(pl.attempt ?? 0)} failed, trying again`, { kind: 'info', icon: 'retry', note: String(pl.error ?? 'unknown error') });
-    case 'task.retried':
-      return step(stageOf(pl.resume, prev), 'Retried', { kind: 'info', actor: person(pl.by, viewer), icon: 'person' });
+    case 'task.retried': {
+      const more = Number(pl.more ?? 0);
+      return step(stageOf(pl.resume, prev), more > 0 ? `Allowed ${plural(more, 'more fix round')}` : 'Retried', { kind: 'info', actor: person(pl.by, viewer), icon: 'person' });
+    }
+    case 'task.fix_requested': {
+      const found = Array.isArray(pl.findings) ? (pl.findings as { file?: unknown; message?: unknown }[]) : [];
+      return step('review', `Asked the agent to fix ${found.length === 1 ? 'a finding' : plural(found.length, 'finding')}`, {
+        kind: 'info', actor: person(pl.by, viewer), icon: 'person', links: prLink,
+        note: found.map((f) => `${f.file ? `${String(f.file)}: ` : ''}${String(f.message ?? '')}`).join('\n'),
+      });
+    }
+    case 'task.sent_back':
+      return step('review', 'Sent the pull request back with a note', { kind: 'info', actor: person(pl.by, viewer), icon: 'person', links: prLink, note: String(pl.note ?? '') });
+    case 'task.hint':
+      return step(stageOf(pl.resume, prev), 'Gave the agents a hint', { kind: 'info', actor: person(pl.by, viewer), icon: 'person', note: String(pl.note ?? '') });
+    case 'task.finding_dismissed':
+    case 'task.finding_restored': {
+      const f = (pl.finding ?? {}) as { file?: unknown; message?: unknown };
+      return step(prev, e.type === 'task.finding_dismissed' ? 'Said a finding is not a problem' : 'Brought a finding back', {
+        kind: 'info', actor: person(pl.by, viewer), icon: 'person', quiet: true, note: `${f.file ? `${String(f.file)}: ` : ''}${String(f.message ?? '')}`,
+      });
+    }
     case 'task.unprotected_push':
       return null;
     case 'task.pr_ci_fix_requested':
@@ -304,6 +324,8 @@ function current(task: Task, runs: AgentRun[]): HistoryStep | null {
       return runs.some((r) => r.taskId === task.id && r.role === 'challenge' && !r.endedAt) ? s('challenge', 'now', 'Challenging the review', 'challenge') : s('review', 'now', 'Reviewing', 'review');
     case 'fixing':
       if (task.findings?.some((f) => f.ci)) return s('ci-fixes', 'now', 'Fixing the failing CI', 'fix');
+      // A round the person asked for is theirs, not one of the workflow's.
+      if (task.findings?.some((f) => f.askedBy)) return s('review', 'now', task.findings.some((f) => f.note) ? 'Working on your note' : 'Fixing what you asked for', 'fix');
       return s('review', 'now', `Fixing, round ${task.fixRounds + 1} of ${task.fixGrant}`, 'fix');
     case 'pr_open':
       return s('pr', 'now', 'Waiting for the pull request to merge');

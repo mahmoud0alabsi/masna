@@ -203,3 +203,39 @@ describe('task history', () => {
     assert.deepEqual([f.text, f.note, f.icon], ['Attempt 1 failed, trying again', 'fix agent failed: Not logged in', 'retry']);
   });
 });
+
+describe('what the person asked, in the timeline', () => {
+  const ME = 'me@example.com';
+  it('says who asked for a fix and for which finding', () => {
+    const s = one(ev(40, 'task.fix_requested', { by: ME, pr: 31, round: 1, findings: [{ key: 'k', file: 'src/a.ts', message: 'An empty export writes no header row.' }] }), task({ prNumber: 31 }), ME);
+    assert.deepEqual([s.text, s.actor, s.icon, s.kind, s.note], ['Asked the agent to fix a finding', 'You', 'person', 'info', 'src/a.ts: An empty export writes no header row.']);
+    assert.deepEqual(s.links, [{ label: 'PR #31', href: '/p/web/prs/31' }]);
+    assert.equal(one(ev(41, 'task.fix_requested', { by: ME, pr: 31, findings: [{ message: 'a' }, { message: 'b' }] })).text, 'Asked the agent to fix 2 findings');
+  });
+
+  it('shows the note a pull request was sent back with, and a hint to a stuck task', () => {
+    const back = one(ev(42, 'task.sent_back', { by: ME, pr: 31, note: 'Write the header row even when there are no rows.' }), task({ prNumber: 31 }), ME);
+    assert.deepEqual([back.text, back.actor, back.note], ['Sent the pull request back with a note', 'You', 'Write the header row even when there are no rows.']);
+    const hint = one(ev(43, 'task.hint', { by: ME, note: 'Read the colour from the theme.', resume: 'fixing' }), task(), ME);
+    assert.deepEqual([hint.text, hint.actor, hint.note], ['Gave the agents a hint', 'You', 'Read the colour from the theme.']);
+  });
+
+  it('says how many rounds a retry allowed, and keeps a plain retry plain', () => {
+    assert.equal(one(ev(44, 'task.retried', { by: ME, resume: 'fixing', fix_grant: 4, more: 2 }), task(), ME).text, 'Allowed 2 more fix rounds');
+    assert.equal(one(ev(45, 'task.retried', { by: ME, resume: 'building', fix_grant: 2 }), task(), ME).text, 'Retried');
+  });
+
+  it('records a finding set aside and brought back as quiet steps', () => {
+    const gone = one(ev(46, 'task.finding_dismissed', { by: ME, finding: { key: 'k', file: 'src/a.ts', message: 'The file name has no date.' } }), task(), ME);
+    assert.deepEqual([gone.text, gone.actor, gone.quiet, gone.note], ['Said a finding is not a problem', 'You', true, 'src/a.ts: The file name has no date.']);
+    assert.equal(one(ev(47, 'task.finding_restored', { by: ME, finding: { key: 'k', message: 'The file name has no date.' } }), task(), ME).text, 'Brought a finding back');
+  });
+
+  it('a round the person asked for reads as theirs while it runs', () => {
+    const asked = task({ state: 'fixing', fixRounds: 0, fixGrant: 3, findings: [{ severity: 'minor', message: 'x', askedBy: ME }] });
+    assert.equal(buildHistory(asked, [], [], ME)[0].text, 'Fixing what you asked for');
+    const note = task({ state: 'fixing', findings: [{ severity: 'blocking', message: 'x', askedBy: ME, note: true }] });
+    assert.equal(buildHistory(note, [], [], ME)[0].text, 'Working on your note');
+    assert.equal(buildHistory(task({ state: 'fixing', fixRounds: 1, fixGrant: 2, findings: [{ severity: 'blocking', message: 'x' }] }), [], [], ME)[0].text, 'Fixing, round 2 of 2');
+  });
+});

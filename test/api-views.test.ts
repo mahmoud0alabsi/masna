@@ -12,6 +12,7 @@ import { Ledger } from '../src/ledger.ts';
 import { RevertStore } from '../src/revert/store.ts';
 import { FactoryService } from '../src/service.ts';
 import { EnforceState } from '../src/enforce/state.ts';
+import { dismissedKey, findingKey } from '../src/tasks/asks.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import { resolveWorkflow } from '../src/workflow/workflow.ts';
 import type { AgentRun, TaskState } from '../src/tasks/types.ts';
@@ -56,7 +57,7 @@ describe('api views', () => {
     store = new TaskStore(ledger);
     reverts = new RevertStore(ledger.db);
     const cfg: FactoryConfig = { home: fs.mkdtempSync(path.join(os.tmpdir(), 'views-')), deployment: 'individual', projects: [project('web', { pipeline: true }), project('api')] };
-    const service = new FactoryService(cfg, ledger, { log: () => {}, tasks: { store, pipeline: { approversFor: async () => null, testView: async () => null } as any, trackerFor: () => null } });
+    const service = new FactoryService(cfg, ledger, { log: () => {}, tasks: { store, pipeline: { approversFor: async () => null, testView: async () => null, asksFor: async () => ({ fix: null, dismiss: null, hint: 'Only a stuck task takes a hint.', moreRounds: null }) } as any, trackerFor: () => null } });
     deps = { service, spend: new SpendStore(ledger.db), now: () => NOW };
   });
 
@@ -441,6 +442,22 @@ describe('api views', () => {
     assert.ok(l.events.length > 0);
   });
 
+  it('task detail names each finding, says which the person set aside, and what may be asked', async () => {
+    const findings = [{ severity: 'minor' as const, priority: 3 as const, file: 'src/a.ts', message: 'An empty export writes no header row.' }, { severity: 'minor' as const, message: 'The file name has no date.' }];
+    const t = await taskIn('open', ['planning', 'pr_open'], { findings, prNumber: 9, branch: 'masna/9-open' });
+    const key = findingKey(findings[1]);
+    await store.setCursor(dismissedKey(t), JSON.stringify([{ key, by: 'me@example.com', at: '2026-12-26T10:00:00.000Z', message: findings[1].message }]));
+    const d = (await taskDetail(deps, t, 'me@example.com'))!;
+    assert.deepEqual(d.task.findings.map((f) => [f.key, f.dismissed]), [[findingKey(findings[0]), undefined], [key, { by: 'me@example.com', at: '2026-12-26T10:00:00.000Z' }]]);
+    assert.match(d.task.findings[0].key!, /^[0-9a-f]{16}$/);
+    assert.deepEqual(d.asks, { fix: null, dismiss: null, hint: 'Only a stuck task takes a hint.', moreRounds: null });
+    // Nobody known: every ask says so, as approving a plan does.
+    const anon = (await taskDetail(deps, t, null))!.asks;
+    assert.deepEqual([anon.fix, anon.dismiss], ['Set MASNA_USER to your email to ask here.', 'Set MASNA_USER to your email to ask here.']);
+    assert.equal(anon.hint, 'Only a stuck task takes a hint.', "what the task's own state forbids is said first");
+    assert.deepEqual((await store.get(t))!.findings, findings, 'the stored findings are not changed by being read');
+  });
+
   it('a failed poll shows in health instead of a stale checked time', async () => {
     const host = new FakeHost();
     host.files.set('main:.masna/policy.yml', examplePolicyText);
@@ -490,7 +507,7 @@ describe('api views', () => {
     assert.match(solo.approveNote, /MASNA_USER/);
     assert.equal((await taskDetail(deps, t, 'me@example.com'))!.canApproveHere, true);
     const teamCfg: FactoryConfig = { ...deps.service.cfg, deployment: 'team' };
-    const team = new FactoryService(teamCfg, ledger, { log: () => {}, tasks: { store, pipeline: { approversFor: async () => null, testView: async () => null } as any, trackerFor: () => null } });
+    const team = new FactoryService(teamCfg, ledger, { log: () => {}, tasks: { store, pipeline: { approversFor: async () => null, testView: async () => null, asksFor: async () => ({ fix: null, dismiss: null, hint: 'Only a stuck task takes a hint.', moreRounds: null }) } as any, trackerFor: () => null } });
     const d = (await taskDetail({ ...deps, service: team }, t, 'me@example.com'))!;
     assert.equal(d.canApproveHere, false);
     assert.match(d.approveNote, /Linear/);

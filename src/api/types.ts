@@ -334,6 +334,22 @@ export interface TaskDetail {
   workflow: TaskWorkflowView;
   /** While the plan waits for you: unmerged tasks that touch the same files. Absent when there are none. */
   overlaps?: Overlap[];
+  /**
+   * What the person may ask of the agents on this task now: each is null when it can be asked, else
+   * the sentence that says why not. `moreRounds`: for a stuck task whose rounds ran out, how many more a retry allows.
+   */
+  asks: TaskAsks;
+}
+
+export interface TaskAsks {
+  /** "Ask agent to fix" and "Send back with a note". */
+  fix: string | null;
+  /** "Not a problem" on a finding. */
+  dismiss: string | null;
+  /** "Give the agents a hint" on a stuck task. */
+  hint: string | null;
+  /** For a stuck task whose rounds ran out: how many more a retry allows. Null when a retry is a plain retry. */
+  moreRounds: number | null;
 }
 
 export interface TaskTests {

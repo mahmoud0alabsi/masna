@@ -48,7 +48,9 @@ Each step, in order:
    contested or added.
 9. **Fix.** A fix agent works through the blocking findings, then the change is tested and reviewed
    again, up to the workflow's fix rounds. After that the task opens a draft PR and stops as
-   **Stuck**; Retry grants as many rounds again.
+   **Stuck**; Retry grants as many rounds again. Once the PR is open, you can ask for a round
+   yourself (a finding you pick, or a note): it runs the same way and does not count against the
+   workflow's rounds.
 10. **Pull request.** Masna pushes a `masna/*` branch and opens a PR as its bot, titled with the task's
    title. Its description puts what you need to decide first (see [The PR description](#the-pr-description)),
    with the plan, the full review and the **Proof of work** folded underneath: the test receipt, the
@@ -197,5 +199,7 @@ These are covered by the test suite:
 - With test first on, an agent cannot change a locked test: it is mounted read-only and restored if
   altered. With `guard_tests` on, weakening an existing test blocks the change.
 - A change cannot edit its own reviewer's config, its own CI, or the policy and get it pushed by a fix.
+- A fix you ask for from the dashboard runs only on a pull request Masna opened, while it is open and
+  no agent is working on it, and only for the one known person who may approve the task's plan.
 - Each decision is keyed by project, PR, head SHA and policy hash; a new push or policy re-judges.
 - The event log is SHA-256 hash-chained; `masna ledger verify` detects edits.

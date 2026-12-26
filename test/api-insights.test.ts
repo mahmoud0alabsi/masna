@@ -121,7 +121,7 @@ describe('insights view', () => {
     const store = new TaskStore(ledger);
     const cfg: FactoryConfig = { home: fs.mkdtempSync(path.join(os.tmpdir(), 'insights-')), deployment: 'individual', projects: [project('web', { pipeline: true }), project('api')] };
     state = new EnforceState(ledger, {});
-    const service = new FactoryService(cfg, ledger, { log: () => {}, tasks: { store, pipeline: { approversFor: async () => null, testView: async () => null } as any, trackerFor: () => null } });
+    const service = new FactoryService(cfg, ledger, { log: () => {}, tasks: { store, pipeline: { approversFor: async () => null, testView: async () => null, asksFor: async () => ({ fix: null, dismiss: null, hint: 'Only a stuck task takes a hint.', moreRounds: null }) } as any, trackerFor: () => null } });
     deps = { service, spend: new SpendStore(ledger.db), now: () => NOW };
   });
 
@@ -235,5 +235,12 @@ describe('event sentences', () => {
     assert.equal(t('task.local_ci', { jobs: [{ name: 'check', ok: true }] }), 'Ran your CI on this computer: it passed');
     assert.equal(t('task.debated', { agreed: 12, downgraded: 7 }), 'The challenger went through the review: 12 agreed, 7 downgraded');
     assert.equal(t('task.brand_new'), 'Task updated');
+    assert.equal(t('task.fix_requested', { pr: 31, by: 'ann', findings: [{}, {}] }), 'Fix asked for 2 findings on PR #31 by ann');
+    assert.equal(t('task.sent_back', { pr: 31, by: 'ann', note: 'Use tabs.' }), 'PR #31 sent back with a note by ann');
+    assert.equal(t('task.hint', { by: 'ann' }), 'Hint given to the agents by ann');
+    assert.equal(t('task.finding_dismissed', { by: 'ann' }), 'Finding set aside as not a problem by ann');
+    assert.equal(t('task.finding_restored', { by: 'ann' }), 'Finding brought back by ann');
+    assert.equal(t('task.retried', { by: 'ann', more: 2 }), '2 more fix rounds allowed by ann');
+    assert.equal(t('task.retried', { by: 'ann' }), 'Retried by ann');
   });
 });

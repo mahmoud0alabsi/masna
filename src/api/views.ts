@@ -1,3 +1,4 @@
+import { dismissedKey, findingKey, type Dismissed } from '../tasks/asks.ts';
 import { overlapsOf } from '../tasks/overlap.ts';
 import { isBoardCard } from '../tasks/types.ts';
 // Read views for the dashboard API. Each one gathers what a screen shows from the engine's
@@ -138,7 +139,15 @@ export function eventText(e: LedgerEvent): string {
     'task.pr_opened': () => `PR #${pl.pr} opened`,
     'task.step_failed': () => `Step failed: ${String(pl.error ?? '').slice(0, 120)}`,
     'task.stuck': () => `Stuck: ${String(pl.reason ?? '').slice(0, 120)}`,
-    'task.retried': () => `Retried by ${pl.by}`,
+    'task.retried': () => (Number(pl.more) > 0 ? `${Number(pl.more)} more fix round${Number(pl.more) === 1 ? '' : 's'} allowed by ${pl.by}` : `Retried by ${pl.by}`),
+    'task.fix_requested': () => {
+      const n = Array.isArray(pl.findings) ? pl.findings.length : 1;
+      return `Fix asked for ${n} finding${n === 1 ? '' : 's'} on PR #${pl.pr} by ${pl.by ?? 'someone'}`;
+    },
+    'task.sent_back': () => `PR #${pl.pr} sent back with a note by ${pl.by ?? 'someone'}`,
+    'task.hint': () => `Hint given to the agents by ${pl.by ?? 'someone'}`,
+    'task.finding_dismissed': () => `Finding set aside as not a problem by ${pl.by ?? 'someone'}`,
+    'task.finding_restored': () => `Finding brought back by ${pl.by ?? 'someone'}`,
     'task.cancelled': () => 'Cancelled',
     'task.done': () => 'Task done',
     'enforce.kill_on': () => `Auto-merging stopped by ${pl.by}`,
@@ -593,9 +602,21 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
   const watch = task.prNumber ? await revertsOf(d).get(task.project, task.prNumber) : null;
   const tests = d.service.tasks ? await d.service.tasks.pipeline.testView(task.id) : null;
   const overlaps = task.state === 'plan_review' ? overlapsOf(task, await store.list(task.project)) : [];
+  // Each finding with the name a request uses for it, and whether the person set it aside.
+  const dismissed = new Map<string, Dismissed>(((JSON.parse((await store.getCursor(dismissedKey(task.id))) || '[]')) as Dismissed[]).map((x) => [x.key, x]));
+  const findings = task.findings.map((f) => {
+    const key = findingKey(f);
+    const gone = dismissed.get(key);
+    return { ...f, key, ...(gone ? { dismissed: { by: gone.by, at: gone.at } } : {}) };
+  });
+  // Asking needs one known person, as approving does; what the task's own state forbids is said first.
+  const unknown = team ? 'The team dashboard cannot tell who you are yet, so it cannot take this from you.' : actor ? null : 'Set MASNA_USER to your email to ask here.';
+  const off = 'Tasks are turned off in this factory.';
+  const may = d.service.tasks ? await d.service.tasks.pipeline.asksFor(task) : { fix: off, dismiss: off, hint: off, moreRounds: null };
   return {
     ...(overlaps.length ? { overlaps } : {}),
-    task,
+    task: { ...task, findings },
+    asks: { fix: may.fix ?? unknown, dismiss: may.dismiss ?? unknown, hint: may.hint ?? unknown, moreRounds: may.moreRounds },
     history: buildHistory(task, events, runs, actor),
     pr: await taskPr(d, task, decision),
     ...(priced.length ? { costUsd: priced.reduce((a, r) => a + (r.usage!.costUsd as number), 0) } : {}),

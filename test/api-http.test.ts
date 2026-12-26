@@ -132,6 +132,19 @@ describe('dashboard JSON API', () => {
     assert.match((await bad.json()).error, /title/);
   });
 
+  it('what a person asks of a task goes through the same checks as every action', async () => {
+    const { csrf } = await session(base);
+    const h = { origin: base, 'x-csrf-token': csrf };
+    for (const p of ['/api/tasks/1/findings/fix', '/api/tasks/1/findings/dismiss', '/api/tasks/1/findings/restore', '/api/tasks/1/send-back', '/api/tasks/1/hint']) {
+      assert.equal((await post(base, p, { keys: ['k'], key: 'k', note: 'n' }, { origin: base, 'x-csrf-token': 'nope' })).status, 403, `${p} without the token`);
+      assert.equal((await post(base, p, { keys: ['k'], key: 'k', note: 'n' }, { origin: 'https://evil.example', 'x-csrf-token': csrf })).status, 403, `${p} from another site`);
+      const r = await post(base, p.replace('/1/', '/99999/'), { keys: ['k'], key: 'k', note: 'n' }, h);
+      assert.equal(r.status, 404, `${p} reaches the action`);
+      assert.deepEqual(await r.json(), { ok: false, status: 404, error: 'No such task.' });
+    }
+    assert.equal((await post(base, '/api/tasks/1/findings/other', {}, h)).status, 404);
+  });
+
   it('the anonymous team API may stop but not start', async () => {
     const { csrf } = await session(anonTeamBase);
     const h = { origin: anonTeamBase, 'x-csrf-token': csrf };

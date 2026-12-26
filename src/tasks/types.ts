@@ -87,6 +87,14 @@ export interface Finding {
   ci?: string;
   /** Set when the finding is the factory's PR conflicting with the default branch. */
   conflict?: boolean;
+  /** Set when a person asked in Masna for this to be fixed: a finding they picked, or their own note. */
+  askedBy?: string;
+  /** With askedBy: the message is the person's own note, sent back with the pull request, not a reviewer's finding. */
+  note?: boolean;
+  /** Only in the API's answers: what names this finding in a request (asks.ts findingKey). */
+  key?: string;
+  /** Only in the API's answers: the person said it is not a problem. */
+  dismissed?: { by: string; at: string };
   message: string;
 }
 
