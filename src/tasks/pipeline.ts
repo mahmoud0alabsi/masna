@@ -49,7 +49,7 @@ import { hashText, type TaskStore } from './store.ts';
 import { rulesBlock } from '../rules.ts';
 import * as lock from './test-lock.ts';
 import { emptyTestState, type TestState } from './test-lock.ts';
-import { AGENT_CONFIG_PATHS, classifyFindings, locksTests, modelFor, PRESET_INFO, type ModelStep } from '../workflow/workflow.ts';
+import { AGENT_CONFIG_PATHS, classifyFindings, locksTests, effortFor, modelFor, PRESET_INFO, type ModelStep } from '../workflow/workflow.ts';
 import { applyOps, emptyState, MAX_NOTES, memoryBlock, memorySnapshot, publishMemory, restoreMemory, selectNotes, toOps, type MemoryPrClient, type MemoryState, type Signal } from '../memory.ts';
 import { AUTOMATIC_STATES, BUILD_SLOT_STATES, type AgentRole, type Deviation, type Finding, type PrComment, type Task, type TaskState, type UiView } from './types.ts';
 
@@ -361,6 +361,7 @@ export class Pipeline {
     const runner = this.d.runnerFor(p, role, kind ?? setup.kind);
     // A stand-in (the challenger without its key) gets the step's model only if it can run it.
     const model = !kind || kind === setup.kind ? setup.model : modelFor(settings.models, modelStep, kind);
+    const effort = !kind || kind === setup.kind ? setup.effort : effortFor(settings.efforts, modelStep, kind);
     // Read before the run is recorded: when GitHub cannot say what the rules are, the step is tried again
     // rather than run, or reviewed, without them. A specialist reviewer keeps to its one subject.
     const rules = await this.d.loadRules?.(p);
@@ -383,7 +384,7 @@ export class Pipeline {
     await this.holdLock(p, task);
     const locked = readOnly ? [] : lock.lockMounts(repo, Object.keys((await this.testState(task.id)).files));
     const kept = readOnly ? undefined : memorySnapshot(repo);
-    const r = await runner.run({ role, prompt, workdir: repo, timeoutMs: this.timeoutMs(p), readOnly, model, onEvent, ...(images ? { images } : {}), ...(locked.length ? { locked } : {}) });
+    const r = await runner.run({ role, prompt, workdir: repo, timeoutMs: this.timeoutMs(p), readOnly, model, effort, onEvent, ...(images ? { images } : {}), ...(locked.length ? { locked } : {}) });
     await this.holdLock(p, task);
     if (restoreMemory(repo, kept)) this.d.log(`[${p.id}] task ${task.id}: put ${MEMORY_FILE} back; only the memory pull request changes it`);
     if (r.timedOut) events?.add({ type: 'error', text: `Stopped: it ran past the ${agentSettings(p).timeoutMinutes} minute limit.` });

@@ -2,7 +2,7 @@
 // project's settings for it, what sits there now, and the last 30 days.
 
 import { locksTests } from '../workflow/workflow.ts';
-import { AGENT_KINDS, AGENT_NAME, isAgentKind } from '../agents/kinds.ts';
+import { AGENT_EFFORTS, AGENT_KINDS, AGENT_NAME, isAgentKind } from '../agents/kinds.ts';
 import { agentFor, agentSettings, stepSetup, enforceSettings, prScope, workerSettings, workflowOf, yourLogin, type ProjectConfig } from '../config.ts';
 import { MODEL_CHOICES, PRESET_INFO, PRESET_SETTINGS, PRESETS, stagesOf, workflowLockReason, type ModelStep } from '../workflow/workflow.ts';
 import { IN_FLIGHT_STATES } from '../tasks/types.ts';
@@ -81,9 +81,10 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const a = agentSettings(p);
   /** Which model an agent step runs on in this workflow, as the Pipeline tab shows it. */
   const modelRow = (step: ModelStep, label = 'Model') => {
-    const { kind, model: m } = stepSetup(p, wf.settings, step);
+    const { kind, model: m, effort } = stepSetup(p, wf.settings, step);
     const known = MODEL_CHOICES[kind].find((c) => c.id === m)?.name;
-    return { label, value: m ? (known ?? m) : `${runnerName(kind)}'s default`, edit: null };
+    const name = m ? (known ?? m) : `${runnerName(kind)}'s default`;
+    return { label, value: effort ? `${name}, ${effort} effort` : name, edit: null };
   };
   const w = workerSettings(d.service.cfg);
   const enforced = p.mode === 'enforce';
@@ -519,6 +520,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
       }),
     ) as WorkflowView['providers'],
     modelChoices: MODEL_CHOICES,
+    effortChoices: AGENT_EFFORTS,
     builtinSpecialists: Object.entries(BUILTIN_LENSES).map(([id, l]) => ({ id, ...l })),
     policySpecialists: policy?.reviewLenses ?? null,
   };

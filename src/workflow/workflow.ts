@@ -9,7 +9,7 @@
 // own PRs (ci_fix_rounds), and every project without a `workflow:` entry gets it.
 
 import crypto from 'node:crypto';
-import { isAgentKind, type AgentKind } from '../agents/kinds.ts';
+import { AGENT_EFFORTS, isAgentKind, type AgentKind } from '../agents/kinds.ts';
 import { BUILTIN_LENSES } from '../lens-names.ts';
 import type { Tier } from '../types.ts';
 
@@ -74,6 +74,8 @@ export interface WorkflowSettings {
   maxReviewLines: number | null;
   /** The model each agent step runs on. A step left out uses `default`, then its agent's own default. */
   models: StepModels;
+  /** How hard each step's model thinks. A step left out uses `default`, then its agent's own default. */
+  efforts: StepEfforts;
   /** Specialist reviewers added on top of what the repo policy asks for. */
   specialists: Specialists;
 }
@@ -127,6 +129,10 @@ export const MODEL_CHOICES: Record<AgentKind, { id: string; name: string }[]> = 
 /** `default` plus a model per step; every value is a model name the step's agent understands. */
 export type StepModels = Partial<Record<ModelStep | 'default', string>>;
 
+/** `default` plus an effort level per step, such as `high`. */
+export type StepEfforts = Partial<Record<ModelStep | 'default', string>>;
+
+const EFFORT_RE = /^[a-z]{2,16}$/;
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:\/\[\]-]{0,79}$/;
 const CLAUDE_ALIAS_RE = /^(default|best|opus|sonnet|haiku|fable|opusplan)(\[[a-z0-9]+\])?$/i;
 
@@ -158,6 +164,18 @@ export function modelFor(models: StepModels | undefined, step: ModelStep, agent:
   return null;
 }
 
+/**
+ * The effort a step asks of this agent: its own pick, else `default` when every model of the agent takes
+ * that level. Null means no flag. OpenCode takes none.
+ */
+export function effortFor(efforts: StepEfforts | undefined, step: ModelStep, agent: AgentKind): string | null {
+  if (agent === 'opencode') return null;
+  const own = efforts?.[step];
+  if (own) return own;
+  const def = efforts?.default;
+  return def && AGENT_EFFORTS[agent].includes(def) ? def : null;
+}
+
 /** Equal settings values, objects and lists included (models, specialists). */
 export function sameSetting(a: unknown, b: unknown): boolean {
   if (a && b && typeof a === 'object' && typeof b === 'object') {
@@ -187,6 +205,20 @@ const SPECIALIST_NAME_RE = /^[A-Za-z][A-Za-z0-9 _-]{0,39}$/;
 // "General" is what the main reviewer's findings are labelled; the rest would clash with object keys.
 const RESERVED = ['general', 'constructor', 'prototype'];
 const RISK_LEVELS: readonly Tier[] = ['high', 'medium', 'low'];
+
+/** Checks an `efforts:` mapping and returns it with empty entries dropped. */
+export function checkEfforts(v: unknown): StepEfforts {
+  if (v === null || v === undefined) return {};
+  if (typeof v !== 'object' || Array.isArray(v)) throw new WorkflowError(`workflow efforts must map a step (default, ${MODEL_STEPS.join(', ')}) to a level such as high`);
+  const out: StepEfforts = {};
+  for (const [k, e] of Object.entries(v)) {
+    if (k !== 'default' && !(MODEL_STEPS as readonly string[]).includes(k)) throw new WorkflowError(`workflow efforts.${k} is not an agent step (known: default, ${MODEL_STEPS.join(', ')})`);
+    if (e === null || e === undefined || e === '') continue;
+    if (typeof e !== 'string' || !EFFORT_RE.test(e.trim())) throw new WorkflowError(`workflow efforts.${k} must be a level such as low, medium or high`);
+    out[k as ModelStep] = e.trim();
+  }
+  return out;
+}
 
 /** Checks a `specialists:` mapping and returns it in one order, with empty entries dropped. */
 export function checkSpecialists(v: unknown): Specialists {
@@ -242,6 +274,7 @@ const STANDARD: WorkflowSettings = {
   reviewOwnPrs: false,
   maxReviewLines: null,
   models: {},
+  efforts: {},
   specialists: {},
 };
 
@@ -296,6 +329,7 @@ export const YAML_KEYS: Record<keyof WorkflowSettings, string> = {
   reviewOwnPrs: 'review_own_prs',
   maxReviewLines: 'max_review_lines',
   models: 'models',
+  efforts: 'efforts',
   specialists: 'specialists',
 };
 
@@ -355,6 +389,8 @@ export function checkSetting<K extends keyof WorkflowSettings>(key: K, v: unknow
     }
     case 'models':
       return checkModels(v) as WorkflowSettings[K];
+    case 'efforts':
+      return checkEfforts(v) as WorkflowSettings[K];
     case 'specialists':
       return checkSpecialists(v) as WorkflowSettings[K];
   }
@@ -389,9 +425,9 @@ export function workflowHash(preset: PresetName, s: WorkflowSettings): string {
   // Settings at their empty value are left out, so a workflow's hash stays the same when a new setting arrives.
   const empty = (v: object | undefined) => !Object.keys(v ?? {}).length;
   const unset = (k: keyof WorkflowSettings) =>
-    ((k === 'models' || k === 'specialists') && empty(s[k])) || (k === 'testFirst' && s[k] === 'off') || (k === 'testApproval' && !s[k]) || (k === 'guardTests' && s[k]);
+    ((k === 'models' || k === 'efforts' || k === 'specialists') && empty(s[k])) || (k === 'testFirst' && s[k] === 'off') || (k === 'testApproval' && !s[k]) || (k === 'guardTests' && s[k]);
   const keys = SETTING_KEYS.filter((k) => !unset(k));
-  const canonical = JSON.stringify([preset, ...keys.map((k) => [k, k === 'models' ? Object.fromEntries(Object.entries(s.models).sort()) : k === 'specialists' ? checkSpecialists(s.specialists) : s[k]])]);
+  const canonical = JSON.stringify([preset, ...keys.map((k) => [k, k === 'models' || k === 'efforts' ? Object.fromEntries(Object.entries(s[k]).sort()) : k === 'specialists' ? checkSpecialists(s.specialists) : s[k]])]);
   return crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 12);
 }
 
@@ -440,7 +476,7 @@ export function serializeWorkflow(w: WorkflowConfig | undefined): Record<string,
   for (const k of SETTING_KEYS) {
     if (!(k in overrides)) continue;
     const v = overrides[k];
-    out[YAML_KEYS[k]] = typeof v === 'boolean' ? (v ? 'on' : 'off') : k === 'blockAt' ? `P${v}` : k === 'models' ? { ...(v as StepModels) } : k === 'specialists' ? structuredClone(v) : v;
+    out[YAML_KEYS[k]] = typeof v === 'boolean' ? (v ? 'on' : 'off') : k === 'blockAt' ? `P${v}` : k === 'models' || k === 'efforts' ? { ...(v as StepModels) } : k === 'specialists' ? structuredClone(v) : v;
   }
   return out;
 }

@@ -701,7 +701,9 @@ export interface WorkflowView {
   /** Whether each agent's sign-in is saved, and under which env var (never its value). */
   providers: Record<'claude-code' | 'codex' | 'opencode', { ready: boolean; env: string }>;
   /** Models offered per agent; others can be typed in. */
-  modelChoices: Record<'claude-code' | 'codex' | 'opencode', { id: string; name: string }[]>;
+  modelChoices: Record<'claude-code' | 'codex' | 'opencode', { id: string; name: string; efforts?: string[] }[]>;
+  /** The effort levels offered for a model that does not name its own. Empty: none for that agent. */
+  effortChoices: Record<'claude-code' | 'codex' | 'opencode', string[]>;
   builtinSpecialists: { id: string; name: string; focus: string }[];
   /** What the repo policy already asks for, which no workflow can take away. Null when it could not be read. */
   policySpecialists: ReviewLensRules | null;

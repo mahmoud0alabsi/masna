@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { WorkflowView } from '@api/types.ts';
 import { activeSteps, customized, dirty, draftOf, pickPreset, problems, setModel, setSetting, stepAgent, stepModel, summaryLine, summarySteps, workflowPatch, modelAgent, listedProviders, missingKeys, modelGroups, pickProvider, typedModelProblem, addSpecialist, pathSpecialists, removeSpecialist, specialistNameProblem, specialistRows, toggleSpecialist } from '../lib/workflowEdit.ts';
 
-const STD = { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, testFirst: 'off', testApproval: false, guardTests: true, localCi: false, memory: true, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, models: {}, specialists: {} } as const;
+const STD = { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, testFirst: 'off', testApproval: false, guardTests: true, localCi: false, memory: true, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, models: {}, efforts: {}, specialists: {} } as const;
 const view: WorkflowView = {
   preset: 'standard', name: 'Standard', summary: '', customized: [], hash: 'h', settings: { ...STD },
   stages: [], lockedBy: [], lockReason: null, editable: true,
@@ -11,6 +11,7 @@ const view: WorkflowView = {
   builtinSpecialists: [{ id: 'security', name: 'Security', focus: 'security: permissions' }, { id: 'tests', name: 'Tests', focus: 'tests: missing ones' }, { id: 'ux', name: 'UX', focus: 'the experience' }],
   policySpecialists: { byTier: { high: ['security'] }, byPath: [{ glob: 'db/**', lenses: ['tests', 'database'] }], custom: { database: 'migrations roll back' } },
   modelChoices: { 'claude-code': [{ id: 'claude-opus-5-5', name: 'Opus 5.5' }], codex: [], opencode: [] },
+  effortChoices: { 'claude-code': ['low', 'medium', 'high', 'xhigh', 'max'], codex: ['low', 'medium', 'high', 'xhigh'], opencode: [] },
   providers: { 'claude-code': { ready: true, env: 'CLAUDE_CODE_OAUTH_TOKEN' }, codex: { ready: false, env: 'OPENAI_API_KEY' }, opencode: { ready: false, env: 'OPENCODE_API_KEY' } },
   presets: [
     { id: 'standard', name: 'Standard', summary: '', settings: { ...STD } },

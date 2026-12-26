@@ -70,6 +70,19 @@ export function setModel(d: Draft, step: ModelStep | 'default', model: string | 
   return { ...d, settings: { ...d.settings, models } };
 }
 
+/** Sets one step's effort (or the default); null or empty goes back to inheriting. */
+export function setEffort(d: Draft, step: ModelStep | 'default', effort: string | null): Draft {
+  const efforts = { ...(d.settings.efforts ?? {}) };
+  if (effort) efforts[step] = effort;
+  else delete efforts[step];
+  return { ...d, settings: { ...d.settings, efforts } };
+}
+
+/** The levels a row can pick: the chosen model's own when it says, else the ones all of the agent's take. */
+export function effortLevels(v: Pick<WorkflowView, 'modelChoices' | 'effortChoices'>, agent: Agent, model: string | null): string[] {
+  return v.modelChoices[agent].find((m) => m.id === model)?.efforts ?? v.effortChoices[agent];
+}
+
 /** A separate agent writes the tests before the build, and they are locked. */
 export const writesFirst = (s: Pick<Settings, 'testFirst'>): boolean => s.testFirst === 'separate' || s.testFirst === 'hidden';
 

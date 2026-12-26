@@ -4,7 +4,7 @@ import { testsSummary } from '../lib/testsFirst.ts';
 import { taskActions, taskGroup, whereItIs, workflowChips } from '../lib/tasks.ts';
 import { problems, activeSteps, summarySteps, type Settings } from '../lib/workflowEdit.ts';
 
-const base = { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: false, testFirst: 'off', testApproval: false, guardTests: true, localCi: false, memory: true, fixPrComments: false, ciFixRounds: 0, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, models: {}, specialists: {} } as Settings;
+const base = { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: false, testFirst: 'off', testApproval: false, guardTests: true, localCi: false, memory: true, fixPrComments: false, ciFixRounds: 0, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, models: {}, efforts: {}, specialists: {} } as Settings;
 
 test('the summary says whether the tests failed first and are locked', () => {
   assert.equal(testsSummary({ phase: 'locked', red: 'failed' }), 'They failed on the old code, as new tests should. Locked: the agents cannot change them.');

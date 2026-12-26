@@ -168,6 +168,8 @@ export interface RunOptions {
   readOnly: boolean;
   /** The model to run on; null or absent leaves the agent on its own default. */
   model?: string | null;
+  /** How hard the model should think (`high`, …); null or absent leaves the agent on its own default. */
+  effort?: string | null;
   /** Pictures the agent may look at: a host folder, mounted read-only at IMAGES_DIR, and the files in it. */
   images?: { dir: string; files: string[] };
   /** Files of the working copy the agent may read and not change, mounted over it. */
@@ -247,6 +249,7 @@ export class ClaudeCodeRunner implements AgentRunner {
       // Without this the newest models send their thinking blocks empty.
       if (thinking) command.push('--thinking-display', 'summarized');
       if (o.model) command.push('--model', o.model);
+      if (o.effort) command.push('--effort', o.effort);
       if (o.images) command.push('--add-dir', IMAGES_DIR);
       if (o.readOnly) command.push('--permission-mode', 'dontAsk', '--allowedTools', 'Read,Grep,Glob');
       else command.push('--permission-mode', 'bypassPermissions');
@@ -304,7 +307,7 @@ export class CodexRunner implements AgentRunner {
 
   async run(o: RunOptions): Promise<AgentResult> {
     // The container is the sandbox; Codex's own sandbox does not work inside Docker.
-    const command = ['codex', 'exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', ...(o.model ? ['--model', o.model] : []), ...(o.images?.files ?? []).map((f) => `--image=${IMAGES_DIR}/${f}`), '-'];
+    const command = ['codex', 'exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', ...(o.model ? ['--model', o.model] : []), ...(o.effort ? ['-c', `model_reasoning_effort="${o.effort}"`] : []), ...(o.images?.files ?? []).map((f) => `--image=${IMAGES_DIR}/${f}`), '-'];
     const env = credential(this.credentialEnv, this.source);
     const hide = redactor(Object.values(env));
     let output = '';

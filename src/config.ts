@@ -11,7 +11,7 @@ import { agentImageTag, baseImageProblem, isStack, DEFAULT_STACK, STACK_NAMES, t
 import { DEFAULT_PRICES, type Price } from './cost/spend.ts';
 import { TASK_STATES, type TaskState } from './tasks/types.ts';
 import { AGENT_KINDS, DEFAULT_CREDENTIAL, isAgentKind, isFreeOpenCodeModel, type AgentKind } from './agents/kinds.ts';
-import { MODEL_STEPS, modelAgent, modelFor, stepRuns, parseWorkflow, resolveWorkflow, serializeWorkflow, validateWorkflow, WorkflowError, type ModelStep, type ResolvedWorkflow, type WorkflowConfig, type WorkflowSettings } from './workflow/workflow.ts';
+import { MODEL_STEPS, effortFor, modelAgent, modelFor, stepRuns, parseWorkflow, resolveWorkflow, serializeWorkflow, validateWorkflow, WorkflowError, type ModelStep, type ResolvedWorkflow, type WorkflowConfig, type WorkflowSettings } from './workflow/workflow.ts';
 
 /**
  * observe:  judge and record only; nothing is written to the git host.
@@ -159,6 +159,8 @@ export interface StepSetup {
   kind: AgentKind;
   /** Null: the agent's own default. */
   model: string | null;
+  /** Null: the agent's own default. */
+  effort: string | null;
   credentialEnv: string;
 }
 
@@ -179,7 +181,7 @@ export function stepSetup(p: Pick<ProjectConfig, 'agent'>, s: WorkflowSettings, 
   else if (def) kind = modelAgent(def);
   else kind = step === 'review' ? a.reviewer : a.runner;
   const model = own ? (isAgentKind(own) ? null : own) : modelFor(s.models, step, kind);
-  return { kind, model, credentialEnv: credentialOf(p, step === 'review' || step === 'challenge' ? step : 'build', kind) };
+  return { kind, model, effort: effortFor(s.efforts, step, kind), credentialEnv: credentialOf(p, step === 'review' || step === 'challenge' ? step : 'build', kind) };
 }
 
 /** The env vars a project's agents sign in with, the challenger aside (it has a stand-in). */

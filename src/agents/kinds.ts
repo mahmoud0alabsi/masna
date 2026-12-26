@@ -9,6 +9,16 @@ export const AGENT_NAME: Record<AgentKind, string> = { 'claude-code': 'Claude Co
 export const DEFAULT_CREDENTIAL: Record<AgentKind, string> = { 'claude-code': 'CLAUDE_CODE_OAUTH_TOKEN', codex: 'OPENAI_API_KEY', opencode: 'OPENCODE_API_KEY' };
 
 /**
+ * How hard a model can be asked to think, per agent: the levels every current model of that agent takes.
+ * OpenCode names its own per model, so none are offered for it.
+ */
+export const AGENT_EFFORTS: Record<AgentKind, string[]> = {
+  'claude-code': ['low', 'medium', 'high', 'xhigh', 'max'],
+  codex: ['low', 'medium', 'high', 'xhigh'],
+  opencode: [],
+};
+
+/**
  * Free models on OpenCode's own service. They need no key (with none set, OpenCode offers only these),
  * and a reported cost of 0 is their real price.
  */

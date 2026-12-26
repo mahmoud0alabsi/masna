@@ -10,7 +10,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { WorkflowView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
 import {
-  AGENT_NAME, activeSteps, customized, dirty, draftOf, LATER, MODEL_STEPS, pickPreset, presetSettings, problems, same, setModel, setSetting, stepAgent, stepModel, summarySteps, workflowPatch,
+  AGENT_NAME, activeSteps, customized, dirty, draftOf, LATER, MODEL_STEPS, pickPreset, presetSettings, problems, same, effortLevels, setEffort, setModel, setSetting, stepAgent, stepModel, summarySteps, workflowPatch,
   isProvider, listedProviders, missingKeys, modelAgent, modelGroups, pickProvider, typedModelProblem, writesFirst,
   type Agent, type Draft, type ModelStep, type SettingKey, type Settings,
 } from '../../lib/workflowEdit';
@@ -27,7 +27,7 @@ const PRIMARY = 'h-9 rounded-md bg-masna px-4 text-sm font-semibold text-on-acce
 
 export const LABEL: Record<SettingKey, string> = {
   buildTasks: 'Build tasks', planApproval: 'Plan approval', review: 'Review', challenger: 'Challenger', fixRounds: 'Fix rounds',
-  blockAt: 'Blocks at', screenshots: 'Visual check', testFirst: 'Test first', testApproval: 'Approve the tests', guardTests: 'Guard existing tests', localCi: 'Local CI', memory: 'Shared memory', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review', models: 'Models', specialists: 'Specialist reviewers',
+  blockAt: 'Blocks at', screenshots: 'Visual check', testFirst: 'Test first', testApproval: 'Approve the tests', guardTests: 'Guard existing tests', localCi: 'Local CI', memory: 'Shared memory', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review', models: 'Models', efforts: 'Effort', specialists: 'Specialist reviewers',
 };
 
 const TEST_FIRST_HINT: Record<Settings['testFirst'], string> = {
@@ -196,6 +196,29 @@ function ProviderModel({ row, view, settings, inherit, set, disabled, label }: {
       )}
       {wrong && <p className="text-xs text-you">{wrong}</p>}
     </div>
+  );
+}
+
+function Effort({ row, label, view, settings, agent, model, set, disabled }: {
+  row: ModelStep | 'default'; label: string; view: WorkflowView; settings: Settings; agent: Agent; model: string | null; set: (e: string | null) => void; disabled: boolean;
+}) {
+  const own = settings.efforts?.[row] ?? '';
+  const levels = effortLevels(view, agent, model);
+  if (!levels.length) return null;
+  const inherited = row !== 'default' && settings.efforts?.default && view.effortChoices[agent].includes(settings.efforts.default) ? settings.efforts.default : null;
+  return (
+    <label className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-2">
+      <span className="text-xs text-dim">Effort</span>
+      <select aria-label={`${label} effort`} className={`${INPUT} w-full`} value={own} disabled={disabled} onChange={(e) => set(e.target.value || null)}>
+        <option value="">{inherited ? `Default (${inherited})` : `${AGENT_NAME[agent]}’s default`}</option>
+        {levels.map((l) => (
+          <option key={l} value={l}>
+            {l}
+          </option>
+        ))}
+        {own && !levels.includes(own) && <option value={own}>{own} (this model may not take it)</option>}
+      </select>
+    </label>
   );
 }
 
@@ -548,8 +571,8 @@ export function WorkflowEditor({
           <Group
             title="Models"
             aside={
-              ch('models') ? (
-                <button type="button" onClick={() => setD(setSetting(d, 'models', base.models))} className="inline-flex items-center gap-1 text-xs text-dim hover:text-ink hover:underline">
+              ch('models') || ch('efforts') ? (
+                <button type="button" onClick={() => setD(setSetting(setSetting(d, 'models', base.models), 'efforts', base.efforts))} className="inline-flex items-center gap-1 text-xs text-dim hover:text-ink hover:underline">
                   <RotateCcw aria-hidden className="size-3" />
                   Undo
                 </button>
@@ -564,6 +587,7 @@ export function WorkflowEditor({
                 <span className="text-xs text-dim">Every step left on “Default” uses this.</span>
               </div>
               <ProviderModel row="default" label="Default" view={view} settings={s} inherit={null} set={(m) => setD(setModel(d, 'default', m))} disabled={off} />
+              <Effort row="default" label="Default" view={view} settings={s} agent={s.models?.default ? modelAgent(s.models.default) : view.agents.runner} model={s.models?.default ?? null} set={(x) => setD(setEffort(d, 'default', x))} disabled={off} />
             </div>
             {activeSteps(s).map((step: ModelStep) => {
               const info = MODEL_STEPS.find((x) => x.id === step)!;
@@ -572,7 +596,7 @@ export function WorkflowEditor({
               const inherited = stepModel(left, step, agent);
               const name = inherited ? (view.modelChoices[agent].find((c) => c.id === inherited)?.name ?? inherited) : agent === 'opencode' ? 'no model yet' : 'default';
               const provider = step === 'challenge' ? 'Automatic' : step === 'review' && view.agents.reviewer !== view.agents.runner ? 'Project’s own' : 'Default';
-              const changedHere = !same(s.models?.[step], base.models?.[step]);
+              const changedHere = !same(s.models?.[step], base.models?.[step]) || !same(s.efforts?.[step], base.efforts?.[step]);
               return (
                 <div key={step} className="flex flex-col gap-2 px-4 py-3">
                   <div className="flex min-w-0 flex-col gap-0.5">
@@ -600,6 +624,7 @@ export function WorkflowEditor({
                     }}
                     disabled={off}
                   />
+                  <Effort row={step} label={info.name} view={view} settings={s} agent={stepAgent(view, s, step)} model={stepModel(s, step, stepAgent(view, s, step))} set={(x) => setD(setEffort(d, step, x))} disabled={off} />
                 </div>
               );
             })}
