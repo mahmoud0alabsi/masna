@@ -49,3 +49,12 @@ export function keepLines(text: string): string {
     })
     .join('\n');
 }
+
+/**
+ * The steps of a built plan the Plan tab shows before "N more steps": the first few, and every
+ * step that is not plainly done, since those are the ones to look at. A short plan shows whole.
+ */
+export function shownSteps<T extends { status: string }>(steps: T[], first = 4): T[] {
+  if (steps.length <= first + 2) return steps;
+  return steps.filter((s, i) => i < first || s.status !== 'done');
+}

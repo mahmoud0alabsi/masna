@@ -58,7 +58,8 @@ export function ActionBar({ detail, pr, className = '' }: { detail: TaskDetail; 
           </a>
         </Button>
       )}
-      <TaskActions detail={detail}>
+      {/* Stopping the task is always possible, and only a stuck task offers it as a button of its own. */}
+      <TaskActions detail={detail} menu={t.state === 'stuck' ? undefined : ['cancel']}>
         {offer?.kind === 'here' && (
           <Button type="button" onClick={() => setConfirming(true)} disabled={offer.blocked !== null} title={offer.blocked ?? undefined}>
             Approve and merge

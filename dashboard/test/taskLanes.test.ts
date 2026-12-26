@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { HistoryStep, RunPart, TaskState } from '@api/types.ts';
 import { stagesFor } from '../lib/pipeline.ts';
 import { runRounds, summaryOf } from '../lib/runRounds.ts';
-import { placeLanes, stepLabel, taskLanes, type LanesInput, type LaneStepKey } from '../lib/taskLanes.ts';
+import { challengeFact, estimateText, factText, placeLanes, stepLabel, taskLanes, type LanesInput, type LaneStepKey } from '../lib/taskLanes.ts';
 
 let minute = 0;
 const step = (part: RunPart | undefined, over: Partial<HistoryStep> = {}): HistoryStep => ({
@@ -32,11 +32,13 @@ describe('task lanes', () => {
     });
     assert.deepEqual(l.steps.map((s) => [s.key, s.lane, s.col]), [
       ['request', 'you', 0], ['plan', 'agent', 0], ['approve', 'you', 1], ['tests-first', 'agent', 1], ['build', 'agent', 2], ['checks', 'masna', 3],
-      ['review', 'agent', 4], ['pr', 'masna', 5], ['gate', 'masna', 6], ['yours', 'you', 7], ['merge', 'masna', 8], ['watch', 'masna', 9],
+      ['review', 'agent', 4], ['challenge', 'agent', 5], ['pr', 'masna', 6], ['gate', 'masna', 7], ['yours', 'you', 8], ['merge', 'masna', 9], ['watch', 'masna', 10],
     ]);
-    assert.equal(l.cols, 10);
-    assert.deepEqual(l.steps.map((s) => s.fact), ['dashboard', '19 files', '1m', '46 locked', '25 files', '179 passed', '12 agreed, 7 downgraded', '#31', 'high risk', 'review', '', '']);
-    assert.equal(by(l, 'review')!.detail, 'Review: passed · Challenge: 12 agreed, 7 downgraded', 'the reviewer and the challenger are one step');
+    assert.equal(l.cols, 11);
+    assert.deepEqual(l.steps.map((s) => s.fact), ['dashboard', '19 files', '1m', '46 locked', '25 files', '179 pass', 'passed', '12 agreed, 7 lower', '#31', 'high risk', 'review', '', '']);
+    assert.deepEqual([by(l, 'review')!.title, by(l, 'challenge')!.title], ['Review', 'Challenge'], 'the reviewer and the challenger are a step each');
+    assert.equal(by(l, 'challenge')!.detail, '12 agreed, 7 downgraded', 'the full words stay in the tooltip');
+    assert.equal(stepLabel(by(l, 'challenge')!), 'Challenge: done, 12 agreed, 7 lower, by agents (12 agreed, 7 downgraded)');
     assert.equal(by(l, 'yours')!.state, 'needs', 'the one step waiting for you');
     assert.deepEqual(l.steps.filter((s) => s.state === 'todo').map((s) => s.key), ['merge', 'watch']);
     assert.equal(by(l, 'checks')!.detail, 'Tests: 179 passed · Local CI: passed · Visual check: passed');
@@ -63,9 +65,26 @@ describe('task lanes', () => {
     assert.deepEqual(said(l), ['request:done', 'plan:done', 'approve:done', 'build:now', 'checks:todo', 'review:todo', 'pr:todo', 'gate:todo', 'yours:todo', 'merge:todo', 'watch:todo']);
   });
 
-  it('the review step is live while the challenger argues with a finished review', () => {
-    const l = lanes([...start(), ran('tests'), ran('review', '2 findings', { stage: 'review' }), step('challenge', { kind: 'now', stage: 'challenge' })], 'reviewing');
-    assert.deepEqual([by(l, 'review')!.state, by(l, 'review')!.fact], ['now', 'running']);
+  it('the review keeps its own result while the challenger argues with it, and the challenge is the live step', () => {
+    const l = lanes([...start(), ran('tests'), ran('review', '2 findings', { stage: 'review' }), step('challenge', { kind: 'now', stage: 'challenge' })], 'reviewing', { runningFor: '48s' });
+    assert.deepEqual([by(l, 'review')!.state, by(l, 'review')!.fact], ['done', '2 findings']);
+    assert.deepEqual([by(l, 'challenge')!.state, by(l, 'challenge')!.fact], ['now', '48s'], 'the live step says how long it has run');
+    assert.deepEqual(l.links.filter((x) => x.done).map((x) => x.to).slice(-2), ['review', 'challenge']);
+  });
+
+  it('a review that passed with notes says how many, and a workflow with no challenger has no Challenge step', () => {
+    const steps = [...start(), ran('tests'), ran('review', 'passed', { stage: 'review' }), step('pr', { stage: 'pr' })];
+    const l = lanes(steps, 'pr_open', { prNumber: 3, findings: 4, pr: { state: 'open', waiting: 'needs_you' } });
+    assert.deepEqual([by(l, 'review')!.fact, by(l, 'review')!.detail], ['4 findings', 'passed, 4 findings']);
+    assert.equal(by(l, 'challenge'), undefined);
+    assert.equal(by(lanes(steps, 'pr_open', { prNumber: 3, findings: 0 }), 'review')!.fact, 'passed');
+    assert.equal(by(lanes(steps, 'pr_open', { prNumber: 3, findings: 1 }), 'review')!.fact, '1 finding');
+  });
+
+  it('shortens the challenger and the checks without changing what they say', () => {
+    assert.equal(challengeFact('12 agreed, 7 downgraded'), '12 agreed, 7 lower');
+    assert.equal(challengeFact('3 agreed'), '3 agreed');
+    assert.equal(challengeFact('2 contested, 1 withdrawn'), '2 contested, 1 withdrawn');
   });
 
   it('a plan Masna started alone never waited for you, and a check that stopped says so', () => {
@@ -91,7 +110,9 @@ describe('task lanes', () => {
   it('a stuck task shows where it stopped: the fix loop and the checks that fail', () => {
     const l = lanes([...start(), ran('tests', '2 failed', { kind: 'info', result: 'bad' }), ran('fix'), ran('tests', '2 failed', { kind: 'info', result: 'bad' })], 'stuck', { resumeState: 'fixing' });
     assert.deepEqual([by(l, 'fix')!.state, by(l, 'fix')!.fact], ['stuck', '1 round']);
-    assert.deepEqual([by(l, 'checks')!.state, by(l, 'checks')!.fact], ['stuck', '2 failed']);
+    assert.deepEqual([by(l, 'checks')!.state, by(l, 'checks')!.fact], ['stuck', '2 fail']);
+    assert.match(by(l, 'checks')!.detail!, /Tests: 2 failed/, 'the tooltip keeps the full words');
+    assert.deepEqual(placeLanes(l, 900).loops.length, 1, 'the fix and the checks are joined by the loop');
     assert.equal(by(l, 'review')?.state ?? 'todo', 'todo');
   });
 
@@ -141,9 +162,34 @@ describe('placing the lanes', () => {
   const l = lanes([...start(), ...checked(), step('pr', { stage: 'pr' })], 'pr_open', { prNumber: 31, gateTier: 'high', pr: { state: 'open', waiting: 'needs_you' } });
 
   it('shares the room between the columns, within limits', () => {
-    assert.equal(placeLanes(l, 100 * l.cols + 10).width, 100 * l.cols + 8);
+    const even = (n: number) => () => n;
+    assert.equal(placeLanes(l, 100 * l.cols + 10, even(40)).width, 100 * l.cols + 8, 'equal columns when every step needs less');
     assert.equal(placeLanes(l, 3000).boxes[0].w, 132 - 9, 'no wider than a step needs');
     assert.ok(placeLanes(l, 400).width > 400, 'too narrow: it scrolls sideways instead of shrinking the names away');
+  });
+
+  it('never makes a box narrower than its words, and gives a long result the width it needs', () => {
+    for (const room of [400, 700, 830, 1200]) {
+      const g = placeLanes(l, room);
+      for (const s of l.steps) {
+        const b = g.boxes.find((x) => x.key === s.key)!;
+        assert.ok(b.w - 2 * b.pad >= Math.max(estimateText(s.title, 'title'), estimateText(factText(s), 'fact')), `${s.key} at ${room}`);
+      }
+    }
+    const g = placeLanes(l, 830);
+    const w = (key: LaneStepKey) => g.boxes.find((b) => b.key === key)!.w;
+    assert.ok(w('challenge') > w('pr'), 'columns are as wide as what they say');
+    assert.ok(g.width <= 830, 'the whole run fits beside the task list at 1440');
+  });
+
+  it('draws the boxes tighter before it lets the map scroll', () => {
+    const wide = (text: string) => text.length * 8;
+    const need = (pad: number, gap: number) => 10 + Array.from({ length: l.cols }, (_, c) => Math.max(54, Math.max(...l.steps.filter((s) => s.col === c).map((s) => Math.max(wide(s.title), wide(factText(s))))) + 2 * pad + gap)).reduce((a, b) => a + b, 0);
+    assert.equal(placeLanes(l, need(8, 9), wide).boxes[0].pad, 8);
+    const tight = placeLanes(l, need(8, 9) - 1, wide);
+    assert.equal(tight.boxes[0].pad, 6);
+    assert.ok(tight.width <= need(8, 9) - 1, 'and then it fits');
+    assert.ok(placeLanes(l, need(6, 6) - 20, wide).width > need(6, 6) - 20, 'past that it scrolls');
   });
 
   it('keeps every box apart and in its lane', () => {

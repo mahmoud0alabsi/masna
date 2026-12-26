@@ -2,12 +2,12 @@
 
 import type { TaskDetail } from '@api/types.ts';
 import Link from 'next/link';
-import { planParts, planRole } from '../../lib/plan';
+import { useState } from 'react';
+import { planParts, planRole, shownSteps } from '../../lib/plan';
 import { InlineMarkdown, Markdown } from '../Markdown';
-import { CARD, CardHead, Fold, StatusIcon, type Mark } from './parts';
+import { Fold, StatusIcon } from './parts';
 
 type Row = NonNullable<NonNullable<TaskDetail['proof']>['checklist']>[number];
-const MARK: Record<Row['status'], Mark> = { done: 'done', changed: 'changed', partial: 'warn', not_done: 'failed', missing: 'failed', unverified: 'unverified' };
 
 function Approved({ t }: { t: TaskDetail['task'] }) {
   if (!t.approvedBy) return null;
@@ -48,10 +48,27 @@ function Overlaps({ project, list }: { project: string; list: NonNullable<TaskDe
   );
 }
 
+/** What a step that is not plainly done says under it. */
+const NOT_DONE: Partial<Record<Row['status'], string>> = { partial: 'Partly done', not_done: 'Not shown as done', missing: 'Not shown as done', unverified: 'Not verified', changed: 'Changed on purpose' };
+const H = 'text-[13px] font-[550]';
+
+/** The plan's heading says where it stands: waiting for you, approved by you, or started without asking. */
+function planTitle(t: TaskDetail['task']): string {
+  if (t.state === 'plan_review') return 'The plan';
+  if (!t.approvedBy) return 'Plan';
+  return t.approvedVia === 'workflow' ? 'The plan Masna started on its own' : t.approvedBy.includes('@') ? 'The plan you approved' : `The plan ${t.approvedBy} approved`;
+}
+
 export function PlanTab({ t, checklist, overlaps }: { t: TaskDetail['task']; checklist: Row[] | null; overlaps?: TaskDetail['overlaps'] }) {
+  const [all, setAll] = useState(false);
   if (!t.plan)
     return (
-      <p className="text-sm text-dim">{t.state === 'planning' || t.state === 'new' ? 'Writing the plan. This page updates on its own.' : 'This task has no plan.'}</p>
+      <section aria-labelledby="plan-h" id="plan">
+        <h3 id="plan-h" className={`mb-2 ${H}`}>
+          Plan
+        </h3>
+        <p className="text-[13px] text-dim">{t.state === 'planning' || t.state === 'new' ? 'Writing the plan. This page updates on its own.' : 'This task has no plan.'}</p>
+      </section>
     );
   // Only a plan that is not built yet is written again when the request changes.
   const stale = t.planBodyHash && t.planBodyHash !== t.bodyHash && (t.state === 'plan_review' || t.state === 'approved');
@@ -61,48 +78,70 @@ export function PlanTab({ t, checklist, overlaps }: { t: TaskDetail['task']; che
   const steps = sorted('steps');
   const done = checklist?.filter((c) => c.status === 'done' || c.status === 'changed').length;
   return (
-    <div id="plan" className="flex scroll-mt-20 flex-col gap-3">
-      <Approved t={t} />
+    <section id="plan" aria-labelledby="plan-h" className="flex scroll-mt-20 flex-col gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h3 id="plan-h" className={H}>
+          {planTitle(t)}
+        </h3>
+        {checklist && (
+          <span className="text-xs text-dim">
+            {done} of {checklist.length} steps shown as done
+          </span>
+        )}
+      </div>
       {overlaps && <Overlaps project={t.project} list={overlaps} />}
       {stale && <p className="text-xs text-you">The request changed after this plan was written. Masna writes a new plan before building.</p>}
 
-      {sorted('summary').map((x) => (
-        <section key={x.title} aria-label={x.title} className={`px-3.5 py-3 ${CARD}`}>
-          <h3 className="text-[13px] font-semibold">{x.title}</h3>
-          <Markdown text={x.body} />
-        </section>
-      ))}
-
-      {sorted('questions').map((x) => (
-        <section key={x.title} aria-label={x.title} className="rounded-lg border border-you/40 bg-you/5 px-3.5 py-3">
-          <h3 className="text-[13px] font-semibold">{x.title}</h3>
-          <Markdown text={x.body} />
-        </section>
-      ))}
+      {/* While the plan waits for you, what it changes and what it asks come before its steps. */}
+      {reading &&
+        [...sorted('summary'), ...sorted('questions')].map((x) => (
+          <div key={x.title}>
+            <h4 className="text-[12.5px] font-medium text-dim">{x.title}</h4>
+            <Markdown text={x.body} />
+          </div>
+        ))}
 
       {checklist ? (
-        <section aria-label="Steps" className={CARD}>
-          <CardHead title="Steps" note={`${done} of ${checklist.length} done`} />
-          <ol className="flex flex-col gap-2.5 px-3.5 pb-3.5">
-            {checklist.map((c) => (
-              <li key={c.step} className="flex gap-2.5 text-[13px] leading-5">
-                <StatusIcon mark={MARK[c.status]} />
-                <span className="min-w-0 break-words">
-                  <span className="mono mr-1.5 text-dim">{c.step}</span>
-                  <InlineMarkdown text={c.text} />
+        <ol aria-label="Steps" className="flex flex-col gap-[7px]">
+          {(all || reading ? checklist : shownSteps(checklist)).map((c) => {
+            const word = c.status === 'done' ? null : NOT_DONE[c.status];
+            return (
+              <li key={c.step} className="relative pl-[26px] text-[13px] [overflow-wrap:anywhere]">
+                <span aria-hidden className="absolute top-px left-0 grid size-[18px] place-items-center rounded-full bg-sunk text-[11px] text-dim">
+                  {c.step}
                 </span>
+                <span className="sr-only">Step {c.step}: </span>
+                <InlineMarkdown text={c.text} />
+                {word && <em className={`block text-xs font-medium not-italic ${c.status === 'changed' ? 'text-dim' : 'text-you'}`}>{word}</em>}
               </li>
-            ))}
-          </ol>
-        </section>
+            );
+          })}
+          {!all && !reading && shownSteps(checklist).length < checklist.length && (
+            <li className="relative pl-[26px] text-[13px]">
+              <span aria-hidden className="absolute top-px left-0 grid size-[18px] place-items-center rounded-full bg-sunk text-[11px] text-dim">
+                …
+              </span>
+              <button type="button" onClick={() => setAll(true)} className="text-faint underline-offset-2 hover:text-ink hover:underline">
+                {checklist.length - shownSteps(checklist).length} more steps
+              </button>
+            </li>
+          )}
+        </ol>
       ) : (
         steps.map((x) => (
-          <section key={x.title} aria-label={x.title} className={`px-3.5 py-3 ${CARD}`}>
-            <h3 className="text-[13px] font-semibold">{x.title}</h3>
+          <div key={x.title} aria-label={x.title}>
             <Markdown text={x.body} />
-          </section>
+          </div>
         ))
       )}
+      <Approved t={t} />
+
+      {!reading &&
+        [...sorted('summary'), ...sorted('questions')].map((x) => (
+          <Fold key={x.title} title={x.title}>
+            <Markdown text={x.body} />
+          </Fold>
+        ))}
 
       {t.planFiles.length > 0 && !parts.some((x) => /^files\b/i.test(x.title)) && (
         <Fold title="Files it expects to touch" note={t.planFiles.length} open={reading}>
@@ -121,11 +160,11 @@ export function PlanTab({ t, checklist, overlaps }: { t: TaskDetail['task']; che
             <Markdown text={x.body} />
           </Fold>
         ) : (
-          <div key={i} className={`px-3.5 py-1 ${CARD}`}>
+          <div key={i}>
             <Markdown text={x.body} />
           </div>
         ),
       )}
-    </div>
+    </section>
   );
 }

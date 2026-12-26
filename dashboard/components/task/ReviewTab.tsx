@@ -1,6 +1,7 @@
 'use client';
 
-// The Review tab: what a person reads before they decide. The reviewers' findings first, then the
+// The Review tab: what a person reads before they decide. Why the task needs them first, then the
+// reviewers' findings, the
 // proof (tests, pictures, the plan checklist), the tests written first, and the pull request's
 // own facts: what has to be true before it merges, how the gate decided, and what happens to the
 // branch. The button that approves is on the action bar, not here.
@@ -8,11 +9,13 @@
 import { prPageHref } from '../../lib/route';
 import Link from 'next/link';
 import type { CheckState, PrDetail, TaskDetail } from '@api/types.ts';
+import { CircleAlert } from 'lucide-react';
 import { findingList } from '../../lib/findings';
 import { ago } from '../../lib/format';
 import { gateChain } from '../../lib/gateChain';
 import type { Tone } from '../../lib/projects';
 import { prInput, prStatus, reasonRows, summary } from '../../lib/prStatus';
+import { stillFailing, stuckHelp, type Why } from '../../lib/taskHead';
 import { outcomeText, plural, prUrl, safeHttp, VERDICT_LABELS } from '../../lib/words';
 import { useSession } from '../LiveProvider';
 import { BranchCard } from '../pr/BranchCard';
@@ -24,6 +27,7 @@ import { WatchBlock } from '../WatchBlock';
 import { Findings } from './Findings';
 import { ProofTab } from './ProofTab';
 import { TestsFirst } from './TestsFirst';
+import { WhyBox } from './WhyBox';
 
 const H = 'text-[13px] font-[550]';
 const CHECK: Record<CheckState, [Tone, string]> = { success: ['done', 'Passed'], failure: ['stuck', 'Failed'], pending: ['working', 'Running'], neutral: ['idle', 'Neutral'] };
@@ -125,14 +129,49 @@ function PullRequest({ d, pr, error, now, sentence, onChanged }: { d: TaskDetail
   );
 }
 
-export function ReviewTab({ d, pr, prError, now, whyShown, onPrChanged }: {
+/** A stuck task: the tests its last run names as failing, and what usually gets it going again. */
+function Stuck({ d }: { d: TaskDetail }) {
+  const failing = stillFailing(d.runs);
+  const help = stuckHelp(d.task);
+  return (
+    <>
+      {failing.length > 0 && (
+        <section aria-labelledby="failing-h">
+          <h3 id="failing-h" className={`mb-2 ${H}`}>
+            Still failing
+          </h3>
+          <ul className="overflow-hidden rounded-[10px] bg-panel ring-1 ring-line ring-inset">
+            {failing.map((f, i) => (
+              <li key={i} className={`flex items-start gap-2.5 px-3 py-[9px] text-[13px] ${i ? 'border-t border-line' : ''}`}>
+                <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-faint" />
+                {f.file && <span className="font-mono text-[12.5px] whitespace-nowrap text-dim">{f.file}</span>}
+                <span className="min-w-0 flex-1 text-dim [overflow-wrap:anywhere]">{f.name}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {help && (
+        <section aria-labelledby="helps-h">
+          <h3 id="helps-h" className={`mb-2 ${H}`}>
+            What usually helps
+          </h3>
+          <p className="max-w-[62ch] text-[13px]">{help}</p>
+        </section>
+      )}
+    </>
+  );
+}
+
+export function ReviewTab({ d, pr, prError, now, why, ruleHref, onPrChanged }: {
   d: TaskDetail;
   /** The task's pull request in full, once it is read. */
   pr: PrDetail | null;
   prError: string | null;
   now: number;
-  /** The page already leads with the gate's sentence, so it is not said again here. */
-  whyShown: boolean;
+  /** Why the task needs the person, when this is the tab that says it. */
+  why: Why | null;
+  ruleHref: string;
   onPrChanged: () => void;
 }) {
   const t = d.task;
@@ -140,14 +179,17 @@ export function ReviewTab({ d, pr, prError, now, whyShown, onPrChanged }: {
   const reviewed = d.history.some((s) => s.part === 'review' && s.kind !== 'now');
   const testsFirst = <TestsFirst d={d} />;
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-[22px]">
+      {why && <WhyBox why={why} ruleHref={ruleHref} />}
+      {t.state === 'stuck' && <Stuck d={d} />}
       {t.state === 'test_review' && testsFirst}
       {(t.findings.length > 0 || reviewed) && (
         <Findings list={findingList(t.findings)} repo={d.project?.repo} commit={d.proof?.commit ?? d.decision?.headSha} rounds={t.fixRounds > 0 ? plural(t.fixRounds, 'fix round') : undefined} />
       )}
       {d.proof && <ProofTab taskId={t.id} p={d.proof} findings={t.findings} open={!finished} findingsListed />}
       {t.state !== 'test_review' && testsFirst}
-      {d.pr && <PullRequest d={d} pr={pr} error={prError} now={now} sentence={!whyShown} onChanged={onPrChanged} />}
+      {/* The box at the top already leads with the gate's sentence, so it is not said again below. */}
+      {d.pr && <PullRequest d={d} pr={pr} error={prError} now={now} sentence={!(why && pr)} onChanged={onPrChanged} />}
     </div>
   );
 }

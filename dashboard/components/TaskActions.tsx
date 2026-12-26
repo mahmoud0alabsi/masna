@@ -3,10 +3,13 @@
 import { useState, type ReactNode } from 'react';
 import type { TaskDetail } from '@api/types.ts';
 import { postAction } from '../lib/api';
+import { retryLabel } from '../lib/taskHead';
 import { ACTION_LABELS, taskActions, type TaskAction } from '../lib/tasks';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useSession } from './LiveProvider';
+import { Ellipsis } from 'lucide-react';
 import { Button } from './ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './ui/dropdown-menu';
 
 /** Left to right: the way out, the way back, then the one main button. */
 const ORDER: TaskAction[] = ['cancel', 'revise', 'tests-revise', 'approve', 'tests-approve', 'retry'];
@@ -14,11 +17,11 @@ const MAIN = new Set<TaskAction>(['approve', 'tests-approve', 'retry']);
 
 /**
  * The buttons a task offers, as a row for the action bar: cancel as plain text, sending back as an
- * outline, the next step as the main button. Revise notes open above the row, cancel asks first,
+ * outline, the next step as the main button. Actions named in `menu` sit in a small menu instead. Revise notes open above the row, cancel asks first,
  * and the server's answer shows inline. It sits in a wrapping flex row; `children` come last, for
  * a main button that is not the task's own (approving the pull request).
  */
-export function TaskActions({ detail, only, children }: { detail: TaskDetail; /** Show just these (the page head shows Cancel alone). */ only?: TaskAction[]; children?: ReactNode }) {
+export function TaskActions({ detail, only, size, menu, children }: { detail: TaskDetail; /** Show just these (the Now tab shows Cancel alone). */ only?: TaskAction[]; size?: 'sm'; /** These go in a "More" menu before the buttons, out of the way of the main one. */ menu?: TaskAction[]; children?: ReactNode }) {
   const { session } = useSession();
   const [notes, setNotes] = useState('');
   const [revising, setRevising] = useState(false);
@@ -74,17 +77,36 @@ export function TaskActions({ detail, only, children }: { detail: TaskDetail; /*
           {result.text}
         </p>
       )}
-      {actions.map((a) => (
+      {actions.some((a) => menu?.includes(a)) && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" variant="ghost" size="icon" aria-label="More actions" title="More actions" disabled={busy}>
+              <Ellipsis aria-hidden />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" side="top">
+            {actions
+              .filter((a) => menu?.includes(a))
+              .map((a) => (
+                <DropdownMenuItem key={a} onSelect={() => (a === 'cancel' ? setConfirmCancel(true) : void run(a))} className={a === 'cancel' ? 'text-bad focus:text-bad' : undefined}>
+                  {ACTION_LABELS[a]}
+                </DropdownMenuItem>
+              ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      {actions.filter((a) => !menu?.includes(a)).map((a) => (
         <Button
           key={a}
           type="button"
           variant={MAIN.has(a) ? 'default' : a === 'cancel' ? 'ghost' : 'outline'}
+          size={size}
           disabled={busy}
           onClick={() => (asksNotes(a) ? setRevising((v) => !v) : a === 'cancel' ? setConfirmCancel(true) : run(a))}
           aria-expanded={asksNotes(a) ? revising : undefined}
           className={a === 'cancel' ? 'text-bad hover:bg-bad-bg hover:text-bad' : undefined}
         >
-          {ACTION_LABELS[a]}
+          {a === 'retry' ? retryLabel(t) : ACTION_LABELS[a]}
         </Button>
       ))}
       {children}

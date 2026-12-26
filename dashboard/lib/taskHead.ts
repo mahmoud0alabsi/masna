@@ -3,13 +3,14 @@
 // what the app already knows about the task and its pull request. Pure, so each case is unit-tested.
 
 import type { PrDetail, TaskDetail } from '@api/types.ts';
-import type { ChipTone } from './chip.ts';
+import { riskChip, type ChipTone } from './chip.ts';
 import { taskOutcome } from './pipeline.ts';
 import { prHeading } from './prHeading.ts';
 import { prInput, summary, type Seg } from './prStatus.ts';
 import { whoMayApprove } from './tasks.ts';
 
 type Detail = Pick<TaskDetail, 'task' | 'pr' | 'runs' | 'tests' | 'need' | 'canApproveHere' | 'approveNote'>;
+type Run = TaskDetail['runs'][number];
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const sentence = (s: string) => cap(s.trim()).replace(/([^.!?])$/, '$1.');
@@ -39,6 +40,8 @@ export interface Why {
   fine?: string;
   /** With `fine`: a file named in it, shown as code. */
   code?: string;
+  /** With `fine`: the rule that decided can be opened (the project's gate settings). */
+  rule?: boolean;
 }
 
 /** "repo:main:.masna/policy.yml" as the file and the branch it was read from. */
@@ -72,8 +75,8 @@ export function taskWhy(d: Detail, pr?: PrDetail | null): Why | null {
   }
   if (t.state === 'test_review') return { tone: 'you', heading, lead: [{ text: TESTS_WHY[d.tests?.waiting?.why ?? 'approval'] ?? TESTS_WHY.approval }] };
   if (t.state === 'stuck') {
-    const used = t.fixRounds > 0 ? `${t.fixRounds} of ${t.fixGrant} fix rounds used.` : '';
-    return { tone: 'bad', heading: 'This task is stuck', lead: [{ text: t.stuckReason ? sentence(t.stuckReason) : 'No reason was recorded.' }], ...(used ? { fine: used } : {}) };
+    // How many fix rounds it used is on the line under the title.
+    return { tone: 'bad', heading: 'This task is stuck', lead: [{ text: t.stuckReason ? sentence(t.stuckReason) : 'No reason was recorded.' }] };
   }
   const head = prHeading(d as TaskDetail);
   if (!head?.you) return null;
@@ -85,7 +88,7 @@ export function taskWhy(d: Detail, pr?: PrDetail | null): Why | null {
   // The gate's own sentence once the PR's detail is read; until then, what the task knows.
   const lead = pr?.history.length ? summary(prInput(pr, false)) : [{ text: head.text }];
   const policy = policyWords(pr?.history[0]?.policySource);
-  return { tone: 'you', heading, lead, ...(policy ? { fine: `Decided by {file}${policy.branch ? ` on ${policy.branch}` : ''}.`, code: policy.file } : {}) };
+  return { tone: 'you', heading, lead, ...(policy ? { fine: `Decided by {file}${policy.branch ? ` on ${policy.branch}` : ''}.`, code: policy.file, rule: true } : {}) };
 }
 
 export type BarTone = 'you' | 'bad' | 'ok' | 'masna' | 'idle';
@@ -100,7 +103,8 @@ export function barLine(d: Detail, pr?: PrDetail | null): { tone: BarTone; text:
   if (t.state === 'test_review') return { tone: 'you', text: 'The tests wait for you. Nothing is built yet.' };
   if (t.state === 'stuck') {
     const out = t.resumeState === 'fixing' && t.fixRounds >= t.fixGrant;
-    return { tone: 'bad', text: out ? 'The fix rounds are used up. Retry allows more.' : 'Retry picks it up where it stopped.' };
+    const pushed = t.prNumber ? '' : 'Nothing was pushed to GitHub. ';
+    return { tone: 'bad', text: `${pushed}${out ? 'The fix rounds are used up.' : 'Retry picks it up where it stopped.'}` };
   }
   const head = prHeading(d as TaskDetail);
   if (!head?.you) return null;
@@ -109,4 +113,134 @@ export function barLine(d: Detail, pr?: PrDetail | null): { tone: BarTone; text:
   const checks = pr.ci === 'passing' ? 'Checks passed.' : pr.ci === 'running' ? 'Checks are still running.' : pr.ci === 'failing' ? 'CI is failing.' : 'No checks reported yet.';
   const branch = pr.branch.fromFork || !pr.branch.name ? '' : ` Merging ${pr.branch.willDelete ? 'deletes' : 'keeps'} the branch.`;
   return { tone: pr.ci === 'passing' ? 'ok' : pr.ci === 'failing' ? 'bad' : 'you', text: `${checks}${branch}` };
+}
+
+/** The main button of a stuck task: more fix rounds when they ran out, else another try. */
+export function retryLabel(t: Pick<TaskDetail['task'], 'state' | 'resumeState' | 'fixRounds' | 'fixGrant'>): string {
+  return t.state === 'stuck' && t.resumeState === 'fixing' && t.fixRounds >= t.fixGrant ? 'Allow more fix rounds' : 'Retry';
+}
+
+export interface CrumbPart {
+  label: string;
+  /** Absent for the page you are on. */
+  href?: string;
+  /** Opens outside the app. */
+  external?: boolean;
+  /** A link set apart from the trail: the task's card in Linear or on the GitHub board. */
+  aside?: boolean;
+}
+
+/** The small trail over the title: project, task, its pull request, and its card outside Masna. */
+export function taskCrumb(t: Pick<TaskDetail['task'], 'id' | 'project' | 'prNumber'>, links: { project: string; pr?: string | null; card?: { label: string; href?: string | null } | null }): CrumbPart[] {
+  return [
+    { label: t.project, href: links.project },
+    { label: `Task #${t.id}` },
+    ...(t.prNumber ? [{ label: `PR #${t.prNumber}`, ...(links.pr ? { href: links.pr, external: true } : {}) }] : []),
+    ...(links.card ? [{ label: links.card.label, aside: true, ...(links.card.href ? { href: links.card.href, external: true } : {}) }] : []),
+  ];
+}
+
+/** "32 min of agent time": the agents' runs added up, not the time the task waited. */
+export function agentTimeText(ms: number): string | null {
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s of agent time`;
+  const m = Math.round(s / 60);
+  return `${m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`} of agent time`;
+}
+
+export type MetaItem =
+  | { kind: 'chip'; label: string; tone: ChipTone }
+  /** A state said as a coloured word: whose turn it is. */
+  | { kind: 'word'; label: string; tone: ChipTone }
+  | { kind: 'text'; text: string; title?: string }
+  | { kind: 'lines'; files: number; added: number; removed: number };
+
+const n = (x: number) => x.toLocaleString('en-US');
+const WAITS_FOR_AGENTS = new Set(['new', 'planning', 'approved', 'building', 'reviewing', 'fixing', 'plan_review', 'test_review']);
+
+/**
+ * The line under the title. A task that waits for you leads with what you are judging (its risk
+ * and size); one that is stuck, at work or finished leads with that state. Then what it took:
+ * agent time and cost.
+ */
+export function headMeta(
+  d: Detail & Pick<TaskDetail, 'costUsd' | 'history'>,
+  x: { now: number; risk?: string | null; files: { additions: number; deletions: number }[]; agentMs: number },
+): MetaItem[] {
+  const t = d.task;
+  const out: MetaItem[] = [];
+  const chip = stateChip(d);
+  if (t.state === 'stuck') out.push({ kind: 'chip', ...chip });
+  else if (chip.tone !== 'you') out.push({ kind: 'word', ...chip });
+  if (x.risk) out.push({ kind: 'chip', label: `${x.risk.charAt(0).toUpperCase()}${x.risk.slice(1)} risk`, tone: riskChip(x.risk) });
+  if (x.files.length) out.push({ kind: 'lines', files: x.files.length, added: x.files.reduce((a, f) => a + f.additions, 0), removed: x.files.reduce((a, f) => a + f.deletions, 0) });
+  if (t.state === 'plan_review') {
+    const plan = d.history.find((s) => s.part === 'plan' && s.durationMs !== undefined);
+    if (plan?.durationMs) out.push({ kind: 'text', text: `Plan written in ${shortSpan(plan.durationMs)}` });
+    if (t.planFiles.length) out.push({ kind: 'text', text: `${t.planFiles.length} ${t.planFiles.length === 1 ? 'file' : 'files'}` });
+  }
+  if (t.state === 'stuck' && t.fixRounds > 0) out.push({ kind: 'text', text: `${t.fixRounds} ${t.fixRounds === 1 ? 'fix round' : 'fix rounds'} used`, title: `${t.fixRounds} of ${t.fixGrant} allowed` });
+  const working = chip.tone === 'agent';
+  if (working) out.push({ kind: 'text', text: `${shortSpan(Math.max(0, x.now - Date.parse(t.createdAt)))} in`, title: 'Since the task was asked for' });
+  const agent = agentTimeText(x.agentMs);
+  if (agent && !working) out.push({ kind: 'text', text: agent, title: 'The time agents ran, added up' });
+  if (d.costUsd !== undefined) out.push({ kind: 'text', text: `$${d.costUsd.toFixed(2)}${WAITS_FOR_AGENTS.has(t.state) ? ' so far' : ''}`, title: 'Sum of the agent runs that reported a cost' });
+  return out;
+}
+
+/** "58s", "6 min", "1 h 5 min". */
+function shortSpan(ms: number): string {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.round(s / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+}
+
+export interface FailingTest {
+  /** The test file, when the output names it. */
+  file?: string;
+  name: string;
+}
+
+const strip = (s: string) => s.replace(/\u001b\[[0-9;]*m/g, '');
+
+/**
+ * The tests a run's output names as failing, for the common runners: vitest and jest ("FAIL file >
+ * suite > test", "× test"), node:test ("✖ test", "not ok 3 - test"). Each test once, at most `max`.
+ * Empty when the output names none: nothing is guessed.
+ */
+export function failingTests(output: string, max = 8): FailingTest[] {
+  const out: FailingTest[] = [];
+  const seen = new Set<string>();
+  const add = (name: string, file?: string) => {
+    const clean = name.trim().replace(/\s+\(?\d+(\.\d+)?\s?m?s\)?$/, '');
+    const key = `${file ?? ''}|${clean}`;
+    if (!clean || seen.has(key) || [...seen].some((k) => k.endsWith(`|${clean}`))) return;
+    seen.add(key);
+    out.push({ ...(file ? { file } : {}), name: clean });
+  };
+  for (const raw of strip(output).split('\n')) {
+    const line = raw.trim();
+    let m: RegExpExecArray | null;
+    if ((m = /^(?:FAIL|✗|×|❯)\s+(\S+\.[cm]?[jt]sx?)\s+>\s+(.+)$/.exec(line))) add(m[2].split(' > ').pop()!, m[1].split('/').pop());
+    else if ((m = /^(?:×|✗|✖|✕)\s+(.+)$/.exec(line)) && !/^\d+ (tests?|failed)/.test(m[1])) add(m[1]);
+    else if ((m = /^not ok \d+ -\s+(.+)$/.exec(line))) add(m[1]);
+  }
+  return out.slice(0, max);
+}
+
+/** The tests still failing on a stuck task: read from its latest test run, when that run failed. */
+export function stillFailing(runs: Pick<Run, 'role' | 'ok' | 'endedAt' | 'summary'>[]): FailingTest[] {
+  const last = [...runs].reverse().find((r) => (r.role === 'test' || r.role === 'ci') && r.endedAt);
+  return last && !last.ok ? failingTests(last.summary ?? '') : [];
+}
+
+/** What usually gets a stuck task going again, by where it stopped. Advice, not a reading of this task. */
+export function stuckHelp(t: Pick<TaskDetail['task'], 'state' | 'resumeState' | 'fixRounds' | 'fixGrant'>): string | null {
+  if (t.state !== 'stuck') return null;
+  if (t.resumeState === 'fixing' && t.fixRounds >= t.fixGrant)
+    return 'When the fix rounds run out, the agents are often going back and forth between two readings of the request. Open the last failing run in the timeline to see which. Allowing more rounds lets them try again; if the tests and the code disagree, say which side is right in the request first.';
+  if (t.resumeState === 'planning') return 'The plan could not be written. Check that the request says what should change, then retry.';
+  return 'Open the last run in the timeline to see where it stopped. A retry picks the task up at that step.';
 }

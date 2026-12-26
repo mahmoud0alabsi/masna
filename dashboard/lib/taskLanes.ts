@@ -12,7 +12,7 @@ export const LANES: Lane[] = ['you', 'agent', 'masna'];
 export const LANE_NAMES: Record<Lane, string> = { you: 'You', agent: 'Agents', masna: 'Masna' };
 
 export type LaneStepKey =
-  | 'request' | 'plan' | 'approve' | 'tests-first' | 'tests-approve' | 'build' | 'fix' | 'checks' | 'review'
+  | 'request' | 'plan' | 'approve' | 'tests-first' | 'tests-approve' | 'build' | 'fix' | 'checks' | 'review' | 'challenge'
   | 'pr-fix' | 'pr' | 'gate' | 'yours' | 'merge' | 'watch';
 
 export interface LaneStep {
@@ -54,6 +54,10 @@ export interface LanesInput {
   testApproval?: boolean;
   /** An agent or a check is at work on the open PR, so for now it waits on nobody. */
   busy?: boolean;
+  /** How many findings the reviewers left on the task, for a review that passed with notes. */
+  findings?: number;
+  /** How long the run going on now has taken so far ("3m 40s"), for the step it belongs to. */
+  runningFor?: string;
 }
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -64,7 +68,7 @@ const WORST: StepState[] = ['stuck', 'now', 'needs', 'bad', 'warn', 'done', 'tod
 const PR_LOOP_TITLE = { conflict: 'Conflicts', ci: 'Fix CI', comments: 'Fix comments' } as const;
 /** The stage a stuck task stopped on, as a step of the lanes. */
 const STAGE_STEP: Record<string, LaneStepKey> = {
-  request: 'plan', plan: 'plan', approve: 'approve', build: 'build', 'local-ci': 'checks', review: 'review', challenge: 'review', pr: 'pr', 'pr-fixes': 'pr', 'ci-fixes': 'pr', merge: 'merge', watch: 'watch',
+  request: 'plan', plan: 'plan', approve: 'approve', build: 'build', 'local-ci': 'checks', review: 'review', challenge: 'challenge', pr: 'pr', 'pr-fixes': 'pr', 'ci-fixes': 'pr', merge: 'merge', watch: 'watch',
 };
 
 /** The checks Masna runs itself (tests, local CI, the visual check) as one step. */
@@ -76,9 +80,11 @@ function checksStep(checks: Summary['checks'], stuck: boolean): Omit<LaneStep, '
   if (state === 'done' && mine.some((c) => c.state === 'todo')) state = 'now';
   if (state === 'bad' && stuck) state = 'stuck';
   const said = (c: RunStep) => c.fact || (c.state === 'done' ? 'passed' : c.state === 'todo' ? 'not yet' : c.state);
+  // The step's own line is short ("179 pass", "2 fail"); the tooltip keeps the full words.
+  const short = (c: RunStep) => said(c).replace(/^(\d+) passed\b/, '$1 pass').replace(/^(\d+) failed\b/, '$1 fail');
   const lead = mine.find((c) => c.state === 'bad' || c.state === 'stuck') ?? mine.find((c) => c.state === 'now') ?? mine.find((c) => c.state === 'warn') ?? mine.find((c) => c.part === 'tests' && c.state !== 'todo');
   const passed = mine.filter((c) => c.state === 'done').length;
-  const fact = state === 'todo' || state === 'skipped' ? '' : lead ? (lead.part === 'tests' ? said(lead) : `${PART_TITLES[lead.part].toLowerCase()} ${said(lead)}`) : `${passed} of ${mine.length} passed`;
+  const fact = state === 'todo' || state === 'skipped' ? '' : lead ? (lead.part === 'tests' ? short(lead) : `${PART_TITLES[lead.part].toLowerCase()} ${said(lead)}`) : `${passed} of ${mine.length} passed`;
   const at = (lead ?? mine.find((c) => c.at))?.at;
   return { key: 'checks', title: 'Checks', state, fact, ...(at ? { at } : {}), detail: mine.map((c) => `${PART_TITLES[c.part]}: ${c.note ?? said(c)}`).join(' · ') };
 }
@@ -142,19 +148,18 @@ export function taskLanes(d: LanesInput): TaskLanes {
   if (fix) add({ ...fix, lane: 'agent', loop: Boolean(checks) });
   if (checks) add({ ...checks, lane: 'masna', under: Boolean(fix) });
 
-  // The reviewer and, in a debate, the challenger who argues with it: one step, saying how the review ended.
-  const reviews = (['review', 'challenge'] as const).flatMap((part) => summary.checks.filter((c) => c.part === part));
-  if (reviews.length) {
-    const last = reviews[reviews.length - 1];
-    const at = [...reviews].reverse().find((c) => c.state !== 'todo' && c.state !== 'skipped') ?? reviews[0];
-    let state = WORST.find((x) => reviews.some((c) => c.state === x)) ?? 'todo';
-    if (state === 'done' && reviews.some((c) => c.state === 'todo')) state = 'now';
-    const said = (c: Summary['checks'][number]) => c.note ?? (c.fact || LANE_WORDS[c.state]);
+  // The reviewer, then (in a debate) the challenger who argues with its findings: a step each, each with its own result.
+  for (const part of ['review', 'challenge'] as const) {
+    const c = summary.checks.find((x) => x.part === part);
+    if (!c) continue;
+    const said = c.note ?? (c.fact || LANE_WORDS[c.state]);
+    const quiet = c.state === 'todo' || c.state === 'skipped';
+    const found = part === 'review' && c.state === 'done' && said === 'passed' && d.findings ? plural(d.findings, 'finding') : null;
+    const short = quiet ? '' : part === 'challenge' ? challengeFact(said) : (found ?? said);
     add({
-      key: 'review', title: 'Review', lane: 'agent', state,
-      fact: state === 'todo' || state === 'skipped' ? '' : at === last || at.state !== 'done' ? said(at) : 'challenging',
-      ...(at.at ? { at: at.at } : {}),
-      ...(reviews.length > 1 ? { detail: reviews.map((c) => `${PART_TITLES[c.part]}: ${said(c)}`).join(' · ') } : {}),
+      key: part, title: PART_TITLES[part], lane: 'agent', state: c.state, fact: short,
+      ...(c.at ? { at: c.at } : {}),
+      ...(!quiet && short !== said ? { detail: found ? `${said}, ${found}` : said } : {}),
     });
   }
 
@@ -203,6 +208,9 @@ export function taskLanes(d: LanesInput): TaskLanes {
     step.fact = step.fact || 'stuck';
   }
 
+  // The step an agent or a check is on says how long it has been at it.
+  if (d.runningFor) for (const s of flow) if (s.state === 'now' && s.fact === 'running') s.fact = d.runningFor;
+
   let col = -1;
   const steps: LaneStep[] = flow.map(({ under, ...s }) => {
     if (!under) col++;
@@ -213,6 +221,11 @@ export function taskLanes(d: LanesInput): TaskLanes {
   const way = steps.filter((s) => !s.loop);
   const links = way.slice(1).map((to, i) => ({ from: way[i].key, to: to.key, done: passed(way[i]) && passed(to) }));
   return { steps, cols: col + 1, links };
+}
+
+/** The challenger's result in fewer letters: "12 agreed, 7 downgraded" as "12 agreed, 7 lower". */
+export function challengeFact(fact: string): string {
+  return fact.replace(/\bdowngraded\b/g, 'lower');
 }
 
 /** How long the plan waited for you: "57s", "2m", "1h 5m". */
@@ -242,6 +255,8 @@ export interface PlacedStep {
   y: number;
   w: number;
   h: number;
+  /** Space on each side of the words inside the box. */
+  pad: number;
 }
 export interface LaneGeometry {
   width: number;
@@ -256,17 +271,43 @@ export interface LaneGeometry {
 const LANE_H = 62;
 const BOX_H = 38;
 const BOX_TOP = 18;
-const MIN_COL = 74;
+/** Space inside a box on each side of its words, and between two columns: as drawn, and drawn tight when the room is short. */
+const SPACING = [{ pad: 8, gap: 9 }, { pad: 6, gap: 6 }] as const;
+const MIN_COL = 54;
 const MAX_COL = 132;
 
+/** How wide a step's name or its result is drawn, in pixels. */
+export type Measure = (text: string, kind: 'title' | 'fact') => number;
+/** Close enough without a browser: the name in the text face at 12.5px, the result in the mono face at 10px. */
+export const estimateText: Measure = (text, kind) => Math.ceil(text.length * (kind === 'title' ? 7 : 6.05));
+
+/** The small line under a step's name. */
+export const factText = (s: Pick<LaneStep, 'fact' | 'state'>) => s.fact || (s.state === 'skipped' ? 'skipped' : '');
+
 /**
- * Boxes and lines for the room there is. Columns share the width, between a width that still fits
- * a step's name and one that does not look stretched; narrower than that, the map is wider than
- * its box and scrolls sideways.
+ * Boxes and lines for the room there is. Each column is at least as wide as its longest name or
+ * result, so nothing is cut; room left over is shared so that columns come out equal where they
+ * can, up to a width that does not look stretched. Short of room, the boxes are drawn tighter
+ * first; only when the words themselves need more than the room is the map wider than its box,
+ * and it scrolls sideways.
  */
-export function placeLanes(lanes: TaskLanes, room: number): LaneGeometry {
-  const cw = Math.max(MIN_COL, Math.min(MAX_COL, Math.floor((Math.max(0, room) - 10) / Math.max(1, lanes.cols))));
-  const at = (s: LaneStep): PlacedStep => ({ key: s.key, x: 6 + s.col * cw, y: LANES.indexOf(s.lane) * LANE_H + BOX_TOP, w: cw - 9, h: BOX_H });
+export function placeLanes(lanes: TaskLanes, room: number, measure: Measure = estimateText): LaneGeometry {
+  const words = Array.from({ length: lanes.cols }, (_, col) =>
+    Math.max(0, ...lanes.steps.filter((s) => s.col === col).map((s) => Math.ceil(Math.max(measure(s.title, 'title'), measure(factText(s), 'fact'))))),
+  );
+  const space = Math.max(0, room) - 10;
+  const needs = (sp: (typeof SPACING)[number]) => words.map((w) => Math.max(MIN_COL, w + 2 * sp.pad + sp.gap));
+  const sum = (xs: number[]) => xs.reduce((n, x) => n + x, 0);
+  const sp = sum(needs(SPACING[0])) <= space ? SPACING[0] : SPACING[1];
+  const need = needs(sp);
+  // The widest equal column the room allows; a column that needs more keeps what it needs.
+  const fits = (w: number) => sum(need.map((x) => Math.max(x, w))) <= space;
+  let cw = MIN_COL;
+  while (cw < MAX_COL && fits(cw + 1)) cw++;
+  const widths = need.map((x) => Math.max(x, cw));
+  const lefts = widths.map((_, i) => 6 + sum(widths.slice(0, i)));
+  const total = sum(widths);
+  const at = (s: LaneStep): PlacedStep => ({ key: s.key, x: lefts[s.col], y: LANES.indexOf(s.lane) * LANE_H + BOX_TOP, w: widths[s.col] - sp.gap, h: BOX_H, pad: sp.pad });
   const boxes = lanes.steps.map(at);
   const box = (key: LaneStepKey) => boxes.find((b) => b.key === key)!;
   const lines = lanes.links.map(({ from, to, done }) => {
@@ -293,5 +334,5 @@ export function placeLanes(lanes: TaskLanes, room: number): LaneGeometry {
     const down = low.x + low.w * 0.66;
     return [{ up: [[up, low.y], [up, y1]] as [Point, Point], down: [[down, y1], [down, low.y]] as [Point, Point] }];
   });
-  return { width: cw * lanes.cols + 8, height: LANE_H * LANES.length + 4, laneHeight: LANE_H, boxes, lines, loops };
+  return { width: total + 8, height: LANE_H * LANES.length + 4, laneHeight: LANE_H, boxes, lines, loops };
 }

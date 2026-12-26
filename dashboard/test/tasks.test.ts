@@ -36,7 +36,19 @@ describe('approval and plan', () => {
     assert.equal(defaultTaskTab('pr_open'), 'timeline');
     assert.equal(defaultTaskTab('done', 'needs_you'), 'timeline');
     assert.equal(defaultTaskTab('building'), 'timeline');
-    assert.deepEqual(TASK_TABS, ['review', 'changes', 'timeline', 'plan']);
+    assert.equal(defaultTaskTab('pr_open', 'ci_failing'), 'review', 'failing CI is said on Review');
+    assert.equal(defaultTaskTab('stuck'), 'review', 'a stuck task says why on Review');
+    assert.deepEqual(TASK_TABS, ['now', 'review', 'changes', 'timeline', 'plan']);
+  });
+  it('opens on Now while an agent or a check runs, unless something waits for you', () => {
+    assert.equal(defaultTaskTab('building', null, true), 'now');
+    assert.equal(defaultTaskTab('pr_open', 'needs_you', true), 'now', 'an agent is still fixing the open pull request');
+    assert.equal(defaultTaskTab('plan_review', null, true), 'plan');
+    assert.equal(defaultTaskTab('stuck', null, true), 'review');
+    assert.equal(defaultTaskTab('done', null, true), 'timeline');
+    assert.deepEqual(taskTabs({ now: true, review: false, changes: false }), ['now', 'timeline', 'plan']);
+    assert.equal(taskTabFrom('now'), 'now');
+    assert.equal(taskTabFrom('#live'), 'now');
   });
   it('sends old tab names and anchors to the tab that holds them now', () => {
     assert.equal(taskTabFrom('proof'), 'review');

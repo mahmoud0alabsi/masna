@@ -21,13 +21,13 @@ export function whoMayApprove(need: string[] | null | { error: string }): string
   return `Could not read the policy, so nobody can approve yet: ${need.error.replace(/:\s*\{.*$/s, '').slice(0, 200)}`;
 }
 
-/** The task page's tabs, in order. */
-export const TASK_TABS = ['review', 'changes', 'timeline', 'plan'] as const;
+/** The task page's tabs, in order. "Now" is there only while an agent or a check is at work. */
+export const TASK_TABS = ['now', 'review', 'changes', 'timeline', 'plan'] as const;
 export type TaskTab = (typeof TASK_TABS)[number];
-export const TASK_TAB_LABELS: Record<TaskTab, string> = { review: 'Review', changes: 'Changes', timeline: 'Timeline', plan: 'Plan and request' };
+export const TASK_TAB_LABELS: Record<TaskTab, string> = { now: 'Now', review: 'Review', changes: 'Changes', timeline: 'Timeline', plan: 'Plan and request' };
 
 /** Names the tabs had before, and the anchors links point at, each with the tab it lives on now. */
-const TAB_ALIASES: Record<string, TaskTab> = { proof: 'review', findings: 'review', tests: 'review', files: 'changes', runs: 'timeline', request: 'plan' };
+const TAB_ALIASES: Record<string, TaskTab> = { proof: 'review', findings: 'review', tests: 'review', files: 'changes', runs: 'timeline', request: 'plan', live: 'now' };
 
 /** The tab a `?tab=` value or a `#hash` names, old names included; null when it names none. */
 export function taskTabFrom(name: string | null | undefined): TaskTab | null {
@@ -36,22 +36,28 @@ export function taskTabFrom(name: string | null | undefined): TaskTab | null {
   return TAB_ALIASES[key] ?? null;
 }
 
-/** Which tabs a task has: Review once there is something to review, Changes once there is a PR. */
-export function taskTabs(has: { review: boolean; changes: boolean }): TaskTab[] {
-  return TASK_TABS.filter((k) => (k === 'review' ? has.review : k === 'changes' ? has.changes : true));
+/**
+ * Which tabs a task has: Now while something runs, Review once there is something to review (or
+ * the task is stuck, and Review says why), Changes once there is a PR.
+ */
+export function taskTabs(has: { review: boolean; changes: boolean; now?: boolean }): TaskTab[] {
+  return TASK_TABS.filter((k) => (k === 'now' ? Boolean(has.now) : k === 'review' ? has.review : k === 'changes' ? has.changes : true));
 }
 
 /**
- * The tab a task opens on: the plan when a person has to read it to approve, Review when the tests
- * or the pull request wait for their review, else the timeline.
+ * The tab a task opens on, which is also where the page says why it needs you: Now while an agent
+ * is at work, the plan when a person has to read it to approve, Review when the tests or the pull
+ * request wait for their review or the task is stuck, else the timeline.
  */
-export function defaultTaskTab(state: Task['state'], waiting?: string | null): TaskTab {
+export function defaultTaskTab(state: Task['state'], waiting?: string | null, running = false): TaskTab {
   if (state === 'plan_review') return 'plan';
-  if (state === 'test_review' || (state === 'pr_open' && waiting === 'needs_you')) return 'review';
+  if (state === 'test_review' || state === 'stuck') return 'review';
+  if (running && state !== 'done' && state !== 'cancelled') return 'now';
+  if (state === 'pr_open' && (waiting === 'needs_you' || waiting === 'ci_failing')) return 'review';
   return 'timeline';
 }
 
-export const ACTION_LABELS: Record<TaskAction, string> = { approve: 'Approve plan', revise: 'Ask for changes', retry: 'Retry', cancel: 'Cancel task', 'tests-approve': 'Approve tests', 'tests-revise': 'Ask for other tests' };
+export const ACTION_LABELS: Record<TaskAction, string> = { approve: 'Approve the plan', revise: 'Ask for changes', retry: 'Retry', cancel: 'Cancel task', 'tests-approve': 'Approve tests', 'tests-revise': 'Ask for other tests' };
 
 /** Whose turn it is, which is also the colour: you, an agent, Masna's own rules, finished, broken, or nobody. */
 export type Actor = 'you' | 'agent' | 'masna' | 'ok' | 'bad' | 'off';

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { mergeOffer } from '../lib/approve.ts';
 import { findingLink, findingList } from '../lib/findings.ts';
-import { barLine, policyWords, stateChip, taskWhy } from '../lib/taskHead.ts';
+import { agentTimeText, barLine, failingTests, headMeta, policyWords, retryLabel, stateChip, stillFailing, stuckHelp, taskCrumb, taskWhy } from '../lib/taskHead.ts';
 
 const task = (o: object = {}) => ({ state: 'building', prNumber: null, stuckReason: null, resumeState: null, fixRounds: 0, fixGrant: 3, ...o });
 const detail = (t: object = {}, o: object = {}) => ({ task: task(t), pr: null, runs: [], need: null, canApproveHere: true, approveNote: '', ...o }) as never;
@@ -46,7 +46,7 @@ describe('why it needs you', () => {
     const ci = taskWhy(open('ci_failing'), pr({ ci: 'failing', failing: [{ name: 'check', step: 'Run npm test', error: 'boom\nmore' }] }))!;
     assert.deepEqual([ci.tone, text(ci), ci.fine], ['bad', 'It cannot merge until CI passes. “npm test” in check failed.', 'boom']);
     const stuck = taskWhy(detail({ state: 'stuck', stuckReason: 'review still blocking after 3 fix rounds', fixRounds: 3 }))!;
-    assert.deepEqual([stuck.tone, stuck.heading, text(stuck), stuck.fine], ['bad', 'This task is stuck', 'Review still blocking after 3 fix rounds.', '3 of 3 fix rounds used.']);
+    assert.deepEqual([stuck.tone, stuck.heading, text(stuck), stuck.fine], ['bad', 'This task is stuck', 'Review still blocking after 3 fix rounds.', undefined], 'the rounds used are on the line under the title');
     assert.equal(text(taskWhy(detail({ state: 'stuck' }))), 'No reason was recorded.');
   });
 
@@ -83,8 +83,12 @@ describe('the action bar', () => {
   });
 
   it('says what a retry does for a stuck task', () => {
-    assert.equal(barLine(detail({ state: 'stuck', resumeState: 'building' }))!.text, 'Retry picks it up where it stopped.');
-    assert.equal(barLine(detail({ state: 'stuck', resumeState: 'fixing', fixRounds: 3 }))!.text, 'The fix rounds are used up. Retry allows more.');
+    assert.equal(barLine(detail({ state: 'stuck', resumeState: 'building' }))!.text, 'Nothing was pushed to GitHub. Retry picks it up where it stopped.');
+    assert.equal(barLine(detail({ state: 'stuck', resumeState: 'building', prNumber: 4 }))!.text, 'Retry picks it up where it stopped.', 'a task with a pull request did push');
+    assert.equal(barLine(detail({ state: 'stuck', resumeState: 'fixing', fixRounds: 3 }))!.text, 'Nothing was pushed to GitHub. The fix rounds are used up.');
+    assert.equal(retryLabel(task({ state: 'stuck', resumeState: 'fixing', fixRounds: 3 }) as never), 'Allow more fix rounds');
+    assert.equal(retryLabel(task({ state: 'stuck', resumeState: 'fixing', fixRounds: 1 }) as never), 'Retry');
+    assert.equal(retryLabel(task({ state: 'stuck', resumeState: 'building' }) as never), 'Retry');
   });
 
   it('offers to merge here when allowed, else a review on GitHub', () => {
@@ -132,5 +136,93 @@ describe('what the reviewers found', () => {
     assert.equal(findingLink('me/app', null, { file: 'a.ts' }), null);
     assert.equal(findingLink('javascript:alert(1)', 'abc1234', { file: 'a.ts' }), null);
     assert.equal(findingLink('me/app', 'abc1234', {}), null);
+  });
+});
+
+describe('the head of the task page', () => {
+  const files = [{ additions: 2000, deletions: 100 }, { additions: 77, deletions: 41 }];
+  const now = Date.parse('2026-12-25T16:10:00Z');
+  const meta = (d: unknown, x: object = {}) => headMeta({ history: [], ...(d as object) } as never, { now, files: [], agentMs: 0, ...x });
+  const words = (items: ReturnType<typeof headMeta>) => items.map((m) => (m.kind === 'lines' ? `${m.files} files +${m.added} −${m.removed}` : m.kind === 'text' ? m.text : `${m.kind}:${m.label}`));
+
+  it('a task that waits for your review leads with its risk and size, then what it took', () => {
+    const d = { ...(open('needs_you') as object), costUsd: 2.731 };
+    assert.deepEqual(words(meta(d, { risk: 'high', files, agentMs: 32 * 60_000 })), ['chip:High risk', '2 files +2077 −141', '32 min of agent time', '$2.73']);
+    const first = meta(d, { risk: 'high' })[0];
+    assert.equal(first.kind === 'chip' && first.tone, 'bad');
+  });
+
+  it('a stuck task leads with Stuck and the fix rounds it used', () => {
+    const d = { ...(detail({ state: 'stuck', fixRounds: 3, createdAt: '2026-12-25T15:00:00Z' }) as object), costUsd: 1.92 };
+    assert.deepEqual(words(meta(d, { agentMs: 41 * 60_000 })), ['chip:Stuck', '3 fix rounds used', '41 min of agent time', '$1.92']);
+  });
+
+  it('a task agents work on says so in their colour, how long it has been, and the cost so far', () => {
+    const d = { ...(detail({ state: 'building', createdAt: '2026-12-25T16:04:00Z' }) as object), costUsd: 0.48 };
+    const items = meta(d, { agentMs: 200_000 });
+    assert.deepEqual(words(items), ['word:Building', '6 min in', '$0.48 so far']);
+    assert.equal(items[0].kind === 'word' && items[0].tone, 'agent');
+  });
+
+  it('a plan that waits says how long it took to write and how many files it touches', () => {
+    const d = { ...(detail({ state: 'plan_review', planFiles: ['a', 'b'], createdAt: '2026-12-25T16:00:00Z' }) as object), costUsd: 0.31, history: [{ part: 'plan', durationMs: 58_000 }] };
+    assert.deepEqual(words(meta(d, { agentMs: 58_000 })), ['Plan written in 58s', '2 files', '58s of agent time', '$0.31 so far']);
+  });
+
+  it('a finished task says how it ended, and leaves out a cost nobody reported', () => {
+    const d = detail({ state: 'done', prNumber: 3 }, { pr: { mergedBy: 'person' } });
+    const items = meta(d, { agentMs: 19 * 60_000 });
+    assert.equal(items[0].kind, 'word');
+    assert.deepEqual(words(items).slice(1), ['19 min of agent time']);
+  });
+
+  it('says agent time in the largest unit that fits', () => {
+    assert.equal(agentTimeText(0), null);
+    assert.equal(agentTimeText(42_000), '42s of agent time');
+    assert.equal(agentTimeText(19.6 * 60_000), '20 min of agent time');
+    assert.equal(agentTimeText(65 * 60_000), '1 h 5 min of agent time');
+    assert.equal(agentTimeText(120 * 60_000), '2 h of agent time');
+  });
+
+  it('the trail names the project, the task, its pull request and its card outside', () => {
+    const t = { id: 17, project: 'nest-egg', prNumber: 31 };
+    assert.deepEqual(taskCrumb(t, { project: '/p/nest-egg', pr: 'https://github.com/a/b/pull/31', card: { label: 'Linear PER-16', href: 'https://linear.app/x' } }), [
+      { label: 'nest-egg', href: '/p/nest-egg' },
+      { label: 'Task #17' },
+      { label: 'PR #31', href: 'https://github.com/a/b/pull/31', external: true },
+      { label: 'Linear PER-16', aside: true, href: 'https://linear.app/x', external: true },
+    ]);
+    assert.deepEqual(taskCrumb({ ...t, prNumber: null }, { project: '/p/nest-egg' }).map((c) => c.label), ['nest-egg', 'Task #17']);
+    assert.equal(taskCrumb(t, { project: '/p/nest-egg', pr: null })[2].href, undefined, 'a pull request with no known address is plain text');
+  });
+});
+
+describe('a stuck task', () => {
+  it('lists the tests its output names as failing, each once', () => {
+    const vitest = ' FAIL  src/components/SpendingChart.test.tsx > SpendingChart > uses the theme bar colour\n × legend text passes contrast in dark mode 12ms\n × legend text passes contrast in dark mode 12ms\n Tests  2 failed | 177 passed';
+    assert.deepEqual(failingTests(vitest), [{ file: 'SpendingChart.test.tsx', name: 'uses the theme bar colour' }, { name: 'legend text passes contrast in dark mode' }]);
+    assert.deepEqual(failingTests('not ok 3 - adds two numbers\nok 4 - other\n✖ rounds half up (1.2ms)'), [{ name: 'adds two numbers' }, { name: 'rounds half up' }]);
+    assert.deepEqual(failingTests('Tests  179 passed | 1 skipped'), []);
+    assert.equal(failingTests(Array.from({ length: 20 }, (_, i) => `× test ${i}`).join('\n')).length, 8);
+  });
+
+  it('reads them from the latest test run only when that run failed', () => {
+    const run = (o: object) => ({ role: 'test', ok: false, endedAt: 'x', summary: '× a fails', ...o }) as never;
+    assert.deepEqual(stillFailing([run({}), run({ role: 'fix', ok: true, summary: '' })]), [{ name: 'a fails' }]);
+    assert.deepEqual(stillFailing([run({}), run({ ok: true, summary: 'fine' })]), [], 'a later run passed');
+    assert.deepEqual(stillFailing([run({ endedAt: null })]), [], 'still running');
+    assert.deepEqual(stillFailing([]), []);
+  });
+
+  it('says what usually helps by where it stopped, and nothing for a task that is not stuck', () => {
+    assert.match(stuckHelp(task({ state: 'stuck', resumeState: 'fixing', fixRounds: 3 }) as never)!, /fix rounds run out/);
+    assert.match(stuckHelp(task({ state: 'stuck', resumeState: 'planning' }) as never)!, /plan could not be written/);
+    assert.match(stuckHelp(task({ state: 'stuck', resumeState: 'building' }) as never)!, /retry picks the task up/);
+    assert.equal(stuckHelp(task() as never), null);
+  });
+
+  it('the gate’s sentence can be followed to the rule, other reasons cannot', () => {
+    assert.equal(taskWhy(open('needs_you'), pr())!.rule, true);
+    assert.equal(taskWhy(detail({ state: 'stuck' }))!.rule, undefined);
   });
 });

@@ -6,8 +6,9 @@
 
 import { Check, Minus, X } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import type React from 'react';
 import type { StepState } from '../../lib/runRounds';
-import { LANE_NAMES, LANE_WORDS, LANES, placeLanes, stepLabel, type Lane, type LaneStep, type Point, type TaskLanes } from '../../lib/taskLanes';
+import { estimateText, factText, LANE_NAMES, LANE_WORDS, LANES, placeLanes, stepLabel, type Lane, type LaneStep, type Measure, type Point, type TaskLanes } from '../../lib/taskLanes';
 
 const COLOUR: Record<Lane, string> = { you: 'var(--you)', agent: 'var(--agent)', masna: 'var(--masna)' };
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-main';
@@ -61,7 +62,7 @@ function boxLook(s: LaneStep): { className: string; style: CSSProperties } {
 }
 
 function Words({ s }: { s: LaneStep }) {
-  const fact = s.fact || (s.state === 'skipped' ? 'skipped' : '');
+  const fact = factText(s);
   return (
     <span className="flex min-w-0 flex-col leading-[1.2]">
       <span className="truncate text-[12.5px] font-medium">{s.title}</span>
@@ -81,19 +82,56 @@ function useOpen(onOpen: (at: string) => void, onWatch?: () => void) {
   };
 }
 
+/**
+ * How wide words are in the faces the steps are set in, read from two hidden samples once the
+ * fonts are in. Until then the widths are estimated, which is close.
+ */
+function useMeasure(title: React.RefObject<HTMLSpanElement | null>, fact: React.RefObject<HTMLSpanElement | null>): Measure {
+  const [measure, setMeasure] = useState<Measure>(() => estimateText);
+  useEffect(() => {
+    let gone = false;
+    const read = () => {
+      const ctx = document.createElement('canvas').getContext('2d');
+      if (gone || !ctx || !title.current || !fact.current) return;
+      const fonts = { title: getComputedStyle(title.current).font, fact: getComputedStyle(fact.current).font };
+      const seen = new Map<string, number>();
+      setMeasure(() => (text: string, kind: 'title' | 'fact') => {
+        const key = `${kind}:${text}`;
+        let w = seen.get(key);
+        if (w === undefined) {
+          ctx.font = fonts[kind];
+          // One pixel to spare, so rounding never cuts the last letter.
+          w = Math.ceil(ctx.measureText(text).width) + 1;
+          seen.set(key, w);
+        }
+        return w;
+      });
+    };
+    read();
+    void document.fonts?.ready.then(read);
+    return () => {
+      gone = true;
+    };
+  }, [title, fact]);
+  return measure;
+}
+
 function LaneMap({ lanes, open }: { lanes: TaskLanes; open: (s: LaneStep) => (() => void) | null }) {
   const scroller = useRef<HTMLDivElement>(null);
+  const titleSample = useRef<HTMLSpanElement>(null);
+  const factSample = useRef<HTMLSpanElement>(null);
+  const measure = useMeasure(titleSample, factSample);
   const [room, setRoom] = useState(0);
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const measure = () => setRoom(el.clientWidth);
-    measure();
-    const ro = new ResizeObserver(measure);
+    const read = () => setRoom(el.clientWidth);
+    read();
+    const ro = new ResizeObserver(read);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const g = placeLanes(lanes, room || 900);
+  const g = placeLanes(lanes, room || 900, measure);
   const at = lanes.steps.find(filled)?.key;
   useEffect(() => {
     // Wider than its box: bring the step the task is on into view.
@@ -104,8 +142,12 @@ function LaneMap({ lanes, open }: { lanes: TaskLanes; open: (s: LaneStep) => (()
   }, [room, at]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div ref={scroller} className="hidden overflow-x-auto rounded-[10px] px-1.5 pt-2 pb-2.5 ring-1 ring-line ring-inset sf-dots sm:block">
+    <div ref={scroller} className="hidden overflow-x-auto pb-1 sm:block">
       <div className="relative" style={{ width: g.width, height: g.height }}>
+        <span aria-hidden className="invisible absolute">
+          <span ref={titleSample} className="text-[12.5px] font-medium" />
+          <span ref={factSample} className="font-mono text-[10px]" />
+        </span>
         {LANES.map((l, i) => (
           <div key={l} aria-hidden className={`absolute left-0 ${i ? 'border-t border-dashed border-line' : ''}`} style={{ top: i * g.laneHeight, height: g.laneHeight, width: g.width }}>
             <span className="absolute top-px left-1.5 font-mono text-[10.5px] leading-[14px]" style={{ color: COLOUR[l] }}>
@@ -131,8 +173,8 @@ function LaneMap({ lanes, open }: { lanes: TaskLanes; open: (s: LaneStep) => (()
             const b = g.boxes.find((x) => x.key === s.key)!;
             const look = boxLook(s);
             const go = open(s);
-            const cls = `absolute flex items-center rounded-[10px] px-[7px] text-left ${look.className}`;
-            const style = { left: b.x, top: b.y, width: b.w, height: b.h, ...look.style };
+            const cls = `absolute flex items-center rounded-[10px] text-left ${look.className}`;
+            const style = { left: b.x, top: b.y, width: b.w, height: b.h, paddingInline: b.pad, ...look.style };
             const inner = (
               <>
                 <Mark s={s} className="absolute -top-[7px] -right-1.5" />
