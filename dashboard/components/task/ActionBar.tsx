@@ -3,28 +3,33 @@
 // The one bar at the bottom of a task: what state it is in, in a line, and the next thing to do
 // about it. It is there only while the task waits for the person or is stuck (lib/taskHead.ts
 // decides, and writes the line); the buttons are the task's own actions and, for an open pull
-// request, approving and merging it.
+// request, sending it back to the agent with a note or approving and merging it. A stuck task
+// offers more rounds and a hint for the agents.
 
 import { ArrowUpRight } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { PrDetail, TaskDetail } from '@api/types.ts';
 import { mergeOffer } from '../../lib/approve';
 import { needsPerson, prInput } from '../../lib/prStatus';
 import { RISK_LABEL } from '../../lib/reasons';
-import { barLine, type BarTone } from '../../lib/taskHead';
+import { barLine, noteOffer, type BarTone } from '../../lib/taskHead';
 import { prUrl, safeHttp } from '../../lib/words';
 import { useSession } from '../LiveProvider';
 import { ApproveMergeDialog } from '../pr/ApproveMergeDialog';
 import { TaskActions } from '../TaskActions';
 import { Button } from '../ui/button';
+import { NoteDialog } from './NoteDialog';
 
 const DOT: Record<BarTone, string> = { you: 'bg-you', bad: 'bg-bad', ok: 'bg-ok', masna: 'bg-masna', idle: 'bg-faint' };
 
 export function ActionBar({ detail, pr, className = '' }: { detail: TaskDetail; /** The task's pull request in full, once it is read. */ pr: PrDetail | null; className?: string }) {
   const { session } = useSession();
   const [confirming, setConfirming] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const noteButton = useRef<HTMLButtonElement>(null);
   const line = barLine(detail, pr);
   if (!line) return null;
+  const note = noteOffer(detail, Boolean(session?.can.approve));
 
   const t = detail.task;
   const d = pr?.history[0];
@@ -48,6 +53,7 @@ export function ActionBar({ detail, pr, className = '' }: { detail: TaskDetail; 
         <span className="min-w-0">
           {line.text}
           {offer?.hint && <span className="text-faint"> {offer.hint.replace(/\.?$/, '.')}</span>}
+          {note?.blocked && <span className="text-faint"> {note.label} is off: {note.blocked}</span>}
         </span>
       </p>
       {t.state === 'pr_open' && gh && offer?.kind !== 'github' && (
@@ -59,7 +65,12 @@ export function ActionBar({ detail, pr, className = '' }: { detail: TaskDetail; 
         </Button>
       )}
       {/* Stopping the task is always possible, and only a stuck task offers it as a button of its own. */}
-      <TaskActions detail={detail} menu={t.state === 'stuck' ? undefined : ['cancel']}>
+      <TaskActions detail={detail} menu={t.state === 'stuck' ? undefined : ['cancel']} quietRetry={note?.kind === 'hint'}>
+        {note && (
+          <Button ref={noteButton} type="button" variant={note.kind === 'hint' ? 'default' : 'outline'} onClick={() => setWriting(true)} disabled={note.blocked !== null}>
+            {note.label}
+          </Button>
+        )}
         {offer?.kind === 'here' && (
           <Button type="button" onClick={() => setConfirming(true)} disabled={offer.blocked !== null} title={offer.blocked ?? undefined}>
             Approve and merge
@@ -74,6 +85,7 @@ export function ActionBar({ detail, pr, className = '' }: { detail: TaskDetail; 
           </Button>
         )}
       </TaskActions>
+      {note && <NoteDialog task={t.id} kind={note.kind} pr={t.prNumber} moreRounds={detail.asks?.moreRounds} open={writing} onOpenChange={setWriting} returnFocus={noteButton} />}
       {pr && d && t.prNumber && (
         <ApproveMergeDialog
           project={pr.project}

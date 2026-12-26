@@ -190,7 +190,7 @@ export function ReviewTab({ d, pr, prError, now, why, ruleHref, onPrChanged, dif
       {t.state === 'stuck' && <Stuck d={d} />}
       {t.state === 'test_review' && testsFirst}
       {(t.findings.length > 0 || reviewed) && (
-        <Findings list={findingList(t.findings)} repo={d.project?.repo} commit={d.proof?.commit ?? d.decision?.headSha} rounds={t.fixRounds > 0 ? plural(t.fixRounds, 'fix round') : undefined} />
+        <Findings list={findingList(t.findings)} repo={d.project?.repo} commit={d.proof?.commit ?? d.decision?.headSha} rounds={t.fixRounds > 0 ? plural(t.fixRounds, 'fix round') : undefined} task={t.id} state={t.state} asks={d.asks} />
       )}
       {d.proof && <ProofTab taskId={t.id} p={d.proof} findings={t.findings} open={!finished} findingsListed />}
       {t.state !== 'test_review' && testsFirst}

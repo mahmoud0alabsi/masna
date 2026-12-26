@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { taskAsk, refusalText } from '../lib/api.ts';
+import { describeEvent, eventLabel } from '../lib/events.ts';
+import { findingList, findingOffer, standing } from '../lib/findings.ts';
+import { attention, proofTiles } from '../lib/proof.ts';
+import { noteOffer, retryLabel } from '../lib/taskHead.ts';
+
+const f = (o: object = {}) => ({ severity: 'minor', message: 'From and To default to the same account. Move To off From.', key: 'k1', ...o }) as never;
+const ASKS = { fix: null, dismiss: null, hint: 'Only a stuck task takes a hint.', moreRounds: null };
+const task = (o: object = {}) => ({ id: 17, state: 'pr_open', source: 'dashboard', prNumber: 31, stuckReason: null, resumeState: null, fixRounds: 0, fixGrant: 2, ...o });
+const detail = (t: object = {}, o: object = {}) => ({ task: task(t), pr: { state: 'open', waiting: 'needs_you', checks: [], checksLive: false }, runs: [], need: null, canApproveHere: true, approveNote: '', asks: ASKS, ...o }) as never;
+
+describe('a finding the person set aside', () => {
+  it('moves from worth a look to settled, and the counts say so', () => {
+    const l = findingList([f({ key: 'a' }), f({ key: 'b', dismissed: { by: 'me@x.com', at: '' } }), f({ key: 'c', debate: 'downgraded' })]);
+    assert.deepEqual(l.look.map((x) => x.key), ['a']);
+    assert.deepEqual(l.settled.map((x) => [x.key, x.dismissed]), [['b', true], ['c', undefined]]);
+    assert.equal(l.count, '1 worth a look, 1 minor and settled, 1 dismissed by you');
+    assert.equal(l.settledLabel, '1 minor and settled, 1 dismissed by you');
+    assert.equal(findingList([f({ dismissed: { by: 'me', at: '' } })]).count, '1 dismissed by you');
+    assert.equal(findingList([f({ debate: 'downgraded' })]).settledLabel, '1 minor and settled');
+  });
+
+  it('is settled even when it was blocking', () => {
+    assert.equal(standing({ severity: 'blocking', dismissed: { by: 'me', at: '' } }), false);
+    assert.equal(standing({ severity: 'blocking' }), true);
+    assert.equal(standing({ severity: 'minor', debate: 'downgraded' }), false);
+    assert.equal(findingList([f({ severity: 'blocking', dismissed: { by: 'me', at: '' } })]).look.length, 0);
+  });
+
+  it('no longer counts among what to read before merging', () => {
+    const proof = { commit: 'abc', receipt: null, checklist: null, screenshots: null } as never;
+    const gone = f({ dismissed: { by: 'me', at: '' } });
+    assert.equal(attention(proof, [f(), gone]).filter((a) => a.kind === 'finding').length, 1);
+    const review = (fs: never[]) => proofTiles(proof, fs).find((t) => t.id === 'review')!;
+    assert.equal(review([f()]).tone, 'needs');
+    assert.equal(review([gone]).tone, 'idle');
+    assert.deepEqual([review([f({ severity: 'blocking', dismissed: { by: 'me', at: '' } }), f()]).value, review([f({ severity: 'blocking' })]).value], ['2 minor', '1 blocking']);
+  });
+});
+
+describe('what one finding offers', () => {
+  it('both actions while the pull request waits for the person', () => {
+    assert.deepEqual(findingOffer(f(), 'pr_open', ASKS), { fix: { blocked: null }, dismiss: true, restore: false });
+  });
+
+  it('keeps the fix button and says why when the engine would refuse it', () => {
+    const why = 'Masna did not open this pull request, so it does not change its code.';
+    assert.deepEqual(findingOffer(f(), 'pr_open', { ...ASKS, fix: why }), { fix: { blocked: why }, dismiss: true, restore: false });
+  });
+
+  it('only bringing back for one that is set aside', () => {
+    assert.deepEqual(findingOffer(f({ dismissed: true }), 'pr_open', ASKS), { fix: null, dismiss: false, restore: true });
+    assert.deepEqual(findingOffer(f({ dismissed: true }), 'stuck', ASKS), { fix: null, dismiss: false, restore: true });
+  });
+
+  it('no setting aside for one the challenger already talked down, and no fix on a stuck task', () => {
+    assert.deepEqual(findingOffer(f(), 'pr_open', ASKS, true), { fix: { blocked: null }, dismiss: false, restore: false });
+    assert.deepEqual(findingOffer(f(), 'stuck', ASKS), { fix: null, dismiss: true, restore: false });
+  });
+
+  it('nothing while agents work, once the task is finished, for a finding with no name, or for someone who may not ask', () => {
+    for (const state of ['fixing', 'reviewing', 'building', 'done', 'cancelled', 'plan_review']) assert.deepEqual(findingOffer(f(), state, ASKS), { fix: null, dismiss: false, restore: false }, state);
+    assert.deepEqual(findingOffer(f({ key: undefined }), 'pr_open', ASKS), { fix: null, dismiss: false, restore: false });
+    const who = 'Set MASNA_USER to your email to ask here.';
+    assert.deepEqual(findingOffer(f(), 'pr_open', { ...ASKS, fix: who, dismiss: who }), { fix: { blocked: who }, dismiss: false, restore: false });
+  });
+
+  it('offers everything when the page was not told what may be asked: the engine answers', () => {
+    assert.deepEqual(findingOffer(f(), 'pr_open'), { fix: { blocked: null }, dismiss: true, restore: false });
+  });
+});
+
+describe('the note button on the action bar', () => {
+  it('is Send back with a note on a pull request that waits for the person', () => {
+    assert.deepEqual(noteOffer(detail(), true), { kind: 'send-back', label: 'Send back with a note', blocked: null });
+  });
+
+  it('is not there when the pull request does not wait for them, has an agent at work, or is not Masna’s', () => {
+    assert.equal(noteOffer(detail({}, { pr: { state: 'open', waiting: 'auto_merging', checks: [], checksLive: false } }), true), null);
+    assert.equal(noteOffer(detail({}, { runs: [{ endedAt: null }] }), true), null);
+    assert.equal(noteOffer(detail({ source: 'pr' }), true), null);
+    assert.equal(noteOffer(detail({ state: 'fixing' }), true), null);
+    assert.equal(noteOffer(detail({ state: 'done' }), true), null);
+  });
+
+  it('stays, with the reason, when the engine would refuse', () => {
+    const who = 'Set MASNA_USER to your email to ask here.';
+    assert.equal(noteOffer(detail({}, { asks: { ...ASKS, fix: who } }), false)!.blocked, who);
+    assert.match(noteOffer(detail({}, { asks: undefined }), false)!.blocked!, /approves plans/);
+  });
+
+  it('is Give the agents a hint on a task stuck where an agent builds or fixes', () => {
+    const stuck = (resumeState: string, asks: object = {}) => detail({ state: 'stuck', resumeState, fixRounds: 2 }, { pr: null, asks: { ...ASKS, hint: null, moreRounds: 2, ...asks } });
+    assert.deepEqual(noteOffer(stuck('fixing'), true), { kind: 'hint', label: 'Give the agents a hint', blocked: null });
+    assert.equal(noteOffer(stuck('building'), true)!.kind, 'hint');
+    assert.equal(noteOffer(stuck('planning'), true), null, 'no agent that would read it');
+    assert.equal(noteOffer(stuck('fixing', { hint: 'Set MASNA_USER to your email to ask here.' }), false)!.blocked, 'Set MASNA_USER to your email to ask here.');
+  });
+
+  it('the retry beside it says how many rounds it allows', () => {
+    const t = task({ state: 'stuck', resumeState: 'fixing', fixRounds: 2 }) as never;
+    assert.equal(retryLabel(t, 2), 'Allow 2 more rounds');
+    assert.equal(retryLabel(t, 1), 'Allow 1 more round');
+    assert.equal(retryLabel(t, null), 'Allow more fix rounds');
+    assert.equal(retryLabel(task({ state: 'stuck', resumeState: 'building' }) as never, null), 'Retry');
+    assert.equal(retryLabel(task({ state: 'pr_open' }) as never, 2), 'Retry');
+  });
+});
+
+describe('asking the engine', () => {
+  const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const sent = async (call: (f: (u: string, init?: RequestInit) => Promise<Response>) => Promise<unknown>) => {
+    let seen: { url: string; init?: RequestInit } | undefined;
+    await call(async (url, init) => ((seen = { url, init }), reply(200, { ok: true, status: 200 })));
+    return [seen!.url, seen!.init!.method, new Headers(seen!.init!.headers).get('x-csrf-token'), seen!.init!.body];
+  };
+
+  it('each ask is one POST with the token, naming the finding by its key', async () => {
+    assert.deepEqual(await sent((f) => taskAsk.fix(17, ['k1', 'k2'], 'tok', f)), ['/api/tasks/17/findings/fix', 'POST', 'tok', '{"keys":["k1","k2"]}']);
+    assert.deepEqual(await sent((f) => taskAsk.dismiss(17, 'k1', 'tok', f)), ['/api/tasks/17/findings/dismiss', 'POST', 'tok', '{"key":"k1"}']);
+    assert.deepEqual(await sent((f) => taskAsk.restore(17, 'k1', 'tok', f)), ['/api/tasks/17/findings/restore', 'POST', 'tok', '{"key":"k1"}']);
+    assert.deepEqual(await sent((f) => taskAsk.sendBack(17, 'Use tabs.', 'tok', f)), ['/api/tasks/17/send-back', 'POST', 'tok', '{"note":"Use tabs."}']);
+    assert.deepEqual(await sent((f) => taskAsk.hint(17, 'Read the theme.', 'tok', f)), ['/api/tasks/17/hint', 'POST', 'tok', '{"note":"Read the theme."}']);
+  });
+
+  it('a refusal comes back with the engine’s reason', async () => {
+    const r = await taskAsk.fix(17, ['k1'], 'tok', async () => reply(409, { ok: false, status: 409, error: 'Docker is not running, and the agents work in it. Start Docker, then ask again.' }));
+    assert.equal(r.ok, false);
+    assert.equal(refusalText(r), 'Docker is not running, and the agents work in it. Start Docker, then ask again.');
+    assert.equal(refusalText({ ok: false, status: 500 }), 'Masna refused.');
+  });
+});
+
+describe('the new events in History', () => {
+  const line = (type: string, payload: object) => {
+    const d = describeEvent(type, payload, 'me@x.com');
+    return `${d.name}: ${d.text}`;
+  };
+  it('say who asked and what for', () => {
+    assert.equal(line('task.fix_requested', { task: 17, pr: 31, by: 'me@x.com', findings: [{ message: 'An empty export writes no header row.' }] }), 'You: Asked the agent to fix a finding on PR #31: “An empty export writes no header row.”');
+    assert.equal(line('task.fix_requested', { task: 17, pr: 31, by: 'me@x.com', findings: [{}, {}] }), 'You: Asked the agent to fix 2 findings on PR #31');
+    assert.equal(line('task.sent_back', { task: 17, pr: 31, by: 'me@x.com', note: 'Write the header row even when there are no rows.' }), 'You: Sent PR #31 back with a note: “Write the header row even when there are no rows.”');
+    assert.equal(line('task.hint', { task: 17, by: 'me@x.com', note: 'Read the colour from the theme.' }), 'You: Gave the agents a hint: “Read the colour from the theme.”');
+    assert.equal(line('task.finding_dismissed', { task: 17, by: 'me@x.com', finding: { message: 'The file name has no date.' } }), 'You: Said a finding is not a problem: “The file name has no date.”');
+    assert.equal(line('task.finding_restored', { task: 17, by: 'me@x.com', finding: { message: 'The file name has no date.' } }), 'You: Brought a finding back: “The file name has no date.”');
+    assert.equal(line('task.retried', { task: 17, by: 'me@x.com', more: 2 }), 'You: Allowed 2 more fix rounds');
+    assert.equal(line('task.retried', { task: 17, by: 'me@x.com' }), 'You: Retried the task');
+  });
+
+  it('have labels of their own', () => {
+    assert.equal(eventLabel('task.fix_requested'), 'Fix asked of the agent');
+    assert.equal(eventLabel('task.sent_back'), 'Pull request sent back with a note');
+    assert.equal(eventLabel('task.hint'), 'Hint given to the agents');
+    assert.equal(eventLabel('task.finding_dismissed'), 'Finding set aside');
+    assert.equal(eventLabel('task.finding_restored'), 'Finding brought back');
+  });
+});

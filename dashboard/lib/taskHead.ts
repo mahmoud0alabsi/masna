@@ -9,7 +9,7 @@ import { prHeading } from './prHeading.ts';
 import { prInput, summary, type Seg } from './prStatus.ts';
 import { whoMayApprove } from './tasks.ts';
 
-type Detail = Pick<TaskDetail, 'task' | 'pr' | 'runs' | 'tests' | 'need' | 'canApproveHere' | 'approveNote'>;
+type Detail = Pick<TaskDetail, 'task' | 'pr' | 'runs' | 'tests' | 'need' | 'canApproveHere' | 'approveNote'> & { asks?: TaskDetail['asks'] };
 type Run = TaskDetail['runs'][number];
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -115,9 +115,40 @@ export function barLine(d: Detail, pr?: PrDetail | null): { tone: BarTone; text:
   return { tone: pr.ci === 'passing' ? 'ok' : pr.ci === 'failing' ? 'bad' : 'you', text: `${checks}${branch}` };
 }
 
-/** The main button of a stuck task: more fix rounds when they ran out, else another try. */
-export function retryLabel(t: Pick<TaskDetail['task'], 'state' | 'resumeState' | 'fixRounds' | 'fixGrant'>): string {
-  return t.state === 'stuck' && t.resumeState === 'fixing' && t.fixRounds >= t.fixGrant ? 'Allow more fix rounds' : 'Retry';
+/**
+ * The retry button of a stuck task: "Allow 2 more rounds" when the rounds ran out (the engine says
+ * how many a retry allows), else another try.
+ */
+export function retryLabel(t: Pick<TaskDetail['task'], 'state' | 'resumeState' | 'fixRounds' | 'fixGrant'>, moreRounds?: number | null): string {
+  if (t.state !== 'stuck') return 'Retry';
+  if (moreRounds) return `Allow ${moreRounds} more ${moreRounds === 1 ? 'round' : 'rounds'}`;
+  return t.resumeState === 'fixing' && t.fixRounds >= t.fixGrant ? 'Allow more fix rounds' : 'Retry';
+}
+
+export interface NoteOffer {
+  kind: 'send-back' | 'hint';
+  /** The button's words, which are also the dialog's title. */
+  label: string;
+  /** Why the button cannot be used right now; null when it can. */
+  blocked: string | null;
+}
+
+/**
+ * The button on the action bar that opens a note for the agents, when the task has one: "Send back
+ * with a note" beside approving a pull request that waits for the person, "Give the agents a hint"
+ * on a task stuck where an agent builds or fixes. A pull request Masna did not open, or one that
+ * does not wait for the person, has no such button; a person who may not ask sees it, with the reason.
+ */
+export function noteOffer(d: Detail, mayAsk: boolean): NoteOffer | null {
+  const t = d.task;
+  const who = mayAsk ? null : 'Asking the agents here needs you to be the one who approves plans.';
+  if (t.state === 'stuck') {
+    if (t.resumeState !== 'building' && t.resumeState !== 'fixing') return null;
+    return { kind: 'hint', label: 'Give the agents a hint', blocked: d.asks ? d.asks.hint : who };
+  }
+  if (t.state !== 'pr_open' || t.source === 'pr' || !t.prNumber) return null;
+  if (!prHeading(d as TaskDetail)?.you) return null;
+  return { kind: 'send-back', label: 'Send back with a note', blocked: d.asks ? d.asks.fix : who };
 }
 
 export interface CrumbPart {

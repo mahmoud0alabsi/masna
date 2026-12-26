@@ -1,6 +1,7 @@
 // What the reviewer and the challenger found, as the Review tab lists it: each finding with a
 // severity word, one sentence, who raised it and who agreed, split into what is worth a look and
-// what was minor and already settled. Pure, so the rule is tested alone.
+// what is settled: minor and talked down by the challenger, or set aside by the person ("Not a
+// problem"). Also which of the two actions a finding offers. Pure, so each rule is tested alone.
 
 import type { TaskDetail } from '@api/types.ts';
 
@@ -21,13 +22,19 @@ export interface FindingRow {
   file?: string;
   lines?: [number, number];
   evidence?: string;
+  /** What names this finding in a request to the engine. */
+  key?: string;
+  /** The person said it is not a problem. */
+  dismissed?: boolean;
 }
 
 export interface FindingList {
   /** Still standing: blocking, or not talked down by the challenger. */
   look: FindingRow[];
-  /** Minor, and the challenger rated them lower. */
+  /** Minor and rated lower by the challenger, or set aside by the person. */
   settled: FindingRow[];
+  /** "19 minor and settled, 1 dismissed by you": the line the settled ones fold under. */
+  settledLabel: string;
   /** "2 worth a look, 19 minor and settled" */
   count: string;
 }
@@ -68,6 +75,8 @@ function row(f: Finding): FindingRow {
     ...(where ? { where, file: f.file } : {}),
     ...(f.lines ? { lines: f.lines } : {}),
     ...(f.evidence ? { evidence: f.evidence } : {}),
+    ...(f.key ? { key: f.key } : {}),
+    ...(f.dismissed ? { dismissed: true } : {}),
   };
 }
 
@@ -76,11 +85,44 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 /** Blocking first, then by priority; the order the reviewer gave is kept among equals. */
 export function findingList(findings: Finding[]): FindingList {
   const sorted = [...findings].sort((a, b) => Number(b.severity === 'blocking') - Number(a.severity === 'blocking') || (b.priority ?? 0) - (a.priority ?? 0));
-  const standing = (f: Finding) => f.severity === 'blocking' || f.debate !== 'downgraded';
   const look = sorted.filter(standing).map(row);
   const settled = sorted.filter((f) => !standing(f)).map(row);
-  const parts = [look.length ? `${look.length} worth a look` : '', settled.length ? `${settled.length} minor and settled` : ''].filter(Boolean);
-  return { look, settled, count: parts.join(', ') || 'Nothing found' };
+  const dismissed = settled.filter((f) => f.dismissed).length;
+  const minor = settled.length - dismissed;
+  const settledLabel = [minor ? `${minor} minor and settled` : '', dismissed ? `${dismissed} dismissed by you` : ''].filter(Boolean).join(', ');
+  const parts = [look.length ? `${look.length} worth a look` : '', settledLabel].filter(Boolean);
+  return { look, settled, settledLabel, count: parts.join(', ') || 'Nothing found' };
+}
+
+/** A finding still asks for a look: blocking, or not talked down by the challenger, and not set aside by the person. */
+export function standing(f: Pick<Finding, 'severity' | 'debate' | 'dismissed'>): boolean {
+  return !f.dismissed && (f.severity === 'blocking' || f.debate !== 'downgraded');
+}
+
+type Asks = TaskDetail['asks'];
+
+export interface FindingOffer {
+  /** "Ask agent to fix" is shown, and usable unless `blocked` says why not. */
+  fix: { blocked: string | null } | null;
+  /** "Not a problem" is shown. */
+  dismiss: boolean;
+  /** "Bring back" is shown, for a finding the person set aside. */
+  restore: boolean;
+}
+
+/**
+ * What one finding offers. The fix button is there only while the pull request waits for the
+ * person (the engine refuses it in any other state); when something else stands in the way, such as
+ * a pull request Masna did not open, it stays and says why. A page that was not told what may be
+ * asked (`asks` absent) offers everything and lets the engine answer. `settled`: the challenger
+ * already rated it lower, so it sits with the settled ones.
+ */
+export function findingOffer(f: { key?: string; dismissed?: unknown }, state: string, asks?: Asks | null, settled = false): FindingOffer {
+  if (!f.key || (state !== 'pr_open' && state !== 'stuck')) return { fix: null, dismiss: false, restore: false };
+  const may = !asks || asks.dismiss === null;
+  if (f.dismissed) return { fix: null, dismiss: false, restore: may };
+  // One the challenger already talked down needs no setting aside.
+  return { fix: state === 'pr_open' ? { blocked: asks?.fix ?? null } : null, dismiss: may && !settled, restore: false };
 }
 
 /** A finding's lines in the file on GitHub, at the commit that was reviewed. */

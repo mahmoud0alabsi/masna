@@ -29,6 +29,23 @@ export async function getJson<T>(path: string, f: Fetch = fetch): Promise<T> {
   return (await r.json()) as T;
 }
 
+/** What a person asks of the agents on a task: each is one request the engine accepts or refuses with its reason. */
+export const taskAsk = {
+  /** "Ask agent to fix" on the findings with these keys. */
+  fix: (task: number, keys: string[], csrf: string, f: Fetch = fetch) => postAction(`/api/tasks/${task}/findings/fix`, { keys }, csrf, f),
+  /** "Not a problem". */
+  dismiss: (task: number, key: string, csrf: string, f: Fetch = fetch) => postAction(`/api/tasks/${task}/findings/dismiss`, { key }, csrf, f),
+  /** "Bring back". */
+  restore: (task: number, key: string, csrf: string, f: Fetch = fetch) => postAction(`/api/tasks/${task}/findings/restore`, { key }, csrf, f),
+  /** "Send back with a note". */
+  sendBack: (task: number, note: string, csrf: string, f: Fetch = fetch) => postAction(`/api/tasks/${task}/send-back`, { note }, csrf, f),
+  /** "Give the agents a hint". */
+  hint: (task: number, note: string, csrf: string, f: Fetch = fetch) => postAction(`/api/tasks/${task}/hint`, { note }, csrf, f),
+};
+
+/** The sentence to show when an action was refused. */
+export const refusalText = (r: ActionResult): string => r.error || 'Masna refused.';
+
 export async function postAction(path: string, body: object, csrf: string, f: Fetch = fetch): Promise<ActionResult> {
   let r: Response;
   try {

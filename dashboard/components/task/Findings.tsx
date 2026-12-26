@@ -1,21 +1,127 @@
 'use client';
 
 // What the reviewer and the challenger found: what is worth a look first, each as one sentence
-// with who raised it and who agreed; what was minor and settled folds away under it. The split is
-// decided in lib/findings.ts.
+// with who raised it and who agreed; what is settled (minor and talked down, or set aside by the
+// person) folds away under it. Each finding can be handed to the fix agent or set aside; which of
+// those a finding offers, and the split, are decided in lib/findings.ts.
 
 import { ArrowUpRight, ChevronRight } from 'lucide-react';
-import { findingLink, type FindingList, type FindingRow } from '../../lib/findings';
+import { useEffect, useState, type ReactNode } from 'react';
+import type { TaskDetail } from '@api/types.ts';
+import { refusalText, taskAsk } from '../../lib/api';
+import { findingLink, findingOffer, type FindingList, type FindingRow } from '../../lib/findings';
+import { useSession } from '../LiveProvider';
 import { InlineMarkdown } from '../Markdown';
 import { Button } from '../ui/button';
+import { useQueryParam } from '../useQuery';
 
-function Row({ f, href }: { f: FindingRow; href: string | null }) {
+type Asked = 'fix' | 'dismiss' | 'restore';
+const ACCEPTED: Record<Asked, string> = { fix: 'Sent to the agent.', dismiss: 'Set aside.', restore: 'Brought back.' };
+
+/**
+ * "Ask agent to fix" and "Not a problem" for one finding ("Bring back" once it is set aside), with
+ * whatever comes after them (`children`: a link to the code). A press sends one request; the
+ * buttons wait for the engine's answer, and only an accepted one changes what is shown. A refusal
+ * shows the engine's reason under the buttons.
+ */
+export function FindingActions({ task, state, finding, asks, settled, className = '', children }: {
+  /** The task's number. */
+  task: number;
+  /** The task's state: the actions are there only while it waits for the person. */
+  state: string;
+  /** The finding as the API gives it, or as a row of the list: its `key` names it in the request. */
+  finding: { key?: string; dismissed?: unknown };
+  /** What may be asked on this task now (TaskDetail.asks). Without it, everything is offered and the engine answers. */
+  asks?: TaskDetail['asks'] | null;
+  /** The challenger already rated it lower: it needs no setting aside. */
+  settled?: boolean;
+  className?: string;
+  children?: ReactNode;
+}) {
+  const { session } = useSession();
+  const [, setTab] = useQueryParam('tab', '');
+  const [busy, setBusy] = useState<Asked | null>(null);
+  const [accepted, setAccepted] = useState<Asked | null>(null);
+  const [refused, setRefused] = useState<string | null>(null);
+  const key = finding.key;
+  const isDismissed = Boolean(finding.dismissed);
+  // Once the page has the engine's new answer, what was accepted shows in the list itself.
+  useEffect(() => {
+    setAccepted(null);
+    setRefused(null);
+  }, [key, isDismissed, state]);
+
+  const offer = findingOffer(finding, state, asks, settled);
+  if (!key || (!offer.fix && !offer.dismiss && !offer.restore)) return children ? <div className={`flex flex-wrap items-center gap-2 ${className}`}>{children}</div> : null;
+
+  const run = async (what: Asked) => {
+    if (!session || busy) return;
+    setBusy(what);
+    setRefused(null);
+    const r = what === 'fix' ? await taskAsk.fix(task, [key], session.csrf) : await taskAsk[what](task, key, session.csrf);
+    setBusy(null);
+    if (!r.ok) return setRefused(refusalText(r));
+    setAccepted(what);
+    if (what === 'fix') {
+      // The page goes back to the tab the task opens on, which is where the agent's work shows.
+      setTab('');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  };
+
+  return (
+    <div className={`flex min-w-0 flex-col gap-1.5 ${className}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        {accepted ? (
+          <span role="status" className="text-[12.5px] text-dim">
+            {ACCEPTED[accepted]}
+          </span>
+        ) : (
+          <>
+            {offer.fix && (
+              <Button type="button" variant="outline" size="sm" disabled={busy !== null || offer.fix.blocked !== null || !session} aria-describedby={offer.fix.blocked ? `no-fix-${task}` : undefined} onClick={() => void run('fix')}>
+                {busy === 'fix' ? 'Asking…' : 'Ask agent to fix'}
+              </Button>
+            )}
+            {offer.dismiss && (
+              <Button type="button" variant="ghost" size="sm" disabled={busy !== null || !session} onClick={() => void run('dismiss')}>
+                {busy === 'dismiss' ? 'Saving…' : 'Not a problem'}
+              </Button>
+            )}
+            {offer.restore && (
+              <Button type="button" variant="ghost" size="sm" disabled={busy !== null || !session} onClick={() => void run('restore')}>
+                {busy === 'restore' ? 'Saving…' : 'Bring back'}
+              </Button>
+            )}
+          </>
+        )}
+        {children}
+      </div>
+      {refused && (
+        <p role="alert" className="max-w-[46ch] text-xs [overflow-wrap:anywhere] text-bad">
+          {refused}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Row({ f, href, task, state, asks, settled }: { f: FindingRow; href: string | null; task?: number; state?: string; asks?: TaskDetail['asks'] | null; settled?: boolean }) {
   const blocking = f.severity === 'Blocking';
+  const code = href && (
+    <Button asChild variant="link" size="sm" className="px-1">
+      <a href={href} target="_blank" rel="noreferrer">
+        Show in code
+        <ArrowUpRight aria-hidden className="size-3.5" />
+      </a>
+    </Button>
+  );
+  const acts = 'col-start-2 sm:col-start-3 sm:max-w-[400px] sm:items-end sm:[&>div]:justify-end';
   return (
     <li className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 border-t border-line py-[11px] sm:grid-cols-[auto_minmax(0,1fr)_auto]">
-      <span className={`mt-px inline-flex h-5 items-center rounded-sm px-[7px] text-[11.5px] font-medium ${blocking ? 'bg-bad-bg text-bad' : 'bg-you-bg text-you'}`}>{f.severity}</span>
+      <span className={`mt-px inline-flex h-5 items-center rounded-sm px-[7px] text-[11.5px] font-medium ${f.dismissed ? 'bg-sunk text-dim' : blocking ? 'bg-bad-bg text-bad' : 'bg-you-bg text-you'}`}>{f.severity}</span>
       <div className="min-w-0 text-[13px] [overflow-wrap:anywhere]">
-        <p className="font-medium">
+        <p className={`font-medium ${f.dismissed ? 'text-dim' : ''}`}>
           <InlineMarkdown text={f.title} />
         </p>
         {f.rest && (
@@ -24,24 +130,36 @@ function Row({ f, href }: { f: FindingRow; href: string | null }) {
           </p>
         )}
         <p className="mt-0.5 text-[12.5px] text-dim">
+          {f.dismissed && 'Dismissed by you. '}
           {f.who} {f.where && <span className="code text-xs">{f.where}</span>}
         </p>
         {f.challenge && <p className="mt-0.5 text-[12.5px] text-dim">Challenger: {f.challenge}</p>}
       </div>
-      {href && (
-        <Button asChild variant="outline" size="sm" className="col-start-2 justify-self-start sm:col-start-3">
-          <a href={href} target="_blank" rel="noreferrer">
-            Show in code
-            <ArrowUpRight aria-hidden className="size-3.5" />
-          </a>
-        </Button>
+      {task !== undefined && state !== undefined ? (
+        <FindingActions task={task} state={state} finding={f} asks={asks} settled={settled} className={acts}>
+          {code}
+        </FindingActions>
+      ) : (
+        code && <div className={acts}>{code}</div>
       )}
     </li>
   );
 }
 
-export function Findings({ list, repo, commit, rounds }: { list: FindingList; repo?: string | null; commit?: string | null; /** Fix rounds the task used, when any. */ rounds?: string }) {
+export function Findings({ list, repo, commit, rounds, task, state, asks }: {
+  list: FindingList;
+  repo?: string | null;
+  commit?: string | null;
+  /** Fix rounds the task used, when any. */
+  rounds?: string;
+  /** The task's number and state, and what may be asked on it: with them each finding has its actions. */
+  task?: number;
+  state?: string;
+  asks?: TaskDetail['asks'] | null;
+}) {
   const href = (f: FindingRow) => findingLink(repo, commit, f);
+  // One line says why the agent cannot be asked, instead of every row saying it.
+  const noFix = state === 'pr_open' && asks?.fix && list.look.concat(list.settled).some((f) => f.key && !f.dismissed) ? asks.fix : null;
   return (
     <section id="findings" aria-labelledby="findings-h" className="scroll-mt-24">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -53,10 +171,15 @@ export function Findings({ list, repo, commit, rounds }: { list: FindingList; re
           {rounds ? `, after ${rounds}` : ''}
         </span>
       </div>
+      {noFix && task !== undefined && (
+        <p id={`no-fix-${task}`} className="mb-2 text-xs text-dim">
+          The agent cannot be asked to fix these: {noFix}
+        </p>
+      )}
       {list.look.length > 0 ? (
         <ul>
           {list.look.map((f, i) => (
-            <Row key={i} f={f} href={href(f)} />
+            <Row key={f.key ?? i} f={f} href={href(f)} task={task} state={state} asks={asks} />
           ))}
         </ul>
       ) : (
@@ -66,11 +189,11 @@ export function Findings({ list, repo, commit, rounds }: { list: FindingList; re
         <details className="group border-t border-line">
           <summary className="flex cursor-pointer list-none items-center gap-1.5 py-2.5 text-[13px] text-dim hover:text-ink [&::-webkit-details-marker]:hidden">
             <ChevronRight aria-hidden className="size-3.5 transition-transform group-open:rotate-90" />
-            {list.settled.length} minor and settled
+            {list.settledLabel}
           </summary>
           <ul>
             {list.settled.map((f, i) => (
-              <Row key={i} f={f} href={href(f)} />
+              <Row key={f.key ?? i} f={f} href={href(f)} task={task} state={state} asks={asks} settled />
             ))}
           </ul>
         </details>

@@ -96,6 +96,11 @@ const LABELS: Record<string, string> = {
   'task.unprotected_push': 'Pushed without branch protection',
   'task.step_failed': 'A step failed',
   'task.retried': 'Task retried',
+  'task.fix_requested': 'Fix asked of the agent',
+  'task.sent_back': 'Pull request sent back with a note',
+  'task.hint': 'Hint given to the agents',
+  'task.finding_dismissed': 'Finding set aside',
+  'task.finding_restored': 'Finding brought back',
   'task.stuck': 'Task stuck',
   'task.cancelled': 'Task cancelled',
   'task.done': 'Task done',
@@ -350,7 +355,24 @@ export function describeEvent(type: string, payload: unknown, me: string | null 
     case 'task.stuck':
       return masna(`The task is stuck${why(p.reason)}`, 'tasks');
     case 'task.retried':
-      return you('Retried the task', 'tasks');
+      return you(Number(p.more) > 0 ? `Allowed ${plural(Number(p.more), 'more fix round')}` : 'Retried the task', 'tasks');
+    case 'task.fix_requested': {
+      const found = Array.isArray(p.findings) ? (p.findings as { message?: unknown }[]) : [];
+      const what = found.length === 1 && found[0]?.message ? `: “${cut(String(found[0].message), 90)}”` : '';
+      return you(`Asked the agent to fix ${found.length > 1 ? plural(found.length, 'finding') : 'a finding'} on ${PR}${what}`, 'tasks');
+    }
+    case 'task.sent_back':
+      return you(`Sent ${PR} back with a note${p.note ? `: “${cut(String(p.note), 90)}”` : ''}`, 'tasks');
+    case 'task.hint':
+      return you(`Gave the agents a hint${p.note ? `: “${cut(String(p.note), 90)}”` : ''}`, 'tasks');
+    case 'task.finding_dismissed': {
+      const f = (p.finding ?? {}) as { message?: unknown };
+      return you(`Said a finding is not a problem${f.message ? `: “${cut(String(f.message), 90)}”` : ''}`, 'tasks');
+    }
+    case 'task.finding_restored': {
+      const f = (p.finding ?? {}) as { message?: unknown };
+      return you(`Brought a finding back${f.message ? `: “${cut(String(f.message), 90)}”` : ''}`, 'tasks');
+    }
     case 'task.cancelled':
       return p.by ? you('Cancelled the task', 'tasks') : masna('Cancelled the task', 'tasks');
     case 'task.done':

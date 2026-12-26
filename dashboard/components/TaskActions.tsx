@@ -21,7 +21,7 @@ const MAIN = new Set<TaskAction>(['approve', 'tests-approve', 'retry']);
  * and the server's answer shows inline. It sits in a wrapping flex row; `children` come last, for
  * a main button that is not the task's own (approving the pull request).
  */
-export function TaskActions({ detail, only, size, menu, children }: { detail: TaskDetail; /** Show just these (the Now tab shows Cancel alone). */ only?: TaskAction[]; size?: 'sm'; /** These go in a "More" menu before the buttons, out of the way of the main one. */ menu?: TaskAction[]; children?: ReactNode }) {
+export function TaskActions({ detail, only, size, menu, quietRetry, children }: { detail: TaskDetail; /** Show just these (the Now tab shows Cancel alone). */ only?: TaskAction[]; size?: 'sm'; /** These go in a "More" menu before the buttons, out of the way of the main one. */ menu?: TaskAction[]; /** Retry is not the main button: one of `children` is (a hint for the agents). */ quietRetry?: boolean; children?: ReactNode }) {
   const { session } = useSession();
   const [notes, setNotes] = useState('');
   const [revising, setRevising] = useState(false);
@@ -99,14 +99,14 @@ export function TaskActions({ detail, only, size, menu, children }: { detail: Ta
         <Button
           key={a}
           type="button"
-          variant={MAIN.has(a) ? 'default' : a === 'cancel' ? 'ghost' : 'outline'}
+          variant={MAIN.has(a) && !(a === 'retry' && quietRetry) ? 'default' : a === 'cancel' ? 'ghost' : 'outline'}
           size={size}
           disabled={busy}
           onClick={() => (asksNotes(a) ? setRevising((v) => !v) : a === 'cancel' ? setConfirmCancel(true) : run(a))}
           aria-expanded={asksNotes(a) ? revising : undefined}
           className={a === 'cancel' ? 'text-bad hover:bg-bad-bg hover:text-bad' : undefined}
         >
-          {a === 'retry' ? retryLabel(t) : ACTION_LABELS[a]}
+          {a === 'retry' ? retryLabel(t, detail.asks?.moreRounds) : ACTION_LABELS[a]}
         </Button>
       ))}
       {children}

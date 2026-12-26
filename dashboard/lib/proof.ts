@@ -33,8 +33,8 @@ function sentences(s: string): [string, string] {
   return m ? [m[1], m[2]] : [line, ''];
 }
 
-/** Findings still standing that the challenger did not talk down. */
-const standing = (findings: Finding[]) => findings.filter((f) => (f.severity === 'blocking' || f.debate !== 'downgraded'));
+/** Findings still standing: the challenger did not talk them down, and the person did not set them aside. */
+const standing = (findings: Finding[]) => findings.filter((f) => !f.dismissed && (f.severity === 'blocking' || f.debate !== 'downgraded'));
 
 function testsTile(p: Proof): ProofTile {
   const r = p.receipt;
@@ -75,7 +75,8 @@ function screensTile(p: Proof): ProofTile {
 function reviewTile(findings: Finding[]): ProofTile {
   const base = { id: 'review' as const, label: 'Review' };
   if (!findings.length) return { ...base, value: 'No findings', detail: 'nothing to fix', tone: 'done' };
-  const blocking = findings.filter((f) => f.severity === 'blocking').length;
+  // A finding the person set aside no longer counts as blocking here; the engine's own gate is not changed by it.
+  const blocking = findings.filter((f) => f.severity === 'blocking' && !f.dismissed).length;
   const n = (d: string) => findings.filter((f) => f.debate === d).length;
   const debate = (['agreed', 'downgraded', 'contested', 'added'] as const).filter(n).map((d) => `${n(d)} ${d}`);
   return {
