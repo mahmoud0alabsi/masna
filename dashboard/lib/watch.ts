@@ -133,3 +133,22 @@ export function createFeedStore(get: Get, later: Later) {
     },
   };
 }
+
+/** A button of the run's panel: what it says, and what it does in full, for the tooltip and a screen reader. */
+export interface PanelControl {
+  text: string;
+  label: string;
+}
+
+/**
+ * The two controls in the head of an agent run's panel, which never do the same thing. Back
+ * leaves the run and returns to the tab it was opened from, wherever the panel is. The other one
+ * only changes the panel's size: it expands a side panel over the whole task, or brings an
+ * expanded one back to the side. Closing is back's job alone.
+ */
+export function panelControls(full: boolean, tab: string): { back: PanelControl; size: PanelControl & { to: 'full' | 'side' } } {
+  return {
+    back: { text: tab, label: `Back to ${tab}: close this run` },
+    size: full ? { text: 'Collapse', label: 'Collapse to the side panel', to: 'side' } : { text: 'Expand', label: 'Expand over the whole task', to: 'full' },
+  };
+}

@@ -28,8 +28,11 @@ export function RightPanel({
   className = '',
   expand,
   onClose,
+  fold = true,
   children,
 }: {
+  /** False for a panel that has its own way to be put away: it has no "hide" button and never folds to a strip. */
+  fold?: boolean;
   /** Given, the panel has a close button instead of folding to a strip: what it shows was asked for, and can be put away. */
   onClose?: () => void;
   /** Changing this to a new truthy value opens the panel if it is collapsed. */
@@ -139,7 +142,7 @@ export function RightPanel({
     );
   }
 
-  if (state.collapsed && !onClose) {
+  if (state.collapsed && !onClose && fold) {
     return (
       <aside aria-label={label} className="flex w-11 shrink-0 flex-col items-center gap-3 border-l border-line bg-panel py-3">
         <button
@@ -178,7 +181,8 @@ export function RightPanel({
           className={`absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 transition-colors group-hover:bg-masna group-focus-visible:bg-masna ${dragging ? 'bg-masna' : 'bg-transparent'}`}
         />
       </div>
-      {close ?? (
+      {close ??
+        (fold && (
         <button
           type="button"
           onClick={() => save({ ...state, collapsed: true })}
@@ -188,7 +192,7 @@ export function RightPanel({
         >
           <PanelRightClose className="size-4" />
         </button>
-      )}
+        ))}
       {children}
     </aside>
   );

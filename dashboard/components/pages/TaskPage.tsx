@@ -250,13 +250,31 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
 
   const watching = /^\d+$/.test(watchParam) ? Number(watchParam) : null;
   const full = watching !== null && fullParam === '1';
-  const watch = (run: number) => setWatch(String(run));
+  // Where the page was scrolled to when a run was opened, so that leaving the run returns there:
+  // the task's own pane, and whatever scrolls around it on a narrower screen.
+  const pane = useRef<HTMLDivElement>(null);
+  const place = useRef<{ pane: number; around: [Element, number][] } | null>(null);
+  const watch = (run: number) => {
+    if (watching === null && pane.current) {
+      const around: [Element, number][] = [];
+      for (let el = pane.current.parentElement; el; el = el.parentElement) if (el.scrollTop) around.push([el, el.scrollTop]);
+      place.current = { pane: pane.current.scrollTop, around };
+    }
+    setWatch(String(run));
+  };
   const stopWatching = () => {
     setWatch('');
     setFull('');
   };
+  useLayoutEffect(() => {
+    const at = place.current;
+    if (watching !== null || !at) return;
+    place.current = null;
+    if (pane.current) pane.current.scrollTop = at.pane;
+    for (const [el, top] of at.around) el.scrollTop = top;
+  }, [watching]);
   const panel = watching !== null && (
-    <WatchPanel d={data} runId={watching} full={full} onClose={stopWatching} onFull={(f) => setFull(f ? '1' : '')} onRun={watch} />
+    <WatchPanel d={data} runId={watching} full={full} backTo={TASK_TAB_LABELS[activeTab]} onClose={stopWatching} onFull={(f) => setFull(f ? '1' : '')} onRun={watch} />
   );
   const PAD = 'px-0 xl:px-[26px]';
   const BODY = `flex flex-col gap-[22px] pt-5 pb-7 ${PAD}`;
@@ -280,7 +298,7 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
       {!full && (
         <>
           {/* On a narrow screen the watch view takes the page: there is no room beside it. */}
-          <div className={`relative min-w-0 flex-col xl:flex xl:flex-1 xl:overflow-y-auto ${watching !== null ? 'hidden' : 'flex'}`}>
+          <div ref={pane} className={`relative min-w-0 flex-col xl:flex xl:flex-1 xl:overflow-y-auto ${watching !== null ? 'hidden' : 'flex'}`}>
             <FixPicks task={t.id} state={t.state} valid={fixable}>
             <Tabs value={activeTab} onValueChange={(v) => setTab(v)} className="min-w-0 flex-1 gap-0">
               <header className={`border-b border-line xl:pt-4 ${PAD}`}>
@@ -456,7 +474,7 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
             <ActionBar detail={data} pr={pr} className="-mx-4 -mb-6 px-4 md:-mx-8 md:px-8 xl:mx-0 xl:mb-0 xl:px-[26px]" />
           </div>
           {watching !== null && (
-            <RightPanel id="watch" label="Agent run" defaultWidth={600} expand={watching} className="flex min-w-0 flex-col xl:border-l xl:border-line">
+            <RightPanel id="watch" label="Agent run" defaultWidth={600} fold={false} className="flex min-w-0 flex-col xl:border-l xl:border-line">
               {panel}
             </RightPanel>
           )}

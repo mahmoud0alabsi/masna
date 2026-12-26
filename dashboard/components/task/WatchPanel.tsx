@@ -13,7 +13,7 @@ import type { RunTool, TaskDetail } from '@api/types.ts';
 import { CHIP_BASE } from '../../lib/chip';
 import { durationText, usd } from '../../lib/format';
 import { timer } from '../../lib/timeline';
-import { doing, TOOL_WORDS, type FoldedRun, type ToolRow, type WatchRow } from '../../lib/watch';
+import { doing, panelControls, TOOL_WORDS, type FoldedRun, type ToolRow, type WatchRow } from '../../lib/watch';
 import { useNow } from '../useNow';
 import { useRunFeed } from './useRunFeed';
 
@@ -193,7 +193,18 @@ function Todo({ items }: { items: FoldedRun['todo'] }) {
 
 const PILL = CHIP_BASE;
 
-export function WatchPanel({ d, runId, full, onClose, onFull, onRun }: { d: TaskDetail; runId: number; full: boolean; onClose: () => void; onFull: (full: boolean) => void; onRun: (run: number) => void }) {
+export function WatchPanel({ d, runId, full, backTo, onClose, onFull, onRun }: {
+  d: TaskDetail;
+  runId: number;
+  /** The panel covers the whole task instead of standing beside it. */
+  full: boolean;
+  /** The name of the tab the run was opened from, which is where Back returns. */
+  backTo: string;
+  /** Leaves the run. */
+  onClose: () => void;
+  onFull: (full: boolean) => void;
+  onRun: (run: number) => void;
+}) {
   const { feed, error, run } = useRunFeed(d.task.id, runId);
   const agentRuns = d.runs.filter(isAgentRun);
   const meta = feed?.run ?? agentRuns.find((r) => r.id === runId);
@@ -210,10 +221,11 @@ export function WatchPanel({ d, runId, full, onClose, onFull, onRun }: { d: Task
     if (follow && live && box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [follow, live, run, full, detail, thinking]);
 
+  const controls = panelControls(full, backTo);
   const Back = (
-    <button type="button" onClick={onClose} className={`inline-flex items-center gap-1.5 rounded text-[13px] text-dim hover:text-ink ${FOCUS}`}>
+    <button type="button" onClick={onClose} title={controls.back.label} aria-label={controls.back.label} className={`inline-flex items-center gap-1.5 rounded text-[13px] text-dim hover:text-ink ${FOCUS}`}>
       <ArrowLeft aria-hidden className="size-3.5" />
-      {full ? `Task #${d.task.id}` : 'Timeline'}
+      {controls.back.text}
     </button>
   );
   if (!meta) {
@@ -261,8 +273,10 @@ export function WatchPanel({ d, runId, full, onClose, onFull, onRun }: { d: Task
     <div className={`flex min-w-0 flex-col gap-2.5 xl:min-h-0 xl:flex-1 ${full ? 'xl:px-12 xl:pt-4' : 'xl:px-5 xl:pt-3.5'}`}>
       <div className="flex items-center justify-between gap-2">
         {Back}
-        <button type="button" onClick={() => onFull(!full)} title={full ? 'Back to the side panel' : 'Full screen'} aria-label={full ? 'Back to the side panel' : 'Full screen'} className={`hidden size-8 place-items-center rounded-md text-dim hover:bg-sunk hover:text-ink xl:grid ${full ? '' : 'mr-9'} ${FOCUS}`}>
-          {full ? <Minimize2 aria-hidden className="size-4" /> : <Maximize2 aria-hidden className="size-4" />}
+        {/* Only where the panel can stand beside the task; on a narrow screen it is the page already. */}
+        <button type="button" onClick={() => onFull(controls.size.to === 'full')} title={controls.size.label} aria-label={controls.size.label} className={`hidden h-8 items-center gap-1.5 rounded-md px-2 text-xs text-dim hover:bg-sunk hover:text-ink xl:inline-flex ${FOCUS}`}>
+          {full ? <Minimize2 aria-hidden className="size-3.5" /> : <Maximize2 aria-hidden className="size-3.5" />}
+          {controls.size.text}
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-2.5">

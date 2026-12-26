@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { RunEvent, RunFeed } from '@api/types.ts';
-import { createFeedStore, doing, foldRun } from '../lib/watch.ts';
+import { createFeedStore, doing, foldRun, panelControls } from '../lib/watch.ts';
 
 const at = '2026-12-22T21:09:12Z';
 const ev = <T extends object>(e: T) => ({ ...e, at }) as unknown as RunEvent;
@@ -81,5 +81,27 @@ describe('feed store', () => {
     assert.equal(store.get(1, 5).error, null);
     off();
     assert.equal(cancelled, 1);
+  });
+});
+
+describe('the controls of an agent run panel', () => {
+  it('has a back that leaves the run for the tab it came from, in either size', () => {
+    for (const full of [false, true]) {
+      const { back } = panelControls(full, 'Timeline');
+      assert.equal(back.text, 'Timeline');
+      assert.match(back.label, /Back to Timeline/);
+      assert.match(back.label, /close/);
+    }
+    assert.equal(panelControls(false, 'Now').back.text, 'Now', 'a run opened from another tab goes back to that tab');
+  });
+
+  it('has one control for the size, which never closes: expand beside the task, collapse over it', () => {
+    const side = panelControls(false, 'Timeline').size;
+    const full = panelControls(true, 'Timeline').size;
+    assert.deepEqual([side.text, side.to], ['Expand', 'full']);
+    assert.deepEqual([full.text, full.to], ['Collapse', 'side']);
+    assert.match(full.label, /side panel/);
+    assert.notEqual(side.label, full.label);
+    assert.doesNotMatch(`${side.label} ${full.label}`, /close/i);
   });
 });
