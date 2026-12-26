@@ -48,7 +48,12 @@ export function Settings() {
 
   if (!route) return <State kind="loading" layout="settings" />;
   if (error && !data) return <State kind="error" text={error} />;
-  if (!data) return <State kind="loading" text="Loading settings…" layout="settings" />;
+  // The project's name and its sections are known from the address: only the values wait.
+  const groups: NavGroup[] = [
+    { label: project ?? '', sections: PROJECT_SECTIONS },
+    { label: 'All projects', href: COMPUTER_SETTINGS, sections: GLOBAL_SECTIONS.filter((x) => x.id !== 'app' && x.id !== 'stop').map((x) => ({ ...x, href: `${COMPUTER_SETTINGS}#${x.id}` })) },
+  ];
+  if (!data || !project) return <SettingsPage key="loading" scope={project ?? ''} groups={groups} loading />;
 
   const can = session?.can;
   const editable = Boolean(can?.config && session);
@@ -439,11 +444,6 @@ export function Settings() {
       )}
     </SettingRow>
   );
-
-  const groups: NavGroup[] = [
-    { label: data.project, sections: PROJECT_SECTIONS },
-    { label: 'All projects', href: COMPUTER_SETTINGS, sections: GLOBAL_SECTIONS.filter((x) => x.id !== 'app' && x.id !== 'stop').map((x) => ({ ...x, href: `${COMPUTER_SETTINGS}#${x.id}` })) },
-  ];
 
   return (
     <SettingsPage

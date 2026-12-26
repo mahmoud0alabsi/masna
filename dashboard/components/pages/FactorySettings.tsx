@@ -16,7 +16,7 @@ import { answerOf, GLOBAL_SECTIONS, shortError, type Answer } from '../../lib/se
 import { CLAUDE_TOKEN } from '../../lib/setup';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { ApproverForm, BuildImage, ClaudeSignIn, KeyForm, useSetupWork } from '../home/SetupActions';
-import { useSession } from '../LiveProvider';
+import { useProjects, useSession } from '../LiveProvider';
 import type { NavGroup } from '../SettingsNav';
 import { Command, DangerButton, Feedback, FIELD, Group, Mark, More, Section, SettingRow, SettingsPage, Switch, TEXT_LINK, Value } from '../settings/parts';
 import { State } from '../State';
@@ -151,9 +151,17 @@ function DesktopAppSection({ now, set }: { now: AppSwitches; set: (name: keyof A
 
 const MODE_WORDS: Record<string, string> = { observe: 'Watches only', advisory: 'Comments on pull requests', enforce: 'Merges what the rules allow' };
 
+/**
+ * Whether this computer has the "Stop auto-merging" section, as last read: it is part of the
+ * answer, so the section list drawn before the answer uses what was true the last time. It starts
+ * as true, the usual case, so the list does not grow a line when the answer comes.
+ */
+let stopSection = true;
+
 export function FactorySettings() {
   const [appSwitches, setAppSwitch] = useAppSwitches();
   const { session } = useSession();
+  const known = useProjects();
   const now = useNow(30_000);
   const { data, error, reload } = useApi<FactoryView>('/api/factory', { jobs: true });
   const queue = useApi<QueueView>('/api/queue', { jobs: true, runs: true });
@@ -167,7 +175,21 @@ export function FactorySettings() {
   const [newRepo, setNewRepo] = useState('');
 
   if (error && !data) return <State kind="error" text={error} />;
-  if (!data) return <State kind="loading" text="Loading settings…" layout="settings" />;
+  if (data) stopSection = Boolean(data.kill);
+  // The sections need no data, and the projects are already known to the sidebar: the frame and
+  // the section list are drawn at once, as they will stay.
+  if (!data)
+    return (
+      <SettingsPage
+        key="loading"
+        scope="All projects"
+        loading
+        groups={[
+          { label: 'All projects', sections: GLOBAL_SECTIONS.filter((x) => (x.id !== 'app' || appSwitches) && (x.id !== 'stop' || stopSection)) },
+          ...(known?.length ? [{ label: 'One project', sections: known.map((p) => ({ id: `p-${p.id}`, label: p.id, href: `/p/${encodeURIComponent(p.id)}/settings` })) }] : []),
+        ]}
+      />
+    );
 
   const can = session?.can;
   const edit = Boolean(can?.config && session);

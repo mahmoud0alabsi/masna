@@ -10,6 +10,7 @@ import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { Button } from '../ui/button';
 import { Seg, type SegOption } from '../Seg';
 import { SettingsNav, type NavGroup } from '../SettingsNav';
+import { SettingsBones, Skeleton } from '../Skeleton';
 import { INPUT } from '../home/setup/shared';
 import type { Answer } from '../../lib/settings';
 
@@ -25,17 +26,35 @@ const ANCHOR = 'scroll-mt-28 md:scroll-mt-6';
  * A settings page: the section list on the left, and beside it a column that starts with the
  * page's scope (every project, or one) and then holds the sections.
  */
-export function SettingsPage({ scope, about, groups, banner, children }: { scope: string; about: ReactNode; groups: NavGroup[]; banner?: ReactNode; children: ReactNode }) {
+export function SettingsPage({ scope, about, groups, banner, loading, children }: {
+  scope: string;
+  /** Left out while the page is read, when the sentence needs what is being read. */
+  about?: ReactNode;
+  groups: NavGroup[];
+  banner?: ReactNode;
+  /**
+   * The values are still being read. The frame, the page's name and the section list need none of
+   * them, so they are drawn as they will stay; only the content column is a placeholder.
+   */
+  loading?: boolean;
+  children?: ReactNode;
+}) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[190px_minmax(0,720px)] md:gap-10">
       <SettingsNav groups={groups} />
       <div className="flex min-w-0 flex-col gap-7 pb-16">
         <header className="flex flex-col gap-1">
           <h1 className="font-display text-[17px] font-medium tracking-[-0.01em] break-words">{scope}</h1>
-          <p className="text-[13px] text-dim">{about}</p>
+          {about ? <p className="text-[13px] text-dim">{about}</p> : <Skeleton layout="lines" rows={2} label="Loading settings" />}
           {banner}
         </header>
-        {children}
+        {loading ? (
+          <Skeleton label="Loading settings">
+            <SettingsBones />
+          </Skeleton>
+        ) : (
+          children
+        )}
       </div>
     </div>
   );

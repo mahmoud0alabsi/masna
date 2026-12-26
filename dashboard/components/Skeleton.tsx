@@ -9,7 +9,7 @@ import type { CSSProperties, ReactNode } from 'react';
 /**
  * inbox: the Inbox's groups and rows. task: a task's head, pipeline lanes, tabs and first blocks.
  * table: a filter row and a table (Tasks, pull requests). insights: filters, the four numbers, the
- * chart and the lists. settings: a title and rows of a name and its control. graph: the workflow.
+ * chart and the lists. settings: the section list and sections of rows. graph: the workflow.
  * steps: the Get started list. diff: the Changes tab's files and lines. lines: a few lines of text,
  * for a small part of a page.
  */
@@ -318,26 +318,66 @@ function InsightsBones() {
   );
 }
 
-/** Settings: a title and its line, then rows of a name, a sentence about it and its control. */
-function SettingsBones({ rows = 6 }: { rows?: number }) {
+/**
+ * The content column of a settings page while its values are read: sections as the real ones are
+ * set (a rule above, a title, one line about it, then rows of a name, a sentence and a control).
+ * The page draws its own frame, title and section list around this, since those need no data.
+ */
+export function SettingsBones({ rows = 3 }: { /** Rows in each section. */ rows?: number }) {
   const names = [128, 96, 152, 110, 136, 88];
   const controls = [176, 44, 208, 44, 120, 176];
   return (
-    <div aria-hidden className="flex w-full max-w-3xl flex-col gap-5">
-      <div className="flex flex-col gap-1">
-        <Line box={20} h={10} w={148} />
-        <Line box={18} w="62%" />
-      </div>
-      <div className="flex flex-col">
-        {Array.from({ length: rows }, (_, i) => (
-          <div key={i} className="flex flex-wrap items-center gap-x-8 gap-y-2 border-t border-line py-3.5">
-            <div className="flex min-w-0 flex-1 basis-64 flex-col gap-0.5">
-              <Line box={19} h={9} w={names[i % names.length]} />
-              <Line box={17} w={i % 2 ? '58%' : '74%'} />
-            </div>
-            <Bone className={controls[i % controls.length] === 44 ? 'h-5 rounded-full' : 'h-[30px] rounded-md'} style={{ width: controls[i % controls.length] }} />
+    <div aria-hidden className="flex min-w-0 flex-col gap-7 text-[13px]">
+      {[112, 148, 84].map((title, s) => (
+        <div key={title} data-sk="section" className="border-t border-line-2 pt-6">
+          <Line box={22.5} h={10} w={title} />
+          <Line box={19.5} w={s % 2 ? '44%' : '56%'} className="mt-0.5" />
+          <div className="mt-2 flex flex-col divide-y divide-line">
+            {Array.from({ length: rows }, (_, r) => {
+              const i = s * rows + r;
+              return (
+                <div key={r} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3">
+                  <div className="flex min-w-0 flex-1 basis-60 flex-col gap-0.5">
+                    <Line box={19.5} h={9} w={names[i % names.length]} />
+                    <Line box={19.5} w={i % 2 ? '58%' : '74%'} />
+                  </div>
+                  <Bone className={controls[i % controls.length] === 44 ? 'h-5 rounded-full' : 'h-[30px] rounded-md'} style={{ width: controls[i % controls.length] }} />
+                </div>
+              );
+            })}
           </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * A whole settings page, for the moment before the page knows which settings it shows: the same
+ * two columns as the real one (the section list, 190px wide and a row of pills on a phone, then
+ * the content), so neither moves when the real page takes its place.
+ */
+function SettingsFrameBones({ rows }: { rows?: number }) {
+  const items = [92, 108, 56, 112, 64];
+  return (
+    <div aria-hidden className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[190px_minmax(0,720px)] md:gap-10">
+      <div data-sk="nav" className="hidden flex-col md:flex">
+        <Line box={18} w={72} className="px-2.5 pb-1" />
+        {items.map((w) => (
+          <Line key={w} box={31.5} h={9} w={w} className="mb-px px-2.5" />
         ))}
+      </div>
+      <div data-sk="nav" className="-mx-4 flex gap-1.5 overflow-hidden border-b border-line px-4 py-2 md:hidden">
+        {items.map((w) => (
+          <Line key={w} box={39.5} h={9} w={w} className="px-[11px]" />
+        ))}
+      </div>
+      <div data-sk="content" className="flex min-w-0 flex-col gap-7 pb-16">
+        <div className="flex flex-col gap-1">
+          <Line box={25.5} h={11} w={120} />
+          <Line box={19.5} w="62%" />
+        </div>
+        <SettingsBones rows={rows} />
       </div>
     </div>
   );
@@ -494,7 +534,7 @@ export function Skeleton({
         ) : layout === 'insights' ? (
           <InsightsBones />
         ) : layout === 'settings' ? (
-          <SettingsBones rows={rows} />
+          <SettingsFrameBones rows={rows} />
         ) : layout === 'graph' ? (
           <GraphBones />
         ) : layout === 'steps' ? (
