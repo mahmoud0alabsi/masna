@@ -95,8 +95,9 @@ export function Shell({ children }: { children: ReactNode }) {
       </Dialog>
       <div className="flex min-w-0 flex-1 flex-col md:min-h-0">
         <TopBar route={route} projects={projects} onMenu={() => setDrawer(true)} />
+        {/* The one raised surface, as in the approved design: a hairline ring outside the panel and a soft shadow under it. */}
         <main
-          className={`relative mx-1.5 mb-1.5 flex-1 rounded-xl bg-panel bg-[radial-gradient(70%_320px_at_55%_-80px,var(--glow),transparent)] px-4 py-6 shadow-card md:mr-2.5 md:mb-2.5 md:ml-0 md:min-h-0 md:overflow-y-auto ${taskPad ? 'md:px-8' : 'md:px-[26px] md:pt-[18px] md:pb-7'} ${
+          className={`relative mx-1.5 mb-1.5 flex-1 rounded-xl bg-panel bg-[radial-gradient(70%_320px_at_55%_-80px,var(--glow),transparent)] px-4 py-6 shadow-pop md:mr-2.5 md:mb-2.5 md:ml-0 md:min-h-0 md:overflow-y-auto ${taskPad ? 'md:px-8' : 'md:px-[26px] md:pt-[18px] md:pb-7'} ${
             bleed ? 'xl:flex xl:overflow-hidden xl:p-0' : ''
           }`}
         >
