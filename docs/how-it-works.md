@@ -6,7 +6,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/task-journey-dark.svg">
-  <img src="figures/task-journey-light.svg" alt="How a task runs: you ask, an agent plans, you approve; an agent builds, Masna tests, an agent reviews and fixes until it is clean; then a pull request, the gate, the merge and a watch on main">
+  <img src="figures/task-journey-light.svg" alt="How a task runs: you ask, an agent plans, you approve; in Careful an agent writes the tests first; an agent builds, Masna tests, an agent reviews and fixes until it is clean; then a pull request, the gate, the merge and a watch on main">
 </picture>
 
 Each step, in order:

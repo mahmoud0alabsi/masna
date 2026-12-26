@@ -161,7 +161,7 @@ working in this repository read [AGENTS.md](AGENTS.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/task-journey-dark.svg">
-  <img src="docs/figures/task-journey-light.svg" alt="How a task runs: you ask, an agent plans, you approve; an agent builds, Masna tests, an agent reviews and fixes until it is clean; then a pull request, the gate, the merge and a watch on main">
+  <img src="docs/figures/task-journey-light.svg" alt="How a task runs: you ask, an agent plans, you approve; in Careful an agent writes the tests first; an agent builds, Masna tests, an agent reviews and fixes until it is clean; then a pull request, the gate, the merge and a watch on main">
 </picture>
 
 1. **Plan.** An agent reads your repo and writes a plan. You approve it, or ask for a new one.
