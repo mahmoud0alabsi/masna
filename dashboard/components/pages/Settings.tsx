@@ -1,38 +1,32 @@
 'use client';
 
-// A project's settings. The section list has three groups, as one Settings area: this project,
-// its connections, and this computer (what applies to every project, on its own page).
+// One project's settings. The page opens with how the project is set up now, then holds what can
+// be changed: the form saved to masna.yml (ProjectConfig) with, between its sections, the parts
+// that act at once (the auto-merge levels, the stop button) and the parts that only report.
 
 import Link from 'next/link';
 import { useState } from 'react';
-import type { SettingsView, SetupReport } from '@api/types.ts';
-import { connectionSummary } from '../../lib/connections';
+import type { PolicyFileView, SettingsView, SetupReport } from '@api/types.ts';
 import { postAction } from '../../lib/api';
+import { connectionSummary } from '../../lib/connections';
 import { ago } from '../../lib/format';
-import { BROKE_STATUSES, enforceEventText, plural, WATCH_WORDS } from '../../lib/words';
-import { ConfirmDialog } from '../ConfirmDialog';
-import { Graduation } from '../Graduation';
-import { COMPUTER_SECTIONS, SettingsNav, type NavGroup } from '../SettingsNav';
 import { COMPUTER_SETTINGS } from '../../lib/route';
-import { CONNECTION_SECTIONS, PROJECT_SECTIONS, ProjectConfig, Row, SettingsSection } from '../ProjectConfig';
+import { answerOf, GLOBAL_SECTIONS, projectSummary, PROJECT_SECTIONS, shortError, type Answer } from '../../lib/settings';
+import { BROKE_STATUSES, enforceEventText, plural, safeHttp, WATCH_WORDS } from '../../lib/words';
+import { ConfirmDialog } from '../ConfirmDialog';
 import { useSession } from '../LiveProvider';
+import { ProjectConfig } from '../ProjectConfig';
+import type { NavGroup } from '../SettingsNav';
+import { Command, DangerButton, Mark, More, Section, SettingRow, SettingsPage, TEXT_LINK, Value } from '../settings/parts';
 import { State } from '../State';
+import { Button } from '../ui/button';
 import { useApi } from '../useApi';
 import { useHashTarget } from '../useHashTarget';
 import { useNow } from '../useNow';
 import { useRoute } from '../useRoute';
 
-const PAD = 'flex flex-col gap-3 px-4 py-3.5 text-[13px]';
-const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-[13px] max-md:py-[11px] font-medium hover:bg-line disabled:opacity-50';
 const TIER_NAME = { low: 'Low risk', medium: 'Medium risk' } as const;
-const MODE_TEXT: Record<string, string> = {
-  observe: 'Observe: the gate decides in shadow and posts nothing.',
-  advisory: 'Advisory: the gate posts its verdict on each PR.',
-  enforce: 'Enforce: PRs in switched-on tiers merge without a person.',
-};
-const shortError = (m: string) => m.replace(/:\s*\{[\s\S]*$/, '').slice(0, 160);
 
-type EnforceSettings = { style?: string; identity?: string; tokenEnv?: string; mergeMethod?: string; ciChecks?: string[] };
 type Pending = { title: string; body: string; label: string; danger?: boolean; run: () => Promise<void> } | null;
 
 export function Settings() {
@@ -44,9 +38,12 @@ export function Settings() {
   const { data, error, reload } = useApi<SettingsView>(project ? `/api/projects/${enc}/settings` : null, { project: project ?? undefined, jobs: true });
   // The same checks as the setup list, for the Connections row.
   const setup = useApi<SetupReport>(project ? '/api/setup' : null, { setup: true });
+  // Where the repository's rules file is, and whether it is in place.
+  const policy = useApi<PolicyFileView>(project ? `/api/setup/policy?project=${enc}` : null, { setup: true });
   useHashTarget(Boolean(data));
   const [pending, setPending] = useState<Pending>(null);
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  // What the engine answered, kept at the row that asked.
+  const [notes, setNotes] = useState<Record<string, Answer>>({});
   const [busy, setBusy] = useState(false);
 
   if (!route) return <State kind="loading" layout="settings" />;
@@ -54,12 +51,13 @@ export function Settings() {
   if (!data) return <State kind="loading" text="Loading settings…" layout="settings" />;
 
   const can = session?.can;
-  const send = async (path: string, body: object, okText: string) => {
+  const editable = Boolean(can?.config && session);
+  const send = async (row: string, path: string, body: object, okText: string) => {
     if (!session) return;
     setBusy(true);
     const r = await postAction(path, body, session.csrf);
     setBusy(false);
-    setNote({ ok: r.ok, text: r.ok ? (r.note ?? okText) : `${r.title ? `${r.title}: ` : ''}${r.error ?? 'Masna refused.'}` });
+    setNotes((n) => ({ ...n, [row]: answerOf(r, okText) }));
   };
   const tierSwitch = (tier: 'low' | 'medium', on: boolean, force = false) =>
     setPending({
@@ -71,247 +69,288 @@ export function Settings() {
         : 'Every PR in this tier needs a person again.',
       label: on ? (force ? 'Switch on anyway' : 'Let it auto-merge') : 'Needs a person',
       danger: on,
-      run: () => send(`/api/projects/${enc}/tier`, { tier, on, force }, on ? `${TIER_NAME[tier]} is switched on.` : `${TIER_NAME[tier]} needs a person again.`),
+      run: () => send(tier, `/api/projects/${enc}/tier`, { tier, on, force }, on ? `${TIER_NAME[tier]} is switched on.` : `${TIER_NAME[tier]} needs a person again.`),
     });
 
   const e = data.enforce;
-  const s = (e?.settings ?? {}) as EnforceSettings;
   const k = e?.killed;
   const h = data.health;
-  const warnings: string[] = [];
   const gh = data.github;
+  const warnings: string[] = [];
   if (h.poll && !h.poll.ok) warnings.push(`Could not read ${data.repo} from GitHub ${ago(h.poll.at, now)}: ${shortError(h.poll.error ?? '')}.${gh.via === 'app' ? '' : ` Check that ${data.tokenEnv} holds a token with read access to this repo.`}`);
   if (gh.via === 'tokens' && !h.readTokenSet) warnings.push(`${data.tokenEnv} is not set, so GitHub is read without a token: public repos only, 60 requests an hour.`);
   if (h.writeTokenSet === false) warnings.push(`Advisory mode is on but ${data.writeTokenEnv ?? 'write_token_env'} is not set, so nothing is posted to PRs.`);
-  if (h.failedJobs) warnings.push(`${plural(h.failedJobs, 'job')} gave up after 5 tries. See the ledger’s job queue for the errors, fix the cause, then retry them.`);
+  if (h.failedJobs) warnings.push(`${plural(h.failedJobs, 'job')} gave up after 5 tries. Fix the cause, then retry them.`);
   const enforceToken = data.config.enforce.identity === 'token' && gh.via === 'app' && (data.mode === 'enforce' || data.enforce);
   const reverts = data.reverts.filter((w) => BROKE_STATUSES.includes(w.status));
+  const conn = setup.data
+    ? connectionSummary(setup.data, data.project, { bot: gh.via === 'app' ? gh.bot : null, linearTeam: data.config.linear?.team || null, board: data.config.board !== null })
+    : null;
+  const summary = projectSummary(data);
+  const tiers = (e?.tiers ?? data.graduation?.tiers ?? []).filter((t) => t.tier === 'low' || t.tier === 'medium');
+  const missed = data.graduation?.missedAutomation ?? 0;
+  const p = policy.data;
+  const policyUrl = safeHttp(p?.fileUrl);
 
-  const githubBlock = (
-    <div className={PAD}>
-        {gh.via === 'app' ? (
-          gh.installed ? (
-            <p className="text-[13px]">
-              Masna acts here as <span className="code">{gh.bot}</span>: its reads, comments, branches, commits, PRs and merges show as the bot, not as you.
-            </p>
-          ) : (
-            <div className="flex flex-wrap items-center gap-3 text-[13px]">
-              <p className="flex-1">
-                {gh.installed === false
-                  ? `Masna’s App ${gh.bot ?? ''} is not installed on ${data.repo} yet, so Masna cannot read or write it.`
-                  : `Could not check Masna’s App on ${data.repo}: ${shortError(gh.error ?? '')}`}
-              </p>
-              {gh.installUrl && (
-                <a href={gh.installUrl} target="_blank" rel="noreferrer" className={BTN}>
-                  Install on {data.repo.split('/')[0]}
-                </a>
-              )}
-            </div>
-          )
-        ) : (
-          <>
-            <p className="text-[13px]">
-              Masna uses the tokens in <span className="code">{data.tokenEnv}</span>
-              {data.writeTokenEnv ? <> and <span className="code">{data.writeTokenEnv}</span></> : null}, so what it does shows under that token’s account.
-            </p>
-            {can?.config ? (
-              <div className="flex flex-wrap items-center gap-3">
-                <p className="flex-1 text-xs text-dim">Give Masna its own bot on GitHub, once, for every project.</p>
-                <Link href={`${COMPUTER_SETTINGS}#github`} className={BTN}>
-                  Connect GitHub
-                </Link>
-              </div>
-            ) : (
-              <>
-                <p className="text-xs text-dim">To give it its own bot identity for every project, run this once and install the App it creates:</p>
-                <pre className="overflow-x-auto rounded-md border border-line bg-panel p-2 code text-xs">masna github-app create</pre>
-              </>
-            )}
-          </>
-        )}
-    </div>
-  );
-  const gateBlock = (
-    <>
-
-      {!e ? (
-        <div className={PAD}>
-          <h3 className="text-[13.5px] font-medium">Auto-merge</h3>
-          <p className="text-[13px]">This project does not use enforce mode, so Masna merges nothing. The gate’s graduation report below shows how close each tier is.</p>
-          {!can?.config && (
-            <>
-              <p className="text-xs text-dim">To let graduated tiers merge on their own:</p>
-              <pre className="overflow-x-auto rounded-md border border-line bg-panel p-2 code text-xs">masna project set {data.project} --mode enforce</pre>
-            </>
-          )}
-        </div>
-      ) : (
-        <div className={PAD}>
-          <h3 className="text-[13.5px] font-medium">Auto-merge</h3>
-          <p className="text-xs text-dim">
-            {[
-              s.style === 'reviews' ? 'Reviews style (GitHub auto-merge)' : 'Gate style (Masna merges)',
-              s.identity === 'app' ? 'signs in as a GitHub App' : `signs in with the token in ${s.tokenEnv ?? data.tokenEnv}`,
-              s.mergeMethod ? `${s.mergeMethod} merges` : null,
-              s.ciChecks?.length ? `CI that must pass: ${s.ciChecks.join(', ')}` : 'no CI listed',
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
-
-          {data.mode !== 'enforce' ? (
-            <p className="text-[13px] text-dim">This project is in {data.mode} mode, so Masna merges nothing. Tier switches take effect once it is in enforce mode.</p>
-          ) : k?.on ? (
-            <div className="flex flex-wrap items-center gap-3 rounded-lg bg-bad-bg px-4 py-3">
-              <p className="flex-1">
-                {k.scope === 'env'
-                  ? 'Auto-merging is stopped by MASNA_KILL_SWITCH on the server. Every PR needs a person until it is unset.'
-                  : `Auto-merging is stopped for ${k.scope === 'global' ? 'every project' : data.project}${k.by ? ` by ${k.by}` : ''}${k.at ? ` ${ago(k.at, now)}` : ''}. Every PR needs a person.`}
-              </p>
-              {k.scope !== 'env' &&
-                (can?.killOff ? (
-                  <button type="button" disabled={busy} className={BTN} onClick={() => send('/api/kill', { project: k.scope === 'global' ? '*' : data.project, on: false }, 'Auto-merging resumed.')}>
-                    Resume auto-merging
-                  </button>
-                ) : (
-                  <span className="text-xs text-dim">Set MASNA_DASHBOARD_PASSWORD to resume from the team dashboard, or run masna kill off.</span>
-                ))}
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-3 text-[13px]">
-              <p className="flex-1">
-                Auto-merging is on
-                {e.on.length === 0
-                  ? ', but no tier is switched on yet, so every PR needs a person.'
-                  : e.rulesError || e.problems?.length
-                    ? ` for ${e.on.join(' and ')} risk PRs, but nothing merges until the branch rules below are fixed.`
-                    : `: ${e.on.join(' and ')} risk PRs merge without a person when their checks pass.`}
-              </p>
-            </div>
-          )}
-
-          {e.rulesError ? (
-            <p role="alert" className="text-[13px] text-bad">
-              Could not read the branch rules: {shortError(e.rulesError)}. Nothing merges until they can be read.
-            </p>
-          ) : e.problems?.length ? (
-            <div role="alert" className="text-[13px] text-bad">
-              <p>The branch rules do not match the {s.style ?? 'gate'} style, so nothing merges:</p>
-              <ul className="list-disc pl-5">
-                {e.problems.map((x) => (
-                  <li key={x}>{x}</li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          <ul className="divide-y divide-line rounded-md border border-line">
-            {e.tiers
-              .filter((t) => t.tier === 'low' || t.tier === 'medium')
-              .map((t) => {
-                const tier = t.tier as 'low' | 'medium';
-                const on = e.on.includes(tier);
-                const policyHuman = e.policyAuto && e.policyAuto[tier] !== 'auto';
-                return (
-                  <li key={tier} className="grid gap-2 p-3 text-[13px] sm:grid-cols-[8rem_1fr_auto] sm:items-center">
-                    <span className="font-medium">{TIER_NAME[tier]}</span>
-                    <span className="flex flex-col gap-0.5">
-                      <span>
-                        {policyHuman
-                          ? `The repo policy keeps ${TIER_NAME[tier].toLowerCase()} with a person (auto_merge.${tier}: human).`
-                          : on
-                            ? k?.on
-                              ? 'Switched on, but paused while auto-merging is stopped.'
-                              : `${TIER_NAME[tier]} merges without a person.`
-                            : t.graduates
-                              ? 'Graduated. Still needs a person until you switch it on.'
-                              : `Needs a person. Not graduated: ${t.why}.`}
-                      </span>
-                      <span className="mono text-xs text-dim">
-                        {t.wouldAutoMerge} would auto-merge · {t.settled}/30 settled · {plural(t.objections, 'objection')} ({(t.objectionRate * 100).toFixed(1)}%) · {plural(t.reverts, 'revert')}
-                      </span>
-                    </span>
-                    {can?.tiers && !policyHuman && (
-                      <span className="flex flex-wrap gap-2 sm:justify-end">
-                        {on ? (
-                          <button type="button" disabled={busy} className={BTN} onClick={() => tierSwitch(tier, false)}>
-                            Needs a person
-                          </button>
-                        ) : (
-                          <>
-                            <button type="button" disabled={busy} className={BTN} onClick={() => tierSwitch(tier, true)}>
-                              Let it auto-merge
-                            </button>
-                            {!t.graduates && (
-                              <button type="button" disabled={busy} className={`${BTN} text-you`} onClick={() => tierSwitch(tier, true, true)}>
-                                Force anyway (recorded)
-                              </button>
-                            )}
-                          </>
-                        )}
-                      </span>
-                    )}
-                  </li>
-                );
-              })}
-            <li className="grid gap-2 p-3 text-[13px] sm:grid-cols-[8rem_1fr]">
-              <span className="font-medium">High risk</span>
-              <span className="text-dim">High risk always needs a person.</span>
-            </li>
-          </ul>
-
-          {e.dropBacks.length > 0 && (
-            <div className="text-[13px]">
-              <h3 className="text-xs font-semibold">Dropped back</h3>
-              <ul className="list-disc pl-5">
-                {e.dropBacks.map((d) => (
-                  <li key={`${d.tier}-${d.at}`}>
-                    {ago(d.at, now)}: the {d.tier} tier, because {d.why} (
-                    <Link href={`/p/${enc}/prs/${d.pr}`} className="underline underline-offset-2">
-                      #{d.pr}
+  const overview = (
+    <Section id="overview" title="Overview" about="How this project is set up now.">
+      <SettingRow label="Repository" hint={<>Its settings are saved to <span className="code text-xs">masna.yml</span> in Masna’s folder.</>}>
+        <Value code>{data.repo}</Value>
+      </SettingRow>
+      {summary.map((s) => (
+        <SettingRow key={s.key} label={s.label} hint={s.value}>
+          <Mark tone={s.tone}>{s.mark}</Mark>
+        </SettingRow>
+      ))}
+      {/* Left out until the checks are in: the row never guesses. */}
+      {conn && (
+        <SettingRow
+          label="Connections"
+          hint={conn.detail}
+          below={
+            conn.problems.length > 0 ? (
+              <ul className="flex flex-col gap-1">
+                {conn.problems.map((x) => (
+                  <li key={`${x.what}-${x.line}`} className="flex flex-wrap items-baseline gap-x-2 text-dim">
+                    <Link href={x.href} className={TEXT_LINK}>
+                      {x.what}
                     </Link>
-                    ).
+                    <span className="min-w-0 break-words">{shortError(x.line)}</span>
                   </li>
                 ))}
               </ul>
-            </div>
-          )}
-          {e.recent.length > 0 && (
-            <details className="text-[13px]">
-              <summary className="cursor-pointer text-[13px] text-dim hover:text-ink">Recent enforcement ({e.recent.length})</summary>
-              <ul className="mt-1 flex flex-col gap-0.5">
-                {e.recent.map((ev) => (
-                  <li key={ev.seq}>
-                    <span className="text-xs text-dim">{ago(ev.ts, now)}</span> {enforceEventText(ev.type, ev.payload)}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </div>
+            ) : undefined
+          }
+        >
+          <Mark tone={conn.ok ? 'ok' : 'bad'}>{conn.label}</Mark>
+        </SettingRow>
       )}
-
-      {data.graduation && (
-        <div className={PAD}>
-          <h3 className="text-[13.5px] font-medium">Towards real auto-merge</h3>
-          <Graduation tiers={data.graduation.tiers} missedAutomation={data.graduation.missedAutomation} />
-        </div>
+      {warnings.length > 0 && (
+        <SettingRow
+          stack
+          label={<Mark tone="you">Needs attention</Mark>}
+          note={notes.health}
+          hint={
+            <span className="flex flex-col gap-1">
+              {warnings.map((w) => (
+                <span key={w}>{w}</span>
+              ))}
+            </span>
+          }
+        >
+          {((h.failedJobs > 0 && can?.retryJobs) || (enforceToken && editable)) && (
+            <span className="flex flex-wrap gap-2">
+              {enforceToken && editable && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={async () => {
+                    await send('health', `/api/projects/${enc}/config`, { patch: { enforce: { identity: 'app' } } }, 'Enforce mode now merges as Masna’s bot.');
+                    reload();
+                  }}
+                >
+                  Merge as Masna’s bot instead of {data.config.enforce.tokenEnv}
+                </Button>
+              )}
+              {h.failedJobs > 0 && can?.retryJobs && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={async () => {
+                    await send('health', '/api/jobs/retry', { project: data.project }, 'Retrying.');
+                    reload();
+                  }}
+                >
+                  Retry the {plural(h.failedJobs, 'job')}
+                </Button>
+              )}
+            </span>
+          )}
+        </SettingRow>
       )}
-
-    </>
+    </Section>
   );
-  const afterBlock = reverts.length > 0 ? (
-        <div className={PAD}>
-          <h3 className="text-[13.5px] font-medium">Recent reverts</h3>
-          <ul className="flex flex-col divide-y divide-line text-[13px]">
+
+  const stopped = k?.on
+    ? k.scope === 'env'
+      ? 'Stopped by MASNA_KILL_SWITCH on the server. Every pull request needs a person until it is unset.'
+      : `Stopped for ${k.scope === 'global' ? 'every project' : data.project}${k.by ? ` by ${k.by}` : ''}${k.at ? ` ${ago(k.at, now)}` : ''}. Every pull request needs a person.`
+    : null;
+  const gate = (
+    <Section
+      id="gate"
+      title="Auto-merge"
+      about="Which pull requests merge with no person. A risk level may be switched on after 30 settled pull requests it would have merged, with no reverts and at most 1.5% drawing a change request."
+    >
+      <SettingRow
+        label="Now"
+        note={notes.resume}
+        hint={
+          !e || data.mode !== 'enforce'
+            ? `Masna merges nothing here: this project is set to ${data.mode === 'advisory' ? 'Advise' : data.mode === 'observe' ? 'Observe' : data.mode}. The levels below take effect once it is set to Enforce.`
+            : (stopped ?? summary[2].value + '.')
+        }
+        below={
+          <>
+            {e?.rulesError ? (
+              <p role="alert" className="text-bad">
+                Could not read the branch rules: {shortError(e.rulesError)}. Nothing merges until they can be read.
+              </p>
+            ) : e?.problems?.length ? (
+              <div role="alert" className="text-bad">
+                <p>The branch rules on GitHub do not match how this project merges, so nothing merges:</p>
+                <ul className="list-disc pl-5">
+                  {e.problems.map((x) => (
+                    <li key={x}>{x}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {!e && !editable && <Command>masna project set {data.project} --mode enforce</Command>}
+          </>
+        }
+      >
+        <Mark tone={summary[2].tone}>{summary[2].mark}</Mark>
+        {k?.on && k.scope !== 'env' && can?.killOff && (
+          <Button type="button" variant="outline" disabled={busy} onClick={() => send('resume', '/api/kill', { project: k.scope === 'global' ? '*' : data.project, on: false }, 'Auto-merging resumed.')}>
+            Resume auto-merging
+          </Button>
+        )}
+        {k?.on && k.scope !== 'env' && !can?.killOff && <Value>Set MASNA_DASHBOARD_PASSWORD to resume from the team dashboard, or run masna kill off</Value>}
+      </SettingRow>
+      {tiers.map((t) => {
+        const tier = t.tier as 'low' | 'medium';
+        const on = Boolean(e?.on.includes(tier));
+        const policyHuman = Boolean(e?.policyAuto && e.policyAuto[tier] !== 'auto');
+        return (
+          <SettingRow
+            key={tier}
+            label={TIER_NAME[tier]}
+            note={notes[tier]}
+            hint={
+              <>
+                {policyHuman
+                  ? `The repository’s rules keep ${TIER_NAME[tier].toLowerCase()} with a person (auto_merge.${tier}: human).`
+                  : on
+                    ? k?.on
+                      ? 'Switched on, but paused while auto-merging is stopped.'
+                      : 'Merges without a person.'
+                    : t.graduates
+                      ? 'Ready: it has earned auto-merge. It still needs a person until you switch it on.'
+                      : `Needs a person. Not ready: ${t.why}.`}
+                <span className="mono mt-0.5 block text-xs">
+                  {t.settled} of 30 settled, {t.wouldAutoMerge} would have merged, {plural(t.objections, 'objection')} ({(t.objectionRate * 100).toFixed(1)}%), {plural(t.reverts, 'revert')}.
+                </span>
+              </>
+            }
+          >
+            {policyHuman ? (
+              <Value>Set in the repository’s rules</Value>
+            ) : e && can?.tiers ? (
+              <span className="flex flex-wrap gap-2 sm:justify-end">
+                {on ? (
+                  <Button type="button" variant="outline" disabled={busy} onClick={() => tierSwitch(tier, false)}>
+                    Needs a person
+                  </Button>
+                ) : (
+                  <>
+                    {!t.graduates && (
+                      <Button type="button" variant="ghost" disabled={busy} onClick={() => tierSwitch(tier, true, true)}>
+                        Force anyway (recorded)
+                      </Button>
+                    )}
+                    <Button type="button" variant="outline" disabled={busy} onClick={() => tierSwitch(tier, true)}>
+                      Let it auto-merge
+                    </Button>
+                  </>
+                )}
+              </span>
+            ) : (
+              <Mark tone={on ? 'ok' : 'off'}>{on ? 'On' : 'Off'}</Mark>
+            )}
+          </SettingRow>
+        );
+      })}
+      <SettingRow label="High risk" hint="Always needs a person.">
+        <Mark tone="off">Off</Mark>
+      </SettingRow>
+      <SettingRow
+        label="Rules in the repository"
+        hint={
+          <>
+            What counts as low, medium or high risk, and who must approve, is in <span className="code text-xs">{p?.path ?? 'the policy file'}</span> on the default branch. It is changed there, with a pull request.
+            {missed > 0 ? ` ${plural(missed, 'pull request')} went to a person and merged untouched: candidates for a looser rule.` : ''}
+          </>
+        }
+        below={p?.state === 'blocked' && p.error ? <p className="text-dim">{p.error}</p> : undefined}
+      >
+        {p ? (
+          <Mark tone={p.state === 'ready' ? 'ok' : p.state === 'waiting' ? 'you' : 'bad'}>{p.state === 'ready' ? 'In place' : p.state === 'waiting' ? 'Pull request open' : p.state === 'form' ? (p.exists ? 'Lacks its commands' : 'Not added yet') : 'Could not be read'}</Mark>
+        ) : (
+          <Value>{policy.error ? 'Could not be read' : 'Checking…'}</Value>
+        )}
+        {policyUrl && (
+          <a href={policyUrl} target="_blank" rel="noreferrer" className={TEXT_LINK}>
+            Open the file on GitHub
+          </a>
+        )}
+        {safeHttp(p?.pr?.url) && (
+          <a href={safeHttp(p?.pr?.url)!} target="_blank" rel="noreferrer" className={TEXT_LINK}>
+            Pull request #{p?.pr?.number}
+          </a>
+        )}
+        <Link href={`/p/${enc}/workflow`} className={TEXT_LINK}>
+          See the rules on Workflow
+        </Link>
+      </SettingRow>
+      {e && e.dropBacks.length > 0 && (
+        <div className="py-3">
+          <More label={`Sent back to a person (${e.dropBacks.length})`} open>
+            <ul className="flex flex-col gap-1">
+              {e.dropBacks.map((d) => (
+                <li key={`${d.tier}-${d.at}`}>
+                  <span className="text-dim">{ago(d.at, now)}</span> The {d.tier} level, because {d.why} (
+                  <Link href={`/p/${enc}/prs/${d.pr}`} className={TEXT_LINK}>
+                    #{d.pr}
+                  </Link>
+                  ).
+                </li>
+              ))}
+            </ul>
+          </More>
+        </div>
+      )}
+      {e && e.recent.length > 0 && (
+        <div className="py-3">
+          <More label={`What auto-merge did lately (${e.recent.length})`}>
+            <ul className="flex flex-col gap-1">
+              {e.recent.map((ev) => (
+                <li key={ev.seq}>
+                  <span className="text-dim">{ago(ev.ts, now)}</span> {enforceEventText(ev.type, ev.payload)}
+                </li>
+              ))}
+            </ul>
+          </More>
+        </div>
+      )}
+    </Section>
+  );
+
+  const revertsBlock =
+    reverts.length > 0 ? (
+      <div className="py-3">
+        <More label={`Merges that broke the main branch (${reverts.length})`} open>
+          <ul className="flex flex-col divide-y divide-line">
             {reverts.map((w) => (
               <li key={`${w.pr}-${w.mergeSha}`} className="flex flex-wrap items-baseline gap-x-3 py-1.5">
                 <Link href={`/p/${enc}/prs/${w.pr}`} className="hover:underline">
                   <span className="mono text-dim">#{w.pr}</span> {w.title}
                 </Link>
-                <span className="text-xs text-bad">{WATCH_WORDS[w.status]}</span>
+                <Mark tone="bad">{WATCH_WORDS[w.status]}</Mark>
                 {w.revertPr && (
-                  <Link href={`/p/${enc}/prs/${w.revertPr}`} className="text-xs underline underline-offset-2">
+                  <Link href={`/p/${enc}/prs/${w.revertPr}`} className={TEXT_LINK}>
                     revert #{w.revertPr}
                   </Link>
                 )}
@@ -320,136 +359,108 @@ export function Settings() {
               </li>
             ))}
           </ul>
-        </div>
-  ) : null;
-  const stopRow = (
-            <Row id="danger" title="Stop auto-merging" hint="Every PR in this project then needs a person, until you resume it. Use it when something looks wrong.">
-              {k?.on ? (
-                <p className="text-[13px] text-dim">Auto-merging is already stopped. Resume it under Gate and auto-merge.</p>
-              ) : e && data.mode === 'enforce' && can?.killOn ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="rounded-md border border-bad px-3 py-1.5 text-[13px] font-medium text-bad max-md:py-[11px] hover:bg-bad-bg disabled:opacity-50"
-                  onClick={() =>
-                    setPending({
-                      title: `Stop auto-merging in ${data.project}?`,
-                      body: 'Every PR in this project then needs a person, until someone resumes it.',
-                      label: 'Stop auto-merging',
-                      danger: true,
-                      run: () => send('/api/kill', { project: data.project, on: true }, 'Auto-merging is stopped.'),
-                    })
-                  }
-                >
-                  Stop auto-merging
-                </button>
-              ) : (
-                <p className="text-[13px] text-dim">Nothing to stop: in {data.mode} mode Masna merges nothing here.</p>
-              )}
-            </Row>
-  );
-  const conn = setup.data
-    ? connectionSummary(setup.data, data.project, { bot: gh.via === 'app' ? gh.bot : null, linearTeam: data.config.linear?.team || null, board: data.config.board !== null })
-    : null;
-  // Left out until the checks are in: the row never guesses.
-  const connectionsRow = conn ? (
-    <div className="flex flex-col gap-2 px-4 py-3 text-[13px]">
-      <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-1.5">
-        <div className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
-          <span className="font-medium">Connections</span>
-          <p className="max-w-[46ch] text-dim">{conn.detail}</p>
-        </div>
-        <span className={`text-[12.5px] font-semibold ${conn.ok ? 'text-ok' : 'text-bad'}`}>{conn.label}</span>
+        </More>
       </div>
-      {conn.problems.length > 0 && (
-        <ul className="flex flex-col gap-1">
-          {conn.problems.map((p) => (
-            <li key={`${p.what}-${p.line}`} className="flex flex-wrap items-baseline gap-x-2 text-dim">
-              <Link href={p.href} className="font-medium text-ink underline decoration-line-2 underline-offset-2 hover:decoration-ink">
-                {p.what}
-              </Link>
-              <span className="min-w-0 break-words">{shortError(p.line)}</span>
-            </li>
-          ))}
-        </ul>
+    ) : null;
+
+  const github = (
+    <Section id="github" title="GitHub" about="Who Masna is on GitHub when it works on this repository.">
+      {gh.via === 'app' ? (
+        <SettingRow
+          label="Acts as"
+          hint={
+            gh.installed
+              ? 'Its reads, comments, branches, commits, pull requests and merges show as the bot, not as you.'
+              : gh.installed === false
+                ? `Masna’s App is not installed on ${data.repo} yet, so Masna cannot read or write it.`
+                : `Could not check Masna’s App on ${data.repo}: ${shortError(gh.error ?? '')}`
+          }
+        >
+          <Value code>{gh.bot ?? 'Masna’s GitHub App'}</Value>
+          {gh.installed ? <Mark tone="ok">Installed</Mark> : <Mark tone={gh.installed === false ? 'bad' : 'you'}>{gh.installed === false ? 'Not installed' : 'Could not check'}</Mark>}
+          {!gh.installed && gh.installUrl && (
+            <Button asChild variant="outline">
+              <a href={gh.installUrl} target="_blank" rel="noreferrer">
+                Install on {data.repo.split('/')[0]}
+              </a>
+            </Button>
+          )}
+        </SettingRow>
+      ) : (
+        <SettingRow
+          label="Acts with tokens"
+          hint={
+            <>
+              Masna uses the tokens in <span className="code text-xs">{data.tokenEnv}</span>
+              {data.writeTokenEnv ? (
+                <>
+                  {' '}
+                  and <span className="code text-xs">{data.writeTokenEnv}</span>
+                </>
+              ) : null}
+              , so what it does shows under that token’s account. Its own bot is set up once, for every project.
+            </>
+          }
+          below={!editable ? <Command>masna github-app create</Command> : undefined}
+        >
+          {editable && (
+            <Button asChild variant="outline">
+              <Link href={`${COMPUTER_SETTINGS}#github`}>Connect GitHub</Link>
+            </Button>
+          )}
+        </SettingRow>
       )}
-    </div>
-  ) : null;
+    </Section>
+  );
+
+  const stop = (
+    <SettingRow label="Stop auto-merging" note={notes.stop} hint="Every pull request in this project then needs a person, until you resume it.">
+      {k?.on ? (
+        <Value>
+          Already stopped. Resume it under <a href="#gate" className={TEXT_LINK}>Auto-merge</a>
+        </Value>
+      ) : e && data.mode === 'enforce' && can?.killOn ? (
+        <DangerButton
+          disabled={busy}
+          onClick={() =>
+            setPending({
+              title: `Stop auto-merging in ${data.project}?`,
+              body: 'Every PR in this project then needs a person, until someone resumes it.',
+              label: 'Stop auto-merging',
+              danger: true,
+              run: () => send('stop', '/api/kill', { project: data.project, on: true }, 'Auto-merging is stopped.'),
+            })
+          }
+        >
+          Stop auto-merging
+        </DangerButton>
+      ) : (
+        <Value>Nothing to stop: Masna merges nothing here</Value>
+      )}
+    </SettingRow>
+  );
+
   const groups: NavGroup[] = [
-    { label: data.project, sections: [...PROJECT_SECTIONS.filter((x) => can?.config || x.id === 'gate' || (x.id === 'after' && afterBlock))] },
-    { label: 'Connections', sections: [...CONNECTION_SECTIONS.filter((x) => can?.config || x.id === 'github')] },
-    { label: 'This computer', href: COMPUTER_SETTINGS, sections: COMPUTER_SECTIONS.map((x) => ({ ...x, href: `${COMPUTER_SETTINGS}#${x.id}` })) },
+    { label: data.project, sections: PROJECT_SECTIONS },
+    { label: 'All projects', href: COMPUTER_SETTINGS, sections: GLOBAL_SECTIONS.filter((x) => x.id !== 'app' && x.id !== 'stop').map((x) => ({ ...x, href: `${COMPUTER_SETTINGS}#${x.id}` })) },
   ];
 
   return (
-    <div className="flex max-w-[978px] flex-col gap-4">
-      <div>
-        <h1 className="sr-only">Settings for {data.project}</h1>
-        <p className="text-[13px] text-dim">
-          Saved to <code className="code">masna.yml</code> for {data.repo}. {MODE_TEXT[data.mode] ?? data.mode}
-        </p>
-      </div>
-
-      {warnings.length > 0 && (
-        <ul role="alert" className="flex flex-col gap-1 rounded-lg bg-bad-bg px-4 py-3 text-[13px]">
-          {warnings.map((w) => (
-            <li key={w}>{w}</li>
-          ))}
-          {(h.failedJobs > 0 || enforceToken) && (
-            <li className="flex flex-wrap gap-2 pt-1">
-              {enforceToken && can?.config && session && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  className={BTN}
-                  onClick={async () => {
-                    await send(`/api/projects/${enc}/config`, { patch: { enforce: { identity: 'app' } } }, 'Enforce mode now merges as Masna’s bot.');
-                    reload();
-                  }}
-                >
-                  Merge as Masna’s bot instead of {data.config.enforce.tokenEnv}
-                </button>
-              )}
-              {h.failedJobs > 0 && can?.retryJobs && (
-                <button type="button" disabled={busy} className={BTN} onClick={async () => { await send('/api/jobs/retry', { project: data.project }, 'Retrying.'); reload(); }}>
-                  Retry the {plural(h.failedJobs, 'job')}
-                </button>
-              )}
-            </li>
-          )}
-        </ul>
-      )}
-      {note && (
-        <p role="status" className={`text-[13px] ${note.ok ? 'text-dim' : 'text-bad'}`}>
-          {note.text}
-        </p>
-      )}
-
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[190px_minmax(0,1fr)] md:gap-7">
-        <SettingsNav groups={groups} />
-
-        <div className="flex min-w-0 flex-col gap-4">
-          {can?.config && session ? (
-            <ProjectConfig data={data} csrf={session.csrf} onSaved={reload} slots={{ gate: gateBlock, stop: stopRow, after: afterBlock, github: githubBlock, connections: connectionsRow }} />
-          ) : (
-            <>
-              <SettingsSection id="gate" title="Gate and auto-merge">
-                {gateBlock}
-                {stopRow}
-              </SettingsSection>
-              {afterBlock && (
-                <SettingsSection id="after" title="After merge">
-                  {afterBlock}
-                </SettingsSection>
-              )}
-              <SettingsSection id="github" title="GitHub bot" aside="Connections">
-                {githubBlock}
-              </SettingsSection>
-            </>
-          )}
-
-        </div>
-      </div>
+    <SettingsPage
+      scope={data.project}
+      groups={groups}
+      about={
+        <>
+          How Masna works on <span className="code text-xs">{data.repo}</span>.{' '}
+          {editable ? 'Settings with a field or a switch wait for Save changes; buttons act at once.' : 'On this deployment its settings are changed in masna.yml, so they are shown here and cannot be edited.'} What holds for every project is in{' '}
+          <Link href={COMPUTER_SETTINGS} className={TEXT_LINK}>
+            All projects
+          </Link>
+          .
+        </>
+      }
+    >
+      <ProjectConfig data={data} csrf={session?.csrf ?? null} editable={editable} onSaved={reload} slots={{ overview, gate, github, stop, reverts: revertsBlock }} />
 
       <ConfirmDialog
         open={pending !== null}
@@ -458,12 +469,12 @@ export function Settings() {
         confirmLabel={pending?.label ?? 'Confirm'}
         danger={pending?.danger}
         onConfirm={async () => {
-          const p = pending;
+          const x = pending;
           setPending(null);
-          await p?.run();
+          await x?.run();
         }}
         onCancel={() => setPending(null)}
       />
-    </div>
+    </SettingsPage>
   );
 }

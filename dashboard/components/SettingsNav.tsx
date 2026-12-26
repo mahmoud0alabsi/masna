@@ -24,13 +24,6 @@ export interface NavGroup {
   sections: NavSection[];
 }
 
-/** Still read by the project's page until it moves to the shared parts. */
-export const COMPUTER_SECTIONS = [
-  { id: 'agents', label: 'Sign-in and keys' },
-  { id: 'queue', label: 'Queue and limits' },
-  { id: 'projects', label: 'Projects' },
-] as const;
-
 const LINE = 120;
 
 function useActive(ids: string[]): [string | null, (id: string) => void] {
