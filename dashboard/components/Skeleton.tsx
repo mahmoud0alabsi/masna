@@ -7,7 +7,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 
 /**
- * inbox: the Inbox's groups and rows. task: a task's head, pipeline, tabs and first blocks.
+ * inbox: the Inbox's groups and rows. task: a task's head, pipeline lanes, tabs and first blocks.
  * table: a filter row and a table (Tasks, pull requests). insights: filters, the four numbers, the
  * chart and the lists. settings: a title and rows of a name and its control. graph: the workflow.
  * steps: the Get started list. diff: the Changes tab's files and lines. lines: a few lines of text,
@@ -136,13 +136,8 @@ function InboxBones({ notice }: { notice: boolean }) {
   );
 }
 
-/** A task: the trail, the title, its facts, the three lanes of the pipeline, the tabs, then the tab's first blocks. */
+/** A task: the trail, the title, its facts, the pipeline as three quiet lanes, the tabs, then the tab's first blocks. */
 function TaskBones() {
-  const lanes = [
-    [44, 72, 0, 0, 0, 0, 0, 62],
-    [0, 0, 52, 60, 56, 72, 84, 0],
-    [0, 0, 0, 0, 64, 0, 48, 56],
-  ];
   return (
     <div aria-hidden className="flex flex-col">
       <div className="border-b border-line xl:px-[26px] xl:pt-4">
@@ -160,14 +155,13 @@ function TaskBones() {
             <Line key={w} box={20} w={w} />
           ))}
         </div>
-        {/* The pipeline's three lanes (you, the agents, Masna), as tall as the real one. */}
-        <div data-sk="pipeline" className="mt-3.5 mb-0.5 flex h-[194px] flex-col justify-between py-1">
-          {lanes.map((steps, lane) => (
-            <div key={lane} className="flex flex-col gap-1.5">
-              <Line box={12} h={6} w={30} />
-              <div className="grid max-w-[720px] grid-cols-8 gap-2 max-sm:grid-cols-4">
-                {steps.map((w, i) => (w ? <Bone key={i} className="h-[30px] rounded-lg" style={{ width: `min(100%, ${w}px)` }} /> : <span key={i} className="max-sm:hidden" />))}
-              </div>
+        {/* The pipeline: as tall as the real one, and only its three lanes (you, the agents, Masna)
+            as thin lines. Which steps a task has is not known yet, so none are drawn. */}
+        <div data-sk="pipeline" className="mt-3.5 mb-0.5 flex h-[194px] max-w-[720px] flex-col justify-around py-1">
+          {[34, 46, 40].map((w) => (
+            <div key={w} className="flex items-center gap-3">
+              <Line box={12} h={6} w={w} className="w-12" />
+              <span className="h-px flex-1 bg-line" />
             </div>
           ))}
         </div>
@@ -349,24 +343,27 @@ function SettingsBones({ rows = 6 }: { rows?: number }) {
   );
 }
 
-/** The workflow: its line of controls, the canvas with the steps on it, and the three groups under it. */
+/**
+ * The workflow: its line of controls, the empty dotted canvas with a few soft blocks where the
+ * graph will be, and the three groups under it. Which steps the project runs is not known yet, so
+ * the canvas does not pretend to draw them.
+ */
 function GraphBones() {
-  const node = (left: string, top: string, w = 104) => <Bone key={`${left}${top}`} className="absolute h-[34px] rounded-[10px]" style={{ left, top, width: w }} />;
   return (
     <div aria-hidden className="flex min-w-0 flex-col gap-4 xl:flex-1 xl:px-[26px] xl:pt-[18px] xl:pb-7">
       <div className="flex items-center justify-between gap-2.5" style={{ height: 30 }}>
         <Line box={30} w={190} />
         <Bone className="h-[30px] w-[112px] rounded-md" />
       </div>
-      <div className={`${BOX} hidden min-h-[420px] flex-col gap-2.5 p-3 md:flex xl:flex-1`}>
+      <div data-sk="graph" className={`${BOX} hidden min-h-[420px] flex-col gap-2.5 p-3 md:flex xl:flex-1`}>
         <div className="flex items-center justify-between">
           <Bone className="h-[30px] w-[214px] rounded-lg" />
           <Line w={150} />
         </div>
-        <div className="relative min-h-[340px] flex-1">
-          {[node('16%', '14%', 76), node('30%', '14%', 96), node('46%', '14%', 112), node('62%', '14%', 76), node('74%', '14%', 92), node('74%', '32%', 64)]}
-          {[node('16%', '56%', 120), node('36%', '56%', 76), node('52%', '56%', 84), node('68%', '56%', 84)]}
-          {[node('16%', '76%', 104), node('36%', '76%', 96), node('52%', '76%', 128)]}
+        <div data-sk="canvas" className="sf-dots flex min-h-[340px] flex-1 items-center justify-center gap-10 rounded-[10px] ring-1 ring-line ring-inset">
+          {[96, 120, 104, 88].map((w, i) => (
+            <Bone key={w} className={`h-10 rounded-[10px] ${i === 3 ? 'max-lg:hidden' : ''}`} style={{ width: w }} />
+          ))}
         </div>
       </div>
       <div className="grid shrink-0 items-start gap-4 @4xl:grid-cols-[1.3fr_1fr_1fr] lg:grid-cols-[1.3fr_1fr_1fr]">
