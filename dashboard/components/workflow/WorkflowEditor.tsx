@@ -20,9 +20,12 @@ import { KeyForm } from '../home/SetupActions';
 import { useSession } from '../LiveProvider';
 import { LoadingLine, WAIT_DIM, WAIT_FADE } from '../LoadingLine';
 import { SaveLabel } from '../Saving';
+import { Select } from '../ui/select';
 import { Specialists } from './Specialists';
 
 const INPUT = 'h-9 rounded-md border border-line bg-sunk px-2.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-masna/40 disabled:opacity-50';
+/** A menu in this form: as tall as the fields beside it, on their background. */
+const SELECT = 'h-9 w-full bg-sunk ring-line';
 const BTN = 'h-9 max-md:h-10 rounded-md border border-line px-3 text-sm font-medium hover:bg-sunk disabled:pointer-events-none disabled:opacity-50';
 const PRIMARY = 'h-9 rounded-md bg-masna px-4 text-sm font-semibold text-on-accent hover:opacity-90 disabled:pointer-events-none disabled:opacity-40';
 
@@ -130,56 +133,38 @@ function ProviderModel({ row, view, settings, inherit, set, disabled, label }: {
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <div className="grid grid-cols-[8rem_minmax(0,1fr)] gap-2">
-        <select
+        <Select
           id={`wf-provider-${row}`}
-          aria-label={`${label} provider`}
-          className={`${INPUT} w-full`}
+          label={`${label} provider`}
+          className={SELECT}
           value={provider ?? ''}
           disabled={disabled}
-          onChange={(e) => set(pickProvider(view, row, (e.target.value || null) as Agent | null))}
-        >
-          {inherit && <option value="">{inherit.provider}</option>}
-          {listedProviders(view, settings).map((a) => (
-            <option key={a} value={a}>
-              {AGENT_NAME[a]}
-              {a !== 'opencode' && !view.providers[a].ready ? ' (no key)' : ''}
-            </option>
-          ))}
-        </select>
+          onChange={(v) => set(pickProvider(view, row, (v || null) as Agent | null))}
+          options={[
+            ...(inherit ? [{ value: '', label: inherit.provider }] : []),
+            ...listedProviders(view, settings).map((a) => ({ value: a as string, label: `${AGENT_NAME[a]}${a !== 'opencode' && !view.providers[a].ready ? ' (no key)' : ''}` })),
+          ]}
+        />
         {provider ? (
-          <select
+          <Select
             id={`wf-model-${row}`}
-            aria-label={`${label} model`}
-            className={`${INPUT} w-full`}
+            label={`${label} model`}
+            className={SELECT}
             value={typing ? OTHER : (model ?? '')}
             disabled={disabled}
-            onChange={(e) => {
-              if (e.target.value === OTHER) return setTyping(true);
+            onChange={(v) => {
+              if (v === OTHER) return setTyping(true);
               setTyping(false);
-              set(e.target.value || pickProvider(view, row, provider));
+              set(v || pickProvider(view, row, provider));
             }}
-          >
-            <option value="">{provider === 'opencode' ? 'Choose a model…' : `${AGENT_NAME[provider]}’s default`}</option>
-            {groups.map((g) => {
-              const options = g.models.map((m) => (
-                <option key={m.id} value={m.id} disabled={g.locked}>
-                  {m.name}
-                </option>
-              ));
-              return g.label ? (
-                <optgroup key={g.label} label={g.label}>
-                  {options}
-                </optgroup>
-              ) : (
-                options
-              );
-            })}
-            <option value={OTHER}>Another model…</option>
-          </select>
+            options={[
+              { value: '', label: provider === 'opencode' ? 'Choose a model…' : `${AGENT_NAME[provider]}’s default` },
+              ...groups.flatMap((g) => g.models.map((m) => ({ value: m.id, label: m.name, disabled: g.locked, group: g.label || undefined }))),
+              { value: OTHER, label: 'Another model…' },
+            ]}
+          />
         ) : (
-          <select id={`wf-model-${row}`} aria-label={`${label} model`} className={`${INPUT} w-full !text-xs`} disabled value="">
-            <option value="">{inherit?.model}</option>
-          </select>
+          <Select id={`wf-model-${row}`} label={`${label} model`} className={`${SELECT} text-xs`} disabled value="" onChange={() => {}} options={[{ value: '', label: inherit?.model ?? '' }]} />
         )}
       </div>
       {typing && provider && (
@@ -210,15 +195,18 @@ function Effort({ row, label, view, settings, agent, model, set, disabled }: {
   return (
     <label className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-2">
       <span className="text-xs text-dim">Effort</span>
-      <select aria-label={`${label} effort`} className={`${INPUT} w-full`} value={own} disabled={disabled} onChange={(e) => set(e.target.value || null)}>
-        <option value="">{inherited ? `Default (${inherited})` : `${AGENT_NAME[agent]}’s default`}</option>
-        {levels.map((l) => (
-          <option key={l} value={l}>
-            {l}
-          </option>
-        ))}
-        {own && !levels.includes(own) && <option value={own}>{own} (this model may not take it)</option>}
-      </select>
+      <Select
+        label={`${label} effort`}
+        className={SELECT}
+        value={own}
+        disabled={disabled}
+        onChange={(v) => set(v || null)}
+        options={[
+          { value: '', label: inherited ? `Default (${inherited})` : `${AGENT_NAME[agent]}’s default` },
+          ...levels.map((l) => ({ value: l, label: l })),
+          ...(own && !levels.includes(own) ? [{ value: own, label: `${own} (this model may not take it)` }] : []),
+        ]}
+      />
     </label>
   );
 }
@@ -387,7 +375,7 @@ export function WorkflowEditor({
         )}
         {!canEdit && !locked && <p className="rounded-lg border border-line bg-sunk px-3.5 py-3 text-sm text-dim">You can see this workflow but not change it.</p>}
 
-        <fieldset disabled={off} className="flex flex-col gap-3">
+        <fieldset disabled={off} className="flex min-w-0 flex-col gap-3">
           <legend className="mb-2 text-sm font-semibold">Preset</legend>
           <div role="radiogroup" aria-label="Preset" className="flex gap-1 rounded-lg border border-line bg-sunk p-1">
             {view.presets.map((p) => {
@@ -432,7 +420,7 @@ export function WorkflowEditor({
           </div>
         </fieldset>
 
-        <fieldset disabled={off} className="flex flex-col gap-4">
+        <fieldset disabled={off} className="flex min-w-0 flex-col gap-4">
           <legend className="mb-3 text-sm font-semibold">
             Settings
             <span className="mt-0.5 block text-xs font-normal text-dim">Start from {presetName}’s. Picking another preset starts over from its own.</span>
@@ -442,30 +430,36 @@ export function WorkflowEditor({
             {s.buildTasks ? (
               <>
                 <Setting k="planApproval" reset={back('planApproval')} hint="Plans touching files with named approvers always wait for them." changed={ch('planApproval')} from={presetName}>
-                  <select id="wf-planApproval" className={`${INPUT} w-full`} value={s.planApproval} onChange={(e) => set('planApproval', e.target.value as Settings['planApproval'])}>
-                    <option value="always">Always wait for you</option>
-                    <option value="skip-low-risk">Low-risk plans start on their own</option>
-                  </select>
+                  <Select
+                    id="wf-planApproval"
+                    className={SELECT}
+                    value={s.planApproval}
+                    onChange={(v) => set('planApproval', v)}
+                    options={[
+                      { value: 'always', label: 'Always wait for you' },
+                      { value: 'skip-low-risk', label: 'Low-risk plans start on their own' },
+                    ]}
+                  />
                 </Setting>
                 <Setting k="testFirst" reset={back('testFirst')} hint={TEST_FIRST_HINT[s.testFirst]} changed={ch('testFirst')} from={presetName}>
-                  <select
+                  <Select
                     id="wf-testFirst"
-                    className={`${INPUT} w-full`}
+                    className={SELECT}
                     value={s.testFirst}
-                    onChange={(e) => {
-                      const next = e.target.value as Settings['testFirst'];
+                    options={[
+                      { value: 'off', label: 'Off' },
+                      { value: 'same-agent', label: 'The builder writes tests first' },
+                      { value: 'separate', label: 'A separate agent writes them, then they are locked' },
+                      { value: 'hidden', label: 'Locked, and some are hidden from the builder' },
+                    ]}
+                    onChange={(next) => {
                       // Approval only means something with a separate writer.
                       setD((d) => {
                         const out = setSetting(d, 'testFirst', next);
                         return writesFirst(out.settings) ? out : setSetting(out, 'testApproval', false);
                       });
                     }}
-                  >
-                    <option value="off">Off</option>
-                    <option value="same-agent">The builder writes tests first</option>
-                    <option value="separate">A separate agent writes them, then they are locked</option>
-                    <option value="hidden">Locked, and some are hidden from the builder</option>
-                  </select>
+                  />
                 </Setting>
                 {writesFirst(s) && (
                   <Setting k="testApproval" reset={back('testApproval')} hint="The task waits for you to read the tests before anything is built." changed={ch('testApproval')} from={presetName} inline>
@@ -496,20 +490,32 @@ export function WorkflowEditor({
 
           <Group title="Agent review">
             <Setting k="review" reset={back('review')} hint="Who checks the change before the PR." changed={ch('review')} from={presetName}>
-              <select id="wf-review" className={`${INPUT} w-full`} value={s.review} onChange={(e) => set('review', e.target.value as Settings['review'])}>
-                <option value="single">One reviewer</option>
-                <option value="debate">Reviewer and challenger</option>
-                <option value="off">Off</option>
-              </select>
+              <Select
+                id="wf-review"
+                className={SELECT}
+                value={s.review}
+                onChange={(v) => set('review', v)}
+                options={[
+                  { value: 'single', label: 'One reviewer' },
+                  { value: 'debate', label: 'Reviewer and challenger' },
+                  { value: 'off', label: 'Off' },
+                ]}
+              />
             </Setting>
             {s.review !== 'off' && (
               <>
                 <Setting k="blockAt" reset={back('blockAt')} hint="P5 is critical, P1 a nitpick. Findings at or above this block the PR." changed={ch('blockAt')} from={presetName}>
-                  <select id="wf-blockAt" className={`${INPUT} w-full`} value={s.blockAt} onChange={(e) => set('blockAt', Number(e.target.value) as Settings['blockAt'])}>
-                    <option value={5}>P5 only</option>
-                    <option value={4}>P4 and up</option>
-                    <option value={3}>P3 and up</option>
-                  </select>
+                  <Select
+                    id="wf-blockAt"
+                    className={SELECT}
+                    value={String(s.blockAt)}
+                    onChange={(v) => set('blockAt', Number(v) as Settings['blockAt'])}
+                    options={[
+                      { value: '5', label: 'P5 only' },
+                      { value: '4', label: 'P4 and up' },
+                      { value: '3', label: 'P3 and up' },
+                    ]}
+                  />
                 </Setting>
               </>
             )}

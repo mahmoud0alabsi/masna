@@ -12,6 +12,7 @@ import { groupEvents, refsOf } from '../../lib/ledgerGroups';
 import { ago } from '../../lib/format';
 import { useProjects, useSession } from '../LiveProvider';
 import { State } from '../State';
+import { Select } from '../ui/select';
 import { useApi } from '../useApi';
 import { useNow } from '../useNow';
 import { useQueryParam } from '../useQuery';
@@ -176,14 +177,7 @@ export function Ledger({ project: fixed = null }: { project?: string | null }) {
           </>
         )}
         {!fixed && (
-          <select aria-label="Project" value={project} onChange={(e) => setProject(e.target.value)} className={FIELD}>
-            <option value="">All projects</option>
-            {(projects ?? []).map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.id}
-              </option>
-            ))}
-          </select>
+          <Select label="Project" value={project} onChange={setProject} options={[{ value: '', label: 'All projects' }, ...(projects ?? []).map((p) => ({ value: p.id, label: p.id }))]} />
         )}
         <NumberFilter label="PR" value={pr} onSet={(x) => (setTask(''), setPr(x))} />
         <NumberFilter label="Task" value={task} onSet={(x) => (setPr(''), setTask(x))} />

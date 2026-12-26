@@ -16,6 +16,7 @@ import { presetName, stepModels, type Answer } from '../lib/settings';
 import { SaveLabel } from './Saving';
 import { Choice, Feedback, FIELD, Group, Section, SettingRow, Switch, TEXT_LINK } from './settings/parts';
 import { Button } from './ui/button';
+import { Select } from './ui/select';
 
 /** Parts the page puts between and into the form's sections. */
 export type SlotId = 'overview' | 'gate' | 'github' | 'stop' | 'reverts';
@@ -84,10 +85,15 @@ export function ProjectConfig({
             c.mode === 'advisory' ? (
               <label className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-dim">
                 Post the verdict
-                <select aria-label="Post the verdict as" className={FIELD} value={c.advisoryChannel} onChange={(e) => setC({ ...c, advisoryChannel: e.target.value as Config['advisoryChannel'] })}>
-                  <option value="comment">As one PR comment, edited in place</option>
-                  <option value="check_run">As a neutral check run (needs the GitHub App)</option>
-                </select>
+                <Select
+                  label="Post the verdict as"
+                  value={c.advisoryChannel}
+                  onChange={(v) => setC({ ...c, advisoryChannel: v })}
+                  options={[
+                    { value: 'comment', label: 'As one PR comment, edited in place' },
+                    { value: 'check_run', label: 'As a neutral check run (needs the GitHub App)' },
+                  ]}
+                />
               </label>
             ) : undefined
           }
@@ -248,20 +254,14 @@ export function ProjectConfig({
             ) : undefined
           }
         >
-          <select
+          <Select
             id="cfg-stack"
-            aria-label="Toolchain"
-            className={`${FIELD} w-56`}
+            label="Toolchain"
+            className="w-56"
             value={custom ? '__custom' : (c.agent.stack ?? 'node')}
-            onChange={(e) => agent(e.target.value === '__custom' ? { stack: null, baseImage: c.agent.baseImage ?? '' } : { stack: e.target.value, baseImage: null })}
-          >
-            {data.stacks.map((s) => (
-              <option key={s.name} value={s.name} title={s.tools}>
-                {s.name}
-              </option>
-            ))}
-            <option value="__custom">Your own base image…</option>
-          </select>
+            onChange={(v) => agent(v === '__custom' ? { stack: null, baseImage: c.agent.baseImage ?? '' } : { stack: v, baseImage: null })}
+            options={[...data.stacks.map((s) => ({ value: s.name, label: s.name, hint: s.tools })), { value: '__custom', label: 'Your own base image…' }]}
+          />
         </SettingRow>
         <SettingRow label="Time limit for one run" htmlFor="cfg-time" note={at('time')} hint="How long one agent run may take before Masna stops it. Empty is 20 minutes.">
           <span className="flex items-center gap-2 text-dim">
@@ -303,10 +303,16 @@ export function ProjectConfig({
             ) : undefined
           }
         >
-          <select id="cfg-ident" className={`${FIELD} w-64`} value={c.enforce.identity} onChange={(e) => enforce({ identity: e.target.value as 'app' | 'token' })}>
-            <option value="app">Masna’s bot</option>
-            <option value="token">A token in an environment variable</option>
-          </select>
+          <Select
+            id="cfg-ident"
+            className="w-64"
+            value={c.enforce.identity}
+            onChange={(v) => enforce({ identity: v })}
+            options={[
+              { value: 'app', label: 'Masna’s bot' },
+              { value: 'token', label: 'A token in an environment variable' },
+            ]}
+          />
         </SettingRow>
         <SettingRow label="Who presses merge" note={at('style')} hint="Masna merges: GitHub requires only Masna’s check. GitHub auto-merge: GitHub’s required approvals stay on, and Masna turns its auto-merge on.">
           <Choice

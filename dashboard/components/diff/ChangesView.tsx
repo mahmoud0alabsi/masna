@@ -13,6 +13,7 @@ import { diffErrorText, diffRows, fileOrder, fileTree, gapText, missingText, not
 import { fileDiffLink } from '../../lib/fileLink';
 import type { FindingRow } from '../../lib/findings';
 import { State } from '../State';
+import { Select } from '../ui/select';
 import { DiffNote } from './DiffNote';
 import { GroupSwatch } from './ReadBar';
 
@@ -182,19 +183,16 @@ export function ChangesView({ diff, error, findings, selected, onSelect, gh, not
         <label htmlFor="diff-file" className="sr-only">
           File
         </label>
-        <select id="diff-file" value={file.path} onChange={(e) => pick(e.target.value)} className="h-8 w-full min-w-0 rounded-lg bg-sunk px-2 font-mono text-xs ring-1 ring-line-2 ring-inset">
-          {fileTree(diff, { open: new Set<ReadGroup>(['covered', 'mechanical']) }).map((g) => (
-            <optgroup key={g.group} label={`${g.title} ${g.count}`}>
-              {g.files.map((f) => (
-                <option key={f.path} value={f.path}>
-                  {viewed.includes(f.path) ? '✓ ' : ''}
-                  {f.path}
-                  {f.findings ? ` (${f.findings})` : ''}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
+        <Select
+          id="diff-file"
+          size="compact"
+          className="w-full bg-sunk font-mono text-xs"
+          value={file.path}
+          onChange={pick}
+          options={fileTree(diff, { open: new Set<ReadGroup>(['covered', 'mechanical']) }).flatMap((g) =>
+            g.files.map((f) => ({ value: f.path, label: `${viewed.includes(f.path) ? '✓ ' : ''}${f.path}${f.findings ? ` (${f.findings})` : ''}`, group: `${g.title} ${g.count}` })),
+          )}
+        />
       </div>
       <nav ref={tree} aria-label="Changed files" onKeyDown={onTreeKey} className="hidden flex-col gap-[3px] self-start px-2 pt-0.5 pb-3 md:sticky md:top-0 md:flex md:max-h-[calc(100dvh-9rem)] md:overflow-y-auto">
         {groups.map((g) => (

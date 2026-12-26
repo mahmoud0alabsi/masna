@@ -70,7 +70,7 @@ export function Section({ id, title, about, disabled, children }: { id: string; 
       </h2>
       {about && <p className="mt-0.5 text-dim">{about}</p>}
       {disabled ? (
-        <fieldset disabled className={`${rows} m-0 border-0 p-0 [&_input]:opacity-70 [&_select]:opacity-70 [&_[role=radio]]:cursor-default`}>
+        <fieldset disabled className={`${rows} m-0 border-0 p-0 [&_input]:opacity-70 [&_[data-slot=select-trigger]]:opacity-70 [&_[role=radio]]:cursor-default`}>
           {children}
         </fieldset>
       ) : (

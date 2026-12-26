@@ -10,8 +10,11 @@ import { useApi } from '../useApi';
 import { postAction } from '../../lib/api';
 import { useProjects, useSession } from '../LiveProvider';
 import { State } from '../State';
+import { Select } from '../ui/select';
 
 const FIELD = 'rounded-md border border-line-2 bg-sunk px-3 py-2 text-sm';
+/** A menu in this form: as tall as the fields above it, on their background, in their type size. */
+const MENU = 'h-[38px] w-full bg-sunk px-3 text-sm font-normal';
 
 /** The steps a task in this project will go through, coloured by who does each one. */
 function WorkflowPath({ project, testFirst }: { project: string; testFirst: string }) {
@@ -85,13 +88,7 @@ export function NewTaskForm({ fixedProject, onCancel }: { fixedProject?: string;
       {!fixedProject && (
         <label className="flex flex-col gap-1 text-sm font-medium">
           Project
-          <select value={picked} onChange={(e) => setProject(e.target.value)} className={FIELD}>
-            {pipeline.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.id} ({p.repo})
-              </option>
-            ))}
-          </select>
+          <Select value={picked} onChange={setProject} className={MENU} options={pipeline.map((p) => ({ value: p.id, label: `${p.id} (${p.repo})` }))} />
         </label>
       )}
       <label className="flex flex-col gap-1 text-sm font-medium">
@@ -104,13 +101,18 @@ export function NewTaskForm({ fixedProject, onCancel }: { fixedProject?: string;
       </label>
       <label className="flex flex-col gap-1 text-sm font-medium">
         Test first <span className="font-normal text-dim">For this task only.</span>
-        <select value={testFirst} onChange={(e) => setTestFirst(e.target.value)} className={FIELD}>
-          <option value="">As the project’s workflow says</option>
-          <option value="off">Off</option>
-          <option value="same-agent">The builder writes tests first</option>
-          <option value="separate">A separate agent writes them, then they are locked</option>
-          <option value="hidden">Locked, and some are hidden from the builder</option>
-        </select>
+        <Select
+          value={testFirst}
+          onChange={setTestFirst}
+          className={MENU}
+          options={[
+            { value: '', label: 'As the project’s workflow says' },
+            { value: 'off', label: 'Off' },
+            { value: 'same-agent', label: 'The builder writes tests first' },
+            { value: 'separate', label: 'A separate agent writes them, then they are locked' },
+            { value: 'hidden', label: 'Locked, and some are hidden from the builder' },
+          ]}
+        />
       </label>
       {project && <WorkflowPath project={project} testFirst={testFirst} />}
       {err && (

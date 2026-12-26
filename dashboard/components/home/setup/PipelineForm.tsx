@@ -2,7 +2,8 @@
 
 import { useId, useState, type FormEvent } from 'react';
 import { Button } from '../../ui/button';
-import { INPUT, LABEL, Problem, Spinner, useSend } from './shared';
+import { Select } from '../../ui/select';
+import { LABEL, Problem, Spinner, useSend } from './shared';
 import type { SetupWork } from './useSetupWork';
 
 /** Turns the task pipeline on for a project, with the toolchain its agents and tests need. */
@@ -24,21 +25,13 @@ export function PipelineForm({ work, onSaved, main = false }: SetupWork & { onSa
         {work.projects.length > 1 && (
           <label className={`flex flex-col gap-1 ${LABEL}`}>
             Project
-            <select className={INPUT} value={project.id} onChange={(e) => { setPicked(e.target.value); setChosen(''); }}>
-              {work.projects.map((p) => (
-                <option key={p.id}>{p.id}</option>
-              ))}
-            </select>
+            <Select value={project.id} onChange={(v) => { setPicked(v); setChosen(''); }} options={work.projects.map((p) => ({ value: p.id, label: p.id }))} />
           </label>
         )}
         {!project.ownImage && (
           <label className={`flex flex-col gap-1 ${LABEL}`}>
             Toolchain
-            <select className={INPUT} value={stack} onChange={(e) => setChosen(e.target.value)} aria-describedby={`${id}-tools`}>
-              {work.stacks.map((s) => (
-                <option key={s.name}>{s.name}</option>
-              ))}
-            </select>
+            <Select value={stack} onChange={setChosen} aria-describedby={`${id}-tools`} options={work.stacks.map((s) => ({ value: s.name, label: s.name }))} />
           </label>
         )}
         <Button type="submit" variant={main ? 'default' : 'outline'} disabled={busy}>
