@@ -10,7 +10,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { WorkflowView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
 import {
-  AGENT_NAME, activeSteps, customized, dirty, draftOf, LATER, MODEL_STEPS, pickPreset, presetSettings, problems, same, effortLevels, setEffort, setModel, setSetting, stepAgent, stepModel, summarySteps, workflowPatch,
+  AGENT_NAME, activeSteps, customized, dirty, draftOf, LATER, MODEL_STEPS, pickPreset, presetSettings, problems, same, effortLevels, setEffort, usualEffort, usualFor, setModel, setSetting, stepAgent, stepModel, summarySteps, workflowPatch,
   isProvider, listedProviders, missingKeys, modelAgent, modelGroups, pickProvider, typedModelProblem, writesFirst,
   type Agent, type Draft, type ModelStep, type SettingKey, type Settings,
 } from '../../lib/workflowEdit';
@@ -158,7 +158,7 @@ function ProviderModel({ row, view, settings, inherit, set, disabled, label }: {
               set(v || pickProvider(view, row, provider));
             }}
             options={[
-              { value: '', label: provider === 'opencode' ? 'Choose a model…' : `${AGENT_NAME[provider]}’s default` },
+              { value: '', label: provider === 'opencode' ? 'Choose a model…' : usualFor(view, provider) ? `${usualFor(view, provider)!.name} (default)` : `${AGENT_NAME[provider]}’s default` },
               ...groups.flatMap((g) => g.models.map((m) => ({ value: m.id, label: m.name, disabled: g.locked, group: g.label || undefined }))),
               { value: OTHER, label: 'Another model…' },
             ]}
@@ -191,6 +191,7 @@ function Effort({ row, label, view, settings, agent, model, set, disabled }: {
   const own = settings.efforts?.[row] ?? '';
   const levels = effortLevels(view, agent, model);
   if (!levels.length) return null;
+  const usual = usualEffort(view, agent, model);
   const inherited = row !== 'default' && settings.efforts?.default && view.effortChoices[agent].includes(settings.efforts.default) ? settings.efforts.default : null;
   return (
     <label className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-2">
@@ -202,7 +203,7 @@ function Effort({ row, label, view, settings, agent, model, set, disabled }: {
         disabled={disabled}
         onChange={(v) => set(v || null)}
         options={[
-          { value: '', label: inherited ? `Default (${inherited})` : `${AGENT_NAME[agent]}’s default` },
+          { value: '', label: inherited ? `${inherited} (from Default)` : usual ? `${usual} (default)` : `${AGENT_NAME[agent]}’s default` },
           ...levels.map((l) => ({ value: l, label: l })),
           ...(own && !levels.includes(own) ? [{ value: own, label: `${own} (this model may not take it)` }] : []),
         ]}
@@ -602,7 +603,7 @@ export function WorkflowEditor({
               const left = { ...s, models: { default: s.models?.default } };
               const agent = stepAgent(view, left, step);
               const inherited = stepModel(left, step, agent);
-              const name = inherited ? (view.modelChoices[agent].find((c) => c.id === inherited)?.name ?? inherited) : agent === 'opencode' ? 'no model yet' : 'default';
+              const name = inherited ? (view.modelChoices[agent].find((c) => c.id === inherited)?.name ?? inherited) : agent === 'opencode' ? 'no model yet' : (usualFor(view, agent)?.name ?? 'default');
               const provider = step === 'challenge' ? 'Automatic' : step === 'review' && view.agents.reviewer !== view.agents.runner ? 'Project’s own' : 'Default';
               const changedHere = !same(s.models?.[step], base.models?.[step]) || !same(s.efforts?.[step], base.efforts?.[step]);
               return (

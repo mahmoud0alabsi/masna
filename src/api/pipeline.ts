@@ -2,7 +2,8 @@
 // project's settings for it, what sits there now, and the last 30 days.
 
 import { locksTests } from '../workflow/workflow.ts';
-import { mergeChoices, type Detected } from '../agents/catalog.ts';
+import { mergeChoices } from '../agents/catalog.ts';
+import { detectedFor } from './detected.ts';
 import { AGENT_EFFORTS, AGENT_KINDS, AGENT_NAME, isAgentKind } from '../agents/kinds.ts';
 import { agentFor, agentSettings, stepSetup, enforceSettings, prScope, workerSettings, workflowOf, yourLogin, type ProjectConfig } from '../config.ts';
 import { MODEL_CHOICES, PRESET_INFO, PRESET_SETTINGS, PRESETS, stagesOf, workflowLockReason, type ModelStep } from '../workflow/workflow.ts';
@@ -81,13 +82,17 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const identity = await githubIdentityOf(p);
   const a = agentSettings(p);
   // The written list, plus what the tools in this project's agent image report.
-  const choices = mergeChoices(MODEL_CHOICES, d.detected?.(a.image) ?? null);
+  const found = detectedFor(d, p);
+  const choices = mergeChoices(MODEL_CHOICES, found);
+  const defaults = found?.defaults ?? {};
   /** Which model an agent step runs on in this workflow, as the Pipeline tab shows it. */
   const modelRow = (step: ModelStep, label = 'Model') => {
     const { kind, model: m, effort } = stepSetup(p, wf.settings, step);
-    const known = choices[kind].find((c) => c.id === m)?.name;
-    const name = m ? (known ?? m) : `${runnerName(kind)}'s default`;
-    return { label, value: effort ? `${name}, ${effort} effort` : name, edit: null };
+    const picked = choices[kind].find((c) => c.id === m);
+    const usual = kind === 'opencode' ? undefined : defaults[kind];
+    const name = m ? (picked?.name ?? m) : usual ? `${usual.name} (${runnerName(kind)}'s default)` : `${runnerName(kind)}'s default`;
+    const level = effort ?? (m ? picked?.defaultEffort : usual?.effort);
+    return { label, value: level ? `${name}, ${level} effort` : name, edit: null };
   };
   const w = workerSettings(d.service.cfg);
   const enforced = p.mode === 'enforce';
@@ -523,6 +528,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
       }),
     ) as WorkflowView['providers'],
     modelChoices: choices,
+    defaults,
     effortChoices: AGENT_EFFORTS,
     builtinSpecialists: Object.entries(BUILTIN_LENSES).map(([id, l]) => ({ id, ...l })),
     policySpecialists: policy?.reviewLenses ?? null,

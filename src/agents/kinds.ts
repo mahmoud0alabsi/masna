@@ -27,3 +27,11 @@ export const isFreeOpenCodeModel = (model: string): boolean => /^opencode\/(.+-f
 export function isAgentKind(v: unknown): v is AgentKind {
   return typeof v === 'string' && (AGENT_KINDS as readonly string[]).includes(v);
 }
+
+/** What a tool runs when no model is picked, with the sign-in it was asked with. */
+export interface AgentDefault {
+  model: string;
+  name: string;
+  effort: string | null;
+}
+export type AgentDefaults = Partial<Record<'claude-code' | 'codex', AgentDefault>>;

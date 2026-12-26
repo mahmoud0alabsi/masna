@@ -1,4 +1,5 @@
-import type { Detected } from '../agents/catalog.ts';
+import { detectedFor } from './detected.ts';
+import type { AgentSignIns, Detected } from '../agents/catalog.ts';
 import { dismissedKey, findingKey, type Dismissed } from '../tasks/asks.ts';
 import { earlierPlansKey, parseEarlierPlans } from '../tasks/earlier-plans.ts';
 import { overlapsOf } from '../tasks/overlap.ts';
@@ -70,7 +71,7 @@ export interface ApiDeps {
   /** What this machine can give the factory (Docker's limits); tests pass a fixed one. */
   machine?: () => Promise<MachineInfo>;
   /** The models the tools in an agent image report; absent, the written list is all there is. */
-  detected?: (image: string) => Detected | null;
+  detected?: (image: string, signIns: AgentSignIns) => Detected | null;
 }
 
 const MIN = 60_000;
@@ -812,6 +813,7 @@ export async function settingsView(d: ApiDeps, project: string): Promise<Setting
     graduation: d.service.enforce ? await graduationReport(d.service.ledger, d.service.enforce.state, p.id) : null,
     reverts: await revertsOf(d).recent(p.id, 10),
     config: editableOf(p),
+    defaults: detectedFor(d, p)?.defaults ?? {},
     repoDeletesBranches: await d.service.repoDeletesBranches(p),
     prScope: { scope: prScope(d.service.cfg, p), login: yourLogin(d.service.cfg, p), bot: d.service.cfg.githubApp?.slug ? `${d.service.cfg.githubApp.slug}[bot]` : null },
     github: await githubIdentityOf(p),

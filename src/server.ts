@@ -7,6 +7,7 @@
 //  - Every state-changing request is a JSON POST to /api with a CSRF header and a same-origin check.
 //  - Everything else under / is the dashboard app (a static Next.js export), GET and HEAD only.
 
+import { MODEL_CHOICES } from './workflow/workflow.ts';
 import { ModelCatalog } from './agents/catalog.ts';
 import { ImageUpdater } from './agents/image-update.ts';
 import { runningContainers } from './agents/running.ts';
@@ -69,8 +70,8 @@ export function createServer(opts: ServerOptions): http.Server {
   const ledger = service.ledger;
   const spend = new SpendStore(ledger.db);
   const actions = new Actions({ service, actor: opts.actor ?? null, passwordSet: Boolean(opts.dashboardPassword), setup: opts.setupWork });
-  const catalog = new ModelCatalog(realExec, service.cfg.home);
-  const apiDeps: ApiDeps = { service, spend, serve: { webhooks: Boolean(opts.webhookSecret), password: Boolean(opts.dashboardPassword) }, detected: (image) => catalog.get(image) };
+  const catalog = new ModelCatalog(realExec, service.cfg.home, console.error, MODEL_CHOICES['claude-code'].map((m) => m.id));
+  const apiDeps: ApiDeps = { service, spend, serve: { webhooks: Boolean(opts.webhookSecret), password: Boolean(opts.dashboardPassword) }, detected: (image, signIns) => catalog.get(image, signIns) };
   const updater = new ImageUpdater({ exec: realExec, cfg: () => service.cfg, busy: () => runningContainers().length > 0 });
   const update = () => void updater.tick().catch((e) => console.error(`agent tools: ${(e as Error).message}`));
   const watcher = new ChangeWatcher({ db: ledger.db });

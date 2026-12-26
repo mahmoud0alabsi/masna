@@ -90,10 +90,6 @@ workflow:
 ```
 
 The steps are `plan`, `tests` (the test writer), `build`, `review`, `challenge`, `fix`, `pr_comments`, `ci_fix` and `conflict`.
-"Latest Opus", "Latest Sonnet", "Latest Haiku" and "Latest Fable" are Claude Code's aliases (`opus`,
-`sonnet`, `haiku`, `fable`): each runs the newest model that the Claude Code in the agent image knows, so it
-can move without a change to your settings. Pick a full name such as `claude-opus-5-6` to stay on one model.
-
 The model picks the agent: names with a `/` (`provider/model`) run on OpenCode, names starting with
 `claude-` and Claude Code's aliases (`opus`, `sonnet`, `haiku`) on Claude Code, and anything else on
 Codex. An agent's name (`claude-code`, `codex`, `opencode`) picks it with its own default model. Steps
@@ -102,8 +98,10 @@ challenger, which stays a different agent from the reviewer. With neither, the p
 settings decide. Each run records the model it used, and Spend shows cost by step and by model.
 
 The models offered for Claude Code and Codex come from the tools in the project's agent image, which are
-asked (with no sign-in and no network) when the image changes, so a newer image brings its newer models.
-Masna's own list shows until they have answered.
+asked when the image or the sign-in changes, and once a day: which models they have, and which model and
+effort they run when you pick none. The Workflow page shows those defaults by name. They are asked signed in
+as a run would be, in an empty folder, and no model is called; a repository's own tool settings can still
+change what a run uses. Masna's own list shows until they have answered.
 
 Once a week, while no agent is running, `masna serve` builds the agent images again from scratch, so Claude
 Code and Codex are current (OpenCode stays at its pinned version). The image in use is replaced only once the

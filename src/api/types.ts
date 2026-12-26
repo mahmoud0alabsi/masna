@@ -1,3 +1,4 @@
+import type { AgentDefaults } from '../agents/kinds.ts';
 import type { ReviewLensRules } from '../policy.ts';
 import type { Overlap } from '../tasks/overlap.ts';
 import type { PresetName, WorkflowSettings } from '../workflow/workflow.ts';
@@ -388,6 +389,8 @@ export interface EnforceViewJson {
 }
 
 export interface SettingsView {
+  /** What each agent runs when no model or effort is picked, once its tool has said. */
+  defaults: AgentDefaults;
   project: string;
   repo: string;
   mode: ProjectConfig['mode'];
@@ -703,7 +706,9 @@ export interface WorkflowView {
   /** Whether each agent's sign-in is saved, and under which env var (never its value). */
   providers: Record<'claude-code' | 'codex' | 'opencode', { ready: boolean; env: string }>;
   /** Models offered per agent; others can be typed in. */
-  modelChoices: Record<'claude-code' | 'codex' | 'opencode', { id: string; name: string; efforts?: string[] }[]>;
+  modelChoices: Record<'claude-code' | 'codex' | 'opencode', { id: string; name: string; efforts?: string[]; defaultEffort?: string }[]>;
+  /** What each agent runs when no model or effort is picked, once its tool has said. */
+  defaults: AgentDefaults;
   /** The effort levels offered for a model that does not name its own. Empty: none for that agent. */
   effortChoices: Record<'claude-code' | 'codex' | 'opencode', string[]>;
   builtinSpecialists: { id: string; name: string; focus: string }[];

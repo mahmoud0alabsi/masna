@@ -107,11 +107,6 @@ export const MODEL_CHOICES: Record<AgentKind, { id: string; name: string }[]> = 
     { id: 'claude-fable-5-2', name: 'Fable 5.2' },
     { id: 'claude-opus-5-5', name: 'Opus 5.5' },
     { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' },
-    // Claude Code's own aliases: it picks the newest model it knows, so these follow new releases.
-    { id: 'opus', name: 'Latest Opus' },
-    { id: 'sonnet', name: 'Latest Sonnet' },
-    { id: 'haiku', name: 'Latest Haiku' },
-    { id: 'fable', name: 'Latest Fable' },
   ],
   codex: [],
   opencode: [

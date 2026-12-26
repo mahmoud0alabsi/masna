@@ -113,11 +113,13 @@ const STEPS: [key: 'plan' | 'build' | 'review' | 'challenge', label: string, who
  * Which model runs the main steps, as the workflow has them: the step's own model, else the
  * workflow's default, else the project's agent for that step with its own default model.
  */
-export function stepModels(c: Pick<SettingsView['config'], 'agent' | 'workflow'>): { step: string; model: string }[] {
+export function stepModels(c: Pick<SettingsView['config'], 'agent' | 'workflow'>, defaults: SettingsView['defaults'] = {}): { step: string; model: string }[] {
   const models = c.workflow.settings.models ?? {};
   return STEPS.map(([key, label, who]) => {
     const model = models[key] ?? models.default;
-    return { step: label, model: model ? modelLabel(model) : `${AGENT[c.agent[who]] ?? c.agent[who]}, its default model` };
+    const agent = c.agent[who];
+    const usual = agent === 'claude-code' || agent === 'codex' ? defaults[agent] : undefined;
+    return { step: label, model: model ? modelLabel(model) : usual ? `${usual.name}, ${AGENT[agent]}’s default` : `${AGENT[agent] ?? agent}, its default model` };
   });
 }
 

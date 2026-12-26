@@ -79,8 +79,19 @@ export function setEffort(d: Draft, step: ModelStep | 'default', effort: string 
 }
 
 /** The levels a row can pick: the chosen model's own when it says, else the ones all of the agent's take. */
-export function effortLevels(v: Pick<WorkflowView, 'modelChoices' | 'effortChoices'>, agent: Agent, model: string | null): string[] {
-  return v.modelChoices[agent].find((m) => m.id === model)?.efforts ?? v.effortChoices[agent];
+export function effortLevels(v: Pick<WorkflowView, 'modelChoices' | 'effortChoices'> & Partial<Pick<WorkflowView, 'defaults'>>, agent: Agent, model: string | null): string[] {
+  // With no model picked, the levels are those of the model the agent would run.
+  const id = model ?? (agent === 'opencode' ? undefined : v.defaults?.[agent]?.model);
+  return v.modelChoices[agent].find((m) => m.id === id)?.efforts ?? v.effortChoices[agent];
+}
+
+/** What this agent runs with no model picked, once its tool has said. */
+export const usualFor = (v: Pick<WorkflowView, 'defaults'>, agent: Agent) => (agent === 'opencode' ? undefined : v.defaults?.[agent]);
+
+/** The effort a row runs at with none picked: the model's own default; with no model, the agent's. */
+export function usualEffort(v: Pick<WorkflowView, 'modelChoices' | 'defaults'>, agent: Agent, model: string | null): string | null {
+  if (model) return v.modelChoices[agent].find((m) => m.id === model)?.defaultEffort ?? null;
+  return usualFor(v, agent)?.effort ?? null;
 }
 
 /** A separate agent writes the tests before the build, and they are locked. */

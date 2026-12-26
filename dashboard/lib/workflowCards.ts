@@ -70,7 +70,7 @@ const WHO: { label: string; steps: ModelStep[] }[] = [
   { label: 'Challenge', steps: ['challenge'] },
 ];
 
-type WhoView = Pick<WorkflowView, 'agents' | 'modelChoices'>;
+type WhoView = Pick<WorkflowView, 'agents' | 'modelChoices'> & Partial<Pick<WorkflowView, 'defaults'>>;
 
 /** A model by the name people know it by: the list's own name, else the id without its provider. */
 function modelName(v: WhoView, agent: keyof WorkflowView['modelChoices'], id: string): string {
@@ -90,7 +90,9 @@ export function whoDoesEachStep(v: WhoView, s: Settings): { label: string; who: 
   const who = (step: ModelStep): string => {
     const agent = stepAgent(v, s, step);
     const model = stepModel(s, step, agent);
-    return model ? modelName(v, agent, model) : `${AGENT_NAME[agent]}, its default model`;
+    if (model) return modelName(v, agent, model);
+    const usual = agent === 'opencode' ? undefined : v.defaults?.[agent];
+    return usual ? `${usual.name}, ${AGENT_NAME[agent]}’s default` : `${AGENT_NAME[agent]}, its default model`;
   };
   const rows: { label: string; who: string }[] = [];
   for (const g of WHO) {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { WorkflowView } from '@api/types.ts';
-import { activeSteps, customized, dirty, draftOf, pickPreset, problems, setModel, setSetting, stepAgent, stepModel, summaryLine, summarySteps, workflowPatch, modelAgent, listedProviders, missingKeys, modelGroups, pickProvider, typedModelProblem, addSpecialist, pathSpecialists, removeSpecialist, specialistNameProblem, specialistRows, toggleSpecialist } from '../lib/workflowEdit.ts';
+import { activeSteps, customized, dirty, draftOf, pickPreset, problems, setModel, setSetting, stepAgent, stepModel, summaryLine, summarySteps, workflowPatch, modelAgent, listedProviders, missingKeys, modelGroups, pickProvider, typedModelProblem, addSpecialist, pathSpecialists, removeSpecialist, specialistNameProblem, specialistRows, toggleSpecialist, effortLevels, usualEffort } from '../lib/workflowEdit.ts';
 
 const STD = { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, testFirst: 'off', testApproval: false, guardTests: true, localCi: false, memory: true, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, models: {}, efforts: {}, specialists: {} } as const;
 const view: WorkflowView = {
@@ -10,6 +10,7 @@ const view: WorkflowView = {
   agents: { runner: 'claude-code', reviewer: 'claude-code' },
   builtinSpecialists: [{ id: 'security', name: 'Security', focus: 'security: permissions' }, { id: 'tests', name: 'Tests', focus: 'tests: missing ones' }, { id: 'ux', name: 'UX', focus: 'the experience' }],
   policySpecialists: { byTier: { high: ['security'] }, byPath: [{ glob: 'db/**', lenses: ['tests', 'database'] }], custom: { database: 'migrations roll back' } },
+  defaults: {},
   modelChoices: { 'claude-code': [{ id: 'claude-opus-5-5', name: 'Opus 5.5' }], codex: [], opencode: [] },
   effortChoices: { 'claude-code': ['low', 'medium', 'high', 'xhigh', 'max'], codex: ['low', 'medium', 'high', 'xhigh'], opencode: [] },
   providers: { 'claude-code': { ready: true, env: 'CLAUDE_CODE_OAUTH_TOKEN' }, codex: { ready: false, env: 'OPENAI_API_KEY' }, opencode: { ready: false, env: 'OPENCODE_API_KEY' } },
@@ -182,4 +183,13 @@ describe('workflow editor: specialists', () => {
     assert.deepEqual(specialistRows(blind, view.settings).map((r) => r.id), ['security', 'tests', 'ux']);
     assert.deepEqual(pathSpecialists(blind), []);
   });
+});
+
+it('with nothing picked, the default model and effort are the ones its tool reports', () => {
+  const v = { ...view, defaults: { 'claude-code': { model: 'claude-opus-5-5', name: 'Opus 5.5', effort: 'medium' } }, modelChoices: { ...view.modelChoices, 'claude-code': [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['low', 'medium'], defaultEffort: 'high' }] } };
+  assert.deepEqual(effortLevels(v, 'claude-code', null), ['low', 'medium']);
+  assert.equal(usualEffort(v, 'claude-code', null), 'medium');
+  assert.equal(usualEffort(v, 'claude-code', 'claude-opus-5-5'), 'high');
+  assert.equal(usualEffort(v, 'opencode', null), null);
+  assert.equal(usualEffort(view, 'claude-code', null), null);
 });

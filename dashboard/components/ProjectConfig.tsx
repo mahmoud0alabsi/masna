@@ -69,7 +69,7 @@ export function ProjectConfig({
   const scope = c.prs ?? data.prScope.scope;
   const off = !editable;
   const enc = encodeURIComponent(data.project);
-  const steps = stepModels(c);
+  const steps = stepModels(c, data.defaults);
 
   return (
     <>
