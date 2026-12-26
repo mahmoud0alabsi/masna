@@ -1,8 +1,9 @@
 'use client';
 
 // One task on one page: a small trail, its title and what it took, the pipeline, then its tabs
-// (Now while agents work, Review, Changes, Timeline, Plan and request) and the action bar at the
-// bottom. Why it needs you, when it does, is the first thing on the tab it opens on.
+// (Now while agents work, Review, Changes, Proof, Timeline, Plan and request) and the action bar
+// at the bottom. Why it needs you, when it does, is the first thing on the tab it opens on; the
+// Review tab always opens with it, or with what happened.
 // The project's other tasks are listed on the left; an agent's run opens in a panel on the right.
 
 import { RightPanel } from '../RightPanel';
@@ -16,6 +17,7 @@ import { diffStamp } from '../../lib/diff';
 import { findingList } from '../../lib/findings';
 import { stagesFor, taskOutcome } from '../../lib/pipeline';
 import { prHeading } from '../../lib/prHeading';
+import { proofMark } from '../../lib/proof';
 import { runRounds, summaryOf } from '../../lib/runRounds';
 import { runTotals } from '../../lib/runs';
 import { inboxHref, workflowHref } from '../../lib/route';
@@ -32,6 +34,7 @@ import { State } from '../State';
 import { ActionBar } from '../task/ActionBar';
 import { NowTab } from '../task/NowTab';
 import { PlanTab } from '../task/PlanTab';
+import { ProofTab } from '../task/ProofTab';
 import { RequestTab } from '../task/RequestTab';
 import { ReviewTab } from '../task/ReviewTab';
 import { RunsTab } from '../task/RunsTab';
@@ -61,7 +64,7 @@ export function TaskPage() {
   const id = route?.kind === 'task' ? route.task : null;
   const now = useNow(5_000);
   const { data, error } = useApi<TaskDetail>(id ? `/api/tasks/${id}` : null, { task: id ?? undefined, runs: true });
-  // The task's pull request in full: the gate's reasons, CI and the branch, for the Review tab and the action bar.
+  // The task's pull request in full: the gate's reasons, CI and the branch, for the Review and Proof tabs and the action bar.
   const prNumber = data?.task.prNumber ?? null;
   const prProject = data?.task.project ?? null;
   const prApi = useApi<PrDetail>(prNumber && prProject ? `/api/projects/${encodeURIComponent(prProject)}/prs/${prNumber}` : null, { project: prProject ?? undefined, pr: prNumber ?? undefined, jobs: true });
@@ -93,7 +96,7 @@ export function TaskPage() {
   }, [taskTitle, taskProject, id]);
   useEffect(() => {
     // Links inside the page (and old links from outside) name a part by its anchor: #plan, #findings,
-    // #proof, #runs. Open the tab that holds it, then bring the part into view once it is drawn.
+    // #proof, #tests, #runs. Open the tab that holds it, then bring the part into view once it is drawn.
     const check = () => {
       const anchor = window.location.hash.slice(1);
       const to = taskTabFrom(anchor);
@@ -154,7 +157,14 @@ export function TaskPage() {
   const card = externalLabel(t);
   const crumb = taskCrumb(t, { project: inboxHref(t.project), pr: gh, card: card ? { label: card, href: linear } : null });
 
-  const tabs = taskTabs({ now: running && !finished, review: Boolean(data.proof || data.pr || data.tests || t.findings.length || t.state === 'stuck'), changes: Boolean(data.pr) });
+  const tabs = taskTabs({
+    now: running && !finished,
+    review: Boolean(data.proof || data.pr || data.tests || t.findings.length || t.state === 'stuck'),
+    changes: Boolean(data.pr),
+    // While the tests written first wait for the person they are on Review, where the decision is.
+    proof: Boolean(data.proof || data.pr || (data.tests && t.state !== 'test_review')),
+  });
+  const mark = proofMark(data);
   // The tab the task opens on is also the one that says why it needs you.
   const home: TaskTab = (() => {
     const first = defaultTaskTab(t.state, data.pr?.waiting, running);
@@ -273,6 +283,11 @@ export function TaskPage() {
                     <TabsTrigger key={k} value={k}>
                       {TASK_TAB_LABELS[k]}
                       {k === 'changes' && files.length > 0 && <span className="font-normal text-faint">{files.length}</span>}
+                      {k === 'proof' && mark && (
+                        <span className={`font-normal ${mark.tone === 'bad' ? 'text-bad' : mark.tone === 'you' ? 'text-you' : 'text-faint'}`}>
+                          {mark.text}
+                        </span>
+                      )}
                     </TabsTrigger>
                   ))}
                 </TabsList>
@@ -285,12 +300,18 @@ export function TaskPage() {
               )}
               {tabs.includes('review') && (
                 <TabsContent value="review" className={`${BODY} max-w-[952px]`}>
-                  <ReviewTab d={data} pr={pr} prError={prApi.error} now={now} why={home === 'review' ? why : null} ruleHref={ruleHref} onPrChanged={() => void prApi.reload()}
+                  <ReviewTab
+                    d={data}
+                    pr={pr}
+                    ruleHref={ruleHref}
                     diff={diff && diff.taskId === t.id ? diff : null}
+                    diffError={diffApi.error}
+                    gh={gh}
                     onOpenFile={(path) => {
                       if (path) setFile(path);
                       setTab('changes');
                     }}
+                    onProof={tabs.includes('proof') ? () => setTab('proof') : undefined}
                   />
                 </TabsContent>
               )}
@@ -305,6 +326,11 @@ export function TaskPage() {
                     gh={gh}
                     noteActions={(f) => <FindingActions task={t.id} state={t.state} finding={f} asks={data.asks} />}
                   />
+                </TabsContent>
+              )}
+              {tabs.includes('proof') && (
+                <TabsContent value="proof" className={`${BODY} max-w-[952px]`}>
+                  <ProofTab d={data} pr={pr} prError={prApi.error} now={now} onPrChanged={() => void prApi.reload()} />
                 </TabsContent>
               )}
               <TabsContent value="timeline" className={`${BODY} max-w-[952px] !gap-4`}>

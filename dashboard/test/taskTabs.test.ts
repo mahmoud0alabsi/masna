@@ -1,35 +1,62 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { keepLines, planParts, planRole } from '../lib/plan.ts';
-import { attention, proofTiles, shotViews, testGroups } from '../lib/proof.ts';
+import { proofMark, proofProblems, proofSummary, shotViews, testGroups } from '../lib/proof.ts';
 import { prHeading } from '../lib/prHeading.ts';
 import { ranWith, runName, runTotals } from '../lib/runs.ts';
 
 const receipt = { command: 'npm test', ok: true, exitCode: 0, seconds: 2, counts: { passed: 9, failed: 0, skipped: 1 }, changedTests: { files: [], names: ['adds'] }, tail: '', testedTree: 't', changedByTests: [] };
 const step = (n: number, status: string) => ({ step: n, text: `Step ${n}`, status, where: [], tests: [] });
 const proof = (o: object = {}) => ({ taskId: 1, commit: 'abc', receipt, checklist: [step(1, 'done'), { ...step(2, 'changed'), reason: 'Simpler.' }], hasSteps: true, deviations: [], screenshots: { shots: [], problems: [], checked: 2 }, createdAt: '', ...o }) as never;
-const finding = (o: object) => ({ severity: 'minor', message: 'No test for the timer. It is untested.', ...o }) as never;
 
 describe('proof tab', () => {
-  it('answers in four tiles', () => {
-    const t = proofTiles(proof(), [finding({ debate: 'agreed' }), finding({ debate: 'downgraded' })]);
-    assert.deepEqual(t.map((x) => x.value), ['9 passed', '2 of 2', 'No layout issues', '2 minor']);
-    assert.equal(t[1].detail, '1 changed on purpose');
-    assert.equal(t[3].detail, '1 agreed · 1 downgraded');
+  const d = (p: object | null = proof(), o: object = {}) => ({ proof: p, pr: { state: 'open', checksLive: true, checks: [], gate: { tier: 'high', verdict: 'needs_human' }, waiting: 'needs_you' }, ...o }) as never;
+
+  it('says each group in one line', () => {
+    const s = proofSummary(d(proof(), { tests: { phase: 'locked', red: 'failed', cases: [{}, {}], restored: [] } }));
+    assert.deepEqual(s.tests, { text: '9 passed · 0 failed · 1 skipped', tone: 'ok' });
+    assert.deepEqual(s.plan, { text: '2 of 2 steps done · 1 changed on purpose', tone: 'you' });
+    assert.deepEqual(s.screens, { text: 'No layout issues · 2 screens checked', tone: 'ok' });
+    assert.deepEqual(s.first, { text: '2 tests · locked · failed before the change', tone: 'ok' });
+    assert.deepEqual(s.gate, { text: 'high risk · needs a person', tone: 'bad' });
+    assert.equal(s.checks, null, 'GitHub reported no checks');
+    assert.deepEqual(proofSummary(d(null, { pr: null })), { tests: null, checks: null, first: null, screens: null, plan: null, gate: null });
+    assert.equal(proofSummary(d(proof({ screenshots: null }))).screens, null, 'no visual check, no group');
+    const checks = [{ name: 'a', state: 'success' }, { name: 'b', state: 'failure' }];
+    assert.deepEqual(proofSummary(d(proof(), { pr: { state: 'open', checksLive: true, checks, gate: null } })).checks, { text: '1 of 2 checks failing on GitHub', tone: 'bad' });
   });
 
   it('never reads a failed or missing run as passed', () => {
-    assert.equal(proofTiles(proof({ receipt: { ...receipt, ok: false, counts: null } }), [])[0].tone, 'stuck');
-    assert.equal(proofTiles(proof({ commit: null }), [])[0].tone, 'needs');
-    assert.equal(proofTiles(proof({ receipt: null }), [])[0].value, 'Not run');
+    assert.deepEqual(proofSummary(d(proof({ receipt: { ...receipt, ok: false, exitCode: 1, counts: null } }))).tests, { text: 'Failed with exit 1', tone: 'bad' });
+    assert.deepEqual(proofSummary(d(proof({ receipt: { ...receipt, ok: false, counts: { passed: 6, failed: 3, skipped: 0 } } }))).tests, { text: '3 failed · 6 passed · 0 skipped', tone: 'bad' });
+    assert.equal(proofSummary(d(proof({ commit: null }))).tests!.tone, 'you');
+    assert.equal(proofSummary(d(proof({ receipt: null }))).tests!.text, 'Not run: no test command in the policy');
   });
 
-  it('lists what is worth a look, leaving out what the challenger talked down', () => {
-    const a = attention(proof(), [finding({ debate: 'agreed' }), finding({ debate: 'downgraded', message: 'Small thing.' })]);
-    assert.deepEqual(a.map((x) => x.kind), ['changed', 'finding', 'skipped']);
-    assert.equal(a[1].title, 'No test for the timer.');
-    assert.match(a[1].text, /^It is untested\. Minor\./);
-    assert.deepEqual(attention(proof({ checklist: [step(1, 'done')], receipt: { ...receipt, counts: null } }), []), []);
+  it('lists what a person must know before deciding, and nothing when all is well', () => {
+    const said = (x: never) => proofProblems(x).map((q) => `${q.bad ? 'bad' : 'look'}: ${q.text}`);
+    assert.deepEqual(proofProblems(d()), []);
+    assert.deepEqual(proofProblems(d(null, { pr: null })), []);
+    const bad = proof({
+      receipt: { ...receipt, ok: false, counts: { passed: 6, failed: 3, skipped: 0 }, changedByTests: ['a.snap'] },
+      screenshots: { shots: [], problems: [{ view: '/', text: 'cut off' }], checked: 2 },
+      checklist: [step(1, 'done'), step(2, 'not_done')],
+    });
+    assert.deepEqual(said(d(bad)), ['bad: 3 tests failed in the last run.', 'bad: The test run changed files.', 'bad: The visual check found 1 layout issue.', 'look: 1 plan step is not shown as done.']);
+    assert.deepEqual(said(d(proof({ commit: null, screenshots: { error: 'no browser' }, checklist: null }))), ['look: The tests did not run on the pushed commit.', 'look: The visual check did not run.', 'look: The reviewer gave no plan checklist.']);
+    const failing = { state: 'open', checksLive: true, checks: [{ name: 'ci', state: 'failure' }], gate: null };
+    assert.deepEqual(said(d(proof(), { pr: { ...failing, waiting: 'needs_you' } })), ['bad: 1 check is failing on GitHub.']);
+    assert.deepEqual(said(d(proof(), { pr: { ...failing, waiting: 'ci_failing' } })), [], 'the box already leads with failing CI');
+  });
+
+  it('marks the tab with the test count, or with what is wrong in its colour', () => {
+    assert.deepEqual(proofMark(d()), { text: '9 pass', tone: 'faint' });
+    assert.deepEqual(proofMark(d(proof({ receipt: { ...receipt, counts: null } }))), { text: 'pass', tone: 'faint' });
+    assert.deepEqual(proofMark(d(proof({ receipt: { ...receipt, ok: false, counts: { passed: 6, failed: 3, skipped: 0 } } }))), { text: '3 failed', tone: 'bad' });
+    assert.deepEqual(proofMark(d(proof({ receipt: { ...receipt, ok: false, counts: null }, screenshots: { shots: [], problems: [{ view: '/', text: 'x' }], checked: 1 } }))), { text: '2 problems', tone: 'bad' });
+    assert.deepEqual(proofMark(d(proof({ commit: null, screenshots: { error: 'x' } }))), { text: '2 to check', tone: 'you' }, 'not shown to be right, but nothing failed');
+    assert.equal(proofMark(d(proof({ receipt: null }))), null);
+    assert.equal(proofMark(d(null)), null);
   });
 
   it('keeps old records’ test names, and names screens by the last thing done', () => {

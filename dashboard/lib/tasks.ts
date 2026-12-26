@@ -24,12 +24,12 @@ export function whoMayApprove(need: string[] | null | { error: string }): string
 }
 
 /** The task page's tabs, in order. "Now" is there only while an agent or a check is at work. */
-export const TASK_TABS = ['now', 'review', 'changes', 'timeline', 'plan'] as const;
+export const TASK_TABS = ['now', 'review', 'changes', 'proof', 'timeline', 'plan'] as const;
 export type TaskTab = (typeof TASK_TABS)[number];
-export const TASK_TAB_LABELS: Record<TaskTab, string> = { now: 'Now', review: 'Review', changes: 'Changes', timeline: 'Timeline', plan: 'Plan and request' };
+export const TASK_TAB_LABELS: Record<TaskTab, string> = { now: 'Now', review: 'Review', changes: 'Changes', proof: 'Proof', timeline: 'Timeline', plan: 'Plan and request' };
 
 /** Names the tabs had before, and the anchors links point at, each with the tab it lives on now. */
-const TAB_ALIASES: Record<string, TaskTab> = { proof: 'review', findings: 'review', tests: 'review', files: 'changes', runs: 'timeline', request: 'plan', live: 'now' };
+const TAB_ALIASES: Record<string, TaskTab> = { findings: 'review', tests: 'proof', checks: 'proof', gate: 'proof', files: 'changes', runs: 'timeline', request: 'plan', live: 'now' };
 
 /** The tab a `?tab=` value or a `#hash` names, old names included; null when it names none. */
 export function taskTabFrom(name: string | null | undefined): TaskTab | null {
@@ -40,10 +40,12 @@ export function taskTabFrom(name: string | null | undefined): TaskTab | null {
 
 /**
  * Which tabs a task has: Now while something runs, Review once there is something to review (or
- * the task is stuck, and Review says why), Changes once there is a PR.
+ * the task is stuck, and Review says why), Changes once there is a PR, Proof once there is
+ * evidence to show (a test run, tests written first, pictures, the gate's decision).
  */
-export function taskTabs(has: { review: boolean; changes: boolean; now?: boolean }): TaskTab[] {
-  return TASK_TABS.filter((k) => (k === 'now' ? Boolean(has.now) : k === 'review' ? has.review : k === 'changes' ? has.changes : true));
+export function taskTabs(has: { review: boolean; changes: boolean; proof?: boolean; now?: boolean }): TaskTab[] {
+  const shown: Partial<Record<TaskTab, boolean>> = { now: Boolean(has.now), review: has.review, changes: has.changes, proof: Boolean(has.proof) };
+  return TASK_TABS.filter((k) => shown[k] ?? true);
 }
 
 /**

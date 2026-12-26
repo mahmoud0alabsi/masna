@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { mergeOffer } from '../lib/approve.ts';
 import { findingLink, findingList } from '../lib/findings.ts';
-import { agentTimeText, barLine, failingTests, headMeta, policyWords, retryLabel, stateChip, stillFailing, stuckHelp, taskCrumb, taskWhy } from '../lib/taskHead.ts';
+import { agentTimeText, barLine, failingTests, headMeta, policyWords, retryLabel, stateChip, stillFailing, stuckHelp, taskCrumb, reviewWhy, taskWhy } from '../lib/taskHead.ts';
 
 const task = (o: object = {}) => ({ state: 'building', prNumber: null, stuckReason: null, resumeState: null, fixRounds: 0, fixGrant: 3, ...o });
 const detail = (t: object = {}, o: object = {}) => ({ task: task(t), pr: null, runs: [], need: null, canApproveHere: true, approveNote: '', ...o }) as never;
 const open = (waiting: string, o: object = {}) => detail({ state: 'pr_open', prNumber: 31 }, { pr: { state: 'open', waiting, checks: [], checksLive: false }, ...o });
 const decision = { verdict: 'needs_human', finalTier: 'high', deterministicTier: 'medium', tripwires: [], policySource: 'repo:main:.masna/policy.yml' };
 const pr = (o: object = {}) => ({ history: [decision], reasons: [{ id: 'size', detail: '2218' }], outcome: null, ci: 'passing', approvedBy: null, files: [{ path: 'a.ts' }, { path: 'b.ts' }], failing: null, refused: null, mergesAlone: false, branch: { name: 'masna/x', fromFork: false, willDelete: false }, ...o }) as never;
-const text = (w: ReturnType<typeof taskWhy>) => w!.lead.map((s) => s.text).join('');
+const text = (w: ReturnType<typeof taskWhy> | ReturnType<typeof reviewWhy>) => w!.lead.map((s) => s.text).join('');
 
 describe('the chip beside the title', () => {
   it('is coloured by who acts', () => {
@@ -23,6 +23,55 @@ describe('the chip beside the title', () => {
     assert.deepEqual(stateChip(open('needs_you')), { label: 'Review and merge', tone: 'you' });
     assert.deepEqual(stateChip(open('auto_merging')), { label: 'Merging on its own', tone: 'masna' });
     assert.deepEqual(stateChip(open('needs_you', { runs: [{ endedAt: null }] })), { label: 'PR open', tone: 'masna' }, 'an agent is still at work on it');
+  });
+});
+
+describe('what the Review tab opens with, in every state', () => {
+  const merged = (by: string | undefined, o: object = {}) => detail({ state: 'done', prNumber: 28 }, { pr: { state: 'merged', mergedBy: by, gate: { tier: 'medium', verdict: 'would_auto_merge' }, checks: [], checksLive: false, waiting: null }, ...o });
+  const rule = { reasons: [{ id: 'auto', detail: 'medium' }, { id: 'start', detail: 'ui-components' }], outcome: { state: 'merged' } };
+
+  it('is the same box as "why it needs you" when something is asked', () => {
+    assert.deepEqual(reviewWhy(open('needs_you'), pr()), taskWhy(open('needs_you'), pr()));
+    assert.deepEqual(reviewWhy(detail({ state: 'stuck', stuckReason: 'x' })), taskWhy(detail({ state: 'stuck', stuckReason: 'x' })));
+  });
+
+  it('says who merged it and what the gate had decided, in the past tense', () => {
+    const you = reviewWhy(merged('person'), pr({ ...rule, history: [{ ...decision, verdict: 'would_auto_merge', finalTier: 'medium' }], approvedBy: '44+sam@users.noreply.github.com' }));
+    assert.deepEqual([you.tone, you.heading], ['ok', 'Merged by you']);
+    assert.equal(text(you), 'This PR changed 2 files. The rule “ui-components” rated these files medium risk, which did not need a person by your rules. It was merged after sam approved it.');
+    assert.deepEqual([you.fine, you.code, you.rule], ['Decided by {file} on main.', '.masna/policy.yml', true]);
+
+    const needed = reviewWhy(merged('person'), pr({ outcome: { state: 'merged' }, approvedBy: 'sam@x.com' }));
+    assert.equal(text(needed), 'This PR changed 2 files. At 2218 lines it was over the small-change limit, so it was high risk, so it needed a person. It was merged after sam approved it.');
+    assert.match(text(reviewWhy(merged('person'), pr({ outcome: { state: 'merged' } }))), /so it needed a person\. A person merged it on GitHub\.$/);
+
+    const rules = reviewWhy(merged('factory'), pr({ ...rule, history: [{ ...decision, verdict: 'would_auto_merge', finalTier: 'low' }], reasons: [{ id: 'start', detail: 'docs' }], files: [{ path: 'docs/guide.md' }] }));
+    assert.deepEqual([rules.tone, rules.heading], ['masna', 'Merged by your rules']);
+    assert.equal(text(rules), 'This PR changed docs/guide.md. The rule “docs” rated that file low risk, so your rules let Masna merge it on its own once the checks passed.');
+  });
+
+  it('still says it before the pull request is read, and for a task marked done', () => {
+    assert.equal(text(reviewWhy(merged('person'))), 'The gate rated this pull request medium risk. A person merged it.');
+    assert.equal(text(reviewWhy(merged('factory'))), 'The gate rated this pull request medium risk. Masna merged it on its own.');
+    const done = reviewWhy(detail({ state: 'done' }));
+    assert.deepEqual([done.heading, text(done)], ['Done', 'This task is marked done. It has no pull request.']);
+  });
+
+  it('says who an open pull request waits on when it is not the person', () => {
+    const auto = reviewWhy(open('auto_merging'), pr({ history: [{ ...decision, verdict: 'would_auto_merge', finalTier: 'low' }], mergesAlone: true }));
+    assert.deepEqual([auto.tone, auto.heading], ['masna', 'Merging on its own']);
+    assert.match(text(auto), /so Masna merges it on its own once CI is green/);
+    assert.equal(text(reviewWhy(open('approved'))), 'You approved it. Masna merges it once GitHub allows.');
+    assert.equal(reviewWhy(open('pending')).heading, 'Waiting for checks');
+  });
+
+  it('says so when agents are at work, when nothing is asked yet, and when it is over', () => {
+    const fixing = reviewWhy(open('needs_you', { runs: [{ endedAt: null }] }));
+    assert.deepEqual([fixing.tone, fixing.heading, text(fixing)], ['agent', 'Agents are working on it', 'An agent is at work on this pull request. Nothing is asked of you until it finishes.']);
+    assert.match(text(reviewWhy(detail({ state: 'building' }, { runs: [{ endedAt: null }] }))), /at work on this task/);
+    assert.equal(reviewWhy(detail({ state: 'reviewing' })).heading, 'Nothing is asked of you yet');
+    assert.deepEqual([reviewWhy(detail({ state: 'cancelled' })).tone, reviewWhy(detail({ state: 'cancelled' })).heading], ['neutral', 'This task was cancelled']);
+    assert.equal(reviewWhy(detail({ state: 'pr_open', prNumber: 3 }, { pr: { state: 'closed', checks: [], checksLive: false } })).heading, 'The pull request was closed');
   });
 });
 

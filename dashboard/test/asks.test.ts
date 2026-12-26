@@ -3,7 +3,6 @@ import { describe, it } from 'node:test';
 import { taskAsk, refusalText } from '../lib/api.ts';
 import { describeEvent, eventLabel } from '../lib/events.ts';
 import { findingList, findingOffer, standing } from '../lib/findings.ts';
-import { attention, proofTiles } from '../lib/proof.ts';
 import { noteOffer, retryLabel } from '../lib/taskHead.ts';
 
 const f = (o: object = {}) => ({ severity: 'minor', message: 'From and To default to the same account. Move To off From.', key: 'k1', ...o }) as never;
@@ -27,16 +26,6 @@ describe('a finding the person set aside', () => {
     assert.equal(standing({ severity: 'blocking' }), true);
     assert.equal(standing({ severity: 'minor', debate: 'downgraded' }), false);
     assert.equal(findingList([f({ severity: 'blocking', dismissed: { by: 'me', at: '' } })]).look.length, 0);
-  });
-
-  it('no longer counts among what to read before merging', () => {
-    const proof = { commit: 'abc', receipt: null, checklist: null, screenshots: null } as never;
-    const gone = f({ dismissed: { by: 'me', at: '' } });
-    assert.equal(attention(proof, [f(), gone]).filter((a) => a.kind === 'finding').length, 1);
-    const review = (fs: never[]) => proofTiles(proof, fs).find((t) => t.id === 'review')!;
-    assert.equal(review([f()]).tone, 'needs');
-    assert.equal(review([gone]).tone, 'idle');
-    assert.deepEqual([review([f({ severity: 'blocking', dismissed: { by: 'me', at: '' } }), f()]).value, review([f({ severity: 'blocking' })]).value], ['2 minor', '1 blocking']);
   });
 });
 

@@ -6,7 +6,7 @@ import type { PrDetail, TaskDetail } from '@api/types.ts';
 import { riskChip, type ChipTone } from './chip.ts';
 import { taskOutcome } from './pipeline.ts';
 import { prHeading } from './prHeading.ts';
-import { prInput, summary, type Seg } from './prStatus.ts';
+import { prInput, shortName, summary, whatAndWhy, type Seg } from './prStatus.ts';
 import { whoMayApprove } from './tasks.ts';
 
 type Detail = Pick<TaskDetail, 'task' | 'pr' | 'runs' | 'tests' | 'need' | 'canApproveHere' | 'approveNote'> & { asks?: TaskDetail['asks'] };
@@ -31,8 +31,8 @@ export function stateChip(d: Detail): { label: string; tone: ChipTone } {
 }
 
 export interface Why {
-  /** Your turn, or something failed. */
-  tone: 'you' | 'bad';
+  /** Your turn, or something failed; on the Review tab also: agents at work, Masna's rules acted, it is merged, or nothing more happens. */
+  tone: 'you' | 'bad' | 'agent' | 'masna' | 'ok' | 'neutral';
   heading: string;
   /** One or two sentences; parts may be marked as a file, a risk, or good or bad news. */
   lead: Seg[];
@@ -50,6 +50,11 @@ export function policyWords(source: string | null | undefined): { file: string; 
   const m = /^repo:([^:]+):(.+)$/.exec(source);
   return m ? { file: m[2], branch: m[1] } : { file: source, branch: null };
 }
+
+const policyLine = (pr?: PrDetail | null): Pick<Why, 'fine' | 'code' | 'rule'> => {
+  const policy = policyWords(pr?.history[0]?.policySource);
+  return policy ? { fine: `Decided by {file}${policy.branch ? ` on ${policy.branch}` : ''}.`, code: policy.file, rule: true } : {};
+};
 
 const TESTS_WHY: Record<string, string> = {
   dispute: 'The build agent says a test written first is wrong. Approving keeps the tests as they are; or ask for other tests.',
@@ -87,8 +92,50 @@ export function taskWhy(d: Detail, pr?: PrDetail | null): Why | null {
   }
   // The gate's own sentence once the PR's detail is read; until then, what the task knows.
   const lead = pr?.history.length ? summary(prInput(pr, false)) : [{ text: head.text }];
-  const policy = policyWords(pr?.history[0]?.policySource);
-  return { tone: 'you', heading, lead, ...(policy ? { fine: `Decided by {file}${policy.branch ? ` on ${policy.branch}` : ''}.`, code: policy.file, rule: true } : {}) };
+  return { tone: 'you', heading, lead, ...policyLine(pr) };
+}
+
+/**
+ * What the Review tab opens with, in every state: why the task needs the person when it does
+ * (`taskWhy`), and otherwise what happened or what is going on, from what is recorded. A merged
+ * task says who merged it and what the gate had decided, in the past tense; an open pull request
+ * that does not wait for the person says who it waits on; a task still with the agents says so.
+ */
+export function reviewWhy(d: Detail, pr?: PrDetail | null): Why {
+  const asked = taskWhy(d, pr);
+  if (asked) return asked;
+  const t = d.task;
+  const read = pr?.history.length ? pr : null;
+  const gate = d.pr?.gate;
+  if (t.state === 'done' || d.pr?.state === 'merged') {
+    const by = d.pr?.mergedBy;
+    const heading = by === 'factory' ? 'Merged by your rules' : by === 'person' ? 'Merged by you' : d.pr?.state === 'merged' ? 'Merged' : 'Done';
+    const tone = by === 'factory' ? 'masna' : 'ok';
+    if (!d.pr) return { tone, heading, lead: [{ text: 'This task is marked done. It has no pull request.' }] };
+    if (!read) {
+      const rated = gate ? `The gate rated this pull request ${gate.tier} risk. ` : '';
+      return { tone, heading, lead: [{ text: `${rated}${by === 'factory' ? 'Masna merged it on its own.' : by === 'person' ? 'A person merged it.' : 'It is merged.'}` }] };
+    }
+    const input = prInput(read, false);
+    const { what, because } = whatAndWhy(input, true);
+    const who = read.approvedBy ? shortName(read.approvedBy) : null;
+    const merged = who ? `It was merged after ${who} approved it.` : by === 'person' ? 'A person merged it on GitHub.' : 'It was merged.';
+    const end =
+      by === 'factory'
+        ? ', so your rules let Masna merge it on its own once the checks passed.'
+        : input.verdict === 'needs_human'
+          ? `, so it needed a person. ${merged}`
+          : `, which did not need a person by your rules. ${merged}`;
+    return { tone, heading, lead: [...what, ...because, { text: end }], ...policyLine(read) };
+  }
+  if (t.state === 'cancelled') return { tone: 'neutral', heading: 'This task was cancelled', lead: [{ text: d.pr ? 'Nothing more happens on it. What was reviewed before it stopped is below.' : 'Nothing more happens on it.' }] };
+  if (d.pr?.state === 'closed') return { tone: 'neutral', heading: 'The pull request was closed', lead: [{ text: 'It was closed without merging, so nothing is asked of you.' }] };
+  if (d.runs.some((r) => !r.endedAt)) {
+    return { tone: 'agent', heading: 'Agents are working on it', lead: [{ text: `An agent is at work on this ${t.prNumber ? 'pull request' : 'task'}. Nothing is asked of you until it finishes.` }] };
+  }
+  const head = prHeading(d as TaskDetail);
+  if (head) return { tone: 'masna', heading: head.badge, lead: read ? summary(prInput(read, false)) : [{ text: head.text }], ...policyLine(read) };
+  return { tone: 'agent', heading: 'Nothing is asked of you yet', lead: [{ text: 'This task is still with the agents and the checks. It comes to you when there is something to decide.' }] };
 }
 
 export type BarTone = 'you' | 'bad' | 'ok' | 'masna' | 'idle';

@@ -1,114 +1,146 @@
-// What the Proof tab leads with: four answers to "can I merge this?", and the few things worth a
-// person's eyes before they do. Pure, so it is tested alone.
+// The words of the Proof tab: one line for each group of evidence (the test run, the tests written
+// first, the visual check, the plan's steps, the gate), the short mark on the tab itself, and the
+// problems a person must know before deciding, which the Review tab repeats in its top box so
+// that moving the evidence to its own tab never hides one. Pure, so it is tested alone.
 
 import type { TaskDetail } from '@api/types.ts';
+import { VERDICT_LABELS } from './words.ts';
 
 type Proof = NonNullable<TaskDetail['proof']>;
-type Finding = TaskDetail['task']['findings'][number];
+type Detail = Pick<TaskDetail, 'proof' | 'pr' | 'tests'>;
 
-export type ProofTone = 'done' | 'needs' | 'stuck' | 'idle';
-
-export interface ProofTile {
-  id: 'tests' | 'plan' | 'screens' | 'review';
-  label: string;
-  value: string;
-  detail: string;
-  tone: ProofTone;
-}
-
-export interface Attention {
-  kind: 'changed' | 'failed' | 'finding' | 'skipped' | 'unverified';
-  title: string;
+/** Good, bad, worth a look, or nothing to say. */
+export type ProofTone = 'ok' | 'bad' | 'you' | 'dim';
+export interface ProofLine {
   text: string;
+  tone: ProofTone;
 }
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-export const firstLine = (s: string) => s.trim().split('\n')[0];
-
-/** The first sentence, and whatever follows it. */
-function sentences(s: string): [string, string] {
-  const line = firstLine(s);
-  const m = /^(.+?[.!?])\s+(\S.*)$/.exec(line);
-  return m ? [m[1], m[2]] : [line, ''];
-}
-
-/** Findings still standing: the challenger did not talk them down, and the person did not set them aside. */
-const standing = (findings: Finding[]) => findings.filter((f) => !f.dismissed && (f.severity === 'blocking' || f.debate !== 'downgraded'));
-
-function testsTile(p: Proof): ProofTile {
+function testsLine(p: Proof): ProofLine {
   const r = p.receipt;
-  const base = { id: 'tests' as const, label: 'Tests' };
-  if (!r || !r.command) return { ...base, value: 'Not run', detail: 'no test command in the policy', tone: 'idle' };
-  const detail = r.counts ? `${r.counts.failed} failed · ${r.counts.skipped} skipped` : 'counts not recognised';
-  if (!r.ok) return { ...base, value: r.counts?.failed ? `${r.counts.failed} failed` : 'Failed', detail, tone: 'stuck' };
-  if (!p.commit) return { ...base, value: 'Not on this commit', detail: 'the pushed commit differs', tone: 'needs' };
-  return { ...base, value: r.counts ? `${r.counts.passed} passed` : 'Passed', detail, tone: 'done' };
+  if (!r || !r.command) return { text: 'Not run: no test command in the policy', tone: 'dim' };
+  const c = r.counts;
+  const rest = c ? ` · ${c.failed} failed · ${c.skipped} skipped` : '';
+  if (!r.ok) return { text: c?.failed ? `${c.failed} failed · ${c.passed} passed · ${c.skipped} skipped` : `Failed with exit ${r.exitCode}`, tone: 'bad' };
+  if (!p.commit) return { text: `${c ? `${c.passed} passed` : 'Passed'}, but not on the pushed commit`, tone: 'you' };
+  return { text: `${c ? `${c.passed} passed` : 'Passed'}${rest}`, tone: 'ok' };
 }
 
-function planTile(p: Proof): ProofTile {
-  const base = { id: 'plan' as const, label: 'Plan' };
-  if (!p.hasSteps) return { ...base, value: 'No steps', detail: 'the plan has no step list', tone: 'idle' };
-  if (!p.checklist) return { ...base, value: 'No checklist', detail: 'the reviewer gave none', tone: 'stuck' };
+function planLine(p: Proof): ProofLine {
+  if (!p.hasSteps) return { text: 'The plan has no step list', tone: 'dim' };
+  if (!p.checklist) return { text: 'The reviewer gave no checklist', tone: 'bad' };
   const of = (...s: string[]) => p.checklist!.filter((c) => s.includes(c.status)).length;
   const open = of('partial', 'not_done', 'missing', 'unverified');
   const changed = of('changed');
-  return {
-    ...base,
-    value: `${of('done', 'changed')} of ${p.checklist.length}`,
-    detail: open ? `${open} not shown as done` : changed ? `${changed} changed on purpose` : 'all done',
-    tone: open || changed ? 'needs' : 'done',
-  };
+  const done = `${of('done', 'changed')} of ${plural(p.checklist.length, 'step')} done`;
+  return { text: open ? `${done} · ${open} not shown as done` : changed ? `${done} · ${changed} changed on purpose` : done, tone: open || changed ? 'you' : 'ok' };
 }
 
-function screensTile(p: Proof): ProofTile {
-  const base = { id: 'screens' as const, label: 'Screens' };
+function screensLine(p: Proof): ProofLine | null {
   const s = p.screenshots;
-  if (!s) return { ...base, value: 'Not checked', detail: 'no screen changes to open', tone: 'idle' };
-  if ('error' in s) return { ...base, value: 'Did not run', detail: 'see why below', tone: 'needs' };
-  if (!s.problems) return { ...base, value: plural(s.shots.length, 'picture'), detail: 'not measured', tone: 'idle' };
+  if (!s) return null;
+  if ('error' in s) return { text: 'Did not run', tone: 'you' };
+  if (!s.problems) return { text: `${plural(s.shots.length, 'picture')} · not measured`, tone: 'dim' };
   const screens = plural(s.checked ?? 0, 'screen');
-  if (s.problems.length) return { ...base, value: plural(s.problems.length, 'layout issue'), detail: screens, tone: 'stuck' };
-  return { ...base, value: 'No layout issues', detail: `${screens} · phone and desktop`, tone: 'done' };
+  if (s.problems.length) return { text: `${plural(s.problems.length, 'layout issue')} · ${screens} checked`, tone: 'bad' };
+  return { text: `No layout issues · ${screens} checked`, tone: 'ok' };
 }
 
-function reviewTile(findings: Finding[]): ProofTile {
-  const base = { id: 'review' as const, label: 'Review' };
-  if (!findings.length) return { ...base, value: 'No findings', detail: 'nothing to fix', tone: 'done' };
-  // A finding the person set aside no longer counts as blocking here; the engine's own gate is not changed by it.
-  const blocking = findings.filter((f) => f.severity === 'blocking' && !f.dismissed).length;
-  const n = (d: string) => findings.filter((f) => f.debate === d).length;
-  const debate = (['agreed', 'downgraded', 'contested', 'added'] as const).filter(n).map((d) => `${n(d)} ${d}`);
+function firstLineOf(t: NonNullable<Detail['tests']>): ProofLine {
+  if (t.phase === 'skipped') return { text: 'None were written', tone: 'dim' };
+  const red = t.red === 'failed' ? ' · failed before the change' : t.red === 'passed' ? ' · already passed before the change' : '';
+  const put = t.restored.length ? ` · ${t.restored.length} put back` : '';
+  return { text: `${plural(t.cases.length, 'test')} · ${t.phase === 'locked' ? 'locked' : 'not locked yet'}${red}${put}`, tone: t.red === 'passed' || t.restored.length ? 'you' : t.phase === 'locked' ? 'ok' : 'dim' };
+}
+
+function checksLine(pr: NonNullable<Detail['pr']>): ProofLine | null {
+  if (pr.state !== 'open' || !pr.checksLive || pr.checks.length === 0) return null;
+  const n = (s: string) => pr.checks.filter((c) => c.state === s).length;
+  const failed = n('failure');
+  const running = n('pending');
+  if (failed) return { text: `${failed} of ${plural(pr.checks.length, 'check')} failing on GitHub`, tone: 'bad' };
+  if (running) return { text: `${running} of ${plural(pr.checks.length, 'check')} still running on GitHub`, tone: 'dim' };
+  return { text: `${plural(pr.checks.length, 'check')} passed on GitHub`, tone: 'ok' };
+}
+
+export interface ProofSummary {
+  /** The test run Masna made itself. */
+  tests: ProofLine | null;
+  /** The checks GitHub reports on the open pull request. */
+  checks: ProofLine | null;
+  /** The tests written before the build. */
+  first: ProofLine | null;
+  /** The visual check. */
+  screens: ProofLine | null;
+  /** The plan, step by step. */
+  plan: ProofLine | null;
+  /** The gate's decision. */
+  gate: ProofLine | null;
+}
+
+/** One line for each group of the Proof tab; null for a group the task does not have. */
+export function proofSummary(d: Detail): ProofSummary {
+  const p = d.proof;
+  const g = d.pr?.gate;
+  const verdict = g ? (VERDICT_LABELS[g.verdict as keyof typeof VERDICT_LABELS] ?? g.verdict) : '';
   return {
-    ...base,
-    value: blocking ? `${blocking} blocking` : `${findings.length} minor`,
-    detail: debate.join(' · ') || 'not challenged',
-    tone: blocking ? 'stuck' : standing(findings).length ? 'needs' : 'idle',
+    tests: p ? testsLine(p) : null,
+    checks: d.pr ? checksLine(d.pr) : null,
+    first: d.tests ? firstLineOf(d.tests) : null,
+    screens: p ? screensLine(p) : null,
+    plan: p ? planLine(p) : null,
+    gate: g ? { text: `${g.tier} risk · ${verdict.toLowerCase()}`, tone: g.tier === 'high' ? 'bad' : g.tier === 'medium' ? 'you' : 'ok' } : null,
   };
 }
 
-export const proofTiles = (p: Proof, findings: Finding[]): ProofTile[] => [testsTile(p), planTile(p), screensTile(p), reviewTile(findings)];
+/** One thing in the proof worth knowing before deciding. `bad`: something failed; otherwise it is only not shown to be right. */
+export interface ProofProblem {
+  text: string;
+  bad: boolean;
+}
 
-/** The things worth reading before merging; empty when there is nothing. */
-export function attention(p: Proof, findings: Finding[]): Attention[] {
-  const out: Attention[] = [];
-  const r = p.receipt;
-  if (r?.command && !r.ok) out.push({ kind: 'failed', title: 'The tests failed.', text: `${r.command} ended with exit ${r.exitCode}.` });
-  if (r?.command && !p.commit) out.push({ kind: 'failed', title: 'The tests did not run on the pushed commit.', text: 'What passed is not quite what you would merge.' });
-  if (r?.changedByTests.length) out.push({ kind: 'failed', title: 'The test run changed files.', text: r.changedByTests.join(', ') });
-  for (const c of p.checklist ?? []) {
-    if (c.status === 'changed') out.push({ kind: 'changed', title: `Step ${c.step} was built differently from the plan.`, text: c.reason ?? 'No reason given.' });
-    else if (c.status !== 'done') out.push({ kind: 'unverified', title: `Step ${c.step} is not shown as done.`, text: c.reason ?? c.text });
-    else if ([...c.where, ...c.tests].some((x) => !x.check.ok)) out.push({ kind: 'unverified', title: `Step ${c.step} cites something that could not be verified.`, text: c.text });
-  }
-  for (const f of standing(findings)) {
-    const from = f.debate === 'agreed' ? ' Reviewer and challenger agree.' : f.debate === 'contested' ? ' The challenger disagrees.' : '';
-    const [title, rest] = sentences(f.message);
-    out.push({ kind: 'finding', title, text: `${rest}${rest ? ' ' : ''}${f.severity === 'blocking' ? 'Blocking' : 'Minor'}${f.file ? ` · ${f.file}${f.lines ? `:${f.lines[0]}-${f.lines[1]}` : ''}` : ''}${f.foundBy ? ` · found by ${f.foundBy}` : ''}.${from}` });
-  }
-  const skipped = r?.counts?.skipped ?? 0;
-  if (skipped) out.push({ kind: 'skipped', title: `${plural(skipped, 'test')} ${skipped === 1 ? 'is' : 'are'} skipped.`, text: 'Skipped tests prove nothing about this change.' });
+/**
+ * What in the proof a person must know before deciding, each in one line: failed tests, a run
+ * that is not of the pushed commit, a visual check that found something or did not run, plan
+ * steps not shown as done, checks failing on GitHub. Empty when the proof holds nothing of the kind.
+ */
+export function proofProblems(d: Detail): ProofProblem[] {
+  const out: ProofProblem[] = [];
+  const say = (text: string, bad = true) => out.push({ text, bad });
+  const p = d.proof;
+  const r = p?.receipt;
+  if (r?.command && !r.ok) say(r.counts?.failed ? `${plural(r.counts.failed, 'test')} failed in the last run.` : 'The tests failed in the last run.');
+  if (p && r?.command && r.ok && !p.commit) say('The tests did not run on the pushed commit.', false);
+  if (r?.changedByTests.length) say('The test run changed files.');
+  const s = p?.screenshots;
+  if (s && 'error' in s) say('The visual check did not run.', false);
+  else if (s?.problems?.length) say(`The visual check found ${plural(s.problems.length, 'layout issue')}.`);
+  if (p?.hasSteps && !p.checklist) say('The reviewer gave no plan checklist.', false);
+  const open = p?.checklist?.filter((c) => c.status !== 'done' && c.status !== 'changed').length ?? 0;
+  if (open) say(`${plural(open, 'plan step')} ${open === 1 ? 'is' : 'are'} not shown as done.`, false);
+  const failing = d.pr?.state === 'open' && d.pr.checksLive ? d.pr.checks.filter((c) => c.state === 'failure').length : 0;
+  // Failing CI on a pull request that waits for it is already what the box leads with.
+  if (failing && d.pr?.waiting !== 'ci_failing') say(`${plural(failing, 'check')} ${failing === 1 ? 'is' : 'are'} failing on GitHub.`);
   return out;
+}
+
+/**
+ * The small mark beside the tab's name: "179 pass"; in the bad colour what failed; in the "look
+ * at this" colour how many things are not shown to be right. Null when there is nothing short to say.
+ */
+export function proofMark(d: Detail): { text: string; tone: 'bad' | 'you' | 'faint' } | null {
+  const problems = proofProblems(d);
+  const r = d.proof?.receipt;
+  const bad = problems.filter((x) => x.bad).length;
+  if (bad) {
+    const failed = r?.command && !r.ok ? (r.counts?.failed ? `${r.counts.failed} failed` : 'failed') : null;
+    return { text: failed && bad === 1 ? failed : plural(bad, 'problem'), tone: 'bad' };
+  }
+  if (problems.length) return { text: `${problems.length} to check`, tone: 'you' };
+  if (r?.command && r.ok) return { text: r.counts ? `${r.counts.passed} pass` : 'pass', tone: 'faint' };
+  return null;
 }
 
 export interface TestGroup {

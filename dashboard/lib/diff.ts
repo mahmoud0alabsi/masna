@@ -181,6 +181,22 @@ export function diffErrorText(error: DiffView['error']): string | null {
   return null;
 }
 
+/**
+ * What the Review tab says in place of "What to read" when there is no split to draw: the diff is
+ * still being read, it could not be loaded, or the pull request changes nothing. Null when the
+ * split can be drawn (the engine keeps the file list from the gate's record even when GitHub
+ * does not answer), and for a task with no pull request.
+ */
+export function readingNote(r: { hasPr: boolean; diff: Pick<DiffView, 'split' | 'error'> | null; error: string | null }): { text: string; loading?: true } | null {
+  if (!r.hasPr) return null;
+  if (r.diff) {
+    if (r.diff.split.total.files > 0) return null;
+    return { text: r.diff.error ? `${diffErrorText(r.diff.error)} There is no reading split to show.` : 'The gate has not read this pull request’s files yet, so there is no reading split.' };
+  }
+  if (r.error) return { text: 'The diff could not be loaded just now, so there is no reading split to show.' };
+  return { text: 'Reading the change…', loading: true };
+}
+
 /** Where the ticked "Viewed" files of one pull request at one commit are kept, per browser. A new commit starts fresh. */
 export const viewedKey = (project: string, pr: number, head: string | null): string => `sf:viewed:${project}#${pr}@${head ?? ''}`;
 

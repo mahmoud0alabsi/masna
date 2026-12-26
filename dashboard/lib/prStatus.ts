@@ -224,11 +224,10 @@ export function flaggedFiles(p: Pick<PrStatusInput, 'reasons' | 'tripwires'>): M
 
 export type Seg = { text: string; tone?: 'file' | 'risk' | 'bad' | 'ok' };
 
-/** The PR in one sentence: what it changes, why it waits or what happened, and CI. */
-export function summary(p: PrStatusInput): Seg[] {
+/** "This PR changes 25 files" and what set its risk, without a full stop; `past` says it of a pull request that is over. */
+export function whatAndWhy(p: PrStatusInput, past = false): { what: Seg[]; because: Seg[] } {
   const n = p.files.length;
   const what: Seg[] = n === 0 ? [{ text: 'This PR' }] : [{ text: 'This PR changes ' }, n === 1 ? { text: p.files[0].path, tone: 'file' } : { text: `${n} files` }];
-  const state = p.state ?? 'open';
   const trip = flaggedFiles(p);
   const size = p.reasons.find((r) => r.id === 'size');
   const ai = p.reasons.find((r) => r.id === 'ai' || r.id === 'ai-failed');
@@ -246,13 +245,22 @@ export function summary(p: PrStatusInput): Seg[] {
           : start
             ? [{ text: '. No rule covers these files, which makes it ' }, risk]
             : [{ text: '. It is ' }, risk];
+  if (!past) return { what, because };
+  const said = (segs: Seg[]) =>
+    segs.map((x) => ({ ...x, text: x.text.replace(/^This PR changes /, 'This PR changed ').replace(/\bIt touches\b/, 'It touched').replace(/\bmakes it\b/, 'made it').replace(/\brates\b/, 'rated').replace(/\bit is\b/g, 'it was').replace(/^\. It is /, '. It was ') }));
+  return { what: said(what), because: said(because) };
+}
+
+/** The PR in one sentence: what it changes, why it waits or what happened, and CI. */
+export function summary(p: PrStatusInput): Seg[] {
+  const state = p.state ?? 'open';
+  const { what, because } = whatAndWhy(p);
   if (state === 'merged') {
-    const past = (segs: Seg[]) =>
-      segs.map((x) => ({ ...x, text: x.text.replace(/^This PR changes /, 'This PR changed ').replace(/\bIt touches\b/, 'It touched').replace(/\bmakes it\b/, 'made it').replace(/\brates\b/, 'rated').replace(/\bit is\b/, 'it was').replace(/^\. It is /, '. It was ') }));
+    const past = whatAndWhy(p, true);
     const by = p.approvedBy ? ` after ${shortName(p.approvedBy)} approved it` : '';
     return p.verdict === 'needs_human'
-      ? [...past([...what, ...because]), { text: `, so it needed a person. It was merged${by}.` }]
-      : [...past(what), { text: `. It was merged${by || ' on its own'}.` }];
+      ? [...past.what, ...past.because, { text: `, so it needed a person. It was merged${by}.` }]
+      : [...past.what, { text: `. It was merged${by || ' on its own'}.` }];
   }
   if (state === 'closed') return [...what, { text: '. It was closed without merging.' }];
   const ci: Seg[] =

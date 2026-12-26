@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { DiffFile, DiffHunk, DiffView, ReadGroup } from '../../src/api/types.ts';
 import {
   barParts, diffErrorText, diffRows, diffStamp, fileOrder, fileTree, gapText, lineCounts, missingText, noteHeading, noteWhere, pickFile, placeNotes,
-  readBarText, readCount, readLegend, readViewed, setViewed, splitPath, stepFile, viewedCount, viewedKey,
+  readBarText, readCount, readingNote, readLegend, readViewed, setViewed, splitPath, stepFile, viewedCount, viewedKey,
 } from '../lib/diff.ts';
 import type { FindingRow } from '../lib/findings.ts';
 import { inboxOrder, inboxOf } from '../lib/inbox.ts';
@@ -195,5 +195,23 @@ describe('the Inbox row', () => {
     assert.deepEqual([row.task, row.size, row.read], [17, '25 files', { lines: 1096, covered: 72, total: 2218 }]);
     const none = inboxOrder(inboxOf([{ ...src, tasks: [{ ...task, read: undefined }] } as never], Date.parse('2026-12-25T10:05:00Z')))[0];
     assert.equal(none.read, undefined);
+  });
+});
+
+describe('the Review tab when there is no split to draw', () => {
+  const split = (files: number) => ({ split: { read: { files, lines: 9 }, covered: { files: 0, lines: 0 }, mechanical: { files: 0, lines: 0 }, total: { files, lines: 9 } } });
+
+  it('says nothing when the split can be drawn, or the task has no pull request', () => {
+    assert.equal(readingNote({ hasPr: true, diff: split(3), error: null }), null);
+    assert.equal(readingNote({ hasPr: true, diff: { ...split(3), error: 'unreachable' }, error: null }), null, 'the gate’s record still gives the split');
+    assert.equal(readingNote({ hasPr: true, diff: split(3), error: 'a later refresh failed' }), null);
+    assert.equal(readingNote({ hasPr: false, diff: null, error: null }), null);
+  });
+
+  it('says in one line that the diff is loading, could not be loaded, or holds no files', () => {
+    assert.deepEqual(readingNote({ hasPr: true, diff: null, error: null }), { text: 'Reading the change…', loading: true });
+    assert.deepEqual(readingNote({ hasPr: true, diff: null, error: 'HTTP 502' }), { text: 'The diff could not be loaded just now, so there is no reading split to show.' });
+    assert.deepEqual(readingNote({ hasPr: true, diff: { ...split(0), error: 'unreachable' }, error: null }), { text: 'Masna could not get the diff from GitHub just now. There is no reading split to show.' });
+    assert.match(readingNote({ hasPr: true, diff: split(0), error: null })!.text, /has not read this pull request’s files yet/);
   });
 });

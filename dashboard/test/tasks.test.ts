@@ -38,7 +38,7 @@ describe('approval and plan', () => {
     assert.equal(defaultTaskTab('building'), 'timeline');
     assert.equal(defaultTaskTab('pr_open', 'ci_failing'), 'review', 'failing CI is said on Review');
     assert.equal(defaultTaskTab('stuck'), 'review', 'a stuck task says why on Review');
-    assert.deepEqual(TASK_TABS, ['now', 'review', 'changes', 'timeline', 'plan']);
+    assert.deepEqual(TASK_TABS, ['now', 'review', 'changes', 'proof', 'timeline', 'plan']);
   });
   it('opens on Now while an agent or a check runs, unless something waits for you', () => {
     assert.equal(defaultTaskTab('building', null, true), 'now');
@@ -51,7 +51,9 @@ describe('approval and plan', () => {
     assert.equal(taskTabFrom('#live'), 'now');
   });
   it('sends old tab names and anchors to the tab that holds them now', () => {
-    assert.equal(taskTabFrom('proof'), 'review');
+    assert.equal(taskTabFrom('proof'), 'proof');
+    assert.equal(taskTabFrom('#tests'), 'proof', 'the test run moved to Proof');
+    assert.equal(taskTabFrom('#gate'), 'proof');
     assert.equal(taskTabFrom('#findings'), 'review');
     assert.equal(taskTabFrom('runs'), 'timeline');
     assert.equal(taskTabFrom('#request'), 'plan');
@@ -64,6 +66,8 @@ describe('approval and plan', () => {
     assert.deepEqual(taskTabs({ review: false, changes: false }), ['timeline', 'plan']);
     assert.deepEqual(taskTabs({ review: true, changes: false }), ['review', 'timeline', 'plan']);
     assert.deepEqual(taskTabs({ review: true, changes: true }), ['review', 'changes', 'timeline', 'plan']);
+    assert.deepEqual(taskTabs({ review: true, changes: true, proof: true }), ['review', 'changes', 'proof', 'timeline', 'plan'], 'Proof comes after Changes');
+    assert.deepEqual(taskTabs({ now: true, review: true, changes: false, proof: true }), ['now', 'review', 'proof', 'timeline', 'plan']);
   });
 });
 

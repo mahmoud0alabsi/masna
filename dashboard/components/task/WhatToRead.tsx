@@ -2,7 +2,9 @@
 
 // "What to read", on the Review tab: how the change splits into lines to read, lines covered by
 // tests that failed before, and mechanical lines; then the files to read, each with its reason.
-// A file opens in the Changes tab. The split is the engine's (src/api/reading.ts).
+// A file opens in the Changes tab. The split is the engine's (src/api/reading.ts). When there is
+// no split to draw (the diff is still loading, or could not be loaded), one quiet line says so
+// under the same heading, so the tab keeps its shape.
 
 import { File } from 'lucide-react';
 import type { DiffView } from '@api/types.ts';
@@ -11,6 +13,28 @@ import { GroupSwatch, ReadBar } from '../diff/ReadBar';
 
 /** How many files to read are listed before the rest folds into the link to the Changes tab. */
 const LISTED = 8;
+
+/** The same heading with one quiet line, when there is no split to draw. */
+export function WhatToReadNote({ text, loading, gh }: { text: string; loading?: boolean; /** The pull request on GitHub, where the diff can still be read. */ gh?: string | null }) {
+  return (
+    <section aria-labelledby="read-h">
+      <h3 id="read-h" className="mb-2 text-[13px] font-[550]">
+        What to read
+      </h3>
+      <p role={loading ? 'status' : undefined} className="border-t border-line py-[11px] text-[13px] text-dim">
+        {text}
+        {!loading && gh && (
+          <>
+            {' '}
+            <a href={`${gh}/files`} target="_blank" rel="noreferrer" className="text-masna underline underline-offset-2">
+              See the diff on GitHub
+            </a>
+          </>
+        )}
+      </p>
+    </section>
+  );
+}
 
 export function WhatToRead({ diff, onOpen }: { diff: DiffView; /** Opens a file in the Changes tab, or the tab itself when no file is named. */ onOpen: (path?: string) => void }) {
   const { split } = diff;
