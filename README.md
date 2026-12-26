@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/brand/banner-dark.png">
-  <img src="docs/brand/banner-light.png" alt="Masna (مصنع): the factory for your code. Queue a task, review the result.">
+  <img src="docs/brand/banner-light.png" alt="Masna (مصنع). Agents ship fast. Your rules decide what you review.">
 </picture>
 
 <p align="center">
