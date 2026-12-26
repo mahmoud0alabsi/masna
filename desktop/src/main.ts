@@ -3,13 +3,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, Menu, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray, utilityProcess, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray, utilityProcess, type MenuItemConstructorOptions } from 'electron';
 import { Engine, type Fork } from './engine.ts';
 import { findEngine, freePort } from './find-engine.ts';
 import { linkTarget } from './links.ts';
 import { AT_LOGIN, autostartFile, setStartAtLogin, startsAtLogin } from './login.ts';
 import { countLabel, menuRows, NewsDesk, type Click, type News } from './menu-bar.ts';
-import { masnaFolderIn, readSettings, writeSettings, type AppSettings } from './settings.ts';
+import { masnaFolderIn, pageBackground, readSettings, themeChoice, writeSettings, type AppSettings } from './settings.ts';
 import { setAutoMerge, STARTING, StatusWatcher, type Fetch, type Status } from './status.ts';
 import { engineEnv } from './tool-path.ts';
 import { hasTray, trayComesUp } from './tray-host.ts';
@@ -138,13 +138,15 @@ function showWindow(at?: string): void {
     width: 1320,
     height: 860,
     ...settings.window,
+    // The dashboard's phone layout (its sidebar becomes a drawer below 768) is made for 390 and wider.
+    // The height leaves room for a task's action bar and, on Linux and Windows, the menus above the page.
     minWidth: 420,
-    minHeight: 480,
+    minHeight: 560,
     show: false,
     title: 'Masna',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? DARK : LIGHT,
+    backgroundColor: pageBackground(nativeTheme.shouldUseDarkColors),
     // The dashboard is a web page and gets nothing more than a browser would give it.
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: mac },
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: mac, preload: path.join(import.meta.dirname, 'preload.cjs') },
     ...(mac ? {} : { icon: asset(windows ? 'icon.ico' : 'icon.png') }),
   });
   win = w;
@@ -315,8 +317,17 @@ async function okToStop(button: string): Promise<boolean> {
   return response === 1;
 }
 
-const LIGHT = '#f2f4f3';
-const DARK = '#0b0e13';
+/**
+ * Dark or Light picked in the dashboard holds for the whole window: its title bar, the menus and the
+ * colour it has before the page paints. System follows the computer again.
+ */
+function followTheme(stored: unknown): void {
+  const theme = themeChoice(stored);
+  if (nativeTheme.themeSource === theme) return;
+  nativeTheme.themeSource = theme;
+  save({ theme: theme === 'system' ? undefined : theme });
+  win?.setBackgroundColor(pageBackground(nativeTheme.shouldUseDarkColors));
+}
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -504,6 +515,12 @@ else {
     const allowed = (permission: string) => permission === 'clipboard-sanitized-write';
     session.defaultSession.setPermissionRequestHandler((_wc, permission, answer) => answer(allowed(permission)));
     session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowed(permission));
+    nativeTheme.themeSource = themeChoice(settings.theme);
+    // Only the window's own page says so, never a frame inside it.
+    ipcMain.on('masna:theme', (e, stored) => {
+      if (e.sender === win?.webContents && e.senderFrame === e.sender.mainFrame) followTheme(stored);
+    });
+    nativeTheme.on('updated', () => win?.setBackgroundColor(pageBackground(nativeTheme.shouldUseDarkColors)));
     Menu.setApplicationMenu(menu());
     // Signing in happens in the window; the menu bar follows at once.
     session.defaultSession.cookies.on('changed', () => {

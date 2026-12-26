@@ -12,8 +12,8 @@ import { askHealth, DEFAULT_PORT, findEngine, freePort, homeId } from '../deskto
 import { linkTarget } from '../desktop/src/links.ts';
 import { AT_LOGIN, autostartFile, setStartAtLogin, startsAtLogin } from '../desktop/src/login.ts';
 import { countLabel, menuRows, NewsDesk } from '../desktop/src/menu-bar.ts';
-import { masnaFolderIn, readSettings, writeSettings } from '../desktop/src/settings.ts';
-import { DOWN, readStatus, setAutoMerge, STARTING, StatusWatcher, type Fetch, type ItemsAnswer, type Need, type ProjectAnswer, type QueueAnswer, type Status } from '../desktop/src/status.ts';
+import { masnaFolderIn, pageBackground, readSettings, THEME_KEY, themeChoice, writeSettings } from '../desktop/src/settings.ts';
+import { DOWN, QUEUE_PAGE, readStatus, setAutoMerge, STARTING, StatusWatcher, type Fetch, type ItemsAnswer, type Need, type ProjectAnswer, type QueueAnswer, type Status } from '../desktop/src/status.ts';
 import { engineEnv, toolPath } from '../desktop/src/tool-path.ts';
 import { hasTray, trayComesUp } from '../desktop/src/tray-host.ts';
 import { debFor, DMG, downloadFor, EXE, isNewer, newestRelease } from '../desktop/src/updates.ts';
@@ -126,6 +126,30 @@ class FakeChild extends EventEmitter implements Child {
   }
 }
 
+describe('desktop: the dashboard\'s theme', () => {
+  const read = (file: string) => fs.readFileSync(path.join(import.meta.dirname, '..', file), 'utf8');
+  it('reads the choice from where the dashboard keeps it', () => {
+    assert.ok(read('dashboard/lib/theme.ts').includes(`export const THEME_KEY = '${THEME_KEY}';`));
+    assert.ok(read('desktop/src/preload.cts').includes(`const THEME_KEY = '${THEME_KEY}';`));
+    assert.equal(themeChoice('dark'), 'dark');
+    assert.equal(themeChoice('light'), 'light');
+    for (const other of ['system', null, undefined, 3, 'DARK']) assert.equal(themeChoice(other), 'system');
+  });
+  it('gives the window the page\'s own background', () => {
+    const css = read('dashboard/app/globals.css');
+    const bg = (theme: string) => new RegExp(`:root\\[data-theme="${theme}"\\] \\{[^}]*?--bg: (#[0-9a-f]{6});`).exec(css)?.[1];
+    assert.equal(pageBackground(true), bg('dark'));
+    assert.equal(pageBackground(false), bg('light'));
+  });
+  it('remembers Dark or Light, and nothing for System', () => {
+    const file = path.join(tmp(), 'settings.json');
+    writeSettings(file, { theme: 'dark' });
+    assert.deepEqual(readSettings(file), { theme: 'dark' });
+    fs.writeFileSync(file, '{"theme": "system"}');
+    assert.deepEqual(readSettings(file), {});
+  });
+});
+
 describe('desktop: the engine it starts', () => {
   const setup = () => {
     const child = new FakeChild();
@@ -224,6 +248,24 @@ describe('desktop: what the menu bar knows', () => {
       ['Look at PR #9: Prices', '/p/web/prs/9'],
       ['Broke main: Cart', '/p/web/prs/8'],
     ]);
+  });
+  it('opens pages the dashboard still has, at their own address', async () => {
+    const s = await readStatus(O, masna({
+      '/api/projects': [project({ signals: { needsYou: 1, brokeMain: 0 } })],
+      '/api/queue': { slots: [{ lane: 'agents', job: {} }], agents: [{ project: '', taskId: 0, title: 'Agents image', role: 'builder' }, { project: 'web', taskId: 7, title: 'Fix login', role: 'builder' }] },
+      '/api/projects/web/orchestration': { project: 'web', items: [item({}), item({ id: 'pr:9', kind: 'pr', task: undefined, pr: 9 })] },
+    }));
+    assert.equal(s.agents[0].path, QUEUE_PAGE);
+    // Each address has a page of its own in the dashboard, not one it only keeps to send old links on
+    // (those show a loading page first). Read as text: the engine's tests never import from dashboard/.
+    const dashboard = (file: string) => fs.readFileSync(path.join(import.meta.dirname, '..', 'dashboard', file), 'utf8');
+    const pageOf = (to: string) => `app${to.split('#')[0].replace('/p/web', '/p/[id]').replace(/\/tasks\/\d+$/, '/tasks/[t]').replace(/\/prs\/\d+$/, '/prs/[n]')}/page.tsx`;
+    assert.deepEqual([...s.agents, ...s.needs].map((x) => pageOf(x.path)), ['app/settings/page.tsx', 'app/p/[id]/tasks/[t]/page.tsx', 'app/p/[id]/tasks/[t]/page.tsx', 'app/p/[id]/prs/[n]/page.tsx']);
+    for (const x of [...s.agents, ...s.needs]) assert.ok(!dashboard(pageOf(x.path)).includes('<Moved'), x.path);
+    assert.ok(dashboard('app/queue/page.tsx').includes('<Moved'), 'the old Queue address only sends on');
+    const route = dashboard('lib/route.ts');
+    const said = (name: string) => new RegExp(`export const ${name} = '(.+)';`).exec(route)?.[1];
+    assert.equal(`${said('COMPUTER_SETTINGS')}#${said('QUEUE_SECTION')}`, QUEUE_PAGE);
   });
   it('knows a short check of a PR from an agent at work', async () => {
     assert.equal((await readStatus(O, masna({ '/api/projects': [], '/api/queue': IDLE }))).working, false);

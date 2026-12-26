@@ -45,6 +45,8 @@ const SIGNED_OUT: Status = { ...DOWN, state: 'signed-out' };
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 const page = (project: string, kind: 'tasks' | 'prs', n: number) => `/p/${encodeURIComponent(project)}/${kind}/${n}`;
+/** The Queue: a section of the dashboard's settings for this computer (dashboard/lib/route.ts). */
+export const QUEUE_PAGE = '/settings#queue';
 
 /** What waits for a person in one project. */
 export function needsOf(v: ItemsAnswer): Need[] {
@@ -86,7 +88,7 @@ export async function readStatus(origin: string, fetchFn: Fetch): Promise<Status
     return {
       state: 'up',
       working: queue.slots.some((s) => s.lane === 'agents' && s.job),
-      agents: queue.agents.map((a) => ({ text: `${a.title} (${a.role})`, path: a.project ? page(a.project, 'tasks', a.taskId) : '/queue' })),
+      agents: queue.agents.map((a) => ({ text: `${a.title} (${a.role})`, path: a.project ? page(a.project, 'tasks', a.taskId) : QUEUE_PAGE })),
       needs: views.flatMap(needsOf),
       autoMerge: !merging.length ? null : scope('env') ? 'env' : scope('global') ? 'stopped' : 'on',
     };

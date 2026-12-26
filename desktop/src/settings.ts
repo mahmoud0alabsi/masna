@@ -10,7 +10,18 @@ export interface AppSettings {
   notify?: boolean;
   /** The new version the person was last told about, so each is announced once. */
   toldVersion?: string;
+  /** Dark or light, once the person picked one in the dashboard; unset = as the computer has it. */
+  theme?: 'dark' | 'light';
 }
+
+/** The localStorage key the dashboard keeps its Dark / Light / System choice under (dashboard/lib/theme.ts). */
+export const THEME_KEY = 'sf-theme';
+export type Theme = 'dark' | 'light' | 'system';
+/** What the dashboard stored, as a choice: anything but dark or light follows the computer. */
+export const themeChoice = (stored: unknown): Theme => (stored === 'dark' || stored === 'light' ? stored : 'system');
+
+/** The dashboard's page background (--bg in dashboard/app/globals.css): the window has it before the page paints. */
+export const pageBackground = (dark: boolean): string => (dark ? '#000000' : '#ededec');
 
 export function readSettings(file: string): AppSettings {
   try {
@@ -21,6 +32,7 @@ export function readSettings(file: string): AppSettings {
       ...(w && Number.isFinite(w.width) && Number.isFinite(w.height) ? { window: w } : {}),
       ...(typeof v.notify === 'boolean' ? { notify: v.notify } : {}),
       ...(typeof v.toldVersion === 'string' ? { toldVersion: v.toldVersion } : {}),
+      ...(v.theme === 'dark' || v.theme === 'light' ? { theme: v.theme } : {}),
     };
   } catch {
     return {};
