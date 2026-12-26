@@ -2221,7 +2221,7 @@ ${debateSummary(name, r.counts, note)}` };
     const key = `memory:${p.id}`;
     const save = (s: MemoryState) => this.d.store.setCursor(key, JSON.stringify(s));
     // First, what happened to the last memory PR: the agent has to see the file as it stands now.
-    let state = await publishMemory(client, { ...emptyState(), ...JSON.parse((await this.d.store.getCursor(key)) || '{}') });
+    let state = await publishMemory(client, { ...emptyState(), ...JSON.parse((await this.d.store.getCursor(key)) || '{}') }, save);
     await save(state);
     const signals = await this.signals(task.id);
     if (!signals.length) return;
@@ -2240,7 +2240,7 @@ ${debateSummary(name, r.counts, note)}` };
       await save(state);
     }
     await this.d.store.setCursor(`memory_signals:${task.id}`, '[]');
-    await save(await publishMemory(client, state));
+    await save(await publishMemory(client, state, save));
   }
 
   /** The learn agent sees only what it is given: an empty folder, read-only. */

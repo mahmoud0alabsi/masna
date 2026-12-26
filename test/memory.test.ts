@@ -112,6 +112,19 @@ describe('memory pull request', () => {
     assert.deepEqual(s.rejected, ['One']);
   });
 
+  it('does not take its own close for yours when GitHub fails right after it', async () => {
+    const r = memoryRepo();
+    let saved = await publishMemory(r.client, state(add('m1', 'One')));
+    r.main = '## Everywhere\n- Mine.\n';
+    const down = { ...r.client, putFile: async () => { throw new Error('GitHub is down'); } };
+    const save = async (s: MemoryState) => void (saved = s);
+    await assert.rejects(publishMemory(down, saved, save), /GitHub is down/);
+    const after = await publishMemory(r.client, saved, save);
+    assert.deepEqual(after.rejected, []);
+    assert.deepEqual(texts(r.proposed), ['One']);
+    assert.equal(r.prs.at(-1)!.state, 'open');
+  });
+
   it('starts again from the default branch when the file changed there', async () => {
     const r = memoryRepo('## Everywhere\n- [m1] One (x)\n');
     let s = await publishMemory(r.client, state(add('m2', 'Two')));

@@ -201,8 +201,9 @@ Once you have edited this branch, Masna leaves it alone and holds new notes unti
 /**
  * Brings the memory PR up to date with the pending changes. Also notices what happened to the last one:
  * notes you turned down (closed, or deleted before or after merging) are remembered and left out.
+ * `save` keeps the state halfway, so a failure later on is not mistaken for your answer.
  */
-export async function publishMemory(client: MemoryPrClient, before: MemoryState): Promise<MemoryState> {
+export async function publishMemory(client: MemoryPrClient, before: MemoryState, save?: (s: MemoryState) => Promise<void>): Promise<MemoryState> {
   const state: MemoryState = structuredClone(before);
   const branch = await client.defaultBranch();
   if (branch === MEMORY_BRANCH) throw new Error(`the default branch is ${MEMORY_BRANCH}, which Masna keeps for itself`);
@@ -254,6 +255,8 @@ export async function publishMemory(client: MemoryPrClient, before: MemoryState)
   if (open) {
     await client.closePullRequest(state.pr!.number);
     state.pr = null;
+    // Saved now: if the next steps fail, the next run must not read this close as you turning the notes down.
+    await save?.(state);
   }
   const tip = await client.branchTip(branch);
   const made = await client.createBranch(MEMORY_BRANCH, tip);

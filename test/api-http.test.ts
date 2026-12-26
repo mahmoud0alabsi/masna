@@ -41,11 +41,12 @@ describe('dashboard JSON API', () => {
   let service: FactoryService;
   let store: TaskStore;
   let home = '';
+  let host: FakeHost;
 
   before(async () => {
     const ledger = await Ledger.open(new SqliteDb(':memory:'));
     store = new TaskStore(ledger);
-    const host = new FakeHost();
+    host = new FakeHost();
     host.files.set('main:.masna/policy.yml', examplePolicyText);
     home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-home-'));
     const cfg: FactoryConfig = { home, deployment: 'individual', projects: [project('web', { mode: 'enforce', enforce: { ciChecks: ['test'] }, pipeline: true })] };
@@ -75,6 +76,15 @@ describe('dashboard JSON API', () => {
   it('with a password, every /api route is 401 without a session', async () => {
     for (const p of ['/api/session', '/api/projects', '/api/projects/web/orchestration', '/api/ledger', '/api/tasks'])
       assert.equal((await fetch(teamBase + p)).status, 401, p);
+  });
+
+  it('answers for the shared memory, counting your own lines and surviving a PR lookup that fails', async () => {
+    host.files.set('main:.masna/memory.md', '## Everywhere\n- A line you wrote.\n- [m1] Use pnpm. (comment, PR 1)\n');
+    await store.setCursor('memory:web', JSON.stringify({ pr: { number: 404, url: 'https://github.com/acme/web/pull/404' } }));
+    const res = await fetch(base + '/api/projects/web/memory');
+    assert.equal(res.status, 200);
+    const view = await res.json();
+    assert.deepEqual([view.state, view.notes, view.pr], ['present', 2, null]);
   });
 
   it('session tells the app what this viewer may do', async () => {

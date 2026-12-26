@@ -164,7 +164,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
   if (m) return send(await prDiff(deps, m[1], Number(m[2]))), true;
   m = /^\/api\/tasks\/(\d+)\/runs\/(\d+)\/events$/.exec(path);
   if (m) return send(await runFeed(deps, Number(m[1]), Number(m[2]), Number(url.searchParams.get('after')) || 0)), true;
-  m = /^\/api\/projects\/([^/]+)\/(orchestration|prs|tasks|settings|spend|pipeline|rules)$/.exec(path);
+  m = /^\/api\/projects\/([^/]+)\/(orchestration|prs|tasks|settings|spend|pipeline|rules|memory)$/.exec(path);
   if (m) {
     const [, id, what] = m;
     if (!deps.service.project(id)) return notFound(), true;
