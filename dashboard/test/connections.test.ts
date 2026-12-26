@@ -36,6 +36,13 @@ describe('connections summary', () => {
     assert.equal(s.detail, 'GitHub by token, GitHub board, Docker.');
   });
 
+  it('does not call Linear or a board connected while its key is missing, though setup only advises it', () => {
+    const line = 'LINEAR_API_KEY is not set, so tasks are not picked up from Linear for web and its issues are not updated. Tasks you start here still run.';
+    const s = connectionSummary(report([check('github-app', '-', 'ok'), check('github-access', 'web', 'ok'), check('linear-key', 'web', 'warn', line), check('board-token', 'web', 'warn', 'No token')]), 'web', FACTS);
+    assert.equal(s.label, '2 not connected');
+    assert.deepEqual(s.problems.map((p) => [p.what, p.line]), [['Linear', 'LINEAR_API_KEY is not set, so tasks are not picked up from Linear for web and its issues are not updated'], ['GitHub board', 'No token']]);
+  });
+
   it('prefers the short line written for the dashboard', () => {
     const s = connectionSummary(report([{ ...check('docker', '-', 'fix', 'long line with a command'), brief: 'Docker is not running: start Docker Desktop. Then retry.' } as never]), 'web', FACTS);
     assert.equal(s.problems[0].line, 'Docker is not running');

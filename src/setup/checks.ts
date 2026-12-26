@@ -196,7 +196,7 @@ const DOCKER_WINDOWS = ' If it runs, right-click its icon near the clock and cho
 const MACHINE_IDS = new Set(['docker', 'approver', 'pipeline']);
 
 export function fromDoctor(c: DoctorCheck): SetupCheck {
-  const status: CheckStatus = !c.ok ? 'fix' : /^WARNING/.test(c.line) ? 'warn' : 'ok';
+  const status: CheckStatus = !c.ok ? 'fix' : c.warn || /^WARNING/.test(c.line) ? 'warn' : 'ok';
   return { id: c.id ?? 'pipeline', project: c.project, status, line: c.line, ...(c.fix && status !== 'ok' ? { fix: c.fix } : {}), ...(status !== 'ok' ? dashboardHints(c) : {}) };
 }
 

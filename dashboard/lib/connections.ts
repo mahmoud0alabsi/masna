@@ -29,12 +29,16 @@ export interface ConnectionFacts {
   board: boolean;
 }
 
-/** The checks that are connections, with the name to show and where each is fixed. `own` marks a project's own check. */
-const CHECKS: { id: string; own: boolean; what: string; href: (project: string) => string }[] = [
+/**
+ * The checks that are connections, with the name to show and where each is fixed. `own` marks a
+ * project's own check. `off`: without its key the connection is only advice in setup (tasks started
+ * here still run), but it is still not connected, so the row says so.
+ */
+const CHECKS: { id: string; own: boolean; what: string; href: (project: string) => string; off?: true }[] = [
   { id: 'github-app', own: false, what: 'GitHub bot', href: () => '/settings#github' },
   { id: 'github-access', own: true, what: 'GitHub', href: (p) => `/p/${encodeURIComponent(p)}/settings#github` },
-  { id: 'linear-key', own: true, what: 'Linear', href: () => '/settings#agents' },
-  { id: 'board-token', own: true, what: 'GitHub board', href: () => '/settings#agents' },
+  { id: 'linear-key', own: true, what: 'Linear', href: () => '/settings#agents', off: true },
+  { id: 'board-token', own: true, what: 'GitHub board', href: () => '/settings#agents', off: true },
   { id: 'docker', own: false, what: 'Docker', href: () => '/settings#engine' },
   { id: 'agent-credential', own: false, what: 'Agent sign-in', href: () => '/settings#agents' },
 ];
@@ -45,7 +49,7 @@ const short = (line: string) => line.split(/: |\. /)[0].replace(/\.$/, '');
 export function connectionSummary(report: SetupReport, project: string, facts: ConnectionFacts): ConnectionSummary {
   const problems: ConnectionProblem[] = [];
   for (const c of CHECKS) {
-    const failing = report.checks.filter((x) => x.id === c.id && x.project === (c.own ? project : '-') && x.status === 'fix');
+    const failing = report.checks.filter((x) => x.id === c.id && x.project === (c.own ? project : '-') && (x.status === 'fix' || (c.off === true && x.status === 'warn')));
     // A project that acts through tokens is not missing the bot; its own GitHub check speaks for it.
     if (c.id === 'github-app' && failing.length && report.checks.some((x) => x.id === 'github-access' && x.project === project && x.status !== 'fix')) continue;
     for (const f of failing) problems.push({ what: c.what, line: short(f.brief ?? f.line), href: c.href(project) });

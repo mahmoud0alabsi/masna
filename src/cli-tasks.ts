@@ -206,6 +206,8 @@ export interface DoctorFix {
 export interface DoctorCheck {
   project: string;
   ok: boolean;
+  /** Advice: nothing is broken, but something optional is off. Only with ok. */
+  warn?: boolean;
   line: string;
   /** Stable name of the check, for --json readers (the setup wizard, the dashboard, agents). */
   id?: string;
@@ -227,6 +229,9 @@ export async function pipelineDoctor(
   if (!piped.length) return [{ project: '-', ok: true, id: 'pipeline', line: 'No project has the pipeline on (masna project set <id> --pipeline on --push-token-env NAME).' }];
   const add = (project: string, ok: boolean, line: string, id: string, fix?: DoctorFix, more: Pick<DoctorCheck, 'env' | 'brief'> = {}) => out.push({ project, ok, line, id, ...(ok || !fix ? {} : { fix }), ...(ok ? {} : more) });
   const you = (command?: string): DoctorFix => ({ who: 'you', ...(command ? { command } : {}) });
+  // A missing key for Linear or a board only turns that sync off (tasks/wiring.ts): tasks started on
+  // the dashboard still run, so it is advice with the key's name attached, not something to fix.
+  const optional = (project: string, line: string, id: string, name: string) => out.push({ project, ok: true, warn: true, line, id, fix: you(`${CLI} env set ${name}`), env: name });
   const safe = async <T>(f: () => Promise<T>): Promise<T | Error> => {
     try {
       return await f();
@@ -284,7 +289,8 @@ export async function pipelineDoctor(
       const other = cfg.projects.find((x) => x.id !== p.id && x.pipeline && x.board?.url === url);
       if (other) add(p.id, false, `Projects ${p.id} and ${other.id} use the same GitHub board, so a draft card could go to either. Give each project its own board.`, 'board-columns', you());
       const token = env[p.board.tokenEnv];
-      add(p.id, Boolean(token), token ? `${p.board.tokenEnv} is set (GitHub board).` : `${p.board.tokenEnv} is not set: the GitHub board is off for ${p.id}. It takes a classic token with the project scope.`, 'board-token', you(`${CLI} env set ${p.board.tokenEnv}`), { env: p.board.tokenEnv });
+      if (token) add(p.id, true, `${p.board.tokenEnv} is set (GitHub board).`, 'board-token');
+      else optional(p.id, `${p.board.tokenEnv} is not set, so tasks are not picked up from the GitHub board for ${p.id} and its cards are not moved. Tasks you start here still run. The board takes a classic token with the project scope.`, 'board-token', p.board.tokenEnv);
       if (token) {
         const columns = await safe(() => probe.boardColumns(p, token));
         if (columns instanceof Error) add(p.id, false, `Could not read the GitHub board: ${columns.message.slice(0, 200)}`, 'board-columns', you());
@@ -299,7 +305,8 @@ export async function pipelineDoctor(
     }
     if (p.linear) {
       const key = env[p.linear.apiKeyEnv];
-      add(p.id, Boolean(key), key ? `${p.linear.apiKeyEnv} is set (Linear).` : `${p.linear.apiKeyEnv} is not set: Linear sync is off for ${p.id}.`, 'linear-key', you(`${CLI} env set ${p.linear.apiKeyEnv}`), { env: p.linear.apiKeyEnv });
+      if (key) add(p.id, true, `${p.linear.apiKeyEnv} is set (Linear).`, 'linear-key');
+      else optional(p.id, `${p.linear.apiKeyEnv} is not set, so tasks are not picked up from Linear for ${p.id} and its issues are not updated. Tasks you start here still run.`, 'linear-key', p.linear.apiKeyEnv);
       if (key) {
         const states = await safe(() => probe.linearStates(p, key));
         if (states instanceof Error) add(p.id, false, `Could not read Linear team ${p.linear.team}: ${states.message.slice(0, 160)}`, 'linear-states', you());

@@ -224,4 +224,16 @@ describe('The Inbox line about setup', () => {
     assert.equal(setupNotice(more, n.sig)!.text, '3 optional setup steps left');
     assert.equal(setupNotice(reportOf(check('project', 'warn')))!.text, '1 optional setup step left');
   });
+  it('counts a missing Linear key or board token as an optional step with its key form, never as one that blocks a task', () => {
+    const key = { id: 'linear-key', project: 'web', status: 'warn' as const, line: 'LINEAR_API_KEY is not set, so tasks are not picked up from Linear for web and its issues are not updated. Tasks you start here still run.', fix: { who: 'you' as const, command: 'masna env set LINEAR_API_KEY' }, env: 'LINEAR_API_KEY' };
+    const r: SetupReport = { ...ALL, checks: [...ALL.checks, key, { ...key, id: 'board-token', project: 'api', env: 'MASNA_BOARD_TOKEN' }] };
+    const steps = setupSteps(r);
+    assert.deepEqual(steps.filter((s) => s.status !== 'ok').map((s) => [s.key, s.status]), [['project:web', 'warn'], ['project:api', 'warn']]);
+    assert.equal(setupAction(key), 'key');
+    assert.deepEqual(setupNotice(r), { kind: 'optional', text: '2 optional setup steps left', sig: 'project:web project:api' });
+    const first = firstTask(steps, { hasTask: false, takesTasks: true });
+    assert.equal(first.state, 'needs-you');
+    assert.equal(setupSummary(setupProgress(steps, first), first), 'Everything a task needs is in place. Start your first one. 2 optional steps are left.');
+    assert.deepEqual(homeShows({ projects: ['web', 'api'], ok: r.ok, hasWork: null }), 'inbox');
+  });
 });

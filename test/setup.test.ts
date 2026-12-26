@@ -163,16 +163,23 @@ describe('setup checks from zero', () => {
     assert.deepEqual(ids(plain), []);
     assert.deepEqual(fixes(plain), []);
 
-    // The project takes its tasks from there: without the key they cannot arrive.
+    // The project takes its tasks from there: without the key that sync is off, and nothing else.
+    // Tasks started on the dashboard still run, so it is an optional step and Masna is ready.
     const linear = { apiKeyEnv: 'LINEAR_API_KEY', team: 'ENG', label: 'masna', states: { ...DEFAULT_LINEAR_STATES } };
     const board = { url: 'https://github.com/users/me/projects/2', tokenEnv: 'MASNA_BOARD_TOKEN', states: {} };
     const projects = [project('web', { pipeline: true, linear }), project('api', { pipeline: true, board } as never)];
     const missing = await run(projects);
-    assert.deepEqual(fixes(missing), ['linear-key', 'board-token']);
-    assert.deepEqual(missing.filter((c) => c.status === 'fix').map((c) => [c.project, c.env]), [['web', 'LINEAR_API_KEY'], ['api', 'MASNA_BOARD_TOKEN']]);
-    assert.equal(report(missing, { projects }).ready, false);
+    assert.deepEqual(fixes(missing), []);
+    const advice = missing.filter((c) => c.status === 'warn' && /^(linear|board)-/.test(c.id));
+    // The key's name stays on the check, so the dashboard's key form still takes it.
+    assert.deepEqual(advice.map((c) => [c.id, c.project, c.env, c.fix?.command]), [['linear-key', 'web', 'LINEAR_API_KEY', 'masna env set LINEAR_API_KEY'], ['board-token', 'api', 'MASNA_BOARD_TOKEN', 'masna env set MASNA_BOARD_TOKEN']]);
+    assert.equal(advice[0].line, 'LINEAR_API_KEY is not set, so tasks are not picked up from Linear for web and its issues are not updated. Tasks you start here still run.');
+    assert.match(advice[1].line, /^MASNA_BOARD_TOKEN is not set, so tasks are not picked up from the GitHub board for api and its cards are not moved\. Tasks you start here still run\./);
+    const rep = report([...missing.filter((c) => c.id !== 'github-app'), { id: 'github-app', project: '-', status: 'ok', line: '' }], { projects });
+    assert.deepEqual([rep.ok, rep.ready], [true, true]);
+    assert.match(formatChecks(advice), /! LINEAR_API_KEY is not set[^\n]*\n\s+→ masna env set LINEAR_API_KEY/);
 
-    // A key Linear refuses is as good as none.
+    // A key that is set but refused is still something to fix.
     const wrong = await run(projects, { LINEAR_API_KEY: 'bad', MASNA_BOARD_TOKEN: 't' }, { linearStates: async () => Promise.reject(new Error('401 Unauthorized')) });
     assert.deepEqual(fixes(wrong), ['linear-states']);
     const set = await run(projects, { LINEAR_API_KEY: 'k', MASNA_BOARD_TOKEN: 't' });

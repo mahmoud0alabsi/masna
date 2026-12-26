@@ -17,8 +17,10 @@
 | `agent-image` | The agents' image is missing | `masna agent build-image` (needs Docker; minutes the first time) |
 | `branch-protection` | Default branch not protected | human-steps.md |
 | `policy`, `policy-test-command`, `policy-install-command` | The repo's `.masna/policy.yml` is missing or incomplete | SKILL.md step 6 |
-| `linear-key`, `linear-states` | Linear is on but not ready | human-steps.md |
-| `board-token`, `board-columns` | A GitHub board is set but not ready | human-steps.md |
+| `linear-key` | Warning only: the Linear key is not set, so tasks are not picked up from Linear. Tasks started on the dashboard still run, and Masna is ready without it | Optional: human-steps.md when the person wants Linear |
+| `linear-states` | The Linear key is set but Linear refuses it, or the team lacks a status Masna uses | human-steps.md |
+| `board-token` | Warning only: the board token is not set, so tasks are not picked up from the GitHub board. Tasks started on the dashboard still run, and Masna is ready without it | Optional: human-steps.md when the person wants the board |
+| `board-columns` | The board token is set but GitHub refuses it, the board lacks a column Masna uses, or two projects share one board | human-steps.md |
 | `local-ci` | Local CI is on but Docker is down | Start Docker |
 | `deployment` | A team deployment, where the task pipeline is not available yet | `masna init --deployment individual` if this is one person's machine |
 | `pipeline` | No project has the task pipeline on (informational) | See `project` |

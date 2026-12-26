@@ -101,7 +101,10 @@ describe('masna doctor', () => {
     const bad = r.filter((c) => !c.ok).map((c) => c.line).join('\n');
     assert.match(bad, /Docker/);
     assert.match(bad, /CLAUDE_CODE_OAUTH_TOKEN is not set/);
-    assert.match(bad, /LIN is not set/);
+    // Without its key Linear is only off: advice, with the name of the key to set.
+    const linear = r.find((c) => c.id === 'linear-key')!;
+    assert.deepEqual([linear.ok, linear.warn, linear.env, linear.fix?.command], [true, true, 'LIN', 'masna env set LIN']);
+    assert.equal(linear.line, 'LIN is not set, so tasks are not picked up from Linear for web and its issues are not updated. Tasks you start here still run.');
     assert.match(bad, /not protected/);
     assert.match(bad, /MASNA_USER/);
     assert.ok(!r.map((c) => c.line).join('\n').includes('secret-value'));
