@@ -1,0 +1,34 @@
+---
+import { downloads, repo } from "../data/links";
+import { judge, pullRequests, startingPolicy } from "../data/policy";
+import Icon from "./Icon.astro";
+
+// What the caption says before the 3D line has loaded, and for good if it can't.
+const first = pullRequests[2];
+const verdict = judge(first, startingPolicy);
+---
+<section class="hero" data-scene>
+  <div class="hero-text">
+    <h1><span>Agents ship fast.</span> <span>Your rules decide what you review.</span></h1>
+    <div class="hero-side">
+      <p>Masna plans, builds, tests and reviews each change on your own machine, then sorts every pull request by the risk rules in your repo. Low risk merges on its own once it has earned it. The rest comes to you with proof.</p>
+      <div class="cta">
+        <a class="btn primary big" id="download" href={downloads.mac}><Icon name="download" /><span>Download for Mac</span></a>
+        <a class="btn ghost big" href={repo}><Icon name="github" />View on GitHub</a>
+      </div>
+      <p class="fine"><span id="phone-note" hidden>Masna runs on your Mac, Linux or Windows computer. </span>Free and open source, with your own Claude or Codex account.</p>
+    </div>
+  </div>
+  <div class="scene" id="scene">
+    <canvas id="line" role="img" aria-label="A factory line. Pull requests ride a belt through Plan, Build, Test and Review, then through the gate. Low-risk ones roll on to main. The others turn off and come to you."></canvas>
+    <div class="tags" id="tags" aria-hidden="true"></div>
+  </div>
+  <div class="now">
+    <div id="now">
+      <b>{first.title}</b>
+      <p>{verdict.why}</p>
+      <p class="result ok">Merges once CI is green</p>
+    </div>
+    <button type="button" class="text-btn" id="pause">Pause the line</button>
+  </div>
+</section>

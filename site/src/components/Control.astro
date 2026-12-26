@@ -1,0 +1,63 @@
+---
+import { presets, steps } from "../data/workflow";
+
+const media = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/media`;
+const first = "Standard";
+---
+<section class="section" id="control">
+  <div class="section-head"><h2>It earns your trust before it merges anything</h2></div>
+  <div class="cells">
+    <div class="cell wide">
+      <div class="demo preset-demo">
+        <div class="segmented" id="presets" role="group" aria-label="Workflow presets">
+          {Object.keys(presets).map((name) => <button type="button" data-preset={name} aria-pressed={String(name === first)}>{name}</button>)}
+        </div>
+        <ol id="preset-steps">
+          {steps.map((step, i) => {
+            const run = presets[first][i];
+            return <li class:list={[step.who, run && "on"]} style={`--i:${i}`}>{step.name}<em>{typeof run === "string" ? run : ""}</em></li>;
+          })}
+        </ol>
+      </div>
+      <p><b>Pick how careful each project is.</b> Start from a preset, then change any step, down to the model it uses.</p>
+    </div>
+    <div class="cell stop">
+      <div class="demo">
+        <button type="button" class="lever" id="kill" role="switch" aria-checked="false" aria-label="Kill switch"><i></i></button>
+        <code id="kill-command">masna kill off</code>
+      </div>
+      <p><b>One switch stops everything.</b> <span id="kill-note">Try it. It stops the line at the top of this page too.</span></p>
+    </div>
+    <div class="cell">
+      <div class="demo">
+        <label class="switch-row"><span>Merge low risk on its own</span><button type="button" class="toggle" id="observe" role="switch" aria-checked="false" aria-label="Merge low risk on its own"><i></i></button></label>
+        <ul id="observe-log">
+          <li>Update the FAQ<span data-low>Would have merged. You did it.</span></li>
+          <li>Fix typos in the setup guide<span data-low>Would have merged. You did it.</span></li>
+          <li>Refresh the session token<span class="you">Waits for you, either way</span></li>
+        </ul>
+      </div>
+      <p><b>It starts by only watching.</b> Masna records what it would have done. You switch a risk tier on when its record is clean.</p>
+    </div>
+    <div class="cell">
+      <div class="demo">
+        <div class="comment">
+          <div class="comment-head"><img src={`${media}/masna-symbol.svg`} alt="" width="22" height="22" /><b>masna-bot</b><span class="chip">bot</span></div>
+          <p><span class="chip med">Medium risk</span> This one needs a person.</p>
+          <p class="dim"><code>src/budgets/form.tsx</code> matches the rule <code>app-code</code>, and medium is set to human.</p>
+        </div>
+      </div>
+      <p><b>It never acts in your name.</b> Its own bot opens the pull requests and explains every verdict.</p>
+    </div>
+    <div class="cell">
+      <div class="demo">
+        <div class="box">
+          <span>Your machine</span>
+          <div class="box"><span>Docker</span><div class="box task"><span>One task's copy of your repo</span><em class="agent"><i class="dot"></i>An agent at work</em></div></div>
+          <p class="token"><b>GitHub token</b> stays out here, with Masna</p>
+        </div>
+      </div>
+      <p><b>Agents are boxed in.</b> Each one works in Docker on its own copy of the repo, with no GitHub token.</p>
+    </div>
+  </div>
+</section>

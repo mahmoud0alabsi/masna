@@ -8,10 +8,10 @@ on:
     paths:
       - "site/**"
       - "docs/brand/**"
-      - "docs/figures/**"
-      - "docs/screenshots/**"
-      - "dashboard/public/brand/**"
-      - "dashboard/public/fonts/**"
+      # The page runs the real dashboard with an example recorded from the engine.
+      - "dashboard/**"
+      - "src/**"
+      - "package-lock.json"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -37,7 +37,11 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: site/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            site/package-lock.json
+      - run: npm ci --ignore-scripts # the engine and the dashboard, for the example on the page
+        working-directory: .
       - run: npm ci
       - run: npm run build
         env:

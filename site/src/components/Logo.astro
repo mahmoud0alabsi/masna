@@ -1,0 +1,17 @@
+---
+// The word mark, one file for each theme. CSS shows the right one.
+interface Props {
+  alt: string;
+  width?: number;
+  height?: number;
+}
+const { alt, width = 101, height = 22 } = Astro.props;
+const media = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/media`;
+---
+<img class="on-light" src={`${media}/masna-logo.svg`} alt={alt} width={width} height={height} /><img
+  class="on-dark"
+  src={`${media}/masna-logo-on-dark.svg`}
+  alt={alt}
+  width={width}
+  height={height}
+/>

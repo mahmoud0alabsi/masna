@@ -1,0 +1,18 @@
+---
+import { repo } from "../data/links";
+import Logo from "./Logo.astro";
+---
+<header class="site-header" id="header">
+  <a class="brand" href="#main" aria-label="Masna, back to the top"><Logo alt="masna" /></a>
+  <nav id="menu" aria-label="Sections">
+    <a href="#follow">How it works</a><a href="#rules">Your rules</a><a class="phone-only" href="#control">What it may do</a><a href="#compare">Compare</a><a class="phone-only" href="#start">Install</a><a href={`${repo}/tree/main/docs`}>Docs</a><a href={repo}>GitHub</a>
+  </nav>
+  <button class="icon-btn" id="theme" type="button" aria-label="Switch to light theme">
+    <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
+    <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.6 6.6 0 0 0 9.7 9.7z"></path></svg>
+  </button>
+  <a class="btn primary sm" href="#start">Get Masna</a>
+  <button class="icon-btn menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="menu" aria-label="Open the menu">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path class="bar-1" d="M4 8h16"></path><path class="bar-2" d="M4 16h16"></path></svg>
+  </button>
+</header>

@@ -1,0 +1,9 @@
+---
+const text =
+  "Coding agents turn a prompt into a pull request in minutes. Then it waits for you. In a 2026 survey, 45% said review capacity is now their biggest delivery bottleneck. 7 in 10 reviewers check AI-written code they don't fully understand. And 68% said reviewers can't consistently tell routine changes from risky ones.";
+const report = "https://leaddev.com/wp-content/uploads/2026/11/FINALL-AI-Code-Review-Report-2026.pdf";
+---
+<section class="why" id="why">
+  <p id="why-text">{text.split(" ").map((word) => <><span>{word}</span>{" "}</>)}</p>
+  <p class="fine"><a href={report}>LeadDev AI Code Review Report 2026</a>, 377 engineers and engineering leaders, sponsored by CodeRabbit.</p>
+</section>

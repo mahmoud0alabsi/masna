@@ -1,0 +1,19 @@
+---
+const film = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/film`;
+---
+<section class="section try" id="try">
+  <div class="section-head">
+    <h2><span class="if-wide">Try</span><span class="if-phone">See</span> it before you install it</h2>
+    <p>The real dashboard with an example project.<span class="if-wide"> Open a task, read the change, look at the rules. Nothing here leaves your browser.</span><span class="if-phone"> On a computer you can also click through it here.</span></p>
+  </div>
+  <div class="try-bar">
+    <p class="if-wide" id="try-note"><b>It plays by itself until you click.</b> Then it is yours.</p>
+    <button type="button" class="text-btn" id="film-pause">Pause the film</button>
+    <button type="button" class="btn sm" id="try-over" hidden>Start over</button>
+  </div>
+  {/* A film first, because it is light. The real dashboard loads when the pointer comes near, and takes over on a click. */}
+  <div class="app" id="app" data-film={film} data-demo={film.replace(/film$/, "demo")}>
+    <video id="film" muted loop playsinline preload="none" width="1440" height="900" poster={`${film}/wide-dark.jpg`} aria-label="A walk through Masna's dashboard: the inbox, why one pull request needs you, its changes, and the button that merges it"></video>
+    <button type="button" class="take" id="take" aria-label="Try the example dashboard"></button>
+  </div>
+</section>

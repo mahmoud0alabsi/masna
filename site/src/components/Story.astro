@@ -1,0 +1,39 @@
+---
+import StoryScreen from "./StoryScreen.astro";
+
+const stops = [
+  { name: "Plan", who: "you", by: "You approve", title: "Agree on the plan, before any code exists", text: "You write a task. An agent reads your repo and answers with a short plan: what changes, where, and what it won't touch." },
+  { name: "Tests", who: "agent", by: "An agent, then locked", title: "Tests come first, and then they're locked", text: "They must fail on the old code. After that the agent that builds the feature can't touch them, so it can't bend a test to pass." },
+  { name: "Review", who: "agent", by: "Two agents", title: "One agent builds. Two more argue about it", text: "A reviewer reads the change, and a challenger tries to prove the reviewer wrong. What survives gets fixed before you see it." },
+  { name: "Gate", who: "masna", by: "Masna, plain code", title: "The gate reads your rules, not a model", text: "Path, size and tripwires decide the risk. No AI can lower it, and the reason is written on the pull request." },
+  { name: "You", who: "you", by: "You decide", title: "You open it knowing why it's there", text: "The lines no test covers come first. Merge it, or send it back with a note. Masna then watches main, and opens a revert if it breaks." },
+];
+---
+<section class="section" id="follow">
+  <div class="section-head">
+    <h2>Follow one change down the line</h2>
+    <p>You act at most twice: you approve the plan, and you merge what your rules mark as risky.</p>
+  </div>
+  <div class="story">
+    {/* Phones show each screen under its text. Wide windows show one beside the text, and it changes as you scroll. */}
+    <ol class="stops" id="stops">
+      {stops.map((stop, i) => (
+        <li class={i === 0 ? "on" : ""}>
+          <span class={`by ${stop.who}`}><i class="dot"></i>{stop.by}</span>
+          <h3>{stop.title}</h3>
+          <p>{stop.text}</p>
+          <div class={`window ${stop.who}`}><div class="screens"><div class="on"><StoryScreen stop={stop.name} /></div></div></div>
+        </li>
+      ))}
+    </ol>
+    <div class="stick">
+      <div class="window you" id="story-window" data-who={stops.map((stop) => stop.who).join(" ")}>
+        <div class="window-head"><div>budget-app, example task<b>Let people edit budget limits</b></div></div>
+        <div class="rail">
+          {stops.map((stop, i) => (<>{i > 0 && <i></i>}<span class:list={[stop.who, i === 0 && "current"]}>{stop.name}</span></>))}
+        </div>
+        <div class="screens">{stops.map((stop, i) => <div class={i === 0 ? "on" : ""}><StoryScreen stop={stop.name} /></div>)}</div>
+      </div>
+    </div>
+  </div>
+</section>

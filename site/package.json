@@ -6,8 +6,9 @@
   "license": "AGPL-3.0-only",
   "scripts": {
     "assets": "node scripts/copy-assets.mjs",
+    "demo": "node demo/build.ts",
     "dev": "npm run assets && astro dev",
-    "build": "npm run assets && astro build",
+    "build": "npm run assets && npm run demo && astro build",
     "preview": "astro preview"
   },
   "engines": {
@@ -15,6 +16,7 @@
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans-arabic": "^5.3.1",
-    "astro": "^7.5.2"
+    "astro": "^7.5.2",
+    "three": "^0.188.0"
   }
 }

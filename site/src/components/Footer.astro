@@ -1,0 +1,22 @@
+---
+import { repo } from "../data/links";
+
+// The skyline: Masna's logo between plain sheds, three roof teeth each.
+const sheds = [-1, 0, 1, 2, 4, 5, 6, 7].map((i) => {
+  const x = 40 + i * 200 + (i > 3 ? 40 : 0);
+  const teeth = [1, 2, 3].map((t) => `L${x + t * 56} 214${t < 3 ? "V180" : ""}`).join("");
+  return `M${x} 300V180${teeth}V300M${x + 20} 300V240H${x + 148}V300`;
+});
+const logoAt = `translate(${800 - 120 * 1.42} ${300 - 200 * 1.42}) scale(1.42)`;
+---
+<footer class="footer">
+  <svg class="roofs" viewBox="0 0 1600 300" aria-hidden="true" preserveAspectRatio="xMidYMax slice">
+    {sheds.map((d) => <path d={d}></path>)}
+    <path class="logo" transform={logoAt} d="M20 204V56A11 11 0 0 1 36.5 46.47L98 81.95V56A11 11 0 0 1 114.23 46.32L214.23 100.32A11 11 0 0 1 220 110V204"></path>
+    <path class="lit" transform={logoAt} d="M66.55 114.44L96.55 140.44A10 10 0 0 1 96.55 155.56L66.55 181.56A10 10 0 0 1 53.45 166.44L74.73 148L53.45 129.56A10 10 0 0 1 66.55 114.44ZM122 164H172A10 10 0 0 1 172 184H122A10 10 0 0 1 122 164Z"></path>
+  </svg>
+  <div class="footer-row">
+    <p>Masna (<span lang="ar" dir="rtl">مصنع</span>) is Arabic for factory. Free and open source under the AGPL v3.</p>
+    <nav aria-label="Project links"><a href={repo}>GitHub</a><a href={`${repo}/tree/main/docs`}>Docs</a><a href={`${repo}/blob/main/CONTRIBUTING.md`}>Contributing</a></nav>
+  </div>
+</footer>

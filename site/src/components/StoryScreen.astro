@@ -1,0 +1,64 @@
+---
+// What Masna shows at one stop of the example task, drawn like the dashboard's task page.
+interface Props {
+  stop: string;
+}
+const { stop } = Astro.props;
+---
+{stop === "Plan" && (
+  <>
+  <p class="lead">Add an Edit button to each budget. The new limit is checked before it is saved.</p>
+  <ul class="rows">
+    <li><code>src/budgets/form.tsx</code><span class="dim">Add the edit form</span></li>
+    <li><code>src/budgets/form.test.tsx</code><span class="dim">Tests, written first</span></li>
+    <li><span>Won't change how budgets are stored</span></li>
+  </ul>
+  <div class="bar you"><p>Your turn</p><span class="btn">Ask for changes</span><span class="btn primary">Approve plan</span></div>
+  </>
+)}
+{stop === "Tests" && (
+  <>
+  <h4>Written before the code, and failing</h4>
+  <ul class="rows">
+    <li><span>Saves a new limit for a budget</span><span class="agent colored">Locked</span></li>
+    <li><span>Refuses a limit below zero</span><span class="agent colored">Locked</span></li>
+    <li><span>Keeps the old limit when you cancel</span><span class="agent colored">Locked</span></li>
+  </ul>
+  <div class="diff"><div>{"test('refuses a limit below zero', () => {"}</div><div>{"  expect(setLimit(food, -5)).toThrow()"}</div><div>{"})"}</div></div>
+  </>
+)}
+{stop === "Review" && (
+  <>
+  <div class="diff"><div class="removed">{"- if (limit < 0) return"}</div><div class="added">{"+ if (limit < 0) throw new RangeError('limit')"}</div></div>
+  <div class="talk">
+    <p class="agent"><b>Reviewer</b> A negative limit is dropped without telling anyone.</p>
+    <p class="agent"><b>Challenger</b> Agreed. The form shows it as saved.</p>
+    <p class="ok"><b>Fixed</b> It now refuses the value, and the checks ran again.</p>
+  </div>
+  </>
+)}
+{stop === "Gate" && (
+  <>
+  <ul class="rows">
+    <li><span><code>src/budgets/form.tsx</code> matches the rule <code>app-code</code></span><span class="chip med">Medium</span></li>
+    <li><span>Touches auth or payments</span><span class="dim">No</span></li>
+    <li><span>Tests and CI</span><span class="ok colored">Passed</span></li>
+    <li><span>Who merges medium risk</span><span class="you colored">A person</span></li>
+  </ul>
+  <div class="verdict you"><span>Why this one needs you</span><p>It changes app code, and you kept medium risk for a person.</p></div>
+  </>
+)}
+{stop === "You" && (
+  <>
+  <h4>What to read first</h4>
+  <ul class="rows">
+    <li><code>src/budgets/form.tsx</code><span class="dim">Not covered by a test</span></li>
+    <li><code>src/budgets/form.test.tsx</code><span class="dim">You can skip it</span></li>
+  </ul>
+  <div data-ending="open">
+    <div class="bar ok" data-when="open"><p>Tests and CI passed</p><button class="btn" type="button" data-end="sent">Send back with a note</button><button class="btn primary" type="button" data-end="merged">Approve and merge</button></div>
+    <div data-when="merged" hidden><div class="verdict ok"><span>Merged by you</span><p>Masna is watching main.</p></div><div class="bar"><button class="btn" type="button" data-end="open">Undo</button></div></div>
+    <div data-when="sent" hidden><div class="verdict agent"><span>Sent back</span><p>An agent has your note. It comes back when the fix is checked.</p></div><div class="bar"><button class="btn" type="button" data-end="open">Undo</button></div></div>
+  </div>
+  </>
+)}

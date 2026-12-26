@@ -1,0 +1,41 @@
+---
+import Logo from "./Logo.astro";
+
+// Dated below. Check each vendor's own pages before changing an answer.
+const others = [
+  { name: "GitHub Copilot", short: "Copilot" },
+  { name: "Claude Code Review", short: "Claude Review" },
+  { name: "Claude Code or Codex alone", short: "Agent alone" },
+];
+// Each row: the question, Masna's answer, then one answer for each of the others.
+const rows = [
+  ["Who decides the merge", "Plain code reading your repo's rules", "Copilot's approval can count toward required reviews", "You. It never approves", "You"],
+  ["Plan agreed before code", "Yes", "No", "No", "Up to you"],
+  ["Fixes failing CI and conflicts", "Yes, and your review comments", "Yes, with Agent Merge", "No, it reports findings", "By hand"],
+  ["Tells you which PRs need you", "Yes, by risk tier from your rules", "No", "Ranks bugs by severity", "No"],
+  ["Where it runs", "Your laptop", "GitHub's cloud", "Anthropic's cloud", "Your laptop"],
+  ["What it costs", "Free, with your own subscription", "A paid Copilot plan", "Team or Enterprise, about $15 to $25 a review", "Your subscription"],
+];
+---
+<section class="section" id="compare">
+  <div class="section-head"><h2>Other tools review the code. Masna decides what reaches you.</h2></div>
+  {/* Phones compare with one tool at a time. */}
+  <div class="compare-with segmented" id="compare-with" role="group" aria-label="Compare Masna with">
+    {others.map((other, i) => <button type="button" aria-pressed={String(i === 0)}>{other.short}</button>)}
+  </div>
+  <table class="compare" id="compare-table" data-with="0">
+    <thead>
+      <tr><th scope="col"><span class="sr">Question</span></th><th scope="col" class="ours"><Logo alt="Masna" /></th>{others.map((other) => <th scope="col">{other.name}</th>)}</tr>
+    </thead>
+    <tbody>
+      {rows.map(([question, ours, ...theirs]) => (
+        <tr>
+          <th scope="row">{question}</th>
+          <td class="ours"><span class="label">Masna</span><span>{ours}</span></td>
+          {theirs.map((answer, i) => <td><span class="label">{others[i].name}</span><span>{answer}</span></td>)}
+        </tr>
+      ))}
+    </tbody>
+  </table>
+  <p class="fine sources">As of December 2026, from each vendor's own pages: <a href="https://github.blog/changelog/2026-10-28-agent-merge-watches-and-fixes-pull-requests-in-the-cloud">Agent Merge</a>, <a href="https://github.blog/changelog/2026-09-01-copilot-code-review-can-now-approve-pull-requests">Copilot approvals</a>, <a href="https://claude.com/blog/code-review">Claude Code Review</a>.</p>
+</section>

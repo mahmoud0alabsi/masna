@@ -1,6 +1,7 @@
 ---
 import "@fontsource/ibm-plex-sans-arabic/arabic-600.css";
-import "../styles/global.css";
+import "../styles/base.css";
+import "../styles/sections.css";
 
 interface Props {
   title: string;
@@ -8,37 +9,39 @@ interface Props {
 }
 const { title, description } = Astro.props;
 const base = import.meta.env.BASE_URL.replace(/\/$/, "");
-const media = (file: string) => `${base}/media/${file}`;
+const font = (file: string) => `${base}/media/fonts/${file}-latin.woff2`;
 const canonical = new URL(Astro.url.pathname, Astro.site);
+const picture = new URL(`${base}/share.png`, Astro.site);
 ---
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
-    <link rel="icon" href={media("masna-symbol.svg")} type="image/svg+xml" />
+    <link rel="icon" href={`${base}/media/masna-symbol.svg`} type="image/svg+xml" />
+    <link rel="preload" href={font("Geist")} as="font" type="font/woff2" crossorigin />
     <meta property="og:type" content="website" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
-    <meta property="og:image" content={new URL(media("showcase-light.png"), Astro.site)} />
+    <meta property="og:image" content={picture} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Masna's factory line: pull requests go through a gate, low risk to main and the rest to you" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="color-scheme" content="light dark" />
-    <style is:inline set:html={`
-      @font-face { font-family: "Instrument Sans"; font-weight: 400 700; font-display: swap; src: url("${media("fonts/InstrumentSans-latin.woff2")}") format("woff2"); }
-      @font-face { font-family: "JetBrains Mono"; font-weight: 400 700; font-display: swap; src: url("${media("fonts/JetBrainsMono-latin.woff2")}") format("woff2"); }
-    `}></style>
+    <style is:inline set:html={["Inter", "Geist", "Geist Mono"].map((name) => `
+      @font-face { font-family: "${name}"; font-weight: 100 900; font-display: swap; src: url("${font(name.replace(" ", ""))}") format("woff2"); }`).join("")}></style>
     <script is:inline>
-      // Pick the theme before the page paints: ?theme=, then the saved choice, then the system's.
+      // Pick the theme before the page paints: ?theme=, then the saved choice, then dark.
       (() => {
-        const q = new URLSearchParams(location.search).get("theme");
+        const asked = new URLSearchParams(location.search).get("theme");
         let saved = null;
         try { saved = localStorage.getItem("masna-theme"); } catch {}
-        const t = q === "dark" || q === "light" ? q : saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-        document.documentElement.dataset.theme = t;
+        const theme = [asked, saved].find((name) => name === "dark" || name === "light");
+        if (theme) document.documentElement.dataset.theme = theme;
         document.documentElement.classList.add("js");
       })();
     </script>

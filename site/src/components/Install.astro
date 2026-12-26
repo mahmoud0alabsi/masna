@@ -1,0 +1,74 @@
+---
+import { downloads, repo } from "../data/links";
+import Icon from "./Icon.astro";
+---
+<section class="section" id="start">
+  <div class="install">
+    <div class="section-head">
+      <h2>Put it on your machine</h2>
+      <p>Every way needs Docker and a Claude subscription or API key. Setup asks only what it needs and skips what is already done.</p>
+    </div>
+    <div>
+      <div class="tabs" role="tablist" aria-label="Ways to install Masna">
+        <button role="tab" id="tab-mac" aria-controls="way-mac" aria-selected="true" data-tab="mac">Mac</button>
+        <button role="tab" id="tab-linux" aria-controls="way-linux" aria-selected="false" data-tab="linux">Linux</button>
+        <button role="tab" id="tab-windows" aria-controls="way-windows" aria-selected="false" data-tab="windows">Windows <small>beta</small></button>
+        <button role="tab" id="tab-terminal" aria-controls="way-terminal" aria-selected="false" data-tab="terminal">Terminal</button>
+        <button role="tab" id="tab-docker" aria-controls="way-docker" aria-selected="false" data-tab="docker">Docker</button>
+      </div>
+      <div class="way panel" id="way-mac" role="tabpanel" aria-labelledby="tab-mac">
+        <div class="way-head">
+          <div><h3 class="h3">Masna for Mac</h3><p>For Apple silicon, M1 or newer. Needs git.</p></div>
+          <div class="dl"><a class="btn primary" href={downloads.mac}><Icon name="download" />Download for Mac</a></div>
+        </div>
+        <ol class="steps">
+          <li><span><b>Drag it to Applications</b>Open the download and drag Masna across.</span></li>
+          <li><span><b>Allow it once</b>Masna is not signed with Apple yet. When macOS stops it, open System Settings, Privacy &amp; Security, and click <strong>Open Anyway</strong>.</span></li>
+          <li><span><b>Follow Get started</b>Sign in to Claude, connect GitHub and add your repo. Every step has a button.</span></li>
+        </ol>
+      </div>
+      <div class="way panel" id="way-linux" role="tabpanel" aria-labelledby="tab-linux" hidden>
+        <div class="way-head">
+          <div><h3 class="h3">Masna for Linux</h3><p>For Ubuntu, Debian and Linux Mint. Needs git.</p></div>
+          <div class="dl"><a class="btn primary" href={downloads.linux}><Icon name="download" />Download for Linux</a></div>
+        </div>
+        <ol class="steps">
+          <li><span><b>Install it</b>Open the download and click <strong>Install</strong>.</span></li>
+          <li><span><b>Open Masna</b>It is with your other applications, and stays in the tray when you close its window.</span></li>
+          <li><span><b>Follow Get started</b>Sign in to Claude, connect GitHub and add your repo. Every step has a button.</span></li>
+        </ol>
+        <p class="way-note">The download is for Intel and AMD computers. There is also <a class="link" href={downloads.linuxArm}>one for ARM</a>.</p>
+      </div>
+      <div class="way panel" id="way-windows" role="tabpanel" aria-labelledby="tab-windows" hidden>
+        <div class="way-head">
+          <div><h3 class="h3">Masna for Windows, in beta</h3><p>For Windows 10 and 11. Needs <a class="link" href="https://www.docker.com/products/docker-desktop/">Docker Desktop</a> and <a class="link" href="https://git-scm.com/download/win">Git</a>.</p></div>
+          <div class="dl"><a class="btn primary" href={downloads.windows}><Icon name="download" />Download for Windows</a></div>
+        </div>
+        <ol class="steps">
+          <li><span><b>Allow it once</b>Masna is not signed yet. When Windows stops it, click <strong>More info</strong>, then <strong>Run anyway</strong>.</span></li>
+          <li><span><b>Open Masna</b>It is in the Start menu, and stays near the clock when you close its window.</span></li>
+          <li><span><b>Follow Get started</b>Sign in to Claude, connect GitHub and add your repo. Every step has a button.</span></li>
+        </ol>
+        <p class="way-note">The Windows app is new, with <a class="link" href={`${repo}/blob/main/docs/desktop.md#windows-is-a-beta`}>a few known limits</a>. <a class="link" href={`${repo}/issues`}>Tell us what breaks</a>.</p>
+      </div>
+      <div class="way panel" id="way-terminal" role="tabpanel" aria-labelledby="tab-terminal" hidden>
+        <div class="way-head"><div><h3 class="h3">Masna in the terminal</h3><p>Installs with npm, on a Mac or Linux. Needs Node 24 or newer, and git.</p></div></div>
+        <div class="term"><button class="copy" type="button">Copy</button>
+<pre><span class="p">$ </span>npm i -g @masna-dev/cli
+<span class="p">$ </span>masna setup     <span class="c"># asks only what it needs</span>
+<span class="p">$ </span>masna serve     <span class="c"># dashboard at 127.0.0.1:4600</span></pre></div>
+        <p class="way-note">Or ask your coding agent to "set up Masna" with the <a class="link" href={`${repo}#after-you-install`}>Masna setup skill</a>.</p>
+      </div>
+      <div class="way panel" id="way-docker" role="tabpanel" aria-labelledby="tab-docker" hidden>
+        <div class="way-head"><div><h3 class="h3">Masna in Docker</h3><p>Nothing else to install. Run it in any empty folder.</p></div></div>
+        <div class="term"><button class="copy" type="button">Copy</button>
+<pre><span class="c"># the email you approve plans as</span>
+<span class="p">$ </span>export MASNA_USER=you@example.com
+<span class="p">$ </span>curl -fsSLO https://raw.githubusercontent.com/mahmoud0alabsi/masna/main/compose.yaml
+<span class="p">$ </span>docker compose run --rm --service-ports masna setup
+<span class="p">$ </span>docker compose up -d     <span class="c"># dashboard at 127.0.0.1:4600</span></pre></div>
+        <p class="way-note">What it mounts, and how to update it: <a class="link" href={`${repo}/blob/main/docs/docker.md`}>Run with Docker</a>.</p>
+      </div>
+    </div>
+  </div>
+</section>

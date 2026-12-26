@@ -1,0 +1,52 @@
+---
+import { judge, pullRequests, startingPolicy } from "../data/policy";
+
+const judged = pullRequests.map((pr) => ({ ...pr, ...judge(pr, startingPolicy) }));
+const lanes = [
+  { id: "lane-auto", who: "ok", title: "Merges on its own", cards: judged.filter((pr) => !pr.needsYou) },
+  { id: "lane-you", who: "you", title: "Waits for you", cards: judged.filter((pr) => pr.needsYou) },
+];
+---
+<section class="section" id="rules">
+  <div class="section-head">
+    <h2>One file in your repo runs the gate</h2>
+    <p>Masna reads it from your default branch, never from the pull request, and plain code applies it. An AI can raise the risk, never lower it. Change a value and watch the pull requests move.</p>
+  </div>
+  <div class="gate">
+    <div class="file">
+      <div class="file-head"><code>.masna/policy.yml</code><button type="button" class="text-btn" id="policy-reset" hidden>Put it back</button></div>
+      {/* The lines keep their spaces (white-space: pre), so each one stays on one line here too. */}
+      <ol class="yaml" id="policy-file">
+        <li><span class="key">rules</span>:</li>
+        <li>{"  - name: "}<b>docs</b></li>
+        <li>{'    paths: ["docs/**", "**/*.md"]'}</li>
+        <li>{"    tier: low"}</li>
+        <li>{"  - name: "}<b>tests</b></li>
+        <li>{'    paths: ["**/*.test.*"]'}</li>
+        <li>{"    tier: low"}</li>
+        <li>{"  - name: "}<b>app-code</b></li>
+        <li>{'    paths: ["src/**", "app/**"]'}</li>
+        <li>{"    tier: "}<select data-key="app" aria-label="Risk tier for app code">{["low", "medium", "high"].map((value) => <option selected={value === startingPolicy.app}>{value}</option>)}</select></li>
+        <li><span class="key">tripwires</span>{":  # always a human"}</li>
+        <li>{"  - name: "}<b>auth-and-payments</b></li>
+        <li>{'    paths: ["**/auth/**", "**/billing/**"]'}</li>
+        <li><span class="key">size_limits</span>:</li>
+        <li>{"  low: { max_lines: "}<select data-key="max" aria-label="Most lines a low-risk change may have">{["50", "200", "500"].map((value) => <option selected={value === startingPolicy.max}>{value}</option>)}</select>{" }"}</li>
+        <li><span class="key">auto_merge</span>:</li>
+        <li>{"  low: "}<select data-key="low" aria-label="Who merges low risk">{["auto", "human"].map((value) => <option selected={value === startingPolicy.low}>{value}</option>)}</select></li>
+        <li>{"  medium: "}<select data-key="medium" aria-label="Who merges medium risk">{["auto", "human"].map((value) => <option selected={value === startingPolicy.medium}>{value}</option>)}</select></li>
+      </ol>
+      <p id="gate-count" role="status"><b>{lanes[1].cards.length} wait for you</b>, {lanes[0].cards.length} merge on their own</p>
+    </div>
+    <div class="lanes">
+      {lanes.map((lane) => (
+        <div class={`lane ${lane.who}`} id={lane.id}>
+          <h3>{lane.title}<span>{lane.cards.length}</span></h3>
+          {lane.cards.map((pr) => (
+            <div class="pr-card" data-pr={pr.n}><span class="path">{pr.file}</span><b>{pr.title}</b><p>{pr.why}</p></div>
+          ))}
+        </div>
+      ))}
+    </div>
+  </div>
+</section>
