@@ -1,11 +1,11 @@
 'use client';
 
-// The section list beside a settings page. Settings is one area with three groups: the open
-// project, its connections, and this computer (what applies to every project). The groups of the
-// page you are on mark the section on screen as you scroll and jump smoothly when you pick one;
-// the other page's entries are links to it. Wide screens get a sticky list; phones get a row of pills
-// under the top bar.
+// The section list beside a settings page. Settings is one area with two scopes: one project, and
+// every project on this computer. The group of the page you are on marks the section on screen as
+// you scroll and jumps smoothly when you pick one; the other scope's entries are links to its page.
+// Wide screens get a sticky list; phones get a row of pills under the top bar.
 
+import { ArrowUpRight } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { activeSection, sectionOfHash } from '../lib/sectionSpy';
@@ -13,7 +13,6 @@ import { activeSection, sectionOfHash } from '../lib/sectionSpy';
 export interface NavSection {
   id: string;
   label: string;
-  danger?: boolean;
   /** Set when the section is on another page; without it the entry jumps within this page. */
   href?: string;
 }
@@ -25,10 +24,10 @@ export interface NavGroup {
   sections: NavSection[];
 }
 
-/** The settings of every project on this computer, as entries for a project's settings page. */
+/** Still read by the project's page until it moves to the shared parts. */
 export const COMPUTER_SECTIONS = [
-  { id: 'agents', label: 'Agents and sign-in' },
-  { id: 'engine', label: 'Engine and limits' },
+  { id: 'agents', label: 'Sign-in and keys' },
+  { id: 'queue', label: 'Queue and limits' },
   { id: 'projects', label: 'Projects' },
 ] as const;
 
@@ -135,12 +134,13 @@ export function SettingsNav({ groups }: { groups: NavGroup[] }) {
               <ul className="flex flex-col gap-px">
                 {g.sections.map((s) => {
                   const on = !s.href && s.id === active;
-                  const tone = on ? (s.danger ? 'bg-bad-bg text-bad' : 'bg-sunk text-ink') : s.danger ? 'text-bad/80 hover:text-bad' : 'text-dim hover:text-ink';
+                  const tone = on ? 'bg-sunk text-ink' : 'text-dim hover:text-ink';
                   return (
                     <li key={s.href ?? s.id}>
                       {s.href ? (
-                        <Link href={s.href} className={`${ITEM} truncate ${tone}`}>
-                          {s.label}
+                        <Link href={s.href} className={`${ITEM} flex items-center justify-between gap-2 ${tone}`}>
+                          <span className="truncate">{s.label}</span>
+                          <ArrowUpRight aria-hidden className="size-3.5 shrink-0 text-faint" />
                         </Link>
                       ) : (
                         <a href={`#${s.id}`} onClick={(e) => go(e, s.id)} aria-current={on ? 'location' : undefined} className={`${ITEM} ${tone}`}>
@@ -160,7 +160,7 @@ export function SettingsNav({ groups }: { groups: NavGroup[] }) {
         <ul ref={pills} className="relative flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
           {phone.map((s) => {
             const on = !s.href && s.id === active;
-            const tone = on ? (s.danger ? 'bg-bad-bg text-bad' : 'bg-sunk text-ink ring-1 ring-line ring-inset') : s.danger ? 'text-bad' : 'text-dim hover:text-ink';
+            const tone = on ? 'bg-sunk text-ink ring-1 ring-line ring-inset' : 'text-dim hover:text-ink';
             return (
               <li key={s.href ?? s.id} className="shrink-0">
                 {s.href ? (

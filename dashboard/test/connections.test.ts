@@ -25,8 +25,8 @@ describe('connections summary', () => {
     assert.deepEqual(s.problems.map((p) => [p.what, p.line, p.href]), [
       ['GitHub bot', 'No bot', '/settings#github'],
       ['GitHub', 'Cannot push', '/p/web/settings#github'],
-      ['Linear', 'No Linear key', '/settings#agents'],
-      ['Docker', 'Docker is not running', '/settings#engine'],
+      ['Linear', 'No Linear key', '/settings#credentials'],
+      ['Docker', 'Docker is not running', '/settings#computer'],
     ]);
   });
 

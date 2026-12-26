@@ -21,8 +21,20 @@ export function inlineCode(text: string): { code: boolean; text: string }[] {
   return parts.map((t, i) => ({ code: i % 2 === 1, text: t })).filter((p) => p.text !== '');
 }
 
-/** Parts that were sections of their own before Settings was regrouped, and the section each is in now. */
-const MOVED: Record<string, string> = { you: 'agents', credentials: 'agents', workers: 'engine', queue: 'engine', stop: 'projects', danger: 'gate', workflow: 'general' };
+/**
+ * Parts that were sections of their own, or had another name, before Settings was regrouped, and
+ * the section each is in now. Where a part still has its own id on the page, the jump lands on it.
+ */
+const MOVED: Record<string, string> = {
+  you: 'computer',
+  credentials: 'agents',
+  engine: 'queue',
+  workers: 'queue',
+  workflow: 'tasks',
+  linear: 'tasks',
+  board: 'tasks',
+  after: 'merge',
+};
 
 /**
  * The section of this page that a #hash names: itself, or the section that now holds it for a

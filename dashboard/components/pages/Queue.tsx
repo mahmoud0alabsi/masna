@@ -1,31 +1,25 @@
 'use client';
 
-// The Engine and limits section of this computer's settings (once the Queue page and the Workers
-// settings): how busy the agents and job slots are, what runs now, what waits, what gave up, and
-// under those the limits themselves.
+// The Queue and limits section of the settings for every project (once the Queue page and the
+// Workers settings): how busy the agents and job slots are, what runs now, what waits, what gave
+// up, and under those the limits themselves.
 
 import Link from 'next/link';
 import { useState } from 'react';
 import type { QueueJobView, QueueView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
 import { ago, elapsed } from '../../lib/format';
+import { answerOf, type Answer } from '../../lib/settings';
 import { useSession } from '../LiveProvider';
-import { State } from '../State';
-import { useApi } from '../useApi';
 import { useNow } from '../useNow';
-import { SettingsSection } from '../ProjectConfig';
+import { Feedback, Group, More, Section } from '../settings/parts';
 import { SkeletonRows } from '../Skeleton';
 import { AgentUpdates } from '../AgentUpdates';
+import { Button } from '../ui/button';
 import { WorkersSettings } from '../WorkersSettings';
 
-// Each part of the section: a heading row, then its list.
-const PANEL = 'flex flex-col';
-const HEAD = 'flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 pt-3 pb-2';
-const H3 = 'text-[13px] font-medium';
-const STAT = 'flex min-w-0 flex-col';
-const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-[13px] max-md:py-[11px] font-medium hover:bg-line disabled:opacity-50';
-const LINK = 'underline decoration-line underline-offset-2 hover:decoration-ink';
-
+const LINK = 'underline decoration-line-2 underline-offset-2 hover:decoration-ink';
+const LIST = 'flex flex-col divide-y divide-line';
 export const KIND_LABEL: Record<string, string> = {
   gate: 'Judge PR',
   enforce: 'Merge PR',
@@ -67,18 +61,19 @@ function inText(iso: string, now: number): string {
   return `in ${Math.round(s / 3600)}h`;
 }
 
-export function EngineSection({ editable }: { editable: boolean }) {
+const ABOUT = 'The work Masna runs for every project on this computer, and how much of it may run at once.';
+
+export function QueueSection({ data, error, reload, editable }: { data: QueueView | null; error: string | null; reload: () => Promise<void>; editable: boolean }) {
   const { session } = useSession();
-  const { data, error } = useApi<QueueView>('/api/queue', { jobs: true, runs: true });
   const now = useNow(1000);
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [note, setNote] = useState<Answer | null>(null);
   if (!data)
     return (
-      <SettingsSection id="engine" title="Engine and limits">
-        <div id="queue" className="px-4 py-3.5">
+      <Section id="queue" title="Queue and limits" about={ABOUT}>
+        <div className="py-3">
           {error ? (
-            <p role="alert" className="text-[13px] text-bad">
+            <p role="alert" className="text-bad">
               {error}
             </p>
           ) : (
@@ -88,7 +83,7 @@ export function EngineSection({ editable }: { editable: boolean }) {
             </div>
           )}
         </div>
-      </SettingsSection>
+      </Section>
     );
 
   const retry = async (project?: string) => {
@@ -96,7 +91,7 @@ export function EngineSection({ editable }: { editable: boolean }) {
     setBusy(true);
     const r = await postAction('/api/jobs/retry', project ? { project } : {}, session.csrf);
     setBusy(false);
-    setNote({ ok: r.ok, text: r.ok ? (r.note ?? 'Retrying.') : (r.error ?? 'Masna refused.') });
+    setNote(answerOf(r, 'Retrying.'));
   };
   const jobSlots = data.slots.filter((s) => s.lane === 'jobs');
   const agentSlots = data.slots.filter((s) => s.lane === 'agents');
@@ -110,43 +105,31 @@ export function EngineSection({ editable }: { editable: boolean }) {
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
   return (
-    <SettingsSection id="engine" title="Engine and limits" aside="Work Masna runs for every project on this computer">
-      {/* The limits' warnings (Docker not running, too many agents for this computer) show once, with the limits below. */}
-      {note && (
-        <p role="status" className={`px-4 py-3 text-[13px] ${note.ok ? 'text-ok' : 'text-bad'}`}>
-          {note.text}
-        </p>
-      )}
-
-      <div id="queue" className="grid scroll-mt-28 gap-x-5 gap-y-4 px-4 py-3.5 sm:grid-cols-3 md:scroll-mt-6">
+    <Section id="queue" title="Queue and limits" about={ABOUT}>
+      <div className="grid gap-x-8 gap-y-4 py-3 sm:grid-cols-3">
         <Meter label="Agents" used={Math.max(busyAgents.length, data.agents.length)} of={s.agents} />
         <Meter label="Job slots" used={busyJobs.length} of={s.jobs} />
-        <div className={STAT}>
-          <span className="text-[12.5px] text-dim">Gave up in 24h</span>
-          <b className={`text-[17px] font-semibold tabular-nums ${dayFailed ? 'text-bad' : ''}`}>{dayFailed}</b>
-          <small className="text-xs text-dim">
+        <div className="flex min-w-0 flex-col">
+          <span className="text-dim">Gave up in 24 hours</span>
+          <b className="text-[15px] font-medium tabular-nums">{dayFailed}</b>
+          <span className="text-xs text-dim">
             {plural(dayDone, 'job')} done{data.waiting.length ? `, ${data.waiting.length} waiting` : ''}
             {data.counts.failed > dayFailed ? `, ${data.counts.failed} gave up in all` : ''}
-          </small>
+          </span>
         </div>
       </div>
 
-      <section aria-labelledby="run-h" className={PANEL}>
-        <div className={HEAD}>
-          <h3 id="run-h" className={H3}>
-            Running now
-          </h3>
-          <span className="text-xs text-dim">
-            {s.jobs} job slots, {plural(s.agents, 'agent')}, {s.containerCpus} CPUs and {s.containerMemoryGb} GB per agent
-          </span>
-        </div>
+      <section aria-labelledby="run-h" className={LIST}>
+        <h3 id="run-h" className="sr-only">
+          Running now
+        </h3>
         {busyJobs.length === 0 && data.agents.length === 0 ? (
-          <p className="px-4 pb-4 text-[13px] text-dim">Nothing is running. Agents start when you approve a plan, or a PR needs a review.</p>
+          <p className="py-3 text-dim">Nothing is running. Agents start when you approve a plan, or a pull request needs a review.</p>
         ) : (
-          <ul className="divide-y divide-line border-t border-line">
+          <ul className={LIST}>
             {data.agents.map((a) => (
-              <li key={`a-${a.runId}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-2.5 text-[13px]">
-                <span className="size-2 rounded-full bg-masna motion-safe:animate-pulse" aria-hidden />
+              <li key={`a-${a.runId}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 py-2.5">
+                <span className="size-[7px] rounded-full bg-masna motion-safe:animate-pulse" aria-hidden />
                 <span className="flex min-w-0 flex-col">
                   <Link href={`/p/${encodeURIComponent(a.project)}/tasks/${a.taskId}`} className={`truncate font-medium ${LINK}`}>
                     {a.title}
@@ -159,8 +142,8 @@ export function EngineSection({ editable }: { editable: boolean }) {
               </li>
             ))}
             {busyJobs.map((slot) => (
-              <li key={`j-${slot.job!.id}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-2.5 text-[13px]">
-                <span className="size-2 rounded-full bg-masna" aria-hidden />
+              <li key={`j-${slot.job!.id}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 py-2.5">
+                <span className="size-[7px] rounded-full bg-masna" aria-hidden />
                 <span className="flex min-w-0 flex-col">
                   <span className="font-medium">{KIND_LABEL[slot.job!.kind] ?? slot.job!.kind}</span>
                   <span className="flex gap-2">
@@ -176,16 +159,14 @@ export function EngineSection({ editable }: { editable: boolean }) {
       </section>
 
       {data.waiting.length > 0 && (
-        <section aria-labelledby="wait-h" className={PANEL}>
-          <div className={HEAD}>
-            <h3 id="wait-h" className={H3}>
-              Waiting
-            </h3>
-            <span className="text-xs text-dim">{plural(data.waiting.length, 'job')}</span>
-          </div>
-          <ul className="divide-y divide-line border-t border-line">
+        <section aria-labelledby="wait-h" className={LIST}>
+          <Group label="Waiting" aside={plural(data.waiting.length, 'job')} />
+          <h3 id="wait-h" className="sr-only">
+            Waiting
+          </h3>
+          <ul className={LIST}>
             {data.waiting.slice(0, 100).map((j) => (
-              <li key={j.id} className="grid gap-x-4 gap-y-1 px-4 py-2.5 text-[13px] md:grid-cols-[11rem_minmax(0,1fr)_8rem]">
+              <li key={j.id} className="grid gap-x-4 gap-y-1 py-2.5 md:grid-cols-[11rem_minmax(0,1fr)_8rem]">
                 <span className="flex flex-col">
                   <span className="font-medium">{KIND_LABEL[j.kind] ?? j.kind}</span>
                   <Target j={j} />
@@ -205,22 +186,16 @@ export function EngineSection({ editable }: { editable: boolean }) {
       )}
 
       {data.failed.length > 0 && (
-        <section aria-labelledby="failed-h" className={PANEL}>
-          <div className={HEAD}>
-            <h3 id="failed-h" className={`${H3} text-bad`}>
-              Gave up
-            </h3>
-            {session?.can.retryJobs && (
-              <button type="button" className={BTN} disabled={busy} onClick={() => retry()}>
-                Retry all {data.counts.failed}
-              </button>
-            )}
-          </div>
-          <ul className="divide-y divide-line border-t border-line">
+        <section aria-labelledby="failed-h" className={LIST}>
+          <Group label="Gave up" aside="Fix the cause first (a missing key, a removed repository), then retry: each job gets 5 fresh tries." />
+          <h3 id="failed-h" className="sr-only">
+            Gave up
+          </h3>
+          <ul className={LIST}>
             {data.failed.map((g) => {
               const projects = [...new Set(g.jobs.map((j) => j.project))];
               return (
-                <li key={g.cause} className="flex flex-col gap-1 px-4 py-2.5 text-[13px]">
+                <li key={g.cause} className="flex flex-col gap-1 py-2.5">
                   <span className="text-bad">{g.cause}</span>
                   <span className="text-xs text-dim">
                     {plural(g.jobs.length, 'job')}: {[...new Set(g.jobs.map((j) => KIND_LABEL[j.kind] ?? j.kind))].join(', ')} · {projects.join(', ')} · last {ago(g.jobs[0].updatedAt, now)}
@@ -235,51 +210,58 @@ export function EngineSection({ editable }: { editable: boolean }) {
               );
             })}
           </ul>
-          <p className="border-t border-line px-4 py-3 text-xs text-dim">Fix the cause first (a missing key, a removed repo), then retry: retried jobs start again with 5 fresh tries.</p>
+          {(session?.can.retryJobs || note) && (
+            <div className="flex flex-wrap items-center gap-3 py-3">
+              {session?.can.retryJobs && (
+                <Button type="button" variant="outline" disabled={busy} onClick={() => retry()}>
+                  Retry all {data.counts.failed}
+                </Button>
+              )}
+              <Feedback note={note} />
+            </div>
+          )}
         </section>
       )}
 
-      <section aria-labelledby="q-day-h" className={PANEL}>
-        <div className={HEAD}>
-          <h3 id="q-day-h" className={H3}>
-            Last 24 hours
-          </h3>
-          <span className="text-xs text-dim">
-            {plural(dayDone, 'job')} done · {dayFailed} gave up
-          </span>
+      {data.last24h.length > 0 && (
+        <div className="py-3">
+          <More
+            label={
+              <>
+                Last 24 hours: {plural(dayDone, 'job')} done, {dayFailed} gave up
+              </>
+            }
+          >
+            <ul className="flex flex-col">
+              {[...data.last24h]
+                .sort((a, b) => b.done + b.failed - (a.done + a.failed))
+                .map((r) => (
+                  <li key={r.kind} className="grid grid-cols-[11rem_minmax(0,1fr)_auto] items-center gap-4 py-1 max-sm:grid-cols-[minmax(0,1fr)_auto]">
+                    <span>{KIND_PLURAL[r.kind] ?? KIND_LABEL[r.kind] ?? r.kind}</span>
+                    <span className="h-1 overflow-hidden rounded-full bg-line max-sm:hidden" aria-hidden>
+                      <span className="block h-full rounded-full bg-masna" style={{ width: `${dayMax ? Math.max(2, ((r.done + r.failed) / dayMax) * 100) : 0}%` }} />
+                    </span>
+                    <span className="mono min-w-10 text-right">
+                      {r.done}
+                      {r.failed > 0 && <span className="text-bad"> +{r.failed} gave up</span>}
+                    </span>
+                  </li>
+                ))}
+            </ul>
+          </More>
         </div>
-        {data.last24h.length === 0 ? (
-          <p className="px-4 pb-4 text-[13px] text-dim">No job finished in the last 24 hours.</p>
-        ) : (
-          <ul className="divide-y divide-line border-t border-line">
-            {[...data.last24h]
-              .sort((a, b) => b.done + b.failed - (a.done + a.failed))
-              .map((r) => (
-                <li key={r.kind} className="grid grid-cols-[10rem_minmax(0,1fr)_5rem] items-center gap-4 px-4 py-2.5 text-[13px] max-sm:grid-cols-[minmax(0,1fr)_5rem]">
-                  <span>{KIND_PLURAL[r.kind] ?? KIND_LABEL[r.kind] ?? r.kind}</span>
-                  <span className="h-1.5 overflow-hidden rounded-full bg-line max-sm:hidden" aria-hidden>
-                    <span className="block h-full rounded-full bg-masna" style={{ width: `${dayMax ? Math.max(2, ((r.done + r.failed) / dayMax) * 100) : 0}%` }} />
-                  </span>
-                  <span className="text-right mono text-[13px]">
-                    {r.done}
-                    {r.failed > 0 && <span className="text-bad"> +{r.failed} gave up</span>}
-                  </span>
-                </li>
-              ))}
-          </ul>
-        )}
-      </section>
-      <WorkersSettings editable={editable} />
-      <AgentUpdates editable={editable} />
-    </SettingsSection>
+      )}
+      <WorkersSettings data={data} reload={reload} editable={editable} />
+      <AgentUpdates data={data} reload={reload} editable={editable} />
+    </Section>
   );
 }
 
 function Meter({ label, used, of }: { label: string; used: number; of: number }) {
   return (
-    <div className={STAT}>
-      <span className="text-[12.5px] text-dim">{label}</span>
-      <b className="text-[17px] font-semibold tabular-nums">
+    <div className="flex min-w-0 flex-col">
+      <span className="text-dim">{label}</span>
+      <b className="text-[15px] font-medium tabular-nums">
         {used} of {of} busy
       </b>
       <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-line" aria-hidden>

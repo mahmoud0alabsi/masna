@@ -34,21 +34,26 @@ describe('inline code', () => {
 });
 
 describe('sectionOfHash', () => {
-  const computer = ['github', 'agents', 'engine', 'projects'];
+  const all = ['computer', 'agents', 'github', 'queue', 'projects', 'stop'];
+  const project = ['overview', 'general', 'tasks', 'build', 'gate', 'merge', 'github', 'danger'];
   it('finds the section a link names', () => {
-    assert.equal(sectionOfHash('engine', computer), 'engine');
-    assert.equal(sectionOfHash('', computer), null);
-    assert.equal(sectionOfHash('nothing', computer), null);
+    assert.equal(sectionOfHash('queue', all), 'queue');
+    assert.equal(sectionOfHash('stop', all), 'stop');
+    assert.equal(sectionOfHash('gate', project), 'gate');
+    assert.equal(sectionOfHash('danger', project), 'danger');
+    assert.equal(sectionOfHash('', all), null);
+    assert.equal(sectionOfHash('nothing', all), null);
   });
   it('sends a link from before the regrouping to the section that holds it now', () => {
-    assert.equal(sectionOfHash('queue', computer), 'engine');
-    assert.equal(sectionOfHash('workers', computer), 'engine');
-    assert.equal(sectionOfHash('you', computer), 'agents');
-    assert.equal(sectionOfHash('credentials', computer), 'agents');
-    assert.equal(sectionOfHash('stop', computer), 'projects');
-    assert.equal(sectionOfHash('danger', ['general', 'gate', 'after']), 'gate');
-    assert.equal(sectionOfHash('workflow', ['general', 'gate']), 'general');
+    assert.equal(sectionOfHash('engine', all), 'queue');
+    assert.equal(sectionOfHash('workers', all), 'queue');
+    assert.equal(sectionOfHash('you', all), 'computer');
+    assert.equal(sectionOfHash('credentials', all), 'agents');
+    assert.equal(sectionOfHash('workflow', project), 'tasks');
+    assert.equal(sectionOfHash('linear', project), 'tasks');
+    assert.equal(sectionOfHash('board', project), 'tasks');
+    assert.equal(sectionOfHash('after', project), 'merge');
     // Not on this page: nothing to mark.
-    assert.equal(sectionOfHash('queue', ['general', 'gate']), null);
+    assert.equal(sectionOfHash('queue', project), null);
   });
 });

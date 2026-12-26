@@ -37,9 +37,9 @@ export interface ConnectionFacts {
 const CHECKS: { id: string; own: boolean; what: string; href: (project: string) => string; off?: true }[] = [
   { id: 'github-app', own: false, what: 'GitHub bot', href: () => '/settings#github' },
   { id: 'github-access', own: true, what: 'GitHub', href: (p) => `/p/${encodeURIComponent(p)}/settings#github` },
-  { id: 'linear-key', own: true, what: 'Linear', href: () => '/settings#agents', off: true },
-  { id: 'board-token', own: true, what: 'GitHub board', href: () => '/settings#agents', off: true },
-  { id: 'docker', own: false, what: 'Docker', href: () => '/settings#engine' },
+  { id: 'linear-key', own: true, what: 'Linear', href: () => '/settings#credentials', off: true },
+  { id: 'board-token', own: true, what: 'GitHub board', href: () => '/settings#credentials', off: true },
+  { id: 'docker', own: false, what: 'Docker', href: () => '/settings#computer' },
   { id: 'agent-credential', own: false, what: 'Agent sign-in', href: () => '/settings#agents' },
 ];
 

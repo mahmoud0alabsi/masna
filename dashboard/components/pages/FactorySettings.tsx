@@ -1,45 +1,40 @@
 'use client';
 
-// Masna's own settings: who it is on GitHub, the credentials it reads (names only),
-// who approves plans, the global kill switch and its projects.
+// The settings that hold for every project on this computer: where Masna lives and what it runs
+// on, the sign-ins and keys it reads (names only), who it is on GitHub, the queue and its limits,
+// the projects, the desktop app's switches, and the stop switch for every project.
 
 import Link from 'next/link';
-import { COMPUTER_SECTIONS, SettingsNav, type NavGroup } from '../SettingsNav';
-import { EngineSection } from './Queue';
-import { inlineCode } from '../../lib/sectionSpy';
 import { useEffect, useState } from 'react';
-import type { FactoryView } from '@api/types.ts';
+import type { FactoryView, QueueView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
-import { GET_STARTED } from '../../lib/route';
-import { Chip } from '../Chip';
+import { desktopApp, readSwitches, type AppSwitches } from '../../lib/desktopApp';
 import { ago } from '../../lib/format';
+import { GET_STARTED } from '../../lib/route';
+import { inlineCode } from '../../lib/sectionSpy';
+import { answerOf, GLOBAL_SECTIONS, shortError, type Answer } from '../../lib/settings';
+import { CLAUDE_TOKEN } from '../../lib/setup';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { ApproverForm, BuildImage, ClaudeSignIn, KeyForm, useSetupWork } from '../home/SetupActions';
 import { useSession } from '../LiveProvider';
+import type { NavGroup } from '../SettingsNav';
+import { Command, DangerButton, Feedback, FIELD, Group, Mark, More, Section, SettingRow, SettingsPage, Switch, TEXT_LINK, Value } from '../settings/parts';
 import { State } from '../State';
+import { Button } from '../ui/button';
 import { useApi } from '../useApi';
 import { useHashTarget } from '../useHashTarget';
-import { Row, SettingsSection, Switch } from '../ProjectConfig';
-import { desktopApp, readSwitches, type AppSwitches } from '../../lib/desktopApp';
 import { useNow } from '../useNow';
-import { CLAUDE_TOKEN } from '../../lib/setup';
-import { ApproverForm, ClaudeSignIn, KeyForm, useSetupWork } from '../home/SetupActions';
-
-const PAD = 'flex flex-col gap-3 px-4 py-3.5 text-[13px]';
-const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-[13px] max-md:py-[11px] font-medium hover:bg-line disabled:opacity-50';
-const PRIMARY = 'rounded-md bg-main px-3 py-1.5 text-[13px] max-md:py-[11px] font-medium text-on-main hover:opacity-90 disabled:opacity-50';
-const INPUT = 'rounded-md border border-line-2 bg-panel px-2.5 py-1.5 text-[13px]';
-const short = (m: string) => m.replace(/:\s*\{[\s\S]*$/, '').slice(0, 200);
+import { QueueSection } from './Queue';
 
 type Pending = { title: string; body: string; label: string; danger?: boolean; run: () => Promise<void> } | null;
 
-/** Starts GitHub's create-an-App flow with the bot name the person chose. */
-export function ConnectGitHub({ csrf, onDone }: { csrf: string; onDone: () => void }) {
+/** Starts GitHub's create-an-App flow with the bot name the person chose, or takes an App that exists. */
+function ConnectGitHub({ csrf, onDone }: { csrf: string; onDone: () => void }) {
   const [name, setName] = useState('');
   const [org, setOrg] = useState('');
-  const [existing, setExisting] = useState(false);
   const [appId, setAppId] = useState('');
   const [keyFile, setKeyFile] = useState('');
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [note, setNote] = useState<Answer | null>(null);
   const [busy, setBusy] = useState(false);
   const q = new URLSearchParams();
   if (name.trim()) q.set('name', name.trim());
@@ -48,70 +43,62 @@ export function ConnectGitHub({ csrf, onDone }: { csrf: string; onDone: () => vo
   const badName = name.trim() !== '' && !/^[A-Za-z0-9][A-Za-z0-9 ._-]{1,33}$/.test(name.trim());
 
   return (
-    <div className="flex flex-col gap-3">
-      <p className="text-[13px]">
-        Give Masna its own bot on GitHub. It then reads, comments, pushes, opens PRs and merges as that bot on every project, never as you. You do this once; it works on your personal repos and on any organisation you install it on.
-      </p>
-      <div className="grid gap-2 sm:grid-cols-[10rem_1fr] sm:items-center">
-        <label htmlFor="bot-name" className="text-[13px] font-medium">
-          Bot name
-        </label>
-        <div className="flex flex-col gap-1">
-          <input id="bot-name" className={INPUT} value={name} onChange={(e) => setName(e.target.value)} placeholder="masna-yourname (picked for you if empty)" maxLength={34} />
-          <span className={`text-xs ${badName ? 'text-bad' : 'text-dim'}`}>
-            {badName ? '2 to 34 letters, digits, spaces, dots, dashes or underscores.' : 'Shown on GitHub as <name>[bot]. Must be unused on GitHub; you can rename it later.'}
-          </span>
-        </div>
-        <label htmlFor="bot-org" className="text-[13px] font-medium">
-          Owned by
-        </label>
-        <input id="bot-org" className={INPUT} value={org} onChange={(e) => setOrg(e.target.value)} placeholder="your account (or an organisation you administer)" />
-      </div>
-      <div className="flex flex-wrap items-center gap-3">
+    <>
+      <SettingRow
+        label="Bot name"
+        htmlFor="bot-name"
+        hint={badName ? <span className="text-bad">2 to 34 letters, digits, spaces, dots, dashes or underscores.</span> : 'Shown on GitHub as <name>[bot]. Empty picks one for you; you can rename it later.'}
+      >
+        <input id="bot-name" className={`${FIELD} w-64`} value={name} onChange={(e) => setName(e.target.value)} placeholder="masna-yourname" maxLength={34} aria-invalid={badName} />
+      </SettingRow>
+      <SettingRow label="Owned by" htmlFor="bot-org" hint="Your account, or an organisation you administer.">
+        <input id="bot-org" className={`${FIELD} w-64`} value={org} onChange={(e) => setOrg(e.target.value)} placeholder="your account" />
+      </SettingRow>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
         {badName ? (
-          <span className={`${PRIMARY} opacity-50`}>Connect GitHub</span>
-        ) : (
-          <a href={href} className={PRIMARY}>
+          <Button type="button" disabled>
             Connect GitHub
-          </a>
+          </Button>
+        ) : (
+          <Button asChild>
+            <a href={href}>Connect GitHub</a>
+          </Button>
         )}
-        <span className="text-xs text-dim">GitHub asks you to confirm, then brings you back here to install it. The key stays on this computer.</span>
+        <span className="min-w-0 flex-1 basis-60 text-dim">GitHub asks you to confirm, then brings you back here to install it. The key stays on this computer.</span>
       </div>
-
-      <details open={existing} onToggle={(e) => setExisting((e.target as HTMLDetailsElement).open)} className="text-[13px]">
-        <summary className="cursor-pointer text-dim">Use an App that already exists</summary>
-        <div className="mt-2 grid gap-2 sm:grid-cols-[10rem_1fr] sm:items-center">
-          <label htmlFor="app-id" className="text-[13px] font-medium">
-            App ID
-          </label>
-          <input id="app-id" className={INPUT} inputMode="numeric" value={appId} onChange={(e) => setAppId(e.target.value)} placeholder="123456 (on the App’s settings page)" />
-          <label htmlFor="app-key" className="text-[13px] font-medium">
-            Private key file
-          </label>
-          <input id="app-key" className={`${INPUT} code`} value={keyFile} onChange={(e) => setKeyFile(e.target.value)} placeholder="~/Downloads/my-app.2026-12-17.private-key.pem" />
-        </div>
-        <p className="mt-1 text-xs text-dim">The path of the .pem file on this computer, never the key itself. Masna checks it with GitHub before saving.</p>
-        <button
-          type="button"
-          className={`${BTN} mt-2`}
-          disabled={busy || !appId.trim() || !keyFile.trim()}
-          onClick={async () => {
-            setBusy(true);
-            const r = await postAction('/api/factory/app/existing', { appId: appId.trim(), keyFile: keyFile.trim() }, csrf);
-            setBusy(false);
-            setNote({ ok: r.ok, text: r.ok ? (r.note ?? 'Connected.') : (r.error ?? 'Not connected.') });
-            if (r.ok) onDone();
-          }}
-        >
-          Connect this App
-        </button>
-        {note && (
-          <p role="status" className={`mt-1 text-[13px] ${note.ok ? 'text-dim' : 'text-bad'}`}>
-            {note.text}
-          </p>
-        )}
-      </details>
-    </div>
+      <div className="py-3">
+        <More label="Use an App that already exists">
+          <div className="grid max-w-md gap-x-3 gap-y-2 sm:grid-cols-[8rem_minmax(0,1fr)] sm:items-center">
+            <label htmlFor="app-id" className="font-medium">
+              App ID
+            </label>
+            <input id="app-id" className={FIELD} inputMode="numeric" value={appId} onChange={(e) => setAppId(e.target.value)} placeholder="123456" />
+            <label htmlFor="app-key" className="font-medium">
+              Private key file
+            </label>
+            <input id="app-key" className={`${FIELD} code`} value={keyFile} onChange={(e) => setKeyFile(e.target.value)} placeholder="~/Downloads/my-app.private-key.pem" />
+          </div>
+          <p className="text-dim">The App ID is on the App’s settings page. Give the path of the .pem file on this computer, never the key itself. Masna checks both with GitHub before saving.</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy || !appId.trim() || !keyFile.trim()}
+              onClick={async () => {
+                setBusy(true);
+                const r = await postAction('/api/factory/app/existing', { appId: appId.trim(), keyFile: keyFile.trim() }, csrf);
+                setBusy(false);
+                setNote({ ok: r.ok, text: r.ok ? (r.note ?? 'Connected.') : (r.error ?? 'Not connected.') });
+                if (r.ok) onDone();
+              }}
+            >
+              Connect this App
+            </Button>
+            <Feedback note={note} />
+          </div>
+        </More>
+      </div>
+    </>
   );
 }
 
@@ -151,26 +138,30 @@ function useAppSwitches(): [AppSwitches | null, (name: keyof AppSwitches, on: bo
 
 function DesktopAppSection({ now, set }: { now: AppSwitches; set: (name: keyof AppSwitches, on: boolean) => void }) {
   return (
-    <SettingsSection id="app" title="Desktop app" aside="The same switches as in the app’s menus">
-      <Row title="Notifications" hint="Tells you once about each thing that starts waiting for you, unless you are looking at Masna already.">
+    <Section id="app" title="Desktop app" about="The same two switches as in the app’s menus. They take effect at once.">
+      <SettingRow label="Notifications" hint="Tells you once about each thing that starts waiting for you, unless you are looking at Masna already.">
         <Switch label="Notifications" on={now.notify} onChange={(v) => set('notify', v)} />
-      </Row>
-      <Row title="Start at login" hint="Starts Masna when you log in to this computer, in the tray or menu bar, without its window.">
+      </SettingRow>
+      <SettingRow label="Start at login" hint="Starts Masna when you log in to this computer, in the tray or menu bar, without its window.">
         <Switch label="Start at login" on={now.login} onChange={(v) => set('login', v)} />
-      </Row>
-    </SettingsSection>
+      </SettingRow>
+    </Section>
   );
 }
+
+const MODE_WORDS: Record<string, string> = { observe: 'Watches only', advisory: 'Comments on pull requests', enforce: 'Merges what the rules allow' };
 
 export function FactorySettings() {
   const [appSwitches, setAppSwitch] = useAppSwitches();
   const { session } = useSession();
   const now = useNow(30_000);
   const { data, error, reload } = useApi<FactoryView>('/api/factory', { jobs: true });
+  const queue = useApi<QueueView>('/api/queue', { jobs: true, runs: true });
   useHashTarget(Boolean(data));
   const setup = useSetupWork();
   const [pending, setPending] = useState<Pending>(null);
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  // What the engine answered, kept at the row that asked.
+  const [notes, setNotes] = useState<Record<string, Answer>>({});
   const [busy, setBusy] = useState(false);
   const [newId, setNewId] = useState('');
   const [newRepo, setNewRepo] = useState('');
@@ -180,289 +171,356 @@ export function FactorySettings() {
 
   const can = session?.can;
   const edit = Boolean(can?.config && session);
-  const send = async (path: string, body: object, okText: string) => {
+  const send = async (row: string, path: string, body: object, okText: string) => {
     if (!session) return false;
     setBusy(true);
     const r = await postAction(path, body, session.csrf);
     setBusy(false);
-    setNote({ ok: r.ok, text: r.ok ? (r.note ?? okText) : `${r.title ? `${r.title}: ` : ''}${r.error ?? 'Masna refused.'}` });
+    setNotes((n) => ({ ...n, [row]: answerOf(r, okText) }));
     if (r.ok) reload();
     return r.ok;
   };
   const app = data.github.app;
   const needed = data.credentials.filter((c) => c.needed);
   const unused = data.credentials.filter((c) => !c.needed);
+  const docker = queue.data?.machine.docker;
+  const stacks = [...new Set((setup.work?.projects ?? []).filter((p) => !p.ownImage).map((p) => p.stack ?? 'node'))];
+  const kill = data.kill;
 
   const groups: NavGroup[] = [
-    { label: 'Connections', sections: [{ id: 'github', label: 'GitHub bot' }] },
-    { label: 'This computer', sections: [...COMPUTER_SECTIONS, ...(appSwitches ? [{ id: 'app', label: 'Desktop app' }] : [])] },
-    // The way back to a project's own settings.
-    ...(data.projects.length ? [{ label: 'Project settings', sections: data.projects.map((p) => ({ id: `p-${p.id}`, label: p.id, href: `/p/${encodeURIComponent(p.id)}/settings` })) }] : []),
+    { label: 'All projects', sections: GLOBAL_SECTIONS.filter((x) => (x.id !== 'app' || appSwitches) && (x.id !== 'stop' || kill)) },
+    // The way to a project's own settings.
+    ...(data.projects.length ? [{ label: 'One project', sections: data.projects.map((p) => ({ id: `p-${p.id}`, label: p.id, href: `/p/${encodeURIComponent(p.id)}/settings` })) }] : []),
   ];
 
   return (
-    <div className="flex max-w-[978px] flex-col gap-4">
-      <div>
-        <h1 className="sr-only">Settings for this computer</h1>
-        <p className="text-[13px] text-dim">
-          These apply to every project on this computer. Saved to <span className="code break-all">{data.configFile ?? `${data.home}/masna.yml`}</span>.
-          {session?.version && <> Masna {session.version}{session.inContainer ? ', from its Docker image' : ''}.</>}
-          {' '}
-          The setup steps are in{' '}
-          <Link href={GET_STARTED} className="text-ink underline decoration-line-2 underline-offset-2">
+    <SettingsPage
+      scope="All projects"
+      groups={groups}
+      about={
+        <>
+          These settings hold for every project on this computer. What one project does is in that project’s settings. The first steps are in{' '}
+          <Link href={GET_STARTED} className={TEXT_LINK}>
             Get started
           </Link>
           .
-        </p>
-      </div>
-      {note && (
-        <p role="status" className={`text-[13px] ${note.ok ? 'text-dim' : 'text-bad'}`}>
-          {note.text}
-        </p>
-      )}
+        </>
+      }
+    >
+      <Section id="computer" title="This computer" about="Where Masna keeps its files and what it runs on.">
+        <SettingRow label="Masna’s folder" hint={<>Settings are saved to <span className="code text-xs break-all">{data.configFile ?? `${data.home}/masna.yml`}</span>.</>}>
+          <Value code>{data.home}</Value>
+        </SettingRow>
+        {session?.version && (
+          <SettingRow label="Version">
+            <Value>
+              Masna {session.version}
+              {session.inContainer ? ', from its Docker image' : ''}
+            </Value>
+          </SettingRow>
+        )}
+        <SettingRow label="Docker" hint="Agents run in Docker containers, so nothing starts without it.">
+          {queue.data ? (
+            docker ? (
+              <Mark tone="ok">
+                Running, with {docker.cpus} CPUs and {docker.memoryGb} GB
+              </Mark>
+            ) : (
+              <Mark tone="bad">Not running</Mark>
+            )
+          ) : (
+            <Value>{queue.error ? 'Could not check' : 'Checking…'}</Value>
+          )}
+        </SettingRow>
+        {edit && (
+          <SettingRow label="Agents’ image" hint={`The image agents run in${stacks.length ? `, with the toolchain${stacks.length === 1 ? '' : 's'} your projects use (${stacks.join(', ')})` : ''}. Build it again after a toolchain change.`}>
+            <BuildImage {...setup} />
+          </SettingRow>
+        )}
+        <SettingRow
+          id="you"
+          label="You approve plans as"
+          hint={data.actor ? 'From MASNA_USER, or your git user.email.' : 'Masna does not know who you are, so plans cannot be approved here. Say which email you approve plans as.'}
+          below={!data.actor && edit ? <ApproverForm onSaved={reload} /> : undefined}
+        >
+          {data.actor ? <Value code>{data.actor}</Value> : <Mark tone="bad">Not known</Mark>}
+        </SettingRow>
+        <SettingRow label="Watching GitHub" hint="Set when Masna starts, with masna serve.">
+          <Value>
+            {data.serve.pollSeconds ? `Checks every ${data.serve.pollSeconds}s` : 'Does not check on a timer'}, webhooks {data.serve.webhooks ? 'on' : 'off'}
+          </Value>
+        </SettingRow>
+        <SettingRow label="Dashboard password" hint="Set with MASNA_DASHBOARD_PASSWORD when Masna starts.">
+          <Value>{data.serve.password ? 'On' : 'Off: only this computer can open the dashboard'}</Value>
+        </SettingRow>
+      </Section>
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[190px_minmax(0,1fr)] md:gap-7">
-        <SettingsNav groups={groups} />
-        <div className="flex min-w-0 flex-col gap-4">
+      <Section
+        id="agents"
+        title="Sign-in and keys"
+        about={
+          <span id="credentials" className="scroll-mt-28 md:scroll-mt-6">
+            The agents’ sign-in and the keys your projects name. {edit ? 'Saved to ' : 'Put the missing ones in '}
+            <span className="code text-xs break-all">{data.home}/.env</span>
+            {edit ? '' : <>, one <span className="code text-xs">NAME=value</span> per line, then restart Masna</>}, which only you can read. Only names are shown here; values never leave this computer.
+          </span>
+        }
+      >
+        {needed.map((c) => (
+          <SettingRow
+            key={c.name}
+            label={<span className="code text-xs break-all">{c.name}</span>}
+            hint={`${c.purpose.charAt(0).toUpperCase()}${c.purpose.slice(1)}${c.projects.length ? `, for ${c.projects.join(' and ')}` : ''}.`}
+            below={
+              (edit && !c.set && c.canSave) || c.howTo ? (
+                <>
+                  {edit && !c.set && c.canSave && (c.name === CLAUDE_TOKEN ? <ClaudeSignIn {...setup} onSaved={reload} /> : <KeyForm name={c.name} compact onSaved={reload} />)}
+                  {c.howTo && (
+                    <More label="How to make it with only the access Masna needs">
+                      <p className="max-w-[70ch] text-dim">
+                        {inlineCode(c.howTo).map((p, i) =>
+                          p.code ? (
+                            <code key={i} className="code text-xs text-ink">
+                              {p.text}
+                            </code>
+                          ) : (
+                            <span key={i}>{p.text}</span>
+                          ),
+                        )}
+                      </p>
+                    </More>
+                  )}
+                </>
+              ) : undefined
+            }
+          >
+            <Mark tone={c.set ? 'ok' : 'bad'}>{c.set ? 'Set' : 'Not set'}</Mark>
+          </SettingRow>
+        ))}
+        {needed.length === 0 && <p className="py-3 text-dim">Nothing is needed yet.</p>}
+        {unused.length > 0 && (
+          <div className="py-3">
+            <More label={`Not needed now (${unused.length})`}>
+              <ul className="flex flex-col gap-1">
+                {unused.map((c) => (
+                  <li key={c.name} className="flex flex-wrap items-baseline gap-x-2">
+                    <span className="code text-xs">{c.name}</span>
+                    <span className="text-dim">
+                      {c.purpose}, {c.set ? 'set' : 'not set'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </More>
+          </div>
+        )}
+      </Section>
 
-      <SettingsSection id="github" title="GitHub bot" aside="Connections">
-        <div className={PAD}>
+      <Section
+        id="github"
+        title="GitHub"
+        about={
+          app
+            ? 'Masna has its own bot on GitHub. Everything it does there shows as the bot, never as you.'
+            : 'Give Masna its own bot on GitHub. It then reads, comments, pushes, opens pull requests and merges as that bot on every project, never as you. You do this once.'
+        }
+      >
         {app ? (
           <>
-            {app.error ? (
-              <p role="alert" className="text-[13px] text-bad">
-                Masna has GitHub App {app.slug ?? app.appId}, but GitHub did not answer for it: {short(app.error)}
-              </p>
-            ) : (
-              <p className="text-[13px]">
-                Masna acts on GitHub as <span className="code font-medium">{app.slug}[bot]</span>
-                {app.owner ? (
+            <SettingRow
+              label="Acts as"
+              hint={
+                app.error ? (
+                  <span className="text-bad">GitHub did not answer for this App: {shortError(app.error, 200)}</span>
+                ) : app.owner ? (
                   <>
-                    {' '}
-                    (App “{app.name}”, owned by <span className="code">{app.owner}</span>)
+                    App “{app.name}”, owned by <span className="code text-xs">{app.owner}</span>.
                   </>
-                ) : null}
-                . Everything it does on GitHub shows as this bot, never as you.
-              </p>
+                ) : undefined
+              }
+            >
+              <Value code>{app.slug ? `${app.slug}[bot]` : `App ${app.appId}`}</Value>
+              {app.source === 'environment' && <Value>Set in MASNA_APP_ID and MASNA_APP_PRIVATE_KEY, so it is changed there</Value>}
+            </SettingRow>
+            {(app.installUrl || app.settingsUrl) && (
+              <SettingRow label="On GitHub" hint="Masna picks up a new name by itself.">
+                <span className="flex flex-wrap gap-2 sm:justify-end">
+                  {app.installUrl && (
+                    <Button asChild variant="outline">
+                      <a href={app.installUrl} target="_blank" rel="noreferrer">
+                        Install on more accounts or repos
+                      </a>
+                    </Button>
+                  )}
+                  {app.settingsUrl && (
+                    <Button asChild variant="outline">
+                      <a href={app.settingsUrl} target="_blank" rel="noreferrer">
+                        Rename the bot or change its picture
+                      </a>
+                    </Button>
+                  )}
+                </span>
+              </SettingRow>
             )}
-            <div className="flex flex-wrap gap-2">
-              {app.installUrl && (
-                <a href={app.installUrl} target="_blank" rel="noreferrer" className={BTN}>
-                  Install on more accounts or repos
+            <SettingRow label="Masna’s picture for the bot" hint="So its comments and pull requests are easy to spot.">
+              <Button asChild variant="outline">
+                <a href="/brand/bot-logo.png" download="masna-bot.png">
+                  Download the bot’s picture
                 </a>
-              )}
-              {app.settingsUrl && (
-                <a href={app.settingsUrl} target="_blank" rel="noreferrer" className={BTN} title="Rename the bot or change its picture on GitHub; Masna picks the new name up by itself.">
-                  Rename the bot or change its picture
-                </a>
-              )}
-              <a href="/brand/bot-logo.png" download="masna-bot.png" className={BTN}>
-                Download the bot’s picture
-              </a>
-              {edit && app.source === 'config' && (
-                <button
-                  type="button"
+              </Button>
+              <More label="How to set it">
+                <p className="flex max-w-[52ch] items-start gap-3 text-left text-dim">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/brand/bot-logo.png" alt="Masna's bot picture" width={36} height={36} className="shrink-0 rounded-md" />
+                  <span>
+                    Download it, then on GitHub open “Rename the bot or change its picture”. Under Display information upload it and set the badge background to <span className="code text-xs">#14171c</span>.
+                  </span>
+                </p>
+              </More>
+            </SettingRow>
+            <Group label="Installed on" />
+            {data.github.projects.map((p) => (
+              <SettingRow
+                key={p.id}
+                label={
+                  <Link href={`/p/${encodeURIComponent(p.id)}/settings#github`} className="hover:underline">
+                    {p.id}
+                  </Link>
+                }
+                hint={<span className="code text-xs">{p.repo}</span>}
+              >
+                {p.installed ? <Mark tone="ok">Installed</Mark> : p.installed === false ? <Mark tone="bad">Not installed</Mark> : <Mark tone="you">Could not check{p.error ? `: ${shortError(p.error, 200)}` : ''}</Mark>}
+                {p.installed === false && app.installUrl && (
+                  <a href={app.installUrl} target="_blank" rel="noreferrer" className={TEXT_LINK}>
+                    Install on {p.repo.split('/')[0]}
+                  </a>
+                )}
+              </SettingRow>
+            ))}
+            {edit && app.source === 'config' && (
+              <SettingRow label="Stop using this App" hint="Masna goes back to each project’s tokens. The App and its key file stay, so you can connect it again." note={notes.app}>
+                <DangerButton
                   disabled={busy}
-                  className={BTN}
                   onClick={() =>
                     setPending({
                       title: 'Stop using this GitHub App?',
                       body: 'Masna goes back to each project’s tokens, so what it does shows under their account. The App and its key file stay, so you can connect it again.',
                       label: 'Stop using it',
                       danger: true,
-                      run: async () => void (await send('/api/factory/app/disconnect', {}, 'Disconnected.')),
+                      run: async () => void (await send('app', '/api/factory/app/disconnect', {}, 'Disconnected.')),
                     })
                   }
                 >
                   Disconnect
-                </button>
-              )}
-            </div>
-            <div className="flex items-center gap-3 rounded-md border border-line p-3">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/brand/bot-logo.png" alt="Masna's bot picture" width={48} height={48} className="rounded-lg" />
-              <p className="text-xs text-dim">
-                Give the bot Masna’s picture, so its comments and PRs are easy to spot: download it, then on GitHub open <strong>Rename the bot or change its picture</strong>, and under <em>Display information</em> upload it and set the badge background to <span className="mono">#14171c</span>.
-              </p>
-            </div>
-            {app.source === 'environment' && <p className="text-xs text-dim">Set by MASNA_APP_ID and MASNA_APP_PRIVATE_KEY in Masna’s environment, so it is changed there.</p>}
-            <ul className="divide-y divide-line rounded-md border border-line text-[13px]">
-              {data.github.projects.map((p) => (
-                <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-                  <Link href={`/p/${encodeURIComponent(p.id)}/settings`} className="mono hover:underline">
-                    {p.id}
-                  </Link>
-                  <span className="code text-xs text-dim">{p.repo}</span>
-                  <span className={`ml-auto text-xs ${p.installed ? 'text-ok' : 'text-you'}`}>
-                    {p.installed ? 'installed' : p.installed === false ? 'not installed' : `could not check${p.error ? `: ${short(p.error)}` : ''}`}
-                  </span>
-                  {p.installed === false && app.installUrl && (
-                    <a href={app.installUrl} target="_blank" rel="noreferrer" className="text-xs underline underline-offset-2">
-                      Install on {p.repo.split('/')[0]}
-                    </a>
-                  )}
-                </li>
-              ))}
-            </ul>
+                </DangerButton>
+              </SettingRow>
+            )}
           </>
         ) : edit ? (
           <ConnectGitHub csrf={session!.csrf} onDone={reload} />
         ) : (
-          <>
-            <p className="text-[13px]">Masna uses each project’s token, so what it does shows under that token’s account.</p>
-            <pre className="overflow-x-auto rounded-md border border-line bg-panel p-2 code text-xs">masna github-app create</pre>
-          </>
+          <SettingRow stack label="Not connected" hint="Masna uses each project’s token, so what it does shows under that token’s account. To give it its own bot, run this once:">
+            <Command>masna github-app create</Command>
+          </SettingRow>
         )}
-        </div>
-      </SettingsSection>
+      </Section>
 
-      <SettingsSection id="agents" title="Agents and sign-in" aside="Names only; values stay on this computer">
-        <div id="you" className={`${PAD} scroll-mt-28 md:scroll-mt-6`}>
-        <p className="text-[13px]">
-          {data.actor ? (
-            <>
-              Plans you approve here are signed as <span className="code break-all">{data.actor}</span>. It comes from MASNA_USER, or your git user.email.
-            </>
-          ) : (
-            'Masna does not know who you are, so plans cannot be approved here. Say which email you approve plans as.'
-          )}
-        </p>
-        {!data.actor && edit && <ApproverForm onSaved={reload} />}
-        <p className="text-xs text-dim">
-          {data.serve.pollSeconds ? `Checks GitHub every ${data.serve.pollSeconds}s` : 'Does not poll GitHub'} · webhooks {data.serve.webhooks ? 'on' : 'off'} · dashboard password {data.serve.password ? 'on' : 'off (localhost only)'}
-        </p>
-        </div>
-        <p id="credentials" className="scroll-mt-28 px-4 py-3 text-xs text-dim md:scroll-mt-6">
-          {edit ? 'Save the missing ones here. They go in ' : 'Put the missing ones in '}
-          <span className="code break-all">{data.home}/.env</span>{edit ? '' : <>, one <span className="code">NAME=value</span> per line, then restart Masna</>}. That file stays on this computer, only you can read it, and variables exported in your shell win over it. Only names are shown here; values never leave Masna.
-        </p>
-        <ul className="divide-y divide-line text-[13px]">
-          {needed.map((c) => (
-            <li key={c.name} className="grid gap-x-6 gap-y-2 px-4 py-3 lg:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]">
-              <span className="flex flex-col gap-0.5">
-                <span className="code font-medium">{c.name}</span>
-                <span className="text-dim">
-                  {c.purpose}
-                  {c.projects.length ? ` · ${c.projects.join(', ')}` : ''}
-                </span>
-              </span>
-              <span className="flex flex-col items-start gap-1.5">
-                <Chip tone={c.set ? 'ok' : 'bad'}>{c.set ? 'Set' : 'Not set'}</Chip>
-                {edit && !c.set && c.canSave && (c.name === CLAUDE_TOKEN ? <ClaudeSignIn {...setup} onSaved={reload} /> : <KeyForm name={c.name} onSaved={reload} />)}
-                {c.howTo && (
-                  <details className="text-xs text-dim" open={!c.set}>
-                    <summary className="cursor-pointer">How to make it with only the access Masna needs</summary>
-                    <p className="mt-1">{inlineCode(c.howTo).map((p, i) => (p.code ? <code key={i} className="code rounded bg-panel px-1 py-0.5 text-ink">{p.text}</code> : <span key={i}>{p.text}</span>))}</p>
-                  </details>
-                )}
-              </span>
-            </li>
-          ))}
-          {needed.length === 0 && <li className="px-4 py-4 text-dim">Nothing is needed yet.</li>}
-        </ul>
-        {unused.length > 0 && (
-          <details className="px-4 py-3 text-[13px]">
-            <summary className="cursor-pointer text-xs text-dim">Not needed now ({unused.length})</summary>
-            <ul className="mt-1 flex flex-col gap-0.5">
-              {unused.map((c) => (
-                <li key={c.name}>
-                  <span className="code">{c.name}</span> <span className="text-dim">{c.purpose}</span> <span className="text-xs text-dim">({c.set ? 'set' : 'not set'})</span>
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-      </SettingsSection>
+      <QueueSection data={queue.data} error={queue.error} reload={queue.reload} editable={Boolean(session?.can.config)} />
 
-      <EngineSection editable={Boolean(session?.can.config)} />
-
-      <SettingsSection id="projects" title="Projects">
-        <div className={PAD}>
-        <ul className="divide-y divide-line rounded-md border border-line text-[13px]">
-          {data.projects.map((p) => (
-            <li key={p.id} className="flex flex-wrap items-center gap-x-3 px-3 py-2">
-              <Link href={`/p/${encodeURIComponent(p.id)}/settings`} className="mono hover:underline">
+      <Section id="projects" title="Projects" about="The repositories Masna works on. Each has its own settings.">
+        {data.projects.map((p) => (
+          <SettingRow
+            key={p.id}
+            label={
+              <Link href={`/p/${encodeURIComponent(p.id)}/settings`} className="hover:underline">
                 {p.id}
               </Link>
-              <span className="code text-xs text-dim">{p.repo}</span>
-              <span className="ml-auto text-xs text-dim">
-                {p.mode}
-                {p.pipeline ? ' · pipeline on' : ''}
-              </span>
-            </li>
-          ))}
-          {data.projects.length === 0 && <li className="px-3 py-2 text-dim">No projects yet.</li>}
-        </ul>
-        {edit && (
-          <form
-            className="flex flex-wrap items-end gap-2"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (await send('/api/factory/projects', { id: newId.trim(), repo: newRepo.trim() }, 'Added.')) {
-                setNewId('');
-                setNewRepo('');
-              }
-            }}
+            }
+            hint={<span className="code text-xs break-all">{p.repo}</span>}
           >
-            <label className="flex flex-col gap-1 text-xs text-dim">
-              Name
-              <input className={`${INPUT} code w-36`} value={newId} onChange={(e) => setNewId(e.target.value.toLowerCase())} placeholder="web" />
-            </label>
-            <label className="flex flex-1 flex-col gap-1 text-xs text-dim">
-              Repo
-              <input className={`${INPUT} code`} value={newRepo} onChange={(e) => setNewRepo(e.target.value)} placeholder="owner/name" />
-            </label>
-            <button type="submit" disabled={busy || !newId.trim() || !newRepo.trim()} className={BTN}>
-              Add project
-            </button>
-          </form>
+            <Value>
+              {MODE_WORDS[p.mode] ?? p.mode}, tasks {p.pipeline ? 'on' : 'off'}
+            </Value>
+            <Link href={`/p/${encodeURIComponent(p.id)}/settings`} className={TEXT_LINK}>
+              Open its settings
+            </Link>
+          </SettingRow>
+        ))}
+        {data.projects.length === 0 && <p className="py-3 text-dim">No projects yet.</p>}
+        {edit && (
+          <SettingRow stack label="Add a project" hint="A new project starts watching only: Masna judges its pull requests and writes nothing to GitHub until you change that in the project’s settings." note={notes.add}>
+            <form
+              className="flex flex-wrap items-end gap-2"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (await send('add', '/api/factory/projects', { id: newId.trim(), repo: newRepo.trim() }, 'Added.')) {
+                  setNewId('');
+                  setNewRepo('');
+                }
+              }}
+            >
+              <label className="flex flex-col gap-1 text-xs text-dim">
+                Name
+                <input className={`${FIELD} code w-36`} value={newId} onChange={(e) => setNewId(e.target.value.toLowerCase())} placeholder="web" />
+              </label>
+              <label className="flex min-w-0 flex-1 basis-48 flex-col gap-1 text-xs text-dim">
+                Repo
+                <input className={`${FIELD} code`} value={newRepo} onChange={(e) => setNewRepo(e.target.value)} placeholder="owner/name" />
+              </label>
+              <Button type="submit" variant="outline" disabled={busy || !newId.trim() || !newRepo.trim()}>
+                Add project
+              </Button>
+            </form>
+          </SettingRow>
         )}
-        {edit && <p className="text-xs text-dim">New projects start in observe mode: Masna judges their PRs and writes nothing to GitHub until you change it on the project’s Settings page.</p>}
-        </div>
-        {data.kill && (
-          <Row id="stop" wide title="Auto-merging, every project" hint="Sends every PR, in every project, to a person until you resume it.">
-          <div className="flex flex-col items-start gap-3 text-[13px]">
-            <p>
-              {data.kill.on
-                ? data.kill.scope === 'env'
-                  ? 'Stopped by MASNA_KILL_SWITCH. Every PR needs a person until it is unset.'
-                  : `Stopped${data.kill.by ? ` by ${data.kill.by}` : ''}${data.kill.at ? ` ${ago(data.kill.at, now)}` : ''}. Every PR needs a person.`
-                : 'On where a project switched tiers on. Stop it here to send every PR, in every project, to a person.'}
-            </p>
-            {data.kill.on
-              ? data.kill.scope !== 'env' &&
-                can?.killOff && (
-                  <button type="button" disabled={busy} className={BTN} onClick={() => send('/api/kill', { project: '*', on: false }, 'Auto-merging resumed.')}>
-                    Resume auto-merging
-                  </button>
-                )
-              : can?.killOn && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className="rounded-md border border-bad px-3 py-1.5 text-[13px] font-medium text-bad hover:bg-bad-bg"
-                    onClick={() =>
-                      setPending({
-                        title: 'Stop auto-merging everywhere?',
-                        body: 'Every PR in every project then needs a person, until you resume it.',
-                        label: 'Stop auto-merging',
-                        danger: true,
-                        run: async () => void (await send('/api/kill', { project: '*', on: true }, 'Auto-merging is stopped everywhere.')),
-                      })
-                    }
-                  >
-                    Stop auto-merging everywhere
-                  </button>
-                )}
-          </div>
-          </Row>
-        )}
-      </SettingsSection>
+      </Section>
 
       {appSwitches && <DesktopAppSection now={appSwitches} set={setAppSwitch} />}
 
-        </div>
-      </div>
+      {kill && (
+        <Section id="stop" title="Stop auto-merging" about="The switch for when something looks wrong: it sends every pull request, in every project, to a person until you resume.">
+          <SettingRow
+            label={kill.on ? 'Auto-merging is stopped' : 'Auto-merging is allowed'}
+            hint={
+              kill.on
+                ? kill.scope === 'env'
+                  ? 'Stopped by MASNA_KILL_SWITCH. Every pull request needs a person until it is unset.'
+                  : `Stopped${kill.by ? ` by ${kill.by}` : ''}${kill.at ? ` ${ago(kill.at, now)}` : ''}. Every pull request needs a person.`
+                : 'It happens where a project switched a risk level on.'
+            }
+            note={notes.kill}
+          >
+            {kill.on ? (
+              kill.scope === 'env' ? (
+                <Value>Set in MASNA_KILL_SWITCH</Value>
+              ) : (
+                can?.killOff && (
+                  <Button type="button" variant="outline" disabled={busy} onClick={() => send('kill', '/api/kill', { project: '*', on: false }, 'Auto-merging resumed.')}>
+                    Resume auto-merging
+                  </Button>
+                )
+              )
+            ) : (
+              can?.killOn && (
+                <DangerButton
+                  disabled={busy}
+                  onClick={() =>
+                    setPending({
+                      title: 'Stop auto-merging everywhere?',
+                      body: 'Every PR in every project then needs a person, until you resume it.',
+                      label: 'Stop auto-merging',
+                      danger: true,
+                      run: async () => void (await send('kill', '/api/kill', { project: '*', on: true }, 'Auto-merging is stopped everywhere.')),
+                    })
+                  }
+                >
+                  Stop auto-merging everywhere
+                </DangerButton>
+              )
+            )}
+          </SettingRow>
+        </Section>
+      )}
 
       <ConfirmDialog
         open={pending !== null}
@@ -477,6 +535,6 @@ export function FactorySettings() {
         }}
         onCancel={() => setPending(null)}
       />
-    </div>
+    </SettingsPage>
   );
 }
