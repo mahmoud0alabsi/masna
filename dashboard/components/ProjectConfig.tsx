@@ -66,7 +66,7 @@ export function Row({ id, title, hint, htmlFor, wide, children }: { id?: string;
   );
 }
 
-function Switch({ id, on, onChange, label }: { id?: string; on: boolean; onChange: (v: boolean) => void; label: string }) {
+export function Switch({ id, on, onChange, label }: { id?: string; on: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
     <button
       id={id}

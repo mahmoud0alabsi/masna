@@ -14,6 +14,7 @@ import { AT_LOGIN, autostartFile, setStartAtLogin, startsAtLogin } from '../desk
 import { countLabel, menuRows, NewsDesk } from '../desktop/src/menu-bar.ts';
 import { masnaFolderIn, pageBackground, readSettings, THEME_KEY, themeChoice, writeSettings } from '../desktop/src/settings.ts';
 import { DOWN, QUEUE_PAGE, readStatus, setAutoMerge, STARTING, StatusWatcher, type Fetch, type ItemsAnswer, type Need, type ProjectAnswer, type QueueAnswer, type Status } from '../desktop/src/status.ts';
+import { isDashboard, menuStrip, switchChange, SWITCHES } from '../desktop/src/switches.ts';
 import { engineEnv, toolPath } from '../desktop/src/tool-path.ts';
 import { hasTray, trayComesUp } from '../desktop/src/tray-host.ts';
 import { debFor, DMG, downloadFor, EXE, isNewer, newestRelease } from '../desktop/src/updates.ts';
@@ -147,6 +148,41 @@ describe('desktop: the dashboard\'s theme', () => {
     assert.deepEqual(readSettings(file), { theme: 'dark' });
     fs.writeFileSync(file, '{"theme": "system"}');
     assert.deepEqual(readSettings(file), {});
+  });
+});
+
+describe('desktop: the window\'s menus and the switches in Settings', () => {
+  const read = (file: string) => fs.readFileSync(path.join(import.meta.dirname, '..', file), 'utf8');
+  it('hides the menus until Alt on Linux and Windows, and leaves the Mac alone', () => {
+    assert.deepEqual(menuStrip('linux'), { autoHideMenuBar: true });
+    assert.deepEqual(menuStrip('win32'), { autoHideMenuBar: true });
+    assert.deepEqual(menuStrip('darwin'), {});
+    assert.ok(read('desktop/src/main.ts').includes('...menuStrip(),'));
+  });
+  it('follows the stored theme before the window is made', () => {
+    const main = read('desktop/src/main.ts');
+    const set = main.indexOf('nativeTheme.themeSource = themeChoice(settings.theme);');
+    assert.ok(set > 0 && set < main.indexOf("return connect('/')") && set < main.indexOf('return connect(null)'));
+  });
+  it('lets the page change Notifications and Start at Login, to on or off, and nothing else', () => {
+    assert.deepEqual(switchChange('notify', false), { name: 'notify', on: false });
+    assert.deepEqual(switchChange('login', true), { name: 'login', on: true });
+    for (const [name, on] of [['home', true], ['theme', 'dark'], ['notify', 'false'], ['login', 1], ['notify', undefined], [null, true], ['__proto__', true]]) assert.equal(switchChange(name, on), null);
+  });
+  it('answers only the dashboard this window shows', () => {
+    const origin = 'http://127.0.0.1:4600';
+    assert.ok(isDashboard(`${origin}/settings#app`, origin));
+    for (const other of ['http://127.0.0.1:4601/settings', 'http://localhost:4600/settings', 'https://127.0.0.1:4600/', 'https://example.com/', 'about:blank', 'file:///x', '', undefined, 7]) assert.equal(isDashboard(other, origin), false);
+    assert.equal(isDashboard(`${origin}/`, ''), false);
+  });
+  it('gives the page three calls under the names the app answers to, and no more', () => {
+    const preload = read('desktop/src/preload.cts');
+    assert.ok(preload.includes(`const SWITCHES = { get: '${SWITCHES.get}', set: '${SWITCHES.set}', changed: '${SWITCHES.changed}' } as const;`));
+    const bridge = /exposeInMainWorld\('masnaDesktop', \{([\s\S]*?)\n\}\);/.exec(preload)?.[1] ?? '';
+    assert.deepEqual([...bridge.matchAll(/^  (\w+): /gm)].map((m) => m[1]), ['switches', 'setSwitch', 'onSwitches']);
+    assert.equal(preload.match(/exposeInMainWorld/g)?.length, 1);
+    // What the dashboard looks for (dashboard/lib/desktopApp.ts).
+    assert.ok(read('dashboard/lib/desktopApp.ts').includes('masnaDesktop'));
   });
 });
 

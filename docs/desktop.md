@@ -100,8 +100,13 @@ window again, and so does opening Masna once more.
 ## The menu bar or tray
 
 macOS hides icons when the bar is full, first behind the notch. **Notifications** and **Start at Login**
-are in the **Masna** menu too, at the top left of the screen or, on Linux and Windows, of
-the window. Windows puts new icons behind the **^** near the clock; drag Masna's out to keep it in sight.
+are in two more places: as switches in the dashboard, under **Settings > This computer > Desktop app**,
+and in the **Masna** menu. Windows puts new icons behind the **^** near the clock; drag Masna's out to
+keep it in sight.
+
+On a Mac the menus (**Masna**, **Edit**, **View**, **Window**, **Help**) are at the top of the screen. On
+Linux and Windows they are in the window and stay hidden: press **Alt** to show them, and **Alt** or
+**Esc** to hide them again. Their keyboard shortcuts work while they are hidden.
 
 GNOME shows no tray icons on its own. Ubuntu adds them; on Debian, turn on the
 [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/). On a desktop
@@ -133,7 +138,8 @@ elsewhere is the policy file in your repo, which says how to install and test it
 - An engine the app started never asks for the dashboard password, even when `.env` sets one. One the
   app joined still does.
 - The window, its title bar and its menus are dark or light as you pick with the theme button at the
-  top right of the dashboard; **Match system** follows the computer.
+  top right of the dashboard; **Match system** follows the computer. On Linux the menus that **Alt**
+  shows keep the colours of your desktop's theme.
 - Links to GitHub and Linear, and creating the GitHub App, open in your browser.
 - **Help > Show Log** opens the engine's log. **Masna > Restart Masna** picks up changes to `.env`.
 

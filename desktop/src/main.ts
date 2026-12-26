@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray, utilityProcess, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray, utilityProcess, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron';
 import { Engine, type Fork } from './engine.ts';
 import { findEngine, freePort } from './find-engine.ts';
 import { linkTarget } from './links.ts';
@@ -12,6 +12,7 @@ import { countLabel, menuRows, NewsDesk, type Click, type News } from './menu-ba
 import { masnaFolderIn, pageBackground, readSettings, themeChoice, writeSettings, type AppSettings } from './settings.ts';
 import { setAutoMerge, STARTING, StatusWatcher, type Fetch, type Status } from './status.ts';
 import { engineEnv } from './tool-path.ts';
+import { isDashboard, menuStrip, switchChange, SWITCHES, type Switches } from './switches.ts';
 import { hasTray, trayComesUp } from './tray-host.ts';
 import { downloadFor, isNewer, newestRelease, type Release } from './updates.ts';
 
@@ -139,10 +140,12 @@ function showWindow(at?: string): void {
     height: 860,
     ...settings.window,
     // The dashboard's phone layout (its sidebar becomes a drawer below 768) is made for 390 and wider.
-    // The height leaves room for a task's action bar and, on Linux and Windows, the menus above the page.
+    // The height leaves room for a task's action bar and, on Linux and Windows, the menus once Alt shows them.
     minWidth: 420,
     minHeight: 560,
     show: false,
+    // Hidden or not, the menus' keyboard shortcuts work.
+    ...menuStrip(),
     title: 'Masna',
     backgroundColor: pageBackground(nativeTheme.shouldUseDarkColors),
     // The dashboard is a web page and gets nothing more than a browser would give it.
@@ -241,12 +244,15 @@ function drawTray(): void {
   );
 }
 
-/** Both menus again: a click ticks its box, whether or not the change worked. */
+/** Both menus again: a click ticks its box, whether or not the change worked. The Settings page hears it too. */
 function redraw(): void {
   drawn = '';
   drawTray();
   Menu.setApplicationMenu(menu());
+  if (win && !win.isDestroyed()) win.webContents.send(SWITCHES.changed, switches());
 }
+
+const switches = (): Switches => ({ notify: settings.notify !== false, login: opensAtLogin() });
 
 async function onClick(c: Click): Promise<void> {
   if (c.do === 'open') showWindow(c.path);
@@ -256,7 +262,7 @@ async function onClick(c: Click): Promise<void> {
     save({ notify: settings.notify === false });
     redraw();
   } else if (c.do === 'login') {
-    await toggleLogin();
+    await setLogin(!opensAtLogin());
     redraw();
   } else await switchAutoMerge(c.on);
 }
@@ -284,8 +290,7 @@ const opensAtLogin = (): boolean => {
   return mac ? app.getLoginItemSettings().openAtLogin : startsAtLogin(autostartFile());
 };
 
-async function toggleLogin(): Promise<void> {
-  const on = !opensAtLogin();
+async function setLogin(on: boolean): Promise<void> {
   if (windows) return app.setLoginItemSettings({ openAtLogin: on, enabled: on, args: [AT_LOGIN] });
   if (!mac) {
     try {
@@ -319,7 +324,8 @@ async function okToStop(button: string): Promise<boolean> {
 
 /**
  * Dark or Light picked in the dashboard holds for the whole window: its title bar, the menus and the
- * colour it has before the page paints. System follows the computer again.
+ * colour it has before the page paints. System follows the computer again. On Linux the menus keep the
+ * colours of the desktop's own theme, which Electron does not change; they are hidden until Alt.
  */
 function followTheme(stored: unknown): void {
   const theme = themeChoice(stored);
@@ -519,6 +525,18 @@ else {
     // Only the window's own page says so, never a frame inside it.
     ipcMain.on('masna:theme', (e, stored) => {
       if (e.sender === win?.webContents && e.senderFrame === e.sender.mainFrame) followTheme(stored);
+    });
+    // The Settings page shows Notifications and Start at Login as switches. Only the dashboard's own page
+    // in this window may read or set them, and only those two, to on or off.
+    const asks = (e: IpcMainInvokeEvent): boolean => e.sender === win?.webContents && e.senderFrame === e.sender.mainFrame && isDashboard(e.senderFrame?.url, origin);
+    ipcMain.handle(SWITCHES.get, (e) => (asks(e) ? switches() : null));
+    ipcMain.handle(SWITCHES.set, async (e, name, on) => {
+      const change = asks(e) ? switchChange(name, on) : null;
+      if (!change) return null;
+      if (change.name === 'notify') save({ notify: change.on });
+      else if (change.on !== opensAtLogin()) await setLogin(change.on);
+      redraw();
+      return switches();
     });
     nativeTheme.on('updated', () => win?.setBackgroundColor(pageBackground(nativeTheme.shouldUseDarkColors)));
     Menu.setApplicationMenu(menu());

@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { COMPUTER_SECTIONS, SettingsNav, type NavGroup } from '../SettingsNav';
 import { EngineSection } from './Queue';
 import { inlineCode } from '../../lib/sectionSpy';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FactoryView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
 import { GET_STARTED } from '../../lib/route';
@@ -18,7 +18,8 @@ import { useSession } from '../LiveProvider';
 import { State } from '../State';
 import { useApi } from '../useApi';
 import { useHashTarget } from '../useHashTarget';
-import { Row, SettingsSection } from '../ProjectConfig';
+import { Row, SettingsSection, Switch } from '../ProjectConfig';
+import { desktopApp, readSwitches, type AppSwitches } from '../../lib/desktopApp';
 import { useNow } from '../useNow';
 import { CLAUDE_TOKEN } from '../../lib/setup';
 import { ApproverForm, ClaudeSignIn, KeyForm, useSetupWork } from '../home/SetupActions';
@@ -114,7 +115,55 @@ export function ConnectGitHub({ csrf, onDone }: { csrf: string; onDone: () => vo
   );
 }
 
+/** The app's own two switches, as its menus have them; null in a browser, where there is no app to ask. */
+function useAppSwitches(): [AppSwitches | null, (name: keyof AppSwitches, on: boolean) => void] {
+  const [now, setNow] = useState<AppSwitches | null>(null);
+  useEffect(() => {
+    const app = desktopApp(window);
+    if (!app) return;
+    let gone = false;
+    const take = (v: unknown) => {
+      const s = readSwitches(v);
+      if (s && !gone) setNow(s);
+    };
+    const look = () => void app.switches().then(take, () => {});
+    look();
+    // The app's menus change them too, and so can the computer's own settings while the window is away.
+    const stop = app.onSwitches(take);
+    window.addEventListener('focus', look);
+    return () => {
+      gone = true;
+      stop();
+      window.removeEventListener('focus', look);
+    };
+  }, []);
+  const set = (name: keyof AppSwitches, on: boolean) => {
+    // The app answers with what holds now, which is the old value when the computer refused.
+    void desktopApp(window)
+      ?.setSwitch(name, on)
+      .then((v) => {
+        const s = readSwitches(v);
+        if (s) setNow(s);
+      }, () => {});
+  };
+  return [now, set];
+}
+
+function DesktopAppSection({ now, set }: { now: AppSwitches; set: (name: keyof AppSwitches, on: boolean) => void }) {
+  return (
+    <SettingsSection id="app" title="Desktop app" aside="The same switches as in the app’s menus">
+      <Row title="Notifications" hint="Tells you once about each thing that starts waiting for you, unless you are looking at Masna already.">
+        <Switch label="Notifications" on={now.notify} onChange={(v) => set('notify', v)} />
+      </Row>
+      <Row title="Start at login" hint="Starts Masna when you log in to this computer, in the tray or menu bar, without its window.">
+        <Switch label="Start at login" on={now.login} onChange={(v) => set('login', v)} />
+      </Row>
+    </SettingsSection>
+  );
+}
+
 export function FactorySettings() {
+  const [appSwitches, setAppSwitch] = useAppSwitches();
   const { session } = useSession();
   const now = useNow(30_000);
   const { data, error, reload } = useApi<FactoryView>('/api/factory', { jobs: true });
@@ -146,7 +195,7 @@ export function FactorySettings() {
 
   const groups: NavGroup[] = [
     { label: 'Connections', sections: [{ id: 'github', label: 'GitHub bot' }] },
-    { label: 'This computer', sections: [...COMPUTER_SECTIONS] },
+    { label: 'This computer', sections: [...COMPUTER_SECTIONS, ...(appSwitches ? [{ id: 'app', label: 'Desktop app' }] : [])] },
     // The way back to a project's own settings.
     ...(data.projects.length ? [{ label: 'Project settings', sections: data.projects.map((p) => ({ id: `p-${p.id}`, label: p.id, href: `/p/${encodeURIComponent(p.id)}/settings` })) }] : []),
   ];
@@ -409,6 +458,8 @@ export function FactorySettings() {
           </Row>
         )}
       </SettingsSection>
+
+      {appSwitches && <DesktopAppSection now={appSwitches} set={setAppSwitch} />}
 
         </div>
       </div>
