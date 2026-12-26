@@ -240,7 +240,7 @@ export function Workflow() {
             <p className="mono mt-1.5 pl-5 break-words text-dim">{data.policyError}</p>
           </details>
         )}
-        <WorkflowGraph view={shown} mode={mode} limits={{ fixRounds: settings?.fixRounds ?? 0, ciFixRounds: settings?.ciFixRounds ?? 0 }} selected={selected?.id ?? null} onSelect={pick} legend={<><ViewSwitch mode={mode} onMode={show} /><Legend /></>} preview={Boolean(draft)} diff={diff} />
+        <WorkflowGraph view={shown} mode={mode} limits={{ fixRounds: settings?.fixRounds ?? 0, ciFixRounds: settings?.ciFixRounds ?? 0 }} selected={selected?.id ?? null} onSelect={pick} place={project} panelOpen={Boolean(showEditor || selected)} legend={<><ViewSwitch mode={mode} onMode={show} /><Legend /></>} preview={Boolean(draft)} diff={diff} />
         <div className="grid shrink-0 items-start gap-4 @4xl:grid-cols-[1.3fr_1fr_1fr]">
           <WhatNeedsYou project={project} />
           {who.length > 0 && <WhoDoesEachStep rows={who} />}

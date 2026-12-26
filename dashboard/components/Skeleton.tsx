@@ -5,6 +5,7 @@
 // it, and says what is loading once, to a screen reader only.
 
 import type { CSSProperties, ReactNode } from 'react';
+import { CANVAS_FRAME_H } from '../lib/canvasView';
 
 /**
  * inbox: the Inbox's groups and rows. task: a task's head, pipeline lanes, tabs and first blocks.
@@ -395,12 +396,13 @@ function GraphBones() {
         <Line box={30} w={190} />
         <Bone className="h-[30px] w-[112px] rounded-md" />
       </div>
-      <div data-sk="graph" className={`${BOX} hidden min-h-[420px] flex-col gap-2.5 p-3 md:flex xl:flex-1`}>
+      <div data-sk="graph" className={`${BOX} hidden shrink-0 flex-col gap-2.5 p-3 md:flex`}>
         <div className="flex items-center justify-between">
           <Bone className="h-[30px] w-[214px] rounded-lg" />
           <Line w={150} />
         </div>
-        <div data-sk="canvas" className="sf-dots flex min-h-[340px] flex-1 items-center justify-center gap-10 rounded-[10px] ring-1 ring-line ring-inset">
+        {/* The canvas's frame, as tall as the real one: its height follows the window only. */}
+        <div data-sk="canvas" className={`sf-dots flex ${CANVAS_FRAME_H} items-center justify-center gap-10 rounded-[10px] ring-1 ring-line ring-inset`}>
           {[96, 120, 104, 88].map((w, i) => (
             <Bone key={w} className={`h-10 rounded-[10px] ${i === 3 ? 'max-lg:hidden' : ''}`} style={{ width: w }} />
           ))}
