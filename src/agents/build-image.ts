@@ -55,3 +55,23 @@ export async function buildImage(exec: Exec, w: WantedImage, o: { onStep?: (step
   const tail = (r.stderr || r.stdout).slice(-TAIL).trim();
   return r.timedOut ? `${tail}\nStopped after ${BUILD_TIMEOUT_MS / 60_000} minutes.`.trim() : tail || `docker build stopped (exit ${r.code}).`;
 }
+
+const building = new Map<string, Promise<string | null>>();
+
+/**
+ * Builds one of Masna's images when a run needs it and it is not on this computer, which is what an
+ * update of Masna leaves behind: a changed Dockerfile has a new tag. One build however many runs ask.
+ * Null when the image is there, or is not Masna's to build; otherwise why the run cannot start.
+ */
+export async function ensureImage(exec: Exec, cfg: Pick<FactoryConfig, 'projects'>, image: string, log: (m: string) => void = console.error): Promise<string | null> {
+  const w = wantedImages(cfg).images.find((x) => x.tag === image);
+  if (!w || (await exec('docker', ['image', 'inspect', image], { timeoutMs: 15_000 })).code === 0) return null;
+  let build = building.get(image);
+  if (!build) {
+    log(`agent image ${image} is not built yet: building it now, which takes a few minutes`);
+    build = buildImage(exec, w).finally(() => building.delete(image));
+    building.set(image, build);
+  }
+  const failed = await build;
+  return failed ? `The agents' image could not be built. Run "masna agent build-image" to try again.\n${failed.slice(-600)}` : null;
+}

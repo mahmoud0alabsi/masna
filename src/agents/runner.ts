@@ -108,10 +108,13 @@ export const containerLimits = { cpus: 2, memoryGb: 4 };
 export class Sandbox {
   private exec: Exec;
   readonly image: string;
+  private prepare?: () => Promise<string | null>;
 
-  constructor(exec: Exec, image: string) {
+  /** `prepare` runs before each container: it says why the image cannot be used, or null. */
+  constructor(exec: Exec, image: string, prepare?: () => Promise<string | null>) {
     this.exec = exec;
     this.image = image;
+    this.prepare = prepare;
   }
 
   /** Whether Docker runs, with Linux containers: on Windows it can be switched to Windows ones, which run no agent. */
@@ -125,6 +128,9 @@ export class Sandbox {
   }
 
   async run(o: SandboxRun): Promise<ExecResult> {
+    // No await without one: a container must be listed as running at once, for shutdown.
+    const why = this.prepare && !o.image ? await this.prepare() : null;
+    if (why) return { code: 125, stdout: '', stderr: why, timedOut: false };
     const name = `sf-${crypto.randomBytes(6).toString('hex')}`;
     const uid = typeof process.getuid === 'function' ? `${process.getuid()}:${process.getgid!()}` : '1000:1000';
     const args = [

@@ -1,6 +1,7 @@
 // Builds the real pipeline: Docker sandbox, agent CLIs, git on the host, GitHub
 // writer with the push token, and one sync per project that takes tasks from Linear or a GitHub board.
 
+import { ensureImage } from '../agents/build-image.ts';
 import { BoardClient } from '../board/client.ts';
 import { BoardSync } from '../board/sync.ts';
 import { ClaudeCodeRunner, CodexRunner, OpenCodeRunner, realExec, Sandbox, type AgentRunner } from '../agents/runner.ts';
@@ -68,8 +69,12 @@ export function createTaskSystem(
     syncs.set(p.id, { sig, sync });
     return sync;
   };
+  const sandboxFor = (p: ProjectConfig | undefined) => {
+    const { image } = agentSettings(p ?? {});
+    return new Sandbox(realExec, image, () => ensureImage(realExec, cfg, image, opts.log));
+  };
   const runnerFor = (p: ProjectConfig, role: AgentRole, kind?: AgentKind): AgentRunner => {
-    const sb = new Sandbox(realExec, agentSettings(p).image);
+    const sb = sandboxFor(p);
     const who = agentFor(p, role, kind ?? null);
     const Runner = { 'claude-code': ClaudeCodeRunner, codex: CodexRunner, opencode: OpenCodeRunner }[who.kind];
     return new Runner(sb, who.credentialEnv);
@@ -83,7 +88,7 @@ export function createTaskSystem(
       available: () => new Sandbox(realExec, 'unused').available(),
       run: (o) => {
         const p = cfg.projects.find((x) => o.workdir.includes(`/workspaces/${x.id}/`));
-        return new Sandbox(realExec, agentSettings(p ?? {}).image).run(o);
+        return sandboxFor(p).run(o);
       },
     },
     workspace: new Workspace(realExec),
