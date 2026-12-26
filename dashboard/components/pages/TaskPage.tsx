@@ -8,7 +8,7 @@
 
 import { RightPanel } from '../RightPanel';
 import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Eye } from 'lucide-react';
 import { setCrumbTitle } from '../shellEvents';
 import type { DiffView, PrDetail, TaskDetail } from '@api/types.ts';
@@ -20,9 +20,10 @@ import { prHeading } from '../../lib/prHeading';
 import { proofMark } from '../../lib/proof';
 import { runRounds, summaryOf } from '../../lib/runRounds';
 import { runTotals } from '../../lib/runs';
-import { inboxHref, workflowHref } from '../../lib/route';
+import { inboxHref, taskHref, workflowHref } from '../../lib/route';
 import { headMeta, taskCrumb, taskWhy } from '../../lib/taskHead';
 import { taskLanes } from '../../lib/taskLanes';
+import { GIVE_UP_MS, HOLD_MS, paneView } from '../../lib/taskPane';
 import { stepDuration } from '../../lib/timeline';
 import { defaultTaskTab, TASK_TAB_LABELS, taskTabFrom, taskTabs, type TaskTab } from '../../lib/tasks';
 import { doing } from '../../lib/watch';
@@ -47,6 +48,7 @@ import { useRunFeed } from '../task/useRunFeed';
 import { Button } from '../ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { useApi } from '../useApi';
+import { InboxSelect } from '../useInbox';
 import { useNow } from '../useNow';
 import { useQueryParam } from '../useQuery';
 import { useRoute } from '../useRoute';
@@ -59,17 +61,101 @@ const H = 'text-[13px] font-[550]';
 const WORD_INK: Record<ChipTone, string> = { you: 'text-you', agent: 'text-agent', masna: 'text-masna', ok: 'text-ok', bad: 'text-bad', neutral: 'text-dim' };
 const n = (x: number) => x.toLocaleString('en-US');
 
+/** How long the pane has waited for the task named by `key`: 0, then each mark as it passes. */
+function useWaited(key: string, waiting: boolean): number {
+  const [ms, setMs] = useState(0);
+  useEffect(() => {
+    setMs(0);
+    if (!waiting) return;
+    const timers = [HOLD_MS, GIVE_UP_MS].map((at) => setTimeout(() => setMs(at), at));
+    return () => timers.forEach(clearTimeout);
+  }, [key, waiting]);
+  return ms;
+}
+
+/** Where the agent run's panel is, which decides whether there is room for the list. */
+type RunPanel = 'closed' | 'side' | 'full';
+
+/**
+ * The page's frame: the list on the left, which stays exactly as it is while you move between
+ * tasks, and the task beside it. Only the task side waits for a task to load, and it keeps the
+ * one that was open until the next is read (a task opened before is shown at once).
+ */
 export function TaskPage() {
   const route = useRoute();
   const id = route?.kind === 'task' ? route.task : null;
+  const now = useNow(30_000);
+  const { data, error } = useApi<TaskDetail>(id ? `/api/tasks/${id}` : null, { task: id ?? undefined, runs: true }, { keep: true });
+  // The task that was open last, kept on screen while the next one is read.
+  const last = useRef<TaskDetail | null>(null);
+  if (data) last.current = data;
+  const previous = last.current;
+  const failed = Boolean(error && !data);
+  const waitedMs = useWaited(String(id), !data && !failed);
+  const [runPanel, setRunPanel] = useState<RunPanel>('closed');
+  // The open task's own way to watch a run, for the list's "watch the agent" line.
+  const watchRun = useRef<((run: number) => void) | null>(null);
+  const inInbox = useContext(InboxSelect) !== null;
+  const routeProject = route?.kind === 'task' ? route.project : null;
+  // On a task's own page a row changes the address without loading a new page, so the list stays.
+  const openHere = useCallback(
+    (task: number) => {
+      // A state of its own (not the router's), so the router takes the new address as a move it should follow.
+      if (routeProject) history.pushState(null, '', taskHref(routeProject, task));
+    },
+    [routeProject],
+  );
+
+  if (!route || route.kind !== 'task' || id === null) return <State kind="loading" layout="detail" className="xl:p-6" />;
+  const view = paneView({ loaded: Boolean(data), failed, previous: Boolean(previous), waitedMs });
+  const shown = view === 'task' ? data : view === 'held' || view === 'dimmed' ? previous : null;
+  const listProject = (data ?? previous)?.task.project ?? route.project;
+  // Beside an open agent run there is room for the list only on a very wide screen.
+  const listAt = runPanel === 'full' ? '' : runPanel === 'side' ? '2xl:block' : 'xl:block';
+
+  return (
+    <div className="flex w-full flex-col xl:min-h-0 xl:flex-1 xl:flex-row">
+      <aside aria-label="Tasks" className={`sf-list relative hidden w-[340px] shrink-0 overflow-y-auto border-r border-line ${listAt}`}>
+        <TaskList project={listProject} current={id} now={now} onWatch={(run) => watchRun.current?.(run)} onOpen={inInbox ? undefined : openHere} />
+      </aside>
+      {shown ? (
+        <TaskBody key={shown.task.id} data={shown} stale={view !== 'task'} dimmed={view === 'dimmed'} onRunPanel={setRunPanel} watchRun={watchRun} />
+      ) : (
+        <div className="min-w-0 xl:flex-1 xl:overflow-y-auto xl:p-6">
+          {view === 'skeleton' ? (
+            <State kind="loading" text="Loading the task…" layout="detail" />
+          ) : /not found|no such/i.test(error ?? '') ? (
+            <State kind="empty" text={`No task #${id}.`}>
+              <Link href={`/p/${encodeURIComponent(route.project)}/tasks`} className="mt-2 block underline underline-offset-2 hover:text-ink">
+                Back to tasks
+              </Link>
+            </State>
+          ) : (
+            <State kind="error" text={error ?? ''} />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One task: its head, its tabs and its action bar, and the agent run opened from it. */
+function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
+  data: TaskDetail;
+  /** Another task is on its way: this one stays to look at, and cannot be acted on. */
+  stale: boolean;
+  dimmed: boolean;
+  onRunPanel: (at: RunPanel) => void;
+  watchRun: { current: ((run: number) => void) | null };
+}) {
+  const id = data.task.id;
   const now = useNow(5_000);
-  const { data, error } = useApi<TaskDetail>(id ? `/api/tasks/${id}` : null, { task: id ?? undefined, runs: true });
   // The task's pull request in full: the gate's reasons, CI and the branch, for the Review and Proof tabs and the action bar.
-  const prNumber = data?.task.prNumber ?? null;
-  const prProject = data?.task.project ?? null;
-  const prApi = useApi<PrDetail>(prNumber && prProject ? `/api/projects/${encodeURIComponent(prProject)}/prs/${prNumber}` : null, { project: prProject ?? undefined, pr: prNumber ?? undefined, jobs: true });
+  const prNumber = data.task.prNumber ?? null;
+  const prProject = data.task.project;
+  const prApi = useApi<PrDetail>(prNumber ? `/api/projects/${encodeURIComponent(prProject)}/prs/${prNumber}` : null, { project: prProject, pr: prNumber ?? undefined, jobs: true }, { keep: true });
   // Its diff and what to read of it, for the Review and Changes tabs. The same answer is kept while a refresh brings nothing new.
-  const diffApi = useApi<DiffView>(id && prNumber && prProject ? `/api/tasks/${id}/diff` : null, { task: id ?? undefined, project: prProject ?? undefined, pr: prNumber ?? undefined });
+  const diffApi = useApi<DiffView>(prNumber ? `/api/tasks/${id}/diff` : null, { task: id, project: prProject, pr: prNumber ?? undefined }, { keep: true });
   const lastDiff = useRef<{ stamp: string; diff: DiffView } | null>(null);
   const diff = useMemo(() => {
     if (!diffApi.data) return null;
@@ -77,9 +163,9 @@ export function TaskPage() {
     if (lastDiff.current?.stamp !== stamp) lastDiff.current = { stamp, diff: diffApi.data };
     return lastDiff.current.diff;
   }, [diffApi.data]);
-  const findings = data?.task.findings;
-  const notes = useMemo(() => (findings ? findingList(findings).look : []), [findings]);
-  const fixable = useMemo(() => (findings ?? []).flatMap((f) => (f.key && !f.dismissed ? [f.key] : [])), [findings]);
+  const findings = data.task.findings;
+  const notes = useMemo(() => findingList(findings).look, [findings]);
+  const fixable = useMemo(() => findings.flatMap((f) => (f.key && !f.dismissed ? [f.key] : [])), [findings]);
   const [tab, setTab] = useQueryParam('tab', '');
   const [fileParam, setFile] = useQueryParam('file', '');
   const [watchParam, setWatch] = useQueryParam('run', '');
@@ -87,14 +173,15 @@ export function TaskPage() {
   // The step last picked in the pipeline, for the timeline to show.
   const [pickedStep, setPickedStep] = useState<{ at: string; n: number }>();
   // The agent run going on now, if any: its latest step shows under the pipeline.
-  const liveRun = data?.runs.filter((r) => isAgentRun(r) && !r.endedAt && r.runner !== 'opencode').at(-1) ?? null;
+  const liveRun = data.runs.filter((r) => isAgentRun(r) && !r.endedAt && r.runner !== 'opencode').at(-1) ?? null;
   const live = useRunFeed(id, liveRun?.id ?? null);
   const liveText = liveRun ? doing(live.run) : null;
-  const taskTitle = data?.task.title;
+  const taskTitle = data.task.title;
+  const route = useRoute();
   const taskProject = route?.kind === 'task' ? route.project : null;
   useEffect(() => {
-    if (taskTitle && taskProject && id) setCrumbTitle(`task:${taskProject}#${id}`, taskTitle);
-  }, [taskTitle, taskProject, id]);
+    if (taskTitle && taskProject && !stale) setCrumbTitle(`task:${taskProject}#${id}`, taskTitle);
+  }, [taskTitle, taskProject, id, stale]);
   useEffect(() => {
     // Links inside the page (and old links from outside) name a part by its anchor: #plan, #findings,
     // #proof, #tests, #runs. Open the tab that holds it, then bring the part into view once it is drawn.
@@ -109,20 +196,6 @@ export function TaskPage() {
     window.addEventListener('hashchange', check);
     return () => window.removeEventListener('hashchange', check);
   }, [setTab]);
-
-  if (!route) return <State kind="loading" layout="detail" className="xl:p-6" />;
-  if (error && !data) {
-    return /not found|no such/i.test(error) ? (
-      <State kind="empty" text={`No task #${id}.`}>
-        <Link href={route.kind === 'task' ? `/p/${encodeURIComponent(route.project)}/tasks` : '/tasks'} className="mt-2 block underline underline-offset-2 hover:text-ink">
-          Back to tasks
-        </Link>
-      </State>
-    ) : (
-      <State kind="error" text={error} />
-    );
-  }
-  if (!data) return <State kind="loading" text="Loading the task…" layout="detail" className="xl:p-6" />;
 
   const t = data.task;
   const p = encodeURIComponent(t.project);
@@ -188,14 +261,21 @@ export function TaskPage() {
   const PAD = 'px-0 xl:px-[26px]';
   const BODY = `flex flex-col gap-[22px] pt-5 pb-7 ${PAD}`;
 
+  const runPanel: RunPanel = watching === null ? 'closed' : full ? 'full' : 'side';
+  // The frame around this task hides its list while the run's panel needs the room, before the next paint.
+  useLayoutEffect(() => {
+    onRunPanel(runPanel);
+    return () => onRunPanel('closed');
+  }, [runPanel, onRunPanel]);
+  useEffect(() => {
+    watchRun.current = watch;
+    return () => {
+      watchRun.current = null;
+    };
+  });
+
   return (
-    <div className="flex w-full flex-col xl:min-h-0 xl:flex-1 xl:flex-row">
-      {!full && (
-        // Beside an open agent run there is room for the list only on a very wide screen.
-        <aside aria-label="Tasks" className={`relative hidden w-[340px] shrink-0 overflow-y-auto border-r border-line ${watching !== null ? '2xl:block' : 'xl:block'}`}>
-          <TaskList project={t.project} current={t.id} now={now} onWatch={watch} />
-        </aside>
-      )}
+    <div inert={stale} aria-busy={stale || undefined} className={`flex min-w-0 flex-col transition-opacity duration-150 xl:min-h-0 xl:flex-1 xl:flex-row ${dimmed ? 'opacity-50' : ''}`}>
       {full && panel}
       {!full && (
         <>

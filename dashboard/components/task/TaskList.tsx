@@ -40,12 +40,20 @@ function LiveLine({ project, task, run, onWatch }: { project: string; task: numb
   );
 }
 
-export function TaskList({ project, current, now, onWatch }: { project: string; current: number; now: number; onWatch?: (run: number) => void }) {
+export function TaskList({ project, current, now, onWatch, onOpen }: {
+  project: string;
+  current: number;
+  now: number;
+  onWatch?: (run: number) => void;
+  /** On a task's own page: opens another task in place, so the list is not drawn again. */
+  onOpen?: (task: number) => void;
+}) {
   const projects = useProjects();
   const ids = useMemo(() => [project], [project]);
   const { sources, error } = useInbox(ids);
   // Inside the Inbox a row opens in the pane beside the list; on a task's own page it goes to that task's page.
   const select = useContext(InboxSelect);
+  const open = select ?? onOpen;
   if (!sources)
     return error ? (
       <State kind="error" text={error} />
@@ -65,7 +73,7 @@ export function TaskList({ project, current, now, onWatch }: { project: string; 
         selected={current}
         keys
         hrefOf={inTask}
-        onOpen={select ? (r) => select(r.task!) : undefined}
+        onOpen={open ? (r) => open(r.task!) : undefined}
         extra={(r) => (r.liveRun !== undefined && r.task !== undefined ? <LiveLine project={project} task={r.task} run={r.liveRun} onWatch={r.task === current && onWatch ? () => onWatch(r.liveRun!) : undefined} /> : null)}
       />
     </nav>

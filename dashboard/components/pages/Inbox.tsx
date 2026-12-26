@@ -65,8 +65,8 @@ export function Inbox() {
     return (
       <InboxSelect.Provider value={select}>
         <RouteOverride value={{ kind: 'task', project, task: open }}>
-          {/* A new task is a new page: its tab and its open run start over. */}
-          <TaskPage key={open} />
+          {/* The same page for every task, so its list stays as it is; the task itself starts over inside. */}
+          <TaskPage />
         </RouteOverride>
       </InboxSelect.Provider>
     );

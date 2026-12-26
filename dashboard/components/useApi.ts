@@ -2,12 +2,19 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getJson } from '../lib/api';
-import { fetchedFor, type Fetched } from '../lib/fetched';
+import { fetchedFor, remember, type Fetched } from '../lib/fetched';
 import { affects, type Scope } from '../lib/live';
 import { useLive } from './LiveProvider';
 
-/** Fetches `path` and refetches when a live event concerns `scope` (debounced) or the stream reconnects. */
-export function useApi<T>(path: string | null, scope: Scope) {
+/** The latest answer of each path asked with `keep`, for this browser tab: a few dozen at most. */
+const kept = new Map<string, unknown>();
+const KEPT = 36;
+
+/**
+ * Fetches `path` and refetches when a live event concerns `scope` (debounced) or the stream reconnects.
+ * With `keep`, a path opened before shows its last answer at once while it is fetched again.
+ */
+export function useApi<T>(path: string | null, scope: Scope, { keep = false }: { keep?: boolean } = {}) {
   const { hub } = useLive();
   const [stored, setStored] = useState<Fetched<T>>({ path: null, data: null, error: null });
   const scopeKey = JSON.stringify(scope);
@@ -19,6 +26,7 @@ export function useApi<T>(path: string | null, scope: Scope) {
     const mine = ++seq.current;
     return getJson<T>(path).then(
       (d) => {
+        if (keep) remember(kept, path, d, KEPT);
         if (mine !== seq.current) return;
         setStored({ path, data: d, error: null });
       },
@@ -28,7 +36,7 @@ export function useApi<T>(path: string | null, scope: Scope) {
         setStored((s) => ({ path, data: s.path === path ? s.data : null, error: e.message }));
       },
     );
-  }, [path]);
+  }, [path, keep]);
 
   useEffect(() => {
     void reload();
@@ -49,5 +57,5 @@ export function useApi<T>(path: string | null, scope: Scope) {
     };
   }, [hub, path, scopeKey, reload]);
 
-  return { ...fetchedFor(stored, path), reload };
+  return { ...fetchedFor(stored, path, keep && path ? ((kept.get(path) as T | undefined) ?? null) : null), reload };
 }
