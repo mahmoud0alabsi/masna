@@ -7,10 +7,12 @@
 import { Check, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
-import { inboxHref } from '../../lib/route';
+import { canHideSetup, setupNav } from '../../lib/nav';
+import { COMPUTER_SETTINGS, inboxHref } from '../../lib/route';
 import { FIRST_TASK, firstTask, openStep, setupAction, setupProgress, setupSteps, setupSummary, type SetupStep } from '../../lib/setup';
 import { CheckFix, type Doing } from '../home/setup/CheckFix';
 import { StepRow, type StepState } from '../home/setup/StepRow';
+import { useSetupLeft } from '../home/setup/useSetupLeft';
 import { useSetupReport } from '../home/setup/useSetupReport';
 import { useSetupWork } from '../home/setup/useSetupWork';
 import { useLive, useSession } from '../LiveProvider';
@@ -64,6 +66,7 @@ export function GetStarted() {
   const ids = projects ? projects.map((p) => p.id).sort() : null;
   const inbox = useInbox(ids && ids.length ? ids : null);
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const sidebar = useSetupLeft();
 
   const intro = (
     <p className="max-w-[60ch] font-display text-lg leading-[1.45] tracking-[-0.02em] text-ink">
@@ -215,6 +218,30 @@ export function GetStarted() {
         </StepRow>
       </ol>
 
+      {/* Optional steps may be left for good, so the sidebar's item can be put away; it returns when a task cannot run. */}
+      {canHideSetup(sidebar.left) && (
+        <p className="text-xs text-dim">
+          {setupNav(sidebar.left, sidebar.hidden) ? (
+            <>
+              The steps that are left are optional.{' '}
+              <button type="button" onClick={sidebar.hide} className="sf-tap text-ink underline decoration-line-2 underline-offset-2 hover:decoration-ink">
+                Hide Get started from the sidebar
+              </button>
+            </>
+          ) : (
+            <>
+              Get started is hidden from the sidebar. It stays in{' '}
+              <Link href={COMPUTER_SETTINGS} className="sf-tap underline decoration-line-2 underline-offset-2 hover:text-ink">
+                Settings
+              </Link>{' '}
+              and in search.{' '}
+              <button type="button" onClick={sidebar.show} className="sf-tap text-ink underline decoration-line-2 underline-offset-2 hover:decoration-ink">
+                Show it again
+              </button>
+            </>
+          )}
+        </p>
+      )}
       {!desktop && (
         <p className="text-xs text-dim">
           Prefer a terminal? <code className="code text-ink">masna setup</code> walks you through the same steps, and <code className="code text-ink">masna doctor</code> lists them.

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { SetupReport } from '@api/types.ts';
-import { buildLabel, checkText, FIRST_TASK, firstTask, homeShows, openStep, policyIntro, projectSetupProblem, setupAction, setupNotice, setupProgress, setupSteps, setupSummary, since } from '../lib/setup.ts';
+import { buildLabel, checkText, FIRST_TASK, firstTask, homeShows, openStep, policyIntro, projectSetupProblem, readSetupLeft, setupAction, setupLeft, setupNotice, setupProgress, setupSteps, setupSummary, since } from '../lib/setup.ts';
 
 describe('Get started steps', () => {
   const report: SetupReport = {
@@ -224,26 +224,37 @@ describe('The Inbox line about setup', () => {
     assert.equal(setupNotice(ALL), null);
   });
 
-  it('counts the steps a task cannot run without, and cannot be dismissed', () => {
-    assert.deepEqual(setupNotice(PARTLY, 'anything'), { kind: 'required', text: '2 setup steps left before a task can run', sig: '' });
+  it('counts the steps a task cannot run without', () => {
+    assert.deepEqual(setupNotice(PARTLY), { text: '2 setup steps left before a task can run' });
     assert.equal(setupNotice(reportOf(check('docker', 'fix')))!.text, '1 setup step left before a task can run');
   });
 
-  it('counts the optional steps, stays closed once dismissed, and comes back when a new one appears', () => {
-    const n = setupNotice(OPTIONAL)!;
-    assert.deepEqual(n, { kind: 'optional', text: '2 optional setup steps left', sig: 'credential project:web' });
-    assert.equal(setupNotice(OPTIONAL, n.sig), null);
-    const more = reportOf(...OPTIONAL.checks, check('branch-protection', 'warn', 'api'));
-    assert.equal(setupNotice(more, n.sig)!.text, '3 optional setup steps left');
-    assert.equal(setupNotice(reportOf(check('project', 'warn')))!.text, '1 optional setup step left');
+  it('says nothing about optional steps: the sidebar has them', () => {
+    assert.equal(setupNotice(OPTIONAL), null);
+    assert.equal(setupNotice(reportOf(check('project', 'warn'))), null);
   });
+
+  it('counts what is left, and names the optional steps so a new one is noticed', () => {
+    assert.equal(setupLeft(null), null);
+    assert.deepEqual(setupLeft(ALL), { required: 0, optional: 0, sig: '' });
+    assert.deepEqual(setupLeft(OPTIONAL), { required: 0, optional: 2, sig: 'credential project:web' });
+    assert.equal(setupLeft(PARTLY)!.required, 2);
+    assert.equal(setupLeft(reportOf(...OPTIONAL.checks, check('branch-protection', 'warn', 'api')))!.sig, 'credential project:web project:api');
+  });
+
+  it('reads what the browser kept of it, and nothing else', () => {
+    assert.deepEqual(readSetupLeft(JSON.stringify({ required: 1, optional: 2, sig: 'a b' })), { required: 1, optional: 2, sig: 'a b' });
+    for (const bad of [null, '', '{', '[]', '"x"', '{"required":1}', '{"required":-1,"optional":0,"sig":""}', '{"required":1.5,"optional":0,"sig":""}', '{"required":1,"optional":0,"sig":3}']) assert.equal(readSetupLeft(bad), null, String(bad));
+  });
+
   it('counts a missing Linear key or board token as an optional step with its key form, never as one that blocks a task', () => {
     const key = { id: 'linear-key', project: 'web', status: 'warn' as const, line: 'LINEAR_API_KEY is not set, so tasks are not picked up from Linear for web and its issues are not updated. Tasks you start here still run.', fix: { who: 'you' as const, command: 'masna env set LINEAR_API_KEY' }, env: 'LINEAR_API_KEY' };
     const r: SetupReport = { ...ALL, checks: [...ALL.checks, key, { ...key, id: 'board-token', project: 'api', env: 'MASNA_BOARD_TOKEN' }] };
     const steps = setupSteps(r);
     assert.deepEqual(steps.filter((s) => s.status !== 'ok').map((s) => [s.key, s.status]), [['project:web', 'warn'], ['project:api', 'warn']]);
     assert.equal(setupAction(key), 'key');
-    assert.deepEqual(setupNotice(r), { kind: 'optional', text: '2 optional setup steps left', sig: 'project:web project:api' });
+    assert.equal(setupNotice(r), null);
+    assert.deepEqual(setupLeft(r), { required: 0, optional: 2, sig: 'project:web project:api' });
     const first = firstTask(steps, { hasTask: false, takesTasks: true });
     assert.equal(first.state, 'needs-you');
     assert.equal(setupSummary(setupProgress(steps, first), first), 'Everything a task needs is in place. Start your first one. 2 optional steps are left.');

@@ -165,29 +165,47 @@ export function homeShows(i: { projects: string[] | null; ok: boolean | null; ha
   return i.projects.length === 1 ? { project: i.projects[0] } : 'inbox';
 }
 
-export interface SetupNotice {
-  /** required: a task cannot run until it is fixed, so the line stays. optional: it can be dismissed. */
-  kind: 'required' | 'optional';
-  text: string;
-  /** Names the optional steps that are left, so a dismissed line comes back when a new one appears. */
+/** What is left of setup: steps a task cannot run without, and steps Masna works without. */
+export interface SetupLeft {
+  required: number;
+  optional: number;
+  /** Names the optional steps that are left, so hiding Get started lasts only until a new one appears. */
   sig: string;
+}
+
+/** Null while the checks are not known. */
+export function setupLeft(r: SetupReport | null): SetupLeft | null {
+  if (!r) return null;
+  const steps = setupSteps(r);
+  const optional = steps.filter((s) => s.status === 'warn');
+  return { required: steps.filter((s) => s.status === 'fix').length, optional: optional.length, sig: optional.map((s) => s.key).join(' ') };
+}
+
+/** What was left on the last visit, as the browser kept it: anything else is not known. */
+export function readSetupLeft(raw: string | null): SetupLeft | null {
+  try {
+    const v: unknown = raw ? JSON.parse(raw) : null;
+    if (!v || typeof v !== 'object') return null;
+    const { required, optional, sig } = v as Record<string, unknown>;
+    const count = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0;
+    return count(required) && count(optional) && typeof sig === 'string' ? { required, optional, sig } : null;
+  } catch {
+    return null;
+  }
 }
 
 /** How many steps must still be done before a task can run. */
 export function requiredStepsLeft(r: SetupReport | null): number {
-  return r ? setupSteps(r).filter((s) => s.status === 'fix').length : 0;
+  return setupLeft(r)?.required ?? 0;
 }
 
-/** The one line the Inbox shows about setup, or null. `dismissed` is the `sig` the person closed. */
-export function setupNotice(r: SetupReport | null, dismissed: string | null = null): SetupNotice | null {
-  if (!r) return null;
-  const steps = setupSteps(r);
-  const required = steps.filter((s) => s.status === 'fix').length;
-  if (required) return { kind: 'required', text: `${stepsText(required, 'setup ')} left before a task can run`, sig: '' };
-  const optional = steps.filter((s) => s.status === 'warn');
-  const sig = optional.map((s) => s.key).join(' ');
-  if (!optional.length || sig === dismissed) return null;
-  return { kind: 'optional', text: `${stepsText(optional.length, 'optional setup ')} left`, sig };
+/**
+ * The one line the Inbox shows about setup, or null: only for steps a task cannot run without.
+ * Optional steps are the sidebar's Get started item, not a line on the Inbox.
+ */
+export function setupNotice(r: SetupReport | null): { text: string } | null {
+  const required = requiredStepsLeft(r);
+  return required ? { text: `${stepsText(required, 'setup ')} left before a task can run` } : null;
 }
 
 /** Whether a project has a setup check of its own to fix (not one that only repeats a step of this computer). */

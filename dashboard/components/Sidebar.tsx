@@ -1,7 +1,7 @@
 'use client';
 
-// The left sidebar: the current project, New task, and the project's five pages (with no project
-// open: the Inbox of every project and this computer's settings); at the bottom who you are, with
+// The left sidebar: the current project, New task, Get started while a setup step is left, and the
+// project's five pages (with no project open: the Inbox of every project and this computer's settings); at the bottom who you are, with
 // the theme and sign-out behind your name. What Masna is doing is the pill in the header. It sits straight on the page
 // background, with no panel of its own. Folds to a strip of icons; the choice is remembered.
 
@@ -10,11 +10,11 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { ProjectSummary } from '@api/types.ts';
 import { postAction } from '../lib/api';
-import { activeKey, homeNav, needsYouTotal, personName, projectNav, runningTasks, setupNav, type NavItem, type NavKey } from '../lib/nav';
+import { activeKey, homeNav, needsYouTotal, personName, projectNav, runningTasks, setupNav, stepsLeftText, type NavItem, type NavKey } from '../lib/nav';
 import type { Route } from '../lib/route';
 import { NO_TOP, topLayout, type WindowTop } from '../lib/windowTop';
 import { applyTheme, storedChoice, type ThemeChoice } from '../lib/theme';
-import { useSetupReport } from './home/setup/useSetupReport';
+import { useSetupLeft } from './home/setup/useSetupLeft';
 import { useSession } from './LiveProvider';
 import { MasnaLogo, MasnaSymbol } from './MasnaMark';
 import { ProjectSwitcher } from './ProjectSwitcher';
@@ -33,8 +33,6 @@ export const NAV_ICONS: Record<NavKey, LucideIcon> = {
   getStarted: CircleDashed,
 };
 
-const stepsLeft = (n: number) => `${n} step${n === 1 ? '' : 's'} left`;
-
 const RING = 'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-masna';
 
 function Item({ item, active, collapsed, onNavigate }: { item: NavItem; active: boolean; collapsed: boolean; onNavigate?: () => void }) {
@@ -44,7 +42,7 @@ function Item({ item, active, collapsed, onNavigate }: { item: NavItem; active: 
       href={item.href}
       onClick={onNavigate}
       aria-current={active ? 'page' : undefined}
-      aria-label={collapsed ? `${item.label}${item.note ? `, ${item.note}` : ''}${item.badge ? `, ${item.badge} need${item.badge === 1 ? 's' : ''} you` : ''}${item.steps ? `, ${stepsLeft(item.steps)}` : ''}` : undefined}
+      aria-label={collapsed ? `${item.label}${item.note ? `, ${item.note}` : ''}${item.badge ? `, ${item.badge} need${item.badge === 1 ? 's' : ''} you` : ''}${item.steps ? `, ${stepsLeftText(item)}` : ''}` : undefined}
       className={`relative flex items-center rounded-[7px] text-[13px] font-[450] ${RING} ${collapsed ? 'h-8 w-[34px] justify-center' : 'gap-[9px] px-[9px] py-1.5 max-md:py-2.5'} ${
         active ? 'bg-sunk text-ink' : 'text-dim hover:bg-sunk hover:text-ink'
       }`}
@@ -61,14 +59,15 @@ function Item({ item, active, collapsed, onNavigate }: { item: NavItem; active: 
             <span className="sr-only"> need{item.badge === 1 ? 's' : ''} you</span>
           </span>
         ))}
-      {/* Setup steps left: a plain amber count, quieter than the Inbox badge; folded, a dot. */}
+      {/* Setup steps left: a plain count, quieter than the Inbox badge; amber while a task cannot run,
+          faint when only optional steps are left. Folded, a dot in the same colour. */}
       {item.steps &&
         (collapsed ? (
-          <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-you" />
+          <span aria-hidden className={`absolute top-1 right-1 size-1.5 rounded-full ${item.stepsKind === 'optional' ? 'bg-faint' : 'bg-you'}`} />
         ) : (
-          <span className="shrink-0 pr-0.5 text-[11.5px] font-semibold text-you">
+          <span className={`shrink-0 pr-0.5 text-[11.5px] ${item.stepsKind === 'optional' ? 'font-medium text-faint' : 'font-semibold text-you'}`}>
             {item.steps}
-            <span className="sr-only"> step{item.steps === 1 ? '' : 's'} left</span>
+            <span className="sr-only"> {stepsLeftText(item).replace(/^\d+ /, '')}</span>
           </span>
         ))}
     </Link>
@@ -77,7 +76,7 @@ function Item({ item, active, collapsed, onNavigate }: { item: NavItem; active: 
   return (
     <Tooltip>
       <TooltipTrigger asChild>{link}</TooltipTrigger>
-      <TooltipContent side="right">{item.steps ? `${item.label}: ${stepsLeft(item.steps)}` : item.label}</TooltipContent>
+      <TooltipContent side="right">{item.steps ? `${item.label}: ${stepsLeftText(item)}` : item.label}</TooltipContent>
     </Tooltip>
   );
 }
@@ -88,18 +87,6 @@ function Pages({ items, active, collapsed, onNavigate }: { items: NavItem[]; act
       {items.map((i) => (
         <Item key={i.key} item={i} active={active === i.key} collapsed={collapsed} onNavigate={onNavigate} />
       ))}
-    </nav>
-  );
-}
-
-/** Get started, while a task cannot run yet. It reads the setup checks the pages already ask for, and asks itself only when none is known. */
-function SetupLine({ active, collapsed, onNavigate }: { active: boolean; collapsed: boolean; onNavigate?: () => void }) {
-  const { report } = useSetupReport('', true);
-  const item = setupNav(report);
-  if (!item) return null;
-  return (
-    <nav aria-label="Setup" className={`mb-1 flex flex-col ${collapsed ? 'items-center' : ''}`}>
-      <Item item={item} active={active} collapsed={collapsed} onNavigate={onNavigate} />
     </nav>
   );
 }
@@ -225,6 +212,9 @@ export function Sidebar({
   onNavigate?: () => void;
 }) {
   const active = activeKey(route);
+  // Get started leads the pages while any setup step is left, unless it was hidden with only optional ones left.
+  const setup = useSetupLeft();
+  const getStarted = setupNav(setup.left, setup.hidden);
   const waiting = needsYouTotal(projects, project);
   // A task needs a project that takes tasks: this one, or any when none is open.
   const takesTasks = (projects ?? []).some((p) => p.pipeline && (!project || p.id === project));
@@ -261,9 +251,8 @@ export function Sidebar({
       </div>
       <ProjectSwitcher project={project} projects={projects} collapsed={collapsed} />
       {takesTasks && <NewTask href={newTask} collapsed={collapsed} onNavigate={onNavigate} />}
-      <Pages items={project ? projectNav(project, waiting, runningTasks(projects?.find((p) => p.id === project))) : homeNav(waiting)} active={active} collapsed={collapsed} onNavigate={onNavigate} />
+      <Pages items={[...(getStarted ? [getStarted] : []), ...(project ? projectNav(project, waiting, runningTasks(projects?.find((p) => p.id === project))) : homeNav(waiting))]} active={active} collapsed={collapsed} onNavigate={onNavigate} />
       <div className={`mt-auto flex w-full flex-col pt-3 ${collapsed ? 'items-center' : ''}`}>
-        <SetupLine active={active === 'getStarted'} collapsed={collapsed} onNavigate={onNavigate} />
         <Person collapsed={collapsed} />
       </div>
     </div>

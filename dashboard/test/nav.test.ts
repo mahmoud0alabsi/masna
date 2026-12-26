@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ProjectSummary } from '@api/types.ts';
 import type { SetupReport } from '@api/types.ts';
-import { activeKey, engineStatus, homeNav, inboxStep, moveSelection, needsYouCount, needsYouTotal, opensNewTask, personName, projectNav, projectSubtitle, readCollapsed, runningTasks, setupNav, togglesSidebar } from '../lib/nav.ts';
+import { activeKey, engineStatus, homeNav, inboxStep, moveSelection, needsYouCount, needsYouTotal, opensNewTask, personName, projectNav, projectSubtitle, readCollapsed, runningTasks, setupNav, stepsLeftText, togglesSidebar, canHideSetup } from '../lib/nav.ts';
+import { setupLeft } from '../lib/setup.ts';
 import { parseRoute } from '../lib/route.ts';
 
 describe('sidebar', () => {
@@ -73,24 +74,44 @@ describe('sidebar', () => {
     for (const item of [...projectNav('my app', 1), ...homeNav(1)]) assert.equal(activeKey(parseRoute(item.href)), item.key, item.href);
   });
 
-  it('shows Get started with the steps left while a task cannot run, and not for optional steps', () => {
+  it('shows Get started while any setup step is left: the required count, else the optional one', () => {
     const check = (id: string, status: 'ok' | 'warn' | 'fix', project = '-') => ({ id, project, status, line: id });
-    const report = (...checks: ReturnType<typeof check>[]): SetupReport => ({ ok: !checks.some((c) => c.status === 'fix'), ready: false, checks });
+    const left = (...checks: ReturnType<typeof check>[]) => setupLeft({ ok: !checks.some((c) => c.status === 'fix'), ready: false, checks } satisfies SetupReport);
     assert.equal(setupNav(null), null);
     // Docker and the agents' sign-in are two steps; a project's two failing checks are one.
-    const broken = report(check('docker', 'fix'), check('agent-credential', 'fix'), check('github-app', 'ok'), check('project', 'ok'), check('agent-image', 'fix', 'web'), check('policy', 'fix', 'web'), check('linear-key', 'warn', 'web'));
-    assert.deepEqual(setupNav(broken), { key: 'getStarted', label: 'Get started', href: '/get-started', steps: 3 });
-    assert.equal(setupNav(report(check('docker', 'fix')))!.steps, 1);
-    // Only optional steps are left, or none: the line is gone.
-    assert.equal(setupNav(report(check('docker', 'ok'), check('project', 'ok'), check('linear-key', 'warn', 'web'))), null);
-    assert.equal(setupNav(report(check('docker', 'ok'), check('project', 'ok'))), null);
-    // It is not one of the pages of a project or of the home list.
+    const broken = left(check('docker', 'fix'), check('agent-credential', 'fix'), check('github-app', 'ok'), check('project', 'ok'), check('agent-image', 'fix', 'web'), check('policy', 'fix', 'web'), check('linear-key', 'warn', 'web'));
+    assert.deepEqual(setupNav(broken), { key: 'getStarted', label: 'Get started', href: '/get-started', steps: 3, stepsKind: 'required' });
+    assert.equal(setupNav(left(check('docker', 'fix')))!.steps, 1);
+    const optional = left(check('docker', 'ok'), check('project', 'ok'), check('linear-key', 'warn', 'web'));
+    assert.deepEqual(setupNav(optional), { key: 'getStarted', label: 'Get started', href: '/get-started', steps: 1, stepsKind: 'optional' });
+    // Nothing left: the item is gone.
+    assert.equal(setupNav(left(check('docker', 'ok'), check('project', 'ok'))), null);
+    // The pages themselves do not hold it: the sidebar puts it first.
     assert.ok([...projectNav('web'), ...homeNav()].every((i) => i.key !== 'getStarted' && i.steps === undefined));
+  });
+
+  it('hides Get started only with optional steps left, until a required or a new optional step appears', () => {
+    const optional = { required: 0, optional: 2, sig: 'credential project:web' };
+    assert.equal(canHideSetup(optional), true);
+    assert.equal(canHideSetup({ ...optional, required: 1 }), false);
+    assert.equal(canHideSetup({ required: 0, optional: 0, sig: '' }), false);
+    assert.equal(canHideSetup(null), false);
+    assert.equal(setupNav(optional, optional.sig), null);
+    assert.equal(setupNav(optional, 'credential')!.steps, 2);
+    assert.equal(setupNav({ ...optional, optional: 3, sig: `${optional.sig} project:api` }, optional.sig)!.stepsKind, 'optional');
+    assert.deepEqual(setupNav({ ...optional, required: 1 }, optional.sig), { key: 'getStarted', label: 'Get started', href: '/get-started', steps: 1, stepsKind: 'required' });
+  });
+
+  it('says the count in words', () => {
+    assert.equal(stepsLeftText({ steps: 1, stepsKind: 'required' }), '1 step left');
+    assert.equal(stepsLeftText({ steps: 3, stepsKind: 'required' }), '3 steps left');
+    assert.equal(stepsLeftText({ steps: 1, stepsKind: 'optional' }), '1 optional step left');
+    assert.equal(stepsLeftText({ steps: 2, stepsKind: 'optional' }), '2 optional steps left');
   });
 
   it('highlights Get started on its own page', () => {
     assert.equal(activeKey({ kind: 'getStarted' }), 'getStarted');
-    const item = setupNav({ ok: false, ready: false, checks: [{ id: 'docker', project: '-', status: 'fix', line: '' }] })!;
+    const item = setupNav({ required: 1, optional: 0, sig: '' })!;
     assert.equal(activeKey(parseRoute(item.href)), item.key);
   });
 

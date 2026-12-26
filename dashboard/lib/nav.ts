@@ -1,10 +1,10 @@
 // The sidebar: which pages a project has, which one is open, and whether the sidebar is folded.
 // Pure, so the rules are tested without a browser.
 
-import type { ProjectSummary, SetupReport } from '@api/types.ts';
+import type { ProjectSummary } from '@api/types.ts';
 
 import { COMPUTER_SETTINGS, GET_STARTED, inboxHref, insightsHref, tasksHref, workflowHref, type Route } from './route.ts';
-import { requiredStepsLeft, setupNotice } from './setup.ts';
+import type { SetupLeft } from './setup.ts';
 
 export type NavKey = 'inbox' | 'tasks' | 'workflow' | 'insights' | 'settings' | 'getStarted';
 export interface NavItem {
@@ -15,8 +15,10 @@ export interface NavItem {
   badge?: number;
   /** A quiet note after the label: how many tasks agents are on, on Tasks. */
   note?: string;
-  /** How many setup steps are left before a task can run: only ever on Get started. */
+  /** How many setup steps are left: only ever on Get started. */
   steps?: number;
+  /** Whether those steps are ones a task cannot run without, or only optional ones. */
+  stepsKind?: 'required' | 'optional';
 }
 
 export const SIDEBAR_KEY = 'sf-sidebar';
@@ -64,14 +66,32 @@ export function homeNav(needsYou = 0): NavItem[] {
   ];
 }
 
+/** Where the browser keeps which optional steps were left when Get started was hidden from the sidebar. */
+export const SETUP_HIDDEN_KEY = 'masna.setupNav.hidden';
+
 /**
- * The Get started line, pinned above the person row in every sidebar while setup still has a step a
- * task cannot run without. It is not one of a project's pages, and it goes once the steps are done:
- * optional steps do not bring it back (the Inbox's line and Settings cover those).
+ * Get started, the first item of every sidebar while any setup step is left: with the count of the
+ * steps a task cannot run without, or else of the optional ones. Optional steps may be left for good,
+ * so the item can be hidden then (`hidden` names the steps that were left); it comes back when a
+ * step a task needs appears, or an optional one that was not there. Gone once nothing is left.
  */
-export function setupNav(report: SetupReport | null): NavItem | null {
-  if (setupNotice(report)?.kind !== 'required') return null;
-  return { key: 'getStarted', label: 'Get started', href: GET_STARTED, steps: requiredStepsLeft(report) };
+export function setupNav(left: SetupLeft | null, hidden: string | null = null): NavItem | null {
+  if (!left) return null;
+  const item = { key: 'getStarted' as const, label: 'Get started', href: GET_STARTED };
+  if (left.required) return { ...item, steps: left.required, stepsKind: 'required' };
+  if (!left.optional || hidden === left.sig) return null;
+  return { ...item, steps: left.optional, stepsKind: 'optional' };
+}
+
+/** Whether Get started can be hidden from the sidebar now: only optional steps are left. */
+export function canHideSetup(left: SetupLeft | null): boolean {
+  return Boolean(left && !left.required && left.optional);
+}
+
+/** What the count on the Get started item says in words. */
+export function stepsLeftText(item: Pick<NavItem, 'steps' | 'stepsKind'>): string {
+  const n = item.steps ?? 0;
+  return `${n} ${item.stepsKind === 'optional' ? 'optional ' : ''}step${n === 1 ? '' : 's'} left`;
 }
 
 /** The sidebar item a page belongs under. A pull request sits under Tasks; the Queue under Settings. */
