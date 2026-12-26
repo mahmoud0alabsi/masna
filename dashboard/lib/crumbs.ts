@@ -81,8 +81,9 @@ const insightsHead = (project: string | undefined, n: number): PageHead => ({
  * What the header bar says on each page. A task or a pull request keeps the name of the list it
  * belongs to (the page itself shows where you are); the Inbox says whose it is.
  * `projectCount` is how many projects this computer has, for the Inbox of all of them.
+ * `picked` is the one project the page for all of them is filtered to, if it is.
  */
-export function pageHead(route: Route | null, projectCount = 0): PageHead | null {
+export function pageHead(route: Route | null, projectCount = 0, picked?: string): PageHead | null {
   if (!route) return null;
   const tasks: PageHead = { title: 'Tasks', sub: 'Every request, from the day you asked to the merge' };
   const prs: PageHead = { title: 'Pull requests', sub: 'Every pull request Masna judged, with or without a task' };
@@ -105,7 +106,7 @@ export function pageHead(route: Route | null, projectCount = 0): PageHead | null
           return insightsHead(route.project, projectCount);
       }
     case 'insights':
-      return insightsHead(route.project, projectCount);
+      return insightsHead(route.project ?? picked, projectCount);
     case 'task':
     case 'tasks':
       return tasks;

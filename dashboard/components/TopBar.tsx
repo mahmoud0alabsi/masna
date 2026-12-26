@@ -13,6 +13,7 @@ import type { Route } from '../lib/route';
 import { NO_TOP, topLayout, type WindowTop } from '../lib/windowTop';
 import { QueueIndicator } from './QueueIndicator';
 import { openPalette } from './shellEvents';
+import { useQueryParam } from './useQuery';
 import { FoldButton, WindowArrows } from './WindowControls';
 
 /** The palette's keys as this computer writes them. */
@@ -43,7 +44,10 @@ export function TopBar({
   onToggle?: () => void;
 }) {
   const place = topLayout(top.top, collapsed);
-  const head = pageHead(route, projects?.length ?? 0);
+  // Insights for every project can be filtered to one: then the sentence names it, as that project's own page does.
+  const [pickedQ] = useQueryParam('project', '');
+  const picked = route?.kind === 'insights' && !route.project ? projects?.find((p) => p.id === pickedQ)?.id : undefined;
+  const head = pageHead(route, projects?.length ?? 0, picked);
   const keys = useShortcut();
   return (
     // On a phone the bar stays at the top while the page scrolls under it, so there it is filled

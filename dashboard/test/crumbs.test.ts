@@ -60,6 +60,8 @@ describe('the header bar', () => {
     assert.equal(head('/insights', 2)!.sub, 'What got merged, what it cost, and how much of it needed you, across both projects');
     // One project: nothing to add up, so nothing is claimed.
     assert.equal(head('/insights', 1)!.sub, 'What got merged, what it cost, and how much of it needed you');
+    // Filtered to one project, the page for all of them says so, as that project's own page does.
+    assert.deepEqual(pageHead(parseRoute('/insights'), 3, 'web'), head('/p/web/insights'));
   });
 
   it('a task or a pull request keeps the name of the list it belongs to', () => {
