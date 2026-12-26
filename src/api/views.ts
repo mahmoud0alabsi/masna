@@ -591,7 +591,7 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
   const approveNote = team
     ? `Approve ${isBoardCard(task.linearId) ? 'by moving the board card to Approved' : 'on the Linear issue'}: the team dashboard cannot tell who you are yet.`
     : actor
-      ? `You are signed in to this factory as ${actor}.`
+      ? `You are signed in to this Masna as ${actor}.`
       : 'Set MASNA_USER to your email to approve here.';
   const decision = decisions.find((x) => x.prNumber === task.prNumber) ?? null;
   const linearPending =
@@ -611,7 +611,7 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
   });
   // Asking needs one known person, as approving does; what the task's own state forbids is said first.
   const unknown = team ? 'The team dashboard cannot tell who you are yet, so it cannot take this from you.' : actor ? null : 'Set MASNA_USER to your email to ask here.';
-  const off = 'Tasks are turned off in this factory.';
+  const off = 'Tasks are turned off in this Masna.';
   const may = d.service.tasks ? await d.service.tasks.pipeline.asksFor(task) : { fix: off, dismiss: off, hint: off, moreRounds: null };
   return {
     ...(overlaps.length ? { overlaps } : {}),

@@ -37,13 +37,13 @@ export function appRoutes(o: { service: FactoryService; flow?: ManifestFlow; sec
     if (path !== '/github-app/new' && path !== '/github-app/callback') return false;
     if (req.method !== 'GET') return send(405, 'GET only', 'text/plain'), true;
     if (service.cfg.deployment !== 'individual') {
-      send(403, page('Not here', '<p>A team factory sets its GitHub App up with <code>masna github-app create</code> or its environment.</p>'));
+      send(403, page('Not here', '<p>A team deployment sets its GitHub App up with <code>masna github-app create</code> or its environment.</p>'));
       return true;
     }
 
     if (path === '/github-app/new') {
       if (appConfigured()) {
-        send(200, page('Already set up', `<p>The factory already has a GitHub App. Install it on more accounts or repos from its page on GitHub.</p><p><a href="/">Back to the dashboard</a></p>`));
+        send(200, page('Already set up', `<p>Masna already has a GitHub App. Install it on more accounts or repos from its page on GitHub.</p><p><a href="/">Back to the dashboard</a></p>`));
         return true;
       }
       const org = url.searchParams.get('org')?.trim() || undefined;

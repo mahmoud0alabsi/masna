@@ -247,7 +247,7 @@ export async function pipelineDoctor(
       add(p.id, img, img ? `Agent image ${a.image} (${what}) is built.` : `Agent image ${a.image} (${what}) is missing: run masna agent build-image.`, 'agent-image', { who: 'cli', command: `${CLI} agent build-image` }, { brief: `The agents' image for this project is not built yet: ${what}.` });
     }
     if (p.agent?.image) {
-      add(p.id, false, `agent.image is set by hand, so the factory cannot build or vouch for it: pick one with --stack ${STACK_NAMES.join('|')}, or --base-image <pinned image>.`, 'agent-image', you(`${CLI} project set ${p.id} --stack node`), { brief: 'This project uses an image you build yourself, so Masna cannot build or check it. Pick a toolchain in its settings instead.' });
+      add(p.id, false, `agent.image is set by hand, so Masna cannot build or vouch for it: pick one with --stack ${STACK_NAMES.join('|')}, or --base-image <pinned image>.`, 'agent-image', you(`${CLI} project set ${p.id} --stack node`), { brief: 'This project uses an image you build yourself, so Masna cannot build or check it. Pick a toolchain in its settings instead.' });
     }
     for (const name of projectCredentials(p)) {
       add(p.id, Boolean(env[name]), env[name] ? `${name} is set (agent credential).` : `${name} is not set: the agents cannot sign in.`, 'agent-credential', you(`${CLI} env set ${name}`), { env: name });
@@ -255,21 +255,21 @@ export async function pipelineDoctor(
     const access = probe.access ? probe.access(p) : githubAccess(p, env);
     const pushed = await safe(() => access.token('push'));
     const push = pushed instanceof Error ? undefined : pushed;
-    if (pushed instanceof Error) add(p.id, false, `The factory's GitHub App cannot reach ${p.repo}: ${pushed.message.slice(0, 200)}`, 'github-access', you(`${CLI} github-app status`));
-    else if (access.via === 'app') add(p.id, true, `GitHub: everything for ${p.repo} goes through the factory's GitHub App (shows as the bot, not you).`, 'github-access');
-    else if (push) add(p.id, true, `${p.pushTokenEnv} is set (push token). Tip: masna github-app create makes the factory act as its own bot instead.`, 'github-access');
-    else add(p.id, false, p.pushTokenEnv ? `${p.pushTokenEnv} is not set: the factory cannot push branches or open PRs.` : `No way to push branches or open PRs: run masna github-app create (recommended), or set --push-token-env.`, 'github-access', you(`${CLI} github-app create`), { ...(p.pushTokenEnv ? { env: p.pushTokenEnv } : {}), brief: 'Masna cannot push branches or open PRs yet: connect its GitHub App in Settings.' });
+    if (pushed instanceof Error) add(p.id, false, `Masna's GitHub App cannot reach ${p.repo}: ${pushed.message.slice(0, 200)}`, 'github-access', you(`${CLI} github-app status`));
+    else if (access.via === 'app') add(p.id, true, `GitHub: everything for ${p.repo} goes through Masna's GitHub App (shows as the bot, not you).`, 'github-access');
+    else if (push) add(p.id, true, `${p.pushTokenEnv} is set (push token). Tip: masna github-app create makes Masna act as its own bot instead.`, 'github-access');
+    else add(p.id, false, p.pushTokenEnv ? `${p.pushTokenEnv} is not set: Masna cannot push branches or open PRs.` : `No way to push branches or open PRs: run masna github-app create (recommended), or set --push-token-env.`, 'github-access', you(`${CLI} github-app create`), { ...(p.pushTokenEnv ? { env: p.pushTokenEnv } : {}), brief: 'Masna cannot push branches or open PRs yet: connect its GitHub App in Settings.' });
     if (push) {
       const prot = await safe(() => probe.branchProtected(p, push));
       if (prot instanceof Error) add(p.id, false, `Could not check branch protection on ${p.repo}: ${prot.message.slice(0, 160)}`, 'branch-protection', you());
       else if (prot) add(p.id, true, `The default branch of ${p.repo} is protected.`, 'branch-protection');
       else if (p.allowUnprotectedBranch) {
-        add(p.id, true, `WARNING: the default branch of ${p.repo} is not protected, allowed for testing only. The factory could push there. Protect it, then run masna project set ${p.id} --allow-unprotected-branch off.`, 'branch-protection');
-      } else add(p.id, false, `The default branch of ${p.repo} is not protected. Protect it (require a PR) before turning the pipeline on: the factory could otherwise push there. For a test repo that cannot be protected: masna project set ${p.id} --allow-unprotected-branch on.`, 'branch-protection', you(), { brief: `The default branch of ${p.repo} is not protected. Protect it on GitHub (require a PR): Masna could otherwise push there. For a test repo that cannot be protected, switch on Unprotected branch in the project's settings.` });
+        add(p.id, true, `WARNING: the default branch of ${p.repo} is not protected, allowed for testing only. Masna could push there. Protect it, then run masna project set ${p.id} --allow-unprotected-branch off.`, 'branch-protection');
+      } else add(p.id, false, `The default branch of ${p.repo} is not protected. Protect it (require a PR) before turning the pipeline on: Masna could otherwise push there. For a test repo that cannot be protected: masna project set ${p.id} --allow-unprotected-branch on.`, 'branch-protection', you(), { brief: `The default branch of ${p.repo} is not protected. Protect it on GitHub (require a PR): Masna could otherwise push there. For a test repo that cannot be protected, switch on Unprotected branch in the project's settings.` });
     }
     const tc = await safe(() => probe.testCommand(p));
     const untested = { brief: `Masna does not know how to install and test ${p.repo}. It reads that from the file ${p.policyPath} in the repo.` };
-    if (tc instanceof NoPolicyError) add(p.id, false, `${p.repo} has no ${p.policyPath} on its default branch, so the factory does not know how to install and test it.`, 'policy-test-command', { who: 'repo' }, untested);
+    if (tc instanceof NoPolicyError) add(p.id, false, `${p.repo} has no ${p.policyPath} on its default branch, so Masna does not know how to install and test it.`, 'policy-test-command', { who: 'repo' }, untested);
     else if (tc instanceof Error) add(p.id, false, `Could not read the policy of ${p.repo}: ${tc.message.slice(0, 160)}`, 'policy', { who: 'repo' });
     else if (tc) {
       add(p.id, true, `Tests run with: ${tc}`, 'policy-test-command');
@@ -278,7 +278,7 @@ export async function pipelineDoctor(
         add(p.id, true, `WARNING: the policy of ${p.repo} has no pipeline.install_command. Each task starts from a fresh checkout, so tests that need dependencies (npm, pip, bundler) fail with "not found". Add one, e.g. install_command: "npm ci".`, 'policy-install-command');
       }
     }
-    else add(p.id, false, `The policy of ${p.repo} has no pipeline.test_command, so the factory runs no tests and the reviewer cannot see results. Add one, e.g. pipeline: { test_command: "npm test" }.`, 'policy-test-command', { who: 'repo' }, untested);
+    else add(p.id, false, `The policy of ${p.repo} has no pipeline.test_command, so Masna runs no tests and the reviewer cannot see results. Add one, e.g. pipeline: { test_command: "npm test" }.`, 'policy-test-command', { who: 'repo' }, untested);
     if (p.board) {
       const url = p.board.url;
       const other = cfg.projects.find((x) => x.id !== p.id && x.pipeline && x.board?.url === url);
@@ -293,7 +293,7 @@ export async function pipelineDoctor(
           const missing = [...new Set(Object.values(p.board.states))].filter((s) => !has.has(s.toLowerCase()));
           add(p.id, !missing.length, missing.length
             ? `The GitHub board has no Status column named ${missing.join(', ')}. Add them on the board (Status field settings), or cards stay where they are.`
-            : 'The GitHub board has every column the factory uses.', 'board-columns', you());
+            : 'The GitHub board has every column Masna uses.', 'board-columns', you());
         }
       }
     }
@@ -306,8 +306,8 @@ export async function pipelineDoctor(
         else {
           const missing = [...new Set(Object.values(p.linear.states))].filter((s) => !states.includes(s));
           add(p.id, !missing.length, missing.length
-            ? `Linear team ${p.linear.team} has no status named ${missing.join(', ')}. Add them in Linear (Settings → Teams → Workflow), or the factory comments instead of moving the issue.`
-            : `Linear team ${p.linear.team} has every status the factory uses.`, 'linear-states', you());
+            ? `Linear team ${p.linear.team} has no status named ${missing.join(', ')}. Add them in Linear (Settings → Teams → Workflow), or Masna comments instead of moving the issue.`
+            : `Linear team ${p.linear.team} has every status Masna uses.`, 'linear-states', you());
         }
       }
     }

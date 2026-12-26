@@ -9,7 +9,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const onOff = (v: boolean) => (v ? 'on' : 'off');
 
 const WORDS: Record<string, string> = {
-  mine: 'yours and the factory’s',
+  mine: 'yours and Masna’s',
   all: 'every PR',
   observe: 'Observe',
   advisory: 'Advisory',
@@ -19,7 +19,7 @@ const WORDS: Record<string, string> = {
   'claude-code': 'Claude Code',
   codex: 'Codex',
   opencode: 'OpenCode',
-  app: 'the factory’s bot',
+  app: 'Masna’s bot',
   token: 'a token',
   gate: 'Gate',
   reviews: 'Reviews',
@@ -41,7 +41,7 @@ interface Field {
 
 const FIELDS: Field[] = [
   { label: 'Pull requests', get: (c) => c.prs, show: (v) => (v === null ? 'default' : w(v)) },
-  { label: 'Your GitHub username', get: (c) => c.githubLogin, show: (v) => (v === null ? 'the factory’s' : String(v)) },
+  { label: 'Your GitHub username', get: (c) => c.githubLogin, show: (v) => (v === null ? 'Masna’s' : String(v)) },
   { label: 'Mode', get: (c) => c.mode, show: w },
   { label: 'Where verdicts go', get: (c) => c.advisoryChannel, show: w },
   { label: 'Task pipeline', get: (c) => c.pipeline, show: (v) => onOff(Boolean(v)) },

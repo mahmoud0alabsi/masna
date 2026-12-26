@@ -38,7 +38,7 @@ export function suggestWorkers(m: MachineInfo, w: Pick<WorkerSettings, 'containe
 /** What could go wrong with these settings on this machine, in words. */
 export function workerWarnings(m: MachineInfo, w: WorkerSettings): string[] {
   const out: string[] = [];
-  if (w.jobs > JOBS_WARN_ABOVE) out.push(`More than ${JOBS_WARN_ABOVE} jobs at once can trip GitHub's secondary rate limits; GitHub then makes the factory wait.`);
+  if (w.jobs > JOBS_WARN_ABOVE) out.push(`More than ${JOBS_WARN_ABOVE} jobs at once can trip GitHub's secondary rate limits; GitHub then makes Masna wait.`);
   const room = m.docker;
   if (!room) out.push('Docker is not running, so agents cannot start and the container sizes cannot be checked.');
   else {

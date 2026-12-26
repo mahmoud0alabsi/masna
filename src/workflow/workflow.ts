@@ -249,7 +249,7 @@ export const PRESET_INFO: Record<PresetName, { name: string; summary: string }> 
   standard: { name: 'Standard', summary: 'Plan, your approval, build, one review, up to 2 fix rounds, then a PR. Failing CI gets up to 2 fix rounds.' },
   careful: { name: 'Careful', summary: 'Tests written first and locked, two reviewers that argue, the repo\'s CI run locally before the PR, up to 3 fix rounds, fixes for review comments on the PR, and up to 3 for failing CI.' },
   fast: { name: 'Fast', summary: 'Low-risk plans start without waiting for you, one fix round, only critical findings block, one round for failing CI.' },
-  'review-only': { name: 'Review only', summary: 'No building: the factory reviews the pull requests you open yourself.' },
+  'review-only': { name: 'Review only', summary: 'No building: Masna reviews the pull requests you open yourself.' },
 };
 
 /** How a project's workflow is stored: a preset and the settings changed on top of it. */
@@ -359,11 +359,11 @@ export function workflowProblems(s: WorkflowSettings): string[] {
   const out: string[] = [];
   if (!s.buildTasks && !s.reviewOwnPrs && !s.fixOwnPrCi) out.push('the workflow does nothing: turn on building tasks or reviewing your own PRs');
   if (s.reviewOwnPrs && s.review === 'off') out.push('reviewing your own PRs needs review on');
-  if (!s.buildTasks && s.fixPrComments) out.push('fixing PR comments works on PRs the factory opened, so it needs building tasks on');
+  if (!s.buildTasks && s.fixPrComments) out.push('fixing PR comments works on PRs Masna opened, so it needs building tasks on');
   if (s.review === 'off' && s.fixPrComments) out.push('fixing PR comments needs review on, to check the fixes');
   if (!s.buildTasks && !s.fixOwnPrCi && s.ciFixRounds > 0) out.push('fixing failing CI needs building tasks on, or fixing CI on your own PRs: set CI fix rounds to 0');
   if (s.fixOwnPrCi && s.ciFixRounds === 0) out.push('fixing CI on your own PRs needs CI fix rounds above 0');
-  if (!s.buildTasks && s.localCi) out.push('local CI runs on what the factory builds, so it needs building tasks on');
+  if (!s.buildTasks && s.localCi) out.push('local CI runs on what Masna builds, so it needs building tasks on');
   if (s.testApproval && !locksTests(s.testFirst)) out.push('approving tests needs a separate test writer: set test_first to separate or hidden');
   if (s.review === 'off' && s.fixRounds > 0) out.push('fix rounds need review on: set fix rounds to 0 or turn review on');
   return out;

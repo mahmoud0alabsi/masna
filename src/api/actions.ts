@@ -125,7 +125,7 @@ export class Actions {
     await enforce.state.setRefusal(p.id, pr, null);
     await service.ledger.enqueue(p.id, pr, 'gate', `dashboard: approved by ${actor}`, 0, { sooner: true });
     void service.drain();
-    return this.done(ok({ note: `Approved #${pr}. The factory merges it in a moment.` }));
+    return this.done(ok({ note: `Approved #${pr}. Masna merges it in a moment.` }));
   }
 
   /**
@@ -239,7 +239,7 @@ export class Actions {
     const restart: string[] = [];
     if ((p.mode === 'enforce' || p.enforce) && !service.enforce) restart.push('enforce mode');
     const notes = [`Saved: ${r.changed.join(', ')}.`];
-    if (restart.length) notes.push(`Restart the factory to start ${restart.join(' and ')}.`);
+    if (restart.length) notes.push(`Restart Masna to start ${restart.join(' and ')}.`);
     if (p.linear && r.changed.includes('linear') && service.tasks && !service.tasks.trackerFor(p)) {
       notes.push(`Linear starts once ${p.linear.apiKeyEnv} is set: save it under Credentials in Masna's Settings, or in ${envFilePath(service.cfg.home)}. No restart needed.`);
     }
@@ -252,7 +252,7 @@ export class Actions {
   }
 
   private individualOnly(): (ActionResult & { title: string }) | null {
-    return this.d.service.cfg.deployment === 'individual' ? null : fail(403, 'Not allowed', 'A team factory changes its settings in masna.yml and its environment.');
+    return this.d.service.cfg.deployment === 'individual' ? null : fail(403, 'Not allowed', 'A team deployment changes its settings in masna.yml and its environment.');
   }
 
   async useExistingApp(appId: unknown, keyFile: unknown): Promise<ActionResult> {
@@ -261,7 +261,7 @@ export class Actions {
     const r = await new FactorySettings(this.d.service).useExistingApp(appId, keyFile);
     if ('error' in r) return fail(400, 'Not connected', r.error);
     await this.recordAll('github_app.connected', { app: r.app.slug, appId: r.app.appId });
-    return this.done(ok({ note: `Connected ${r.app.slug}. Install it on each account or organisation whose repos the factory works on.` }));
+    return this.done(ok({ note: `Connected ${r.app.slug}. Install it on each account or organisation whose repos Masna works on.` }));
   }
 
   async disconnectApp(): Promise<ActionResult> {
@@ -270,7 +270,7 @@ export class Actions {
     const r = new FactorySettings(this.d.service).disconnect();
     if ('error' in r) return fail(409, 'Not disconnected', r.error);
     await this.recordAll('github_app.disconnected', {});
-    return this.done(ok({ note: 'The factory uses each project’s tokens again. The App and its key file are still there if you reconnect it.' }));
+    return this.done(ok({ note: 'Masna uses each project’s tokens again. The App and its key file are still there if you reconnect it.' }));
   }
 
   async addProject(id: unknown, repo: unknown): Promise<ActionResult> {
@@ -280,7 +280,7 @@ export class Actions {
     if ('error' in r) return fail(400, 'Not added', r.error);
     await this.d.service.ledger.recordEvent(r.project.id, 'config.project_added', { repo: r.project.repo, by: this.d.actor ?? 'dashboard' });
     void this.d.service.poll([r.project.id]).then(() => this.d.service.drain());
-    return this.done(ok({ note: `Added ${r.project.id} in observe mode: the factory reads its PRs and records what it would do, writing nothing to GitHub. Change that on its Settings page.` }));
+    return this.done(ok({ note: `Added ${r.project.id} in observe mode: Masna reads its PRs and records what it would do, writing nothing to GitHub. Change that on its Settings page.` }));
   }
 
   setupWork(): SetupWorkView {
@@ -396,7 +396,7 @@ export class Actions {
       if (service.cfg.deployment === 'team') {
         return fail(403, 'Approve where the task lives', 'The team dashboard cannot tell who you are yet, so plans are approved on the Linear issue (/approve or the Approved status) or by moving the board card to Approved.');
       }
-      if (!actor) return fail(403, 'Who are you?', 'Set MASNA_USER to your email (or set git user.email) and restart the factory to approve here.');
+      if (!actor) return fail(403, 'Who are you?', 'Set MASNA_USER to your email (or set git user.email) and restart Masna to approve here.');
       // Approving binds to the hash of the plan the person read.
       const who = { email: actor };
       const r = action === 'approve' ? await tasks.pipeline.approve(id, who, planHash)
@@ -422,7 +422,7 @@ export class Actions {
     if (!tasks || !task) return fail(404, 'Not found', 'No such task.');
     const title = what === 'dismiss' || what === 'restore' ? 'Not changed' : 'Not started';
     if (service.cfg.deployment === 'team') return fail(403, title, 'The team dashboard cannot tell who you are yet, so it cannot take this from you.');
-    if (!actor) return fail(403, 'Who are you?', 'Set MASNA_USER to your email (or set git user.email) and restart the factory to do this here.');
+    if (!actor) return fail(403, 'Who are you?', 'Set MASNA_USER to your email (or set git user.email) and restart Masna to do this here.');
     const text = (v: unknown) => (typeof v === 'string' ? v : '');
     const who = { email: actor };
     let r;

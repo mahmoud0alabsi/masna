@@ -34,7 +34,7 @@ project uses them.
 | `LINEAR_API_KEY` | Only if you use Linear | Linear, Settings, Security & access, Personal API keys. Give it Read and Write (no Admin), for the project's team only. |
 | `MASNA_USER` | Optional: who you approve plans as | Defaults to `git config user.email` |
 
-The factory's own Settings page lists every credential it reads, by name only, with whether each is
+Masna's own Settings page lists every credential it reads, by name only, with whether each is
 set and still needed. A key saved on the dashboard works at once; restart `masna serve` after editing
 `.env` by hand or with `masna env set`.
 
@@ -77,7 +77,7 @@ bot Masna's picture, download it from the Settings page and upload it under Disp
 the App's settings page on GitHub, with the badge background `#14171c`. Full details, permissions and the manual setup:
 [github-app.md](github-app.md).
 
-**Whose PRs.** A solo factory works only on your PRs and its own: PRs opened by you (`github_login` in
+**Whose PRs.** On your own machine Masna works only on your PRs and its own: PRs opened by you (`github_login` in
 `masna.yml`, or the owner of the App you connected), by its bot, or by one of its tasks.
 The repository owner's comments are acted on too. If you use a different account on one repository, set it for that project: Settings, General, "Your
 GitHub username" (or `github_login` under the project). Comments from any other account are not acted

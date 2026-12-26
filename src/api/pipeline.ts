@@ -8,6 +8,7 @@ import { MODEL_CHOICES, PRESET_INFO, PRESET_SETTINGS, PRESETS, stagesOf, workflo
 import { IN_FLIGHT_STATES } from '../tasks/types.ts';
 import { loadPolicy } from '../gate.ts';
 import { BUILTIN_LENSES } from '../lens-names.ts';
+import { LINEAR_LABEL } from '../names.ts';
 import type { Policy } from '../policy.ts';
 import { ACT_IMAGE } from '../ci/local.ts';
 import type { Task, TaskState } from '../tasks/types.ts';
@@ -129,7 +130,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const created = tasks.filter((t) => t.createdAt >= since);
   stages.push({
     id: 'request', title: 'Request', path: 'task', actor: 'you', on: taskOn, off: pipelineOn ? taskOff : 'The task pipeline is off for this project.',
-    does: 'You describe a change, on the dashboard, as a Linear issue with the factory label, or as a card on a GitHub board. The factory turns it into a task.',
+    does: `You describe a change, on the dashboard, as a Linear issue with the ${p.linear?.label ?? LINEAR_LABEL} label, or as a card on a GitHub board. Masna turns it into a task.`,
     config: [
       { label: 'Task pipeline', value: pipelineOn ? 'on' : 'off', edit: edit('cfg-pipe-on') },
       { label: 'Workflow', value: wf.customized.length ? `${wfName}, customized` : wfName, edit: edit('cfg-workflow') },
@@ -206,7 +207,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const build = runStats(['build']);
   stages.push({
     id: 'build', title: 'Build', path: 'task', actor: 'agent', on: taskOn, off: taskOff,
-    does: "An agent makes the change on its own branch in a container, then the factory runs the project's install and test commands.",
+    does: "An agent makes the change on its own branch in a container, then Masna runs the project's install and test commands.",
     config: [
       { label: 'Agent', value: runnerName(stepSetup(p, wf.settings, 'build').kind), edit: null },
       modelRow('build'),
@@ -227,7 +228,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const noTests = policy && !testCommand ? 'No test_command in the policy.' : undefined;
   stages.push({
     id: 'tests', title: 'Tests', path: 'task', actor: 'factory', on: taskOn && !noTests, off: !taskOn ? taskOff : (noTests ?? null), ...(noTests ? { unavailable: noTests } : {}),
-    does: "The factory runs the project's test command on the change. A failure blocks the pull request and sends the change back to be fixed.",
+    does: "Masna runs the project's test command on the change. A failure blocks the pull request and sends the change back to be fixed.",
     config: [{ label: 'Test command', value: testCommand ?? 'none', edit: POLICY }],
     now: tasksAt('tests'),
     stats: { ...testRuns, stuck: stuckCount('tests'), label: 'test runs' },
@@ -258,7 +259,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   stages.push({
     id: 'visual', title: 'Visual check', path: 'task', actor: 'factory', on: visualOn,
     off: !taskOn ? taskOff : !wf.settings.screenshots ? 'Off in this workflow.' : (noScreens ?? null), ...(noScreens ? { unavailable: noScreens } : {}),
-    does: 'When the change touches the UI, the factory opens the changed screens and takes screenshots before the review.',
+    does: 'When the change touches the UI, Masna opens the changed screens and takes screenshots before the review.',
     config: [
       { label: 'Visual check', value: wf.settings.screenshots ? 'on' : 'off', edit: edit('cfg-workflow') },
       { label: 'Screens', value: policy?.proof.screenshots ? 'set up in the policy' : 'not set up', edit: POLICY },
@@ -344,9 +345,9 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const opened = evs('task.pr_opened');
   stages.push({
     id: 'pr', title: 'Pull request', path: 'task', actor: 'factory', on: taskOn, off: taskOff,
-    does: 'The factory pushes the branch and opens the pull request, with the plan, the test results and the review in its description.',
+    does: 'Masna pushes the branch and opens the pull request, with the plan, the test results and the review in its description.',
     config: [
-      { label: 'Opened as', value: identity.bot ?? (identity.via === 'app' ? 'the factory’s GitHub App' : `token ${p.pushTokenEnv ?? p.tokenEnv}`), edit: '/settings#github' },
+      { label: 'Opened as', value: identity.bot ?? (identity.via === 'app' ? 'Masna’s GitHub App' : `token ${p.pushTokenEnv ?? p.tokenEnv}`), edit: '/settings#github' },
       { label: 'Unprotected default branch', value: p.allowUnprotectedBranch ? 'allowed' : 'refused', edit: edit('cfg-unprot') },
     ],
     now: tasksAt('pr'),
@@ -362,7 +363,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const commentRounds = evs('task.pr_comments');
   stages.push({
     id: 'pr-fixes', title: 'Fix PR comments', path: 'task', actor: 'agent', on: taskOn && wf.settings.fixPrComments, off: !taskOn ? taskOff : wf.settings.fixPrComments ? null : 'Off in this workflow.',
-    does: 'Review comments you leave on the factory’s open PR send the task back: an agent fixes them, the fix is reviewed again, and the same PR is updated with a list of the comments it worked on.',
+    does: 'Review comments you leave on Masna’s open PR send the task back: an agent fixes them, the fix is reviewed again, and the same PR is updated with a list of the comments it worked on.',
     config: [
       { label: 'Whose comments', value: 'people who can write to the repository; not bots', edit: null },
       { label: 'Waits for', value: 'the newest comment to be 2 minutes old', edit: null },
@@ -385,7 +386,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const resolved = evs('task.conflict_resolved');
   stages.push({
     id: 'conflicts', title: 'Resolve conflicts', path: 'task', actor: 'agent', on: taskOn && ciRounds > 0, off: !taskOn ? taskOff : ciRounds ? null : 'Off in this workflow (0 CI fix rounds).',
-    does: `When the factory's open PR conflicts with the default branch, an agent merges it in and resolves the conflicts. The checks run again before the push. After ${ciRounds} ${ciRounds === 1 ? 'try' : 'tries'} the PR is yours.`,
+    does: `When Masna's open PR conflicts with the default branch, an agent merges it in and resolves the conflicts. The checks run again before the push. After ${ciRounds} ${ciRounds === 1 ? 'try' : 'tries'} the PR is yours.`,
     config: [
       { label: 'Tries', value: `${ciRounds} (the CI fix rounds setting)`, edit: edit('cfg-workflow') },
       modelRow('conflict'),
@@ -403,7 +404,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const ciFixed = evs('task.ci_fixed');
   stages.push({
     id: 'ci-fixes', title: 'Fix failing CI', path: 'task', actor: 'agent', on: ciOn, off: !taskOn && !ciOn ? taskOff : ciRounds ? null : 'Off in this workflow (0 CI fix rounds).',
-    does: `When CI fails on GitHub on the factory's open PR, an agent reads the failing job's log and pushes the smallest fix, up to ${ciRounds} round${ciRounds === 1 ? '' : 's'}. Then the PR is yours.`,
+    does: `When CI fails on GitHub on Masna's open PR, an agent reads the failing job's log and pushes the smallest fix, up to ${ciRounds} round${ciRounds === 1 ? '' : 's'}. Then the PR is yours.`,
     config: [
       { label: 'CI fix rounds', value: String(ciRounds), edit: edit('cfg-workflow') },
       modelRow('ci_fix'),
@@ -427,7 +428,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   stages.push({
     id: 'own-pr-review', title: 'Review your PR', path: 'both', actor: 'agent', on: ownOn,
     off: ownOn ? null : !pipelineOn ? 'The task pipeline is off.' : 'Off in this workflow.',
-    does: 'Each new commit on a PR you wrote gets the agent review: the PR is checked out in the sandbox, tests run, the reviewer (and the challenger under debate) read it, and one factory comment on the PR is kept up to date. Nothing is pushed to your branch.',
+    does: 'Each new commit on a PR you wrote gets the agent review: the PR is checked out in the sandbox, tests run, the reviewer (and the challenger under debate) read it, and one Masna comment on the PR is kept up to date. Nothing is pushed to your branch.',
     config: [
       { label: 'Reviewer', value: runnerName(stepSetup(p, wf.settings, 'review').kind), edit: null },
       ...(debate ? [{ label: 'Challenger', value: challenger, edit: edit('cfg-workflow') }] : []),
@@ -446,7 +447,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const stillOpen = openJudged.filter((x) => outcomeMap.get(`${p.id}#${x.prNumber}`)?.state !== 'merged' && outcomeMap.get(`${p.id}#${x.prNumber}`)?.state !== 'closed');
   stages.push({
     id: 'gate', title: 'Gate', path: 'both', actor: 'factory', on: true, off: null,
-    does: `${mine ? `Your PRs and the factory's are judged (anyone else's is left to people)` : 'Every PR on the repository is judged'}: path rules, then content checks, then (if on) an AI risk read. The highest risk wins.`,
+    does: `${mine ? `Your PRs and Masna's are judged (anyone else's is left to people)` : 'Every PR on the repository is judged'}: path rules, then content checks, then (if on) an AI risk read. The highest risk wins.`,
     config: [
       { label: 'Mode', value: p.mode, edit: edit('cfg-mode-sel') },
       { label: 'Rules', value: policy ? `${policy.rules.length} path rules, ${policy.tripwires.length + policy.contentTripwires.length} tripwires, default ${policy.defaultTier}` : `policy not read: ${policyError}`, edit: POLICY },
@@ -457,7 +458,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     now: stillOpen.filter((x) => x.verdict === 'pending').slice(0, 20).map((x) => ({ kind: 'pr' as const, ref: x.prNumber, title: x.title, since: x.createdAt, stuck: null, note: 'waiting for CI' })),
     stats: { runs: decisions.length, ok: decisions.length, stuck: 0, medianMs: null, costUsd: null, label: 'PRs judged' },
     breakdown: (['low', 'medium', 'high'] as const).map((t) => ({ label: `${t} risk`, n: decisions.filter((x) => x.finalTier === t).length })).concat([
-      { label: 'factory could merge', n: byVerdict('auto_merge') + byVerdict('would_auto_merge') },
+      { label: 'Masna could merge', n: byVerdict('auto_merge') + byVerdict('would_auto_merge') },
       { label: 'needed a person', n: byVerdict('needs_human') },
     ]),
     recent: decisions.slice(0, 6).map((x) => ({ kind: 'pr' as const, ref: x.prNumber, title: x.title, at: x.createdAt, ok: x.verdict !== 'needs_human', note: `${x.finalTier} · ${x.verdict.replace(/_/g, ' ')}` })),
@@ -466,18 +467,18 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const e = p.enforce ? enforceSettings(p) : null;
   const mergedByFactory = outcomes.filter((o) => auto.has(o.prNumber));
   stages.push({
-    id: 'merge', title: 'Merge', path: 'both', actor: tiersOn.size ? 'factory' : 'you', on: enforced, off: enforced ? null : `The project is in ${p.mode} mode: the factory merges nothing, people do.`,
-    does: 'In enforce mode the factory posts a required check and merges PRs in the risk tiers you switched on. Everything else waits for a person.',
+    id: 'merge', title: 'Merge', path: 'both', actor: tiersOn.size ? 'factory' : 'you', on: enforced, off: enforced ? null : `The project is in ${p.mode} mode: Masna merges nothing, people do.`,
+    does: 'In enforce mode Masna posts a required check and merges PRs in the risk tiers you switched on. Everything else waits for a person.',
     config: [
       { label: 'Tiers merged without a person', value: tiersOn.size ? [...tiersOn].join(', ') : 'none (a person merges)', edit: edit('cfg-enf') },
-      { label: 'Merges as', value: e?.identity === 'token' ? `token ${e.tokenEnv}` : (identity.bot ?? 'the factory’s bot'), edit: edit('cfg-ident') },
+      { label: 'Merges as', value: e?.identity === 'token' ? `token ${e.tokenEnv}` : (identity.bot ?? 'Masna’s bot'), edit: edit('cfg-ident') },
       { label: 'Style', value: e?.style ?? 'gate', edit: edit('cfg-style') },
       { label: 'Merge method', value: e?.mergeMethod ?? 'squash', edit: edit('cfg-merge') },
       { label: 'Branch after merge', value: p.deleteBranch ? 'deleted (each PR can keep it)' : 'kept (each PR can ask to delete it)', edit: edit('cfg-delete-branch') },
     ],
     now: stillOpen.filter((x) => prBucket(x, mergeCtx) === 'needs_you').slice(0, 20).map((x) => ({ kind: 'pr' as const, ref: x.prNumber, title: x.title, since: x.createdAt, stuck: null, note: `${x.finalTier} risk: waiting for you` })),
     stats: { runs: outcomes.length, ok: outcomes.length, stuck: 0, medianMs: null, costUsd: null, label: 'PRs merged' },
-    breakdown: [{ label: 'by the factory', n: mergedByFactory.length }, { label: 'by a person', n: outcomes.length - mergedByFactory.length }],
+    breakdown: [{ label: 'by Masna', n: mergedByFactory.length }, { label: 'by a person', n: outcomes.length - mergedByFactory.length }],
     recent: outcomes.sort((x, y) => (y.mergedAt ?? '').localeCompare(x.mergedAt ?? '')).slice(0, 6).map((o) => ({ kind: 'pr' as const, ref: o.prNumber, title: decisions.find((x) => x.prNumber === o.prNumber)?.title ?? `PR #${o.prNumber}`, at: o.mergedAt ?? '', ok: !o.reverted, note: auto.has(o.prNumber) ? 'factory' : 'person' })),
   });
 
@@ -486,7 +487,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const watchingNow = watches.filter((x) => x.status === 'watching' || x.status === 'rerun_requested');
   stages.push({
     id: 'watch', title: 'Watch after merge', path: 'both', actor: 'factory', on: watchOn, off: watchOn ? null : enforced ? 'Reverting is off for this project.' : 'Only in enforce mode.',
-    does: "After a merge to the default branch the factory watches main's CI. If the merge broke it, it reverts (or asks you first), and drops the risk tier back.",
+    does: "After a merge to the default branch Masna watches main's CI. If the merge broke it, it reverts (or asks you first), and drops the risk tier back.",
     config: [
       { label: 'When main breaks', value: revert === 'auto' ? 'revert automatically' : revert === 'ask' ? 'open a revert PR and ask' : 'do nothing', edit: edit('cfg-revert') },
       { label: 'Watch for', value: `${e?.revertWatchHours ?? 2} h after each merge`, edit: edit('cfg-revert') },

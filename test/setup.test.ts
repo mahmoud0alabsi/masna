@@ -136,6 +136,22 @@ describe('setup checks from zero', () => {
     assert.equal(report(checks, cfg).ready, true);
   });
 
+  it('calls itself Masna in every line, never the factory', async () => {
+    const linear = { apiKeyEnv: 'LINEAR_API_KEY', team: 'ENG', label: 'masna', states: { ...DEFAULT_LINEAR_STATES } };
+    const cfg: FactoryConfig = { ...empty, projects: [project('web', { pipeline: true, linear, agent: { image: 'mine:1' } } as never)] };
+    const probes = [
+      { ...doctorProbe, access: () => ({ via: 'app', token: async () => 'tok' }) as never },
+      { ...doctorProbe, branchProtected: async () => false, testCommand: async () => null, linearStates: async () => [], access: () => ({ via: 'tokens', token: async () => 'tok' }) as never },
+      { ...doctorProbe, access: () => ({ via: 'tokens', token: async () => undefined }) as never },
+    ];
+    for (const probe of probes) {
+      const checks = await setupChecks(cfg, { LINEAR_API_KEY: 'k' }, machine(), probe, 'me@x');
+      for (const c of checks) assert.doesNotMatch(`${c.line} ${c.brief ?? ''}`, /factory/i);
+    }
+    const home = (await machineChecks(empty, {}, machine())).find((c) => c.id === 'home')!;
+    assert.equal(home.line, "Masna's folder is /tmp/masna-home (individual).");
+  });
+
   it('asks for a Linear key or a board token only of a project that uses Linear or a board', async () => {
     const access = () => ({ via: 'app', token: async () => 'tok' }) as never;
     const env = { CLAUDE_CODE_OAUTH_TOKEN: 'z' };

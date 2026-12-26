@@ -184,7 +184,7 @@ export class RevertWatcher {
     }
     if (v.verdict === 'cannot_tell') {
       const name = names.find((n) => checkOn(n, merge.runs, merge.statuses).state === 'failure') ?? 'the check';
-      await this.set(w, { status: 'skipped', reason: `no result for ${name} before the merge, so the factory cannot tell whether the merge broke it` });
+      await this.set(w, { status: 'skipped', reason: `no result for ${name} before the merge, so Masna cannot tell whether the merge broke it` });
       return null;
     }
     if (v.verdict === 'pending') {

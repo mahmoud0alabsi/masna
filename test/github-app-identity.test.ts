@@ -71,7 +71,7 @@ describe('the factory as its own GitHub identity', () => {
     const cfg: FactoryConfig = { home: '/tmp', deployment: 'individual', projects: [project('web', { repo: 'acme/web', pipeline: true })] };
     const env = { ...appEnv, CLAUDE_CODE_OAUTH_TOKEN: 'z', MASNA_USER: 'me@x' };
     const withApp = await pipelineDoctor(cfg, env, { ...probe, access: (p) => githubAccess(p, env, fakeGitHub()) });
-    assert.ok(withApp.some((c) => c.ok && /factory's GitHub App/.test(c.line)), withApp.map((c) => c.line).join('\n'));
+    assert.ok(withApp.some((c) => c.ok && /Masna's GitHub App/.test(c.line)), withApp.map((c) => c.line).join('\n'));
     const none = await pipelineDoctor(cfg, { CLAUDE_CODE_OAUTH_TOKEN: 'z', MASNA_USER: 'me@x' }, probe);
     assert.ok(none.some((c) => !c.ok && /masna github-app create/.test(c.line)));
   });

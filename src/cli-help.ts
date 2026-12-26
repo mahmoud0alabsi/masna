@@ -10,7 +10,7 @@ export const FULL_HELP = `masna — Masna (مصنع), the software factory on yo
 
 Setup:
   masna setup [--yes] [--repo owner/name] [--stack STACK] [--skip-github]
-        Walks you from a fresh clone to a running factory, asking only what it needs. Safe to run
+        Walks you from a fresh clone to a running Masna, asking only what it needs. Safe to run
         again. --yes (or no terminal) asks nothing and prints what is left to do.
   masna env set <NAME>                Store a secret in $MASNA_HOME/.env: typed with echo off, or piped in
   masna env unset <NAME> | env list   Remove one / list the names set there (never the values)
@@ -30,7 +30,7 @@ Setup:
         [--agent claude-code|codex|opencode] [--reviewer claude-code|codex|opencode]
         [--agent-credential-env VAR] [--reviewer-credential-env VAR] [--agent-timeout MIN]
         [--stack node|python|go|java|rust|dotnet|ruby|php]   toolchain the agents and tests run with (default node)
-        [--base-image IMAGE:TAG]   or your own pinned Debian/Ubuntu image; the factory adds its layer on top
+        [--base-image IMAGE:TAG]   or your own pinned Debian/Ubuntu image; Masna adds its layer on top
   Workflow flags for project set (a preset plus your changes; refused while tasks are on their way to a PR):
         [--workflow standard|careful|fast|review-only] [--workflow-reset]
         [--plan-approval always|skip-low-risk] [--review off|single|debate] [--challenger claude-code|codex|opencode|none]
@@ -44,12 +44,12 @@ Setup:
         [--enforce-style gate|reviews] [--identity app|token] [--app-id-env VAR --app-key-env VAR]
         [--enforce-token-env VAR] [--merge-method squash|merge|rebase] [--ci-check NAME ...]
         [--delete-branch on|off]   delete a PR's branch after it merges (each PR can override it on its page)
-        [--github-login NAME]      your username on this repository ("" goes back to the factory's)
+        [--github-login NAME]      your username on this repository ("" goes back to Masna's)
   masna github-app create [--org ORG] [--app-name NAME] [--api-url URL]
-                                        Give the factory its own GitHub identity: creates a GitHub App in
+                                        Give Masna its own GitHub identity: creates a GitHub App in
                                         your browser, keeps its key in the Masna home. Every read, comment,
                                         push, PR and merge then shows as the App's bot, for every project.
-  masna github-app status             Which App the factory uses, and whether it is installed on each project's repo
+  masna github-app status             Which App Masna uses, and whether it is installed on each project's repo
   masna agent stacks                  List the predefined stacks and which projects use each
   masna agent build-image             Build the images the coding agents run in, one per stack in use
   masna agent login                   Sign the agents in to Claude from their image and save the token (no Claude Code needed here)

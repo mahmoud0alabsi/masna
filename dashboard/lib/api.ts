@@ -16,7 +16,7 @@ async function errorText(r: Response): Promise<string> {
   } catch {
     // not JSON
   }
-  return `The factory answered ${r.status}.`;
+  return `Masna answered ${r.status}.`;
 }
 
 export async function getJson<T>(path: string, f: Fetch = fetch): Promise<T> {
@@ -56,7 +56,7 @@ export async function postAction(path: string, body: object, csrf: string, f: Fe
       body: JSON.stringify(body),
     });
   } catch (e) {
-    return { ok: false, status: 0, error: `Could not reach the factory: ${(e as Error).message}` };
+    return { ok: false, status: 0, error: `Could not reach Masna: ${(e as Error).message}` };
   }
   if (r.status === 401) {
     toLogin();

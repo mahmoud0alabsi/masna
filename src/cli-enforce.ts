@@ -28,7 +28,7 @@ export function applyEnforceFlags(p: ProjectConfig, f: EnforceFlags, env: Record
   if (f['app-key-env']) e.appKeyEnv = f['app-key-env'];
   if (f['enforce-token-env']) e.tokenEnv = f['enforce-token-env'];
   if (f['merge-method']) e.mergeMethod = f['merge-method'] as EnforceSettings['mergeMethod'];
-  if (f['ci-check']?.includes(GATE_CHECK)) throw new Error(`--ci-check cannot list ${GATE_CHECK}: it is the factory's own check, and it would wait for itself`);
+  if (f['ci-check']?.includes(GATE_CHECK)) throw new Error(`--ci-check cannot list ${GATE_CHECK}: it is Masna's own check, and it would wait for itself`);
   if (f['ci-check']?.length) e.ciChecks = [...f['ci-check']];
   if (Object.keys(e).length) out.enforce = e;
   if (f.mode) out.mode = f.mode as GateMode;
@@ -126,29 +126,29 @@ export function enforceDoctor(p: ProjectConfig, env: Record<string, string | und
   }
   if (probe.login instanceof Error) fix.push(`cannot sign in to GitHub: ${probe.login.message}`);
   else ok.push(`signed in as ${probe.login}`);
-  if (s.identity === 'token') warn.push('with a token, the required check cannot be pinned to the factory: anyone with write access could post a passing ${GATE_CHECK}. A GitHub App is safer.');
+  if (s.identity === 'token') warn.push('with a token, the required check cannot be pinned to Masna: anyone with write access could post a passing ${GATE_CHECK}. A GitHub App is safer.');
   if (probe.rules instanceof Error) {
     fix.push(`cannot read the branch rules: ${probe.rules.message}`);
     return { ok, fix, warn };
   }
   const rules = probe.rules;
   if (p.mode !== 'enforce') {
-    if (rules.requiredChecks.some((c) => c.context === GATE_CHECK)) warn.push(`the branch rules still require ${GATE_CHECK}; the factory keeps posting it (approval-only). Remove the requirement if you are done with enforce.`);
+    if (rules.requiredChecks.some((c) => c.context === GATE_CHECK)) warn.push(`the branch rules still require ${GATE_CHECK}; Masna keeps posting it (approval-only). Remove the requirement if you are done with enforce.`);
     return { ok, fix, warn };
   }
   const allowed = Boolean(p.allowUnprotectedBranch) && s.style === 'gate';
   const problems = protectionProblems(s.style, s.identity, probe.appId, rules, { allowUnprotected: allowed });
   if (allowed && protectionProblems(s.style, s.identity, probe.appId, rules).length) {
-    warn.push(`WARNING: no branch rules require ${GATE_CHECK}, allowed for testing only. The factory merges what passes, but nothing stops a person merging around it. Add the rules, then run masna project set ${p.id} --allow-unprotected-branch off.`);
+    warn.push(`WARNING: no branch rules require ${GATE_CHECK}, allowed for testing only. Masna merges what passes, but nothing stops a person merging around it. Add the rules, then run masna project set ${p.id} --allow-unprotected-branch off.`);
   } else if (problems.length) fix.push(...problems);
   else ok.push(`branch rules match the ${s.style} style${rules.mergeQueue ? ' (merge queue on)' : ''}`);
-  if (!rules.readable.classic) warn.push('cannot read classic branch protection: grant the App "Administration: read", or the factory may miss rules set there');
+  if (!rules.readable.classic) warn.push('cannot read classic branch protection: grant the App "Administration: read", or Masna may miss rules set there');
   if (!s.ciChecks.length) {
     const today = rules.requiredChecks.map((c) => c.context).filter((c) => c !== GATE_CHECK);
     fix.push(`list the CI that must pass: masna project set ${p.id} ${today.length ? today.map((c) => `--ci-check ${c}`).join(' ') : '--ci-check NAME'}`);
   }
   if (s.revert !== 'off' && probe.actionsWrite === false) {
-    warn.push('the GitHub App lacks "actions: write": after a merge breaks CI, the factory cannot re-run the failed job to rule out a flaky test and waits for the next commit instead. Grant it in the App settings.');
+    warn.push('the GitHub App lacks "actions: write": after a merge breaks CI, Masna cannot re-run the failed job to rule out a flaky test and waits for the next commit instead. Grant it in the App settings.');
   }
   for (const c of s.ciChecks) {
     if (!probe.seenChecks.includes(c)) warn.push(`CI check "${c}" was not seen on recent PRs; check the name (PRs wait for it until it reports)`);

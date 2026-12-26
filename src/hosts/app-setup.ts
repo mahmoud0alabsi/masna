@@ -76,9 +76,9 @@ export function appSettingsUrl(apiUrl: string, a: Pick<GitHubAppConfig, 'slug' |
 
 /** The page that hands the manifest to GitHub. It submits itself; the button is there if scripts are off. */
 export function startPage(action: string, manifest: Record<string, unknown>): string {
-  return `<!doctype html><meta charset="utf-8"><title>Create the factory's GitHub App</title>
+  return `<!doctype html><meta charset="utf-8"><title>Create Masna's GitHub App</title>
 <body style="font:16px system-ui;max-width:560px;margin:60px auto;padding:0 16px">
-<h1 style="font-size:24px">Create the factory's GitHub App</h1>
+<h1 style="font-size:24px">Create Masna's GitHub App</h1>
 <p>GitHub will ask you to confirm the App's name, then send you back here. Nothing is installed yet.</p>
 <form id="f" method="post" action="${esc(action)}"><input type="hidden" name="manifest" value="${esc(JSON.stringify(manifest))}">
 <button style="font:inherit;padding:10px 18px">Continue to GitHub</button></form>
@@ -89,10 +89,10 @@ export function donePage(o: { slug: string; installUrl: string; back?: string; s
   return `<!doctype html><meta charset="utf-8"><title>GitHub App created</title>
 <body style="font:16px system-ui;max-width:560px;margin:60px auto;padding:0 16px">
 <h1 style="font-size:24px">${esc(o.slug)} is ready</h1>
-<p>Last step: install it on your account and on each organisation whose repos the factory works on. Pick only the repos you want.</p>
+<p>Last step: install it on your account and on each organisation whose repos Masna works on. Pick only the repos you want.</p>
 <p><a href="${esc(o.installUrl)}" style="font-size:18px">Install ${esc(o.slug)} →</a></p>
 ${o.settingsUrl ? `<p>Optional: give the bot Masna's picture${o.logoUrl ? ` (<a href="${esc(o.logoUrl)}" download="masna-bot.png">download it</a>)` : ''}. Upload it under <em>Display information</em> on <a href="${esc(o.settingsUrl)}">the App's settings page</a>, with the badge background #14171c.</p>` : ''}
-<p style="color:#666">${o.back ? `Then go <a href="${esc(o.back)}">back to the dashboard</a>. ` : 'You can close this tab when you\'re done. '}The factory uses the App from now on.</p>`;
+<p style="color:#666">${o.back ? `Then go <a href="${esc(o.back)}">back to the dashboard</a>. ` : 'You can close this tab when you\'re done. '}Masna uses the App from now on.</p>`;
 }
 
 export interface Conversion {

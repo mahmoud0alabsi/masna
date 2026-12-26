@@ -13,8 +13,8 @@ describe('branch rules for each enforce style', () => {
   });
   it('gate style needs the check, pinned to the App', () => {
     assert.match(protectionProblems('gate', 'app', 42, { ...gateOk, requiredChecks: [] }).join(), /Require the status check masna\/gate/);
-    assert.match(protectionProblems('gate', 'app', 42, { ...gateOk, requiredChecks: [{ context: 'masna/gate', appId: null }] }).join(), /only from the factory's GitHub App/);
-    assert.match(protectionProblems('gate', 'app', 42, { ...gateOk, requiredChecks: [{ context: 'masna/gate', appId: 7 }] }).join(), /only from the factory's GitHub App/);
+    assert.match(protectionProblems('gate', 'app', 42, { ...gateOk, requiredChecks: [{ context: 'masna/gate', appId: null }] }).join(), /only from Masna's GitHub App/);
+    assert.match(protectionProblems('gate', 'app', 42, { ...gateOk, requiredChecks: [{ context: 'masna/gate', appId: 7 }] }).join(), /only from Masna's GitHub App/);
   });
   it('the testing allowance accepts a branch with no rules in gate style only', () => {
     const none: BranchRules = { requiredChecks: [], requiredReviews: 0, strict: false, mergeQueue: false, allowAutoMerge: false, readable: { classic: true } };

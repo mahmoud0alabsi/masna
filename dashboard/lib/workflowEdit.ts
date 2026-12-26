@@ -205,7 +205,7 @@ export function problems(s: Settings, v?: ViewAgents): string[] {
   if (s.review === 'off' && s.fixPrComments) out.push('Fixing PR comments needs review on.');
   if (!s.buildTasks && !s.fixOwnPrCi && s.ciFixRounds > 0) out.push('Fixing failing CI needs building tasks on, or fixing CI on your PRs: set it to 0.');
   if (s.fixOwnPrCi && s.ciFixRounds === 0) out.push('Fixing CI on your PRs needs at least 1 CI fix round.');
-  if (!s.buildTasks && s.localCi) out.push('Local CI runs on what the factory builds, so it needs building tasks on.');
+  if (!s.buildTasks && s.localCi) out.push('Local CI runs on what Masna builds, so it needs building tasks on.');
   if (s.testApproval && !writesFirst(s)) out.push('Approving tests needs a separate test writer: change Test first or turn approval off.');
   if (s.review === 'off' && s.fixRounds > 0) out.push('Fix rounds need review on: set them to 0 or turn review on.');
   return out;

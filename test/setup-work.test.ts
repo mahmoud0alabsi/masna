@@ -272,7 +272,7 @@ describe('setup over HTTP', () => {
       for (const p of PATHS) {
         const r = await s.post(p, { name: 'CLAUDE_CODE_OAUTH_TOKEN', value: TOKEN, email: 'a@b.co' });
         assert.equal(r.status, 403, p);
-        assert.match(r.text, /team factory/);
+        assert.match(r.text, /team deployment/);
       }
       assert.equal(s.envText(), '');
       assert.deepEqual(s.docker.calls, []);

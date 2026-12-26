@@ -34,7 +34,7 @@
 Limits that keep it in check: one task building per project at a time, a 20-minute timeout per agent
 run (`--agent-timeout`), two tries per step, and the fix-round caps of the workflow. Worker slots
 default to 4 quick jobs and 1 agent at once, each agent container with 2 CPUs and 4 GB; change them on
-the factory's Settings page or in `masna.yml` (`workers: { jobs, agents, container_cpus, container_memory_gb }`).
+Masna's Settings page or in `masna.yml` (`workers: { jobs, agents, container_cpus, container_memory_gb }`).
 
 ## The dashboard
 
@@ -47,7 +47,7 @@ The sidebar carries the Masna logo with the project switcher below it.
 - **Pull requests:** every open PR, its verdict, why CI failed, and a merge box that says who acts.
 - **Pipeline, Queue, Spend, Ledger:** the stages with 30-day stats, the worker slots, the month's model
   spend by task, kind, step and model, and the hash-chained event log.
-- **Settings:** the project's settings, and the factory's own (GitHub identity, credentials, workers,
+- **Settings:** the project's settings, and Masna's own (GitHub identity, credentials, workers,
   kill switch, projects).
 - **⌘K** (Ctrl+K): jump to any page, PR or task, or run an action. Dark, Light or System theme.
 - **Keys:** `N` opens a new task, `J` and `K` move through the Inbox's list and open each item, `[` or

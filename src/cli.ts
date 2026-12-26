@@ -358,7 +358,7 @@ async function main(): Promise<void> {
       if (appConfigured()) console.log(`  ${out.dim('github'.padEnd(10))}Masna's GitHub App${cfg.githubApp?.slug ? ` (${cfg.githubApp.slug}[bot])` : ''} for every project`);
       else {
         for (const p of cfg.projects) {
-          if (!process.env[p.tokenEnv]) console.error(warningText(`${p.id}: ${p.tokenEnv} is not set (unauthenticated, public repos only). Run masna github-app create to give the factory its own GitHub identity.`));
+          if (!process.env[p.tokenEnv]) console.error(warningText(`${p.id}: ${p.tokenEnv} is not set (unauthenticated, public repos only). Run masna github-app create to give Masna its own GitHub identity.`));
           if (p.mode === 'advisory' && !process.env[p.writeTokenEnv!]) console.error(warningText(`${p.id}: advisory mode but ${p.writeTokenEnv} is not set; nothing will be posted`));
         }
       }
@@ -599,7 +599,7 @@ async function main(): Promise<void> {
           console.log(`${name.padEnd(7)} ${STACKS[name].tools}  [${STACKS[name].base}]${users.length ? `  used by: ${users.join(', ')}` : ''}`);
         }
         for (const p of piped.filter((x) => x.agent?.baseImage)) console.log(`custom  ${p.id}: ${p.agent!.baseImage}`);
-        for (const p of piped.filter((x) => x.agent?.image)) console.log(`by hand ${p.id}: ${p.agent!.image} (not built or checked by the factory)`);
+        for (const p of piped.filter((x) => x.agent?.image)) console.log(`by hand ${p.id}: ${p.agent!.image} (not built or checked by Masna)`);
         return;
       }
       if (sub === 'login') {
@@ -682,7 +682,7 @@ async function main(): Promise<void> {
       }
       if (sub === 'status') {
         if (!appConfigured()) {
-          console.log('No GitHub App: projects use their token env vars. Run masna github-app create to give the factory its own identity.');
+          console.log('No GitHub App: projects use their token env vars. Run masna github-app create to give Masna its own identity.');
           return;
         }
         const progress = terminalProgress();
@@ -731,7 +731,7 @@ async function main(): Promise<void> {
         await ledger.close();
       }
       const scope = k.project === '*' ? 'every project' : k.project;
-      console.log(k.on ? `kill switch ON for ${scope}: nothing auto-merges; every PR needs a person. A running factory takes back queued auto-merges within about 30 seconds.` : `kill switch off for ${scope}.`);
+      console.log(k.on ? `kill switch ON for ${scope}: nothing auto-merges; every PR needs a person. A running Masna takes back queued auto-merges within about 30 seconds.` : `kill switch off for ${scope}.`);
       return;
     }
 

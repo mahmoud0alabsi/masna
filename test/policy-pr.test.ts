@@ -301,7 +301,7 @@ describe('the policy file\'s pull request in Masna', () => {
         const look = await fetch(`${base}/api/setup/policy?project=web`);
         if (deployment === 'team') {
           assert.equal(look.status, 403);
-          assert.match((await post(body)).text, /team factory/);
+          assert.match((await post(body)).text, /team deployment/);
           assert.deepEqual([...gh.auth], []);
           continue;
         }

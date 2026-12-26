@@ -54,7 +54,7 @@ export class AppTokens {
       inst = await this.asApp('GET', `/repos/${repo}/installation`);
     } catch (e) {
       if (!/ 404 /.test((e as Error).message)) throw e;
-      throw new Error(`the factory's GitHub App is not installed on ${repo}: install it from ${await this.installUrl()}`);
+      throw new Error(`Masna's GitHub App is not installed on ${repo}: install it from ${await this.installUrl()}`);
     }
     const t = await this.asApp('POST', `/app/installations/${inst.id}/access_tokens`);
     this.cache.set(repo, { token: t.token, expires: Date.parse(t.expires_at) });

@@ -127,7 +127,7 @@ Then run `masna setup` and `masna serve` as above. Without `npm link`, use `npm 
 
 ### After you install
 
-`masna setup` checks your machine, creates the factory home, creates Masna's GitHub App in your
+`masna setup` checks your machine, creates Masna's folder, creates Masna's GitHub App in your
 browser, adds your repo with the task pipeline on, builds the agents' image and signs the agents in
 to Claude (`masna agent login`, or a token from `claude setup-token`; kept in `~/.masna/.env`). It is
 safe to run again: it skips what is done.

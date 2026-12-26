@@ -138,7 +138,7 @@ export async function machineChecks(cfg: FactoryConfig, env: Record<string, stri
       : `Could not check that Docker sees ${cfg.home} at the same path (is the Docker socket mounted?).`, { who: 'you' });
   }
 
-  add('home', m.configExists ? 'ok' : 'fix', m.configExists ? `The factory home is ${cfg.home} (${cfg.deployment}).` : `No masna.yml in ${cfg.home} yet.`, { who: 'cli', command: `${CLI} setup` });
+  add('home', m.configExists ? 'ok' : 'fix', m.configExists ? `Masna's folder is ${cfg.home} (${cfg.deployment}).` : `No masna.yml in ${cfg.home} yet.`, { who: 'cli', command: `${CLI} setup` });
 
   for (const name of agentCredentials(cfg)) {
     if (env[name]) {

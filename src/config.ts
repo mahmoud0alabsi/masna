@@ -596,7 +596,7 @@ export function validateProject(p: ProjectConfig): void {
     if (e.ciChecks && !e.ciChecks.every((c) => typeof c === 'string' && c.trim())) throw new Error(`project ${p.id}: enforce.ci_checks must be check names`);
     if (e.revert && !['auto', 'ask', 'off'].includes(e.revert)) throw new Error(`project ${p.id}: enforce.revert must be auto|ask|off`);
     if (e.revertWatchHours !== undefined && !(Number.isFinite(e.revertWatchHours) && e.revertWatchHours > 0)) throw new Error(`project ${p.id}: enforce.revert_watch_hours must be a positive number of hours`);
-    if (e.ciChecks?.includes(GATE_CHECK)) throw new Error(`project ${p.id}: enforce.ci_checks cannot list ${GATE_CHECK}: it is the factory's own check, and it would wait for itself`);
+    if (e.ciChecks?.includes(GATE_CHECK)) throw new Error(`project ${p.id}: enforce.ci_checks cannot list ${GATE_CHECK}: it is Masna's own check, and it would wait for itself`);
   }
   // pipeline: on needs a way to push: the factory's GitHub App, or push_token_env. Doctor checks which (it knows the env).
   if (p.pushTokenEnv && !ENV_RE.test(p.pushTokenEnv)) throw new Error(`project ${p.id}: push_token_env must be an env var name`);

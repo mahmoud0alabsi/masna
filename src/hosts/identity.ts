@@ -70,7 +70,7 @@ export function githubAccess(p: ProjectConfig, env: Env = process.env, fetchFn: 
     return {
       via: 'app',
       token: () => app.token(p.repo),
-      source: () => `the factory's GitHub App (${APP_ID_ENV})`,
+      source: () => `Masna's GitHub App (${APP_ID_ENV})`,
       author: () => app.botAuthor(),
     };
   }

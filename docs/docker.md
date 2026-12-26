@@ -80,7 +80,7 @@ a password the dashboard answers only to `localhost`. To reach it from elsewhere
 docker compose pull && docker compose up -d
 ```
 
-Nothing is lost: everything lives in `~/.masna`. `masna --version` (or Factory settings) shows the
+Nothing is lost: everything lives in `~/.masna`. `masna --version` (or Settings, This computer) shows the
 version that is running. `:latest` is the newest release; `:edge` is built from every push to main.
 
 ## Already using Masna from a clone
