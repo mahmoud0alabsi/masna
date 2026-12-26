@@ -7,6 +7,8 @@
 //  - Every state-changing request is a JSON POST to /api with a CSRF header and a same-origin check.
 //  - Everything else under / is the dashboard app (a static Next.js export), GET and HEAD only.
 
+import { ModelCatalog } from './agents/catalog.ts';
+import { realExec } from './agents/runner.ts';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import { promisify } from 'node:util';
@@ -65,7 +67,8 @@ export function createServer(opts: ServerOptions): http.Server {
   const ledger = service.ledger;
   const spend = new SpendStore(ledger.db);
   const actions = new Actions({ service, actor: opts.actor ?? null, passwordSet: Boolean(opts.dashboardPassword), setup: opts.setupWork });
-  const apiDeps: ApiDeps = { service, spend, serve: { webhooks: Boolean(opts.webhookSecret), password: Boolean(opts.dashboardPassword) } };
+  const catalog = new ModelCatalog(realExec, service.cfg.home);
+  const apiDeps: ApiDeps = { service, spend, serve: { webhooks: Boolean(opts.webhookSecret), password: Boolean(opts.dashboardPassword) }, detected: (image) => catalog.get(image) };
   const watcher = new ChangeWatcher({ db: ledger.db });
   actions.onChange = () => void watcher.nudge();
   actions.setup.onChange = () => watcher.tell({ type: 'setup', project: null });

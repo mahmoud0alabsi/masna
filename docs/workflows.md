@@ -101,6 +101,10 @@ left unset follow `default`, except a `reviewer` that `masna.yml` names apart fr
 challenger, which stays a different agent from the reviewer. With neither, the project's `agent:`
 settings decide. Each run records the model it used, and Spend shows cost by step and by model.
 
+The models offered for Claude Code and Codex come from the tools in the project's agent image, which are
+asked (with no sign-in and no network) when the image changes, so a newer image brings its newer models.
+Masna's own list shows until they have answered.
+
 Beside each model on the Workflow page is an effort level (`low` to `max` for Claude, `low` to `xhigh` for
 Codex): how hard the model thinks, at the cost of time and usage. In `masna.yml` it is `efforts:`, keyed like
 `models:` (`efforts: { plan: high }`). Left unset, the agent uses its own default. OpenCode steps have none.

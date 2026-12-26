@@ -1,3 +1,4 @@
+import type { Detected } from '../agents/catalog.ts';
 import { dismissedKey, findingKey, type Dismissed } from '../tasks/asks.ts';
 import { earlierPlansKey, parseEarlierPlans } from '../tasks/earlier-plans.ts';
 import { overlapsOf } from '../tasks/overlap.ts';
@@ -68,6 +69,8 @@ export interface ApiDeps {
   env?: Record<string, string | undefined>;
   /** What this machine can give the factory (Docker's limits); tests pass a fixed one. */
   machine?: () => Promise<MachineInfo>;
+  /** The models the tools in an agent image report; absent, the written list is all there is. */
+  detected?: (image: string) => Detected | null;
 }
 
 const MIN = 60_000;

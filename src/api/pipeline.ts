@@ -2,6 +2,7 @@
 // project's settings for it, what sits there now, and the last 30 days.
 
 import { locksTests } from '../workflow/workflow.ts';
+import { mergeChoices, type Detected } from '../agents/catalog.ts';
 import { AGENT_EFFORTS, AGENT_KINDS, AGENT_NAME, isAgentKind } from '../agents/kinds.ts';
 import { agentFor, agentSettings, stepSetup, enforceSettings, prScope, workerSettings, workflowOf, yourLogin, type ProjectConfig } from '../config.ts';
 import { MODEL_CHOICES, PRESET_INFO, PRESET_SETTINGS, PRESETS, stagesOf, workflowLockReason, type ModelStep } from '../workflow/workflow.ts';
@@ -79,10 +80,12 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const watches = d.service.reverts ? (await d.service.reverts.store.recent(p.id, 200)).filter((w) => w.mergedAt >= since || w.status === 'watching') : [];
   const identity = await githubIdentityOf(p);
   const a = agentSettings(p);
+  // The written list, plus what the tools in this project's agent image report.
+  const choices = mergeChoices(MODEL_CHOICES, d.detected?.(a.image) ?? null);
   /** Which model an agent step runs on in this workflow, as the Pipeline tab shows it. */
   const modelRow = (step: ModelStep, label = 'Model') => {
     const { kind, model: m, effort } = stepSetup(p, wf.settings, step);
-    const known = MODEL_CHOICES[kind].find((c) => c.id === m)?.name;
+    const known = choices[kind].find((c) => c.id === m)?.name;
     const name = m ? (known ?? m) : `${runnerName(kind)}'s default`;
     return { label, value: effort ? `${name}, ${effort} effort` : name, edit: null };
   };
@@ -519,7 +522,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
         return [kind, { ready: Boolean(set), env: set ?? names[0] }];
       }),
     ) as WorkflowView['providers'],
-    modelChoices: MODEL_CHOICES,
+    modelChoices: choices,
     effortChoices: AGENT_EFFORTS,
     builtinSpecialists: Object.entries(BUILTIN_LENSES).map(([id, l]) => ({ id, ...l })),
     policySpecialists: policy?.reviewLenses ?? null,

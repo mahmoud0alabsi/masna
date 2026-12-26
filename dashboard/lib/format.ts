@@ -61,7 +61,12 @@ const MODEL_LABEL: Record<string, string> = {
   'claude-opus-5-5': 'Opus 5.5', 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-haiku-5-5': 'Haiku 5.5', 'claude-fable-5-2': 'Fable 5.2',
   opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', fable: 'Fable', unknown: 'Not recorded',
 };
-export const modelLabel = (m: string): string => MODEL_LABEL[m] ?? m;
+/** A Claude model newer than the list above still reads as "Opus 5.7". */
+const newerClaude = (m: string): string | null => {
+  const x = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(m);
+  return x ? `${x[1].charAt(0).toUpperCase()}${x[1].slice(1)} ${x[2]}${x[3] ? `.${x[3]}` : ''}` : null;
+};
+export const modelLabel = (m: string): string => MODEL_LABEL[m] ?? newerClaude(m) ?? m;
 export function sourceLabel(s: string): string {
   const l = SOURCE_LABEL[s] ?? s;
   return l.charAt(0).toUpperCase() + l.slice(1);
