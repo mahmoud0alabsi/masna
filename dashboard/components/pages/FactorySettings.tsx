@@ -10,6 +10,7 @@ import { inlineCode } from '../../lib/sectionSpy';
 import { useState } from 'react';
 import type { FactoryView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
+import { GET_STARTED } from '../../lib/route';
 import { Chip } from '../Chip';
 import { ago } from '../../lib/format';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -157,6 +158,12 @@ export function FactorySettings() {
         <p className="text-[13px] text-dim">
           These apply to every project on this computer. Saved to <span className="code break-all">{data.configFile ?? `${data.home}/masna.yml`}</span>.
           {session?.version && <> Masna {session.version}{session.inContainer ? ', from its Docker image' : ''}.</>}
+          {' '}
+          The setup steps are in{' '}
+          <Link href={GET_STARTED} className="text-ink underline decoration-line-2 underline-offset-2">
+            Get started
+          </Link>
+          .
         </p>
       </div>
       {note && (

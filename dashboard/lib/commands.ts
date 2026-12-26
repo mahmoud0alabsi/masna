@@ -1,6 +1,6 @@
 // The ⌘K palette's commands: pure, so what a session may do is tested without a browser.
 import type { OrchestrationView, ProjectSummary, SessionView, Task } from '@api/types.ts';
-import { COMPUTER_SETTINGS, inboxHref, insightsHref, prHref, prsHref, QUEUE_SECTION, tasksHref, workflowHref } from './route.ts';
+import { COMPUTER_SETTINGS, GET_STARTED, inboxHref, insightsHref, prHref, prsHref, QUEUE_SECTION, tasksHref, workflowHref } from './route.ts';
 import { taskActions } from './tasks.ts';
 import type { ThemeChoice } from './theme.ts';
 
@@ -31,6 +31,7 @@ export function buildCommands(ctx: { projects: ProjectSummary[]; session: Sessio
   const out: Command[] = [
     { id: 'jump:home', group: 'Jump', label: 'Inbox, all projects', keywords: ['home', 'projects', 'overview', 'needs you'], href: inboxHref() },
     { id: 'jump:settings', group: 'Jump', label: 'Settings for this computer', keywords: ['masna', 'github', 'app', 'bot', 'credentials', 'tokens', 'projects'], href: COMPUTER_SETTINGS },
+    { id: 'jump:get-started', group: 'Jump', label: 'Get started', keywords: ['setup', 'install', 'doctor', 'steps', 'first task'], href: GET_STARTED },
     { id: 'jump:queue', group: 'Jump', label: 'Queue and agents on this computer', keywords: ['jobs', 'workers', 'agents', 'running', 'waiting', 'failed'], href: `${COMPUTER_SETTINGS}#${QUEUE_SECTION}` },
     { id: 'jump:ledger', group: 'Jump', label: 'Ledger, all projects', keywords: ['events', 'audit', 'jobs'], href: '/ledger' },
   ];

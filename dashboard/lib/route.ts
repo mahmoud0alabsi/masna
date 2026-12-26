@@ -9,6 +9,7 @@ export type Route =
   | { kind: 'ledger' }
   | { kind: 'factory' }
   | { kind: 'queue' }
+  | { kind: 'getStarted' }
   | { kind: 'tasks'; project?: string }
   | { kind: 'newTask'; project?: string }
   // `old` marks an address from before the Inbox: the bare project address, or /pipeline.
@@ -37,6 +38,7 @@ export function parseRoute(path: string): Route {
   if (a === 'ledger' && !b) return { kind: 'ledger' };
   if (a === 'settings' && !b) return { kind: 'factory' };
   if (a === 'queue' && !b) return { kind: 'queue' };
+  if (a === 'get-started' && !b) return { kind: 'getStarted' };
   if (a === 'tasks') {
     if (!b) return { kind: 'tasks' };
     if (b === 'new' && !c) return { kind: 'newTask' };
@@ -121,6 +123,9 @@ export function prMovedTo(project: string, taskId: number | null | undefined, se
   if (!taskId || new URLSearchParams(search).get('view') === 'pr') return null;
   return `${taskHref(project, taskId)}${hash}`;
 }
+
+/** The setup steps: where `/` sends a first run, and reachable afterwards from Settings. */
+export const GET_STARTED = '/get-started';
 
 /** Settings for every project on this computer, and its Queue section (the old Queue page). */
 export const COMPUTER_SETTINGS = '/settings';

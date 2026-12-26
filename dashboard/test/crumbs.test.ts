@@ -74,5 +74,7 @@ describe('the header bar', () => {
     assert.equal(head('/queue')!.title, 'Settings');
     assert.deepEqual(head('/nope/at/all/x/y'), { title: 'Not found', sub: '' });
     assert.equal(pageHead(null), null);
+    assert.deepEqual(head('/get-started'), { title: 'Get started', sub: 'What is left before Masna can run a task' });
+    assert.deepEqual(show(crumbs({ kind: 'getStarted' }, null)), ['All projects→/', 'Get started']);
   });
 });

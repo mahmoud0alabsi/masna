@@ -20,6 +20,8 @@ describe('routes', () => {
     assert.deepEqual(parseRoute('/p/my%20app/insights/'), { kind: 'insights', project: 'my app' });
     assert.deepEqual(parseRoute('/settings'), { kind: 'factory' });
     assert.deepEqual(parseRoute('/queue'), { kind: 'queue' });
+    assert.deepEqual(parseRoute('/get-started'), { kind: 'getStarted' });
+    assert.deepEqual(parseRoute('/get-started/x'), { kind: 'notFound' });
     assert.deepEqual(parseRoute('/p/web/prs/9'), { kind: 'pr', project: 'web', pr: 9 });
     assert.deepEqual(parseRoute('/p/web/tasks/new'), { kind: 'newTask', project: 'web' });
     assert.deepEqual(parseRoute('/p/my%20app/tasks/7'), { kind: 'task', project: 'my app', task: 7 });

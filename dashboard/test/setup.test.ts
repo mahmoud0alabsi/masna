@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { SetupReport } from '@api/types.ts';
-import { buildLabel, checkText, policyIntro, setupAction, setupSteps, since } from '../lib/setup.ts';
+import { buildLabel, checkText, FIRST_TASK, firstTask, homeShows, openStep, policyIntro, setupAction, setupNotice, setupProgress, setupSteps, setupSummary, since } from '../lib/setup.ts';
 
 describe('Get started steps', () => {
   const report: SetupReport = {
@@ -25,6 +25,18 @@ describe('Get started steps', () => {
     assert.deepEqual(steps.map((s) => [s.key, s.status]), [['machine', 'ok'], ['credential', 'fix'], ['github', 'ok'], ['project', 'ok'], ['project:web', 'fix']]);
     assert.equal(steps[1].checks[0].fix?.command, 'masna env set CLAUDE_CODE_OAUTH_TOKEN');
     assert.equal(steps[4].href, '/p/web/settings');
+  });
+
+  it('keeps what the passed checks said, for a step that is done', () => {
+    const steps = setupSteps(report);
+    assert.deepEqual(steps[0].passed, ['Node 24', 'Docker is running.']);
+    assert.deepEqual(steps[4].passed, ['protected']);
+    assert.ok(steps.every((s) => s.title && s.about));
+  });
+
+  it('counts a Docker that cannot see the home folder under the computer step', () => {
+    const steps = setupSteps({ ok: false, ready: false, checks: [{ id: 'home-path', project: '-', status: 'fix', line: 'Docker does not see the folder.', fix: { who: 'you' } }] });
+    assert.equal(steps.find((s) => s.key === 'machine')!.status, 'fix');
   });
 
   it('shows only what is left under a step, and the policy starter for a missing test command', () => {
@@ -75,6 +87,11 @@ describe('Get started buttons', () => {
     assert.equal(checkText(image, { hasButton: false, desktop: true }).command, null);
   });
 
+  it('drops the terminal\'s WARNING mark from advice', () => {
+    const c = { id: 'branch-protection', project: 'web', status: 'warn', line: 'WARNING: the default branch is not protected.' } as const;
+    assert.equal(checkText(c, { hasButton: false, desktop: false }).line, 'The default branch is not protected.');
+  });
+
   it('offers Add project only until there is one', () => {
     const step = (status: 'fix' | 'warn') => setupSteps({ ok: false, ready: false, checks: [{ id: 'project', project: '-', status, line: '' }] }).find((s) => s.key === 'project')!;
     assert.equal(step('fix').action, 'Add project');
@@ -92,5 +109,119 @@ describe('Get started buttons', () => {
     assert.match(policyIntro(v), /adds \.masna\/policy\.yml .* guessed from package\.json and yarn\.lock, so check them\.$/);
     assert.match(policyIntro({ ...v, test: '' }), /does not say how to run the tests/);
     assert.match(policyIntro({ ...v, exists: true, evidence: [] }), /leaves the rest of the file as it is\.$/);
+  });
+});
+
+const check = (id: string, status: 'ok' | 'warn' | 'fix', project = '-') => ({ id, project, status, line: `${id} ${status}` });
+const reportOf = (...checks: ReturnType<typeof check>[]): SetupReport => ({ ok: !checks.some((c) => c.status === 'fix'), ready: false, checks });
+const FRESH = reportOf(check('docker', 'fix'), check('agent-credential', 'fix'), check('github-app', 'fix'), check('approver', 'fix'), check('project', 'fix'));
+const PARTLY = reportOf(check('docker', 'ok'), check('agent-credential', 'ok'), check('github-app', 'fix'), check('approver', 'ok'), check('project', 'ok'), check('agent-image', 'fix', 'web'));
+const OPTIONAL = reportOf(check('docker', 'ok'), check('agent-credential', 'warn'), check('github-app', 'ok'), check('project', 'ok'), check('branch-protection', 'warn', 'web'));
+const ALL = reportOf(check('docker', 'ok'), check('agent-credential', 'ok'), check('github-app', 'ok'), check('project', 'ok'), check('agent-image', 'ok', 'web'));
+
+describe('Get started: the first task, the open step and the count', () => {
+  const tasks = { hasTask: false, takesTasks: true };
+
+  it('opens the first step that needs you, in order, and holds the first task back', () => {
+    const steps = setupSteps(FRESH);
+    const first = firstTask(steps, tasks);
+    assert.deepEqual(first, { state: 'later', why: 'Opens once the steps above are done.' });
+    assert.equal(openStep(steps, first), 'machine');
+    assert.deepEqual(setupProgress(steps, first), { done: 0, total: 6, required: 5, optional: 0 });
+    assert.equal(setupSummary(setupProgress(steps, first), first), '5 steps left before your first task.');
+  });
+
+  it('moves on to the next undone step when the earlier ones are done', () => {
+    const steps = setupSteps(PARTLY);
+    const first = firstTask(steps, tasks);
+    assert.equal(openStep(steps, first), 'github');
+    assert.deepEqual(setupProgress(steps, first), { done: 3, total: 6, required: 2, optional: 0 });
+  });
+
+  it('opens the first task once nothing needs fixing, before the optional steps', () => {
+    const steps = setupSteps(OPTIONAL);
+    const first = firstTask(steps, tasks);
+    assert.equal(first.state, 'needs-you');
+    assert.equal(openStep(steps, first), FIRST_TASK);
+    assert.equal(setupSummary(setupProgress(steps, first), first), 'Everything a task needs is in place. Start your first one. 2 optional steps are left.');
+  });
+
+  it('opens an optional step when tasks have been started already', () => {
+    const steps = setupSteps(OPTIONAL);
+    const first = firstTask(steps, { hasTask: true, takesTasks: true });
+    assert.equal(openStep(steps, first), 'credential');
+    assert.equal(setupSummary(setupProgress(steps, first), first), 'Masna is ready. 2 optional steps are left.');
+  });
+
+  it('says so when everything is done, and opens nothing', () => {
+    const steps = setupSteps(ALL);
+    const first = firstTask(steps, { hasTask: true, takesTasks: true });
+    assert.equal(openStep(steps, first), null);
+    const p = setupProgress(steps, first);
+    assert.deepEqual([p.done, p.total], [6, 6]);
+    assert.equal(setupSummary(p, first), 'Everything is set up.');
+  });
+
+  it('does not offer a task where no project takes tasks', () => {
+    const steps = setupSteps(reportOf(check('docker', 'ok'), check('github-app', 'ok'), check('project', 'warn')));
+    const first = firstTask(steps, { hasTask: false, takesTasks: false });
+    assert.equal(first.state, 'later');
+    assert.match(first.why!, /only judges pull requests/);
+    assert.equal(openStep(steps, first), 'project');
+  });
+
+  it('speaks of running again when setup breaks on a computer that has tasks', () => {
+    const steps = setupSteps(PARTLY);
+    const first = firstTask(steps, { hasTask: true, takesTasks: true });
+    assert.equal(setupSummary(setupProgress(steps, first), first), '2 steps left before Masna can run a task again.');
+  });
+});
+
+describe('What / shows', () => {
+  it('waits until it knows the projects, the setup and, when setup is not ok, whether there is work', () => {
+    assert.equal(homeShows({ projects: null, ok: true, hasWork: null }), 'wait');
+    assert.equal(homeShows({ projects: ['a', 'b'], ok: null, hasWork: true }), 'wait');
+    assert.equal(homeShows({ projects: ['a', 'b'], ok: false, hasWork: null }), 'wait');
+  });
+
+  it('sends a first run to Get started: no project, or setup unfinished with nothing to show', () => {
+    assert.equal(homeShows({ projects: [], ok: null, hasWork: null }), 'get-started');
+    assert.equal(homeShows({ projects: [], ok: true, hasWork: null }), 'get-started');
+    assert.equal(homeShows({ projects: ['a'], ok: false, hasWork: false }), 'get-started');
+    assert.equal(homeShows({ projects: ['a', 'b'], ok: false, hasWork: false }), 'get-started');
+  });
+
+  it('keeps the Inbox when setup breaks on a computer that already has work', () => {
+    assert.equal(homeShows({ projects: ['a', 'b'], ok: false, hasWork: true }), 'inbox');
+    assert.deepEqual(homeShows({ projects: ['a'], ok: false, hasWork: true }), { project: 'a' });
+  });
+
+  it('shows the Inbox when setup is ok, without asking whether there is work', () => {
+    assert.equal(homeShows({ projects: ['a', 'b'], ok: true, hasWork: null }), 'inbox');
+  });
+
+  it('opens the only project when there is one', () => {
+    assert.deepEqual(homeShows({ projects: ['web'], ok: true, hasWork: null }), { project: 'web' });
+  });
+});
+
+describe('The Inbox line about setup', () => {
+  it('says nothing before the checks are known, or when nothing is left', () => {
+    assert.equal(setupNotice(null), null);
+    assert.equal(setupNotice(ALL), null);
+  });
+
+  it('counts the steps a task cannot run without, and cannot be dismissed', () => {
+    assert.deepEqual(setupNotice(PARTLY, 'anything'), { kind: 'required', text: '2 setup steps left before a task can run', sig: '' });
+    assert.equal(setupNotice(reportOf(check('docker', 'fix')))!.text, '1 setup step left before a task can run');
+  });
+
+  it('counts the optional steps, stays closed once dismissed, and comes back when a new one appears', () => {
+    const n = setupNotice(OPTIONAL)!;
+    assert.deepEqual(n, { kind: 'optional', text: '2 optional setup steps left', sig: 'credential project:web' });
+    assert.equal(setupNotice(OPTIONAL, n.sig), null);
+    const more = reportOf(...OPTIONAL.checks, check('branch-protection', 'warn', 'api'));
+    assert.equal(setupNotice(more, n.sig)!.text, '3 optional setup steps left');
+    assert.equal(setupNotice(reportOf(check('project', 'warn')))!.text, '1 optional setup step left');
   });
 });

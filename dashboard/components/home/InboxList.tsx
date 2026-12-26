@@ -7,7 +7,7 @@
 import { Check, CircleAlert, FileText, GitPullRequest, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, type ReactNode } from 'react';
 import { riskChip } from '../../lib/chip';
 import { barParts, readBarText } from '../../lib/diff';
 import { ago, durationText } from '../../lib/format';
@@ -17,6 +17,9 @@ import type { Actor } from '../../lib/tasks';
 import { Chip } from '../Chip';
 import { ReadBar } from '../diff/ReadBar';
 import { keysBlocked } from '../shellEvents';
+import { InboxSelect } from '../useInbox';
+import { useRoute } from '../useRoute';
+import { SetupNotice } from './SetupNotice';
 import { KBD } from '../TopBar';
 
 const INK: Record<Actor, string> = { you: 'text-you', bad: 'text-bad', agent: 'text-agent', masna: 'text-masna', ok: 'text-ok', off: 'text-faint' };
@@ -141,6 +144,10 @@ export function InboxList({
   ...p
 }: { inbox: Inbox; needsYou: number; /** Show only this many finished rows, and say how many more there are. */ doneLimit?: number; keys?: boolean } & ListProps) {
   const router = useRouter();
+  const route = useRoute();
+  // The Inbox itself (every project's, one project's, or its list beside an open task) says what
+  // is left of setup; the same list beside a task opened from elsewhere does not.
+  const onInbox = useContext(InboxSelect) !== null || route?.kind === 'home' || (route?.kind === 'project' && route.tab === 'inbox');
   const done = doneLimit === undefined ? inbox.done : inbox.done.slice(0, doneLimit);
   const more = inbox.done.length - done.length;
   // The latest rows and handlers, for the one key listener.
@@ -174,6 +181,7 @@ export function InboxList({
 
   return (
     <div className="flex flex-1 flex-col gap-px">
+      {onInbox && <SetupNotice />}
       <Group id="inbox-needs" title="Needs you" who="you" count={needsYou} rows={inbox.needs} empty="Nothing waits for you." {...p} />
       <Group id="inbox-working" title="Agents are working" who="agent" count={inbox.working.length} rows={inbox.working} empty="No agent is working right now." {...p} />
       {inbox.done.length > 0 && <Group id="inbox-done" title="Done this week" who="ok" count={inbox.done.length} rows={done} empty="" quiet {...p} />}

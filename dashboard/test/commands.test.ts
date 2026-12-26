@@ -44,6 +44,7 @@ describe('palette commands', () => {
     const cs = buildCommands({ projects: [project()], session: session(), current, tasks });
     const href = (label: string) => cs.find((c) => c.label === label)?.href;
     assert.equal(href('web'), '/p/web/inbox');
+    assert.equal(href('Get started'), '/get-started');
     assert.equal(href('web · Inbox'), '/p/web/inbox');
     assert.equal(href('web · Tasks'), '/p/web/tasks');
     assert.equal(href('web · Workflow'), '/p/web/workflow');

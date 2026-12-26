@@ -3,10 +3,14 @@ import type { ImageBuildView, PolicyFileView, SetupCheck, SetupReport } from '@a
 export interface SetupStep {
   key: string;
   title: string;
+  /** One sentence saying what the step is for. */
+  about: string;
   /** fix: something is missing; warn: optional or advice; ok: done. */
   status: 'ok' | 'warn' | 'fix';
   /** The checks that are not ok, to show under the step. */
   checks: SetupCheck[];
+  /** What the checks that passed said, to show under a step that is done. */
+  passed: string[];
   href?: string;
   action?: string;
 }
@@ -32,18 +36,22 @@ export function setupAction(c: SetupCheck): SetupAction | null {
 export function checkText(c: SetupCheck, o: { hasButton: boolean; desktop: boolean }): { line: string; command: string | null } {
   const command = c.fix?.command ?? null;
   const usable = command !== null && (!o.desktop || (!o.hasButton && !/^masna /.test(command)));
-  return { line: o.hasButton || o.desktop ? (c.brief ?? c.line) : c.line, command: usable ? command : null };
+  // The terminal marks advice with a leading WARNING; here the step already says it is optional.
+  const line = (o.hasButton || o.desktop ? (c.brief ?? c.line) : c.line).replace(/^WARNING:\s*(.)/, (_, first: string) => first.toUpperCase());
+  return { line, command: usable ? command : null };
 }
 
 const worst = (checks: SetupCheck[]): SetupStep['status'] => (checks.some((c) => c.status === 'fix') ? 'fix' : checks.some((c) => c.status === 'warn') ? 'warn' : 'ok');
 
+const passed = (checks: SetupCheck[]): string[] => checks.filter((c) => c.status === 'ok').map((c) => c.line);
+
 /** Factory-level steps, in the order a new setup goes through them. */
-const STEPS: { key: string; ids: string[]; title: string; href?: string; action?: string }[] = [
-  { key: 'machine', ids: ['node', 'git', 'docker', 'home'], title: 'This machine can run agents' },
-  { key: 'credential', ids: ['agent-credential'], title: 'The agents can sign in' },
-  { key: 'github', ids: ['github-app'], title: 'Masna has its own GitHub bot', href: '/settings#github', action: 'Connect GitHub' },
-  { key: 'approver', ids: ['approver'], title: 'You can approve plans', href: '/settings#you', action: 'Open settings' },
-  { key: 'project', ids: ['project'], title: 'A repo to work on, with the task pipeline on', href: '/settings#projects', action: 'Add project' },
+const STEPS: { key: string; ids: string[]; title: string; about: string; href?: string; action?: string }[] = [
+  { key: 'machine', ids: ['node', 'git', 'docker', 'home-path', 'home'], title: 'Get this computer ready', about: 'Agents only ever work inside Docker containers on this computer, so it needs Node, git and Docker.' },
+  { key: 'credential', ids: ['agent-credential'], title: 'Sign the agents in', about: 'The agents use your own Claude subscription or API key. It stays on this computer.' },
+  { key: 'github', ids: ['github-app'], title: 'Connect GitHub', about: 'Masna reads, pushes and opens pull requests as its own bot, never as you.', href: '/settings#github', action: 'Connect GitHub' },
+  { key: 'approver', ids: ['approver'], title: 'Say who approves plans', about: 'Your email goes with each approval.', href: '/settings#you', action: 'Open settings' },
+  { key: 'project', ids: ['project'], title: 'Add a project', about: 'The GitHub repository Masna should work on.', href: '/settings#projects', action: 'Add project' },
 ];
 
 const GITHUB_IDS = new Set(['github-access', 'branch-protection', 'policy', 'policy-test-command', 'policy-install-command']);
@@ -55,7 +63,7 @@ export function setupSteps(r: SetupReport): SetupStep[] {
     const checks = factory.filter((c) => s.ids.includes(c.id));
     // Once there is a project, what is left is its pipeline, not adding another.
     const link = s.key === 'project' && worst(checks) !== 'fix' ? {} : { href: s.href, action: s.action };
-    return { key: s.key, title: s.title, status: worst(checks), checks: checks.filter((c) => c.status !== 'ok'), ...link };
+    return { key: s.key, title: s.title, about: s.about, status: worst(checks), checks: checks.filter((c) => c.status !== 'ok'), passed: passed(checks), ...link };
   }).filter((s) => s.status !== 'ok' || s.key !== 'approver');
 
   // Without the GitHub bot, a project's GitHub checks only repeat that step (and private repos cannot be read).
@@ -69,14 +77,112 @@ export function setupSteps(r: SetupReport): SetupStep[] {
     if (noBot) left.push({ id: 'github-first', project: id, status: 'warn', line: 'Its GitHub checks run once Masna has its GitHub bot (the step above).' });
     steps.push({
       key: `project:${id}`,
-      title: `${id} is ready for tasks`,
+      title: `Finish setting up ${id}`,
+      about: 'What this repository needs before agents can build and test in it.',
       status: noBot ? 'fix' : worst(checks),
       checks: left,
+      passed: passed(checks),
       href: `/p/${encodeURIComponent(id)}/settings`,
       action: 'Project settings',
     });
   }
   return steps;
+}
+
+/** The last step of setup: starting a task. It opens once nothing above it still needs fixing. */
+export const FIRST_TASK = 'first-task';
+
+export interface FirstTask {
+  /** done: a task exists; needs-you: ready to start one; later: something above comes first. */
+  state: 'done' | 'needs-you' | 'later';
+  /** Why it cannot be started yet. */
+  why?: string;
+}
+
+/**
+ * `hasTask`: any project has a task already. `takesTasks`: a project has the task pipeline on
+ * (without one Masna only judges pull requests, which is a way to use it, not a fault).
+ */
+export function firstTask(steps: SetupStep[], o: { hasTask: boolean; takesTasks: boolean }): FirstTask {
+  if (o.hasTask) return { state: 'done' };
+  if (steps.some((s) => s.status === 'fix')) return { state: 'later', why: 'Opens once the steps above are done.' };
+  if (!o.takesTasks) return { state: 'later', why: 'Tasks are off: Masna only judges pull requests here. Turn on the task pipeline for a project to start tasks.' };
+  return { state: 'needs-you' };
+}
+
+export interface SetupProgress {
+  /** Steps that are done, of `total` (the first task counts as one). */
+  done: number;
+  total: number;
+  /** Steps that must be done before a task can run. */
+  required: number;
+  /** Steps Masna works without. */
+  optional: number;
+}
+
+export function setupProgress(steps: SetupStep[], first: FirstTask): SetupProgress {
+  const count = (status: SetupStep['status']) => steps.filter((s) => s.status === status).length;
+  return { done: count('ok') + (first.state === 'done' ? 1 : 0), total: steps.length + 1, required: count('fix'), optional: count('warn') };
+}
+
+/** The step that is open when the page loads: the next one to do, in order. Null when nothing is left. */
+export function openStep(steps: SetupStep[], first: FirstTask): string | null {
+  const next = steps.find((s) => s.status === 'fix');
+  if (next) return next.key;
+  if (first.state === 'needs-you') return FIRST_TASK;
+  return steps.find((s) => s.status === 'warn')?.key ?? null;
+}
+
+const stepsText = (n: number, kind = '') => `${n} ${kind}step${n === 1 ? '' : 's'}`;
+
+/** The sentence under the page's opening line: what is left before the first task. */
+export function setupSummary(p: SetupProgress, first: FirstTask): string {
+  const optional = p.optional ? ` ${stepsText(p.optional, 'optional ')} ${p.optional === 1 ? 'is' : 'are'} left.` : '';
+  if (p.required) return `${stepsText(p.required)} left before ${first.state === 'done' ? 'Masna can run a task again' : 'your first task'}.`;
+  if (first.state === 'needs-you') return `Everything a task needs is in place. Start your first one.${optional}`;
+  if (first.state === 'later') return `Nothing is broken. Masna judges pull requests; tasks are off.${optional}`;
+  return p.optional ? `Masna is ready.${optional}` : 'Everything is set up.';
+}
+
+/** What `/` shows. Setup takes the page only on a first run; after that it is one line on the Inbox. */
+export type HomeShows = 'wait' | 'get-started' | 'inbox' | { project: string };
+
+/**
+ * `ok`: no setup check needs fixing (null while that is not known). `hasWork`: a task or a judged
+ * pull request exists (null while not known; only asked for when setup is not ok).
+ * No project yet, or setup not ok with nothing to show: Get started. Setup not ok on a computer
+ * that already has work keeps its Inbox, since a review does not wait for Docker. One project's
+ * Inbox is the whole Inbox, so `/` opens that project.
+ */
+export function homeShows(i: { projects: string[] | null; ok: boolean | null; hasWork: boolean | null }): HomeShows {
+  if (!i.projects) return 'wait';
+  if (!i.projects.length) return 'get-started';
+  if (i.ok === null) return 'wait';
+  if (!i.ok) {
+    if (i.hasWork === null) return 'wait';
+    if (!i.hasWork) return 'get-started';
+  }
+  return i.projects.length === 1 ? { project: i.projects[0] } : 'inbox';
+}
+
+export interface SetupNotice {
+  /** required: a task cannot run until it is fixed, so the line stays. optional: it can be dismissed. */
+  kind: 'required' | 'optional';
+  text: string;
+  /** Names the optional steps that are left, so a dismissed line comes back when a new one appears. */
+  sig: string;
+}
+
+/** The one line the Inbox shows about setup, or null. `dismissed` is the `sig` the person closed. */
+export function setupNotice(r: SetupReport | null, dismissed: string | null = null): SetupNotice | null {
+  if (!r) return null;
+  const steps = setupSteps(r);
+  const required = steps.filter((s) => s.status === 'fix').length;
+  if (required) return { kind: 'required', text: `${stepsText(required, 'setup ')} left before a task can run`, sig: '' };
+  const optional = steps.filter((s) => s.status === 'warn');
+  const sig = optional.map((s) => s.key).join(' ');
+  if (!optional.length || sig === dismissed) return null;
+  return { kind: 'optional', text: `${stepsText(optional.length, 'optional setup ')} left`, sig };
 }
 
 /** A running build in words: which image, and Docker's own step under it. */

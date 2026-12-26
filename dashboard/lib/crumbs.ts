@@ -51,6 +51,8 @@ export function crumbs(route: Route | null, project: string | null, title?: stri
       return route.project ? [ROOT, proj(route.project), here(page(route.project, 'tasks'))] : [ROOT, { label: 'Tasks', icon: 'tasks' }];
     case 'ledger':
       return [ROOT, { label: 'Ledger', icon: 'ledger' }];
+    case 'getStarted':
+      return [ROOT, { label: 'Get started', icon: 'computer' }];
     case 'queue':
     case 'factory':
       // The settings shared by every project (the Queue is a section of them): named for where they apply.
@@ -110,6 +112,8 @@ export function pageHead(route: Route | null, projectCount = 0): PageHead | null
     case 'queue':
     case 'factory':
       return { title: 'Settings', sub: 'This computer: its projects, connections and the queue' };
+    case 'getStarted':
+      return { title: 'Get started', sub: 'What is left before Masna can run a task' };
     case 'notFound':
       return { title: 'Not found', sub: '' };
     default:
