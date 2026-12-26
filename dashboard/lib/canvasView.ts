@@ -42,13 +42,18 @@ export function clampZoom(k: number): number {
   return clamp(k, MIN_ZOOM, MAX_ZOOM);
 }
 
+/** The smallest zoom a page opens a drawing at: under it the words in a step are too small to read. */
+export const READ_ZOOM = 0.75;
+
 /**
  * The whole drawing inside the frame with room around it, centred. Never larger than life (a small
- * drawing is not blown up) and never under the smallest zoom: a drawing too large even for that
- * starts at the frame's top left, where it begins.
+ * drawing is not blown up) and never under `least`: a drawing too large even for that starts at
+ * the frame's top left, where it begins. The Fit button shows all of it down to the smallest zoom;
+ * a page that opens passes `READ_ZOOM`, so a wide drawing in a narrow window opens readable and
+ * is moved, not shrunk until it cannot be read.
  */
-export function fitView(content: Size, frame: Size, pad = FIT_PAD): View {
-  const k = clampZoom(Math.min(1, (frame.w - pad * 2) / content.w, (frame.h - pad * 2) / content.h));
+export function fitView(content: Size, frame: Size, pad = FIT_PAD, least = MIN_ZOOM): View {
+  const k = Math.max(clampZoom(least), clampZoom(Math.min(1, (frame.w - pad * 2) / content.w, (frame.h - pad * 2) / content.h)));
   const place = (room: number, size: number) => (size * k + pad * 2 > room ? pad : Math.round((room - size * k) / 2));
   return { x: place(frame.w, content.w), y: place(frame.h, content.h), k };
 }

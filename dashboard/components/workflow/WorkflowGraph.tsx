@@ -10,7 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { PipelineStage, PipelineStageId, PipelineView } from '@api/types.ts';
 import { counts, stepNode, type stepDiff, type StepTone } from '../../lib/workflowGraph';
 import { layoutWorkflow, GROUP, type EdgeTone, type Layout, type LayoutEdge, type LayoutLabel, type LayoutNode, type LoopLimits, type WorkflowViewMode } from '../../lib/workflowLayout';
-import { CANVAS_FRAME_H, clampPan, fitView, gridOf, MAX_ZOOM, MIN_ZOOM, nudge, pinchView, reveal, sameView, wheelPan, wheelZoom, zoomAbout, zoomStep, type Point, type Rect, type Size, type View } from '../../lib/canvasView';
+import { CANVAS_FRAME_H, clampPan, FIT_PAD, fitView, gridOf, MAX_ZOOM, MIN_ZOOM, nudge, pinchView, READ_ZOOM, reveal, sameView, wheelPan, wheelZoom, zoomAbout, zoomStep, type Point, type Rect, type Size, type View } from '../../lib/canvasView';
 import { StepNodeCard, type StepMark } from './StepNodeCard';
 
 /** A press that moves less than this is a click on what is under it, not a drag of the canvas. */
@@ -325,16 +325,23 @@ export function WorkflowGraph({
   }, []);
   useEffect(() => () => clearTimeout(glideOff.current), []);
 
-  /** The whole graph in the frame. The steps are laid out again for the frame's width as it is now. */
+  /**
+   * The graph in the frame. The steps are laid out again for the frame's width as it is now.
+   * `whole` (the Fit button and the 0 key) shows all of it however small; the page's own fits stop
+   * where the words can still be read, and a graph wider than that starts at its beginning.
+   * Left out, the last choice stands: a window resized after Fit keeps showing all of it.
+   */
+  const whole = useRef(false);
   const fit = useCallback(
-    (glide: boolean) => {
+    (glide: boolean, all?: boolean) => {
+      if (all !== undefined) whole.current = all;
       const f = live.current.frame;
       if (!f) return;
       const to = Math.max(320, f.w - LAYOUT_MARGIN);
       const g = to === live.current.room ? live.current.graph : layoutWorkflow(view, mode, limits, to);
       fitted.current = true;
       setRoom(to);
-      go(fitView({ w: g.width, h: g.height }, f), { glide });
+      go(fitView({ w: g.width, h: g.height }, f, FIT_PAD, whole.current ? MIN_ZOOM : READ_ZOOM), { glide });
     },
     [view, mode, limits.fixRounds, limits.ciFixRounds, go], // eslint-disable-line react-hooks/exhaustive-deps
   );
@@ -353,7 +360,7 @@ export function WorkflowGraph({
         fitted.current = false;
         setRoom(left.room);
         go(clampPan(left.view, { w: graph.width, h: graph.height }, frame), { glide: Boolean(was) });
-      } else fit(Boolean(was));
+      } else fit(Boolean(was), false);
       return;
     }
     const resized = was.fw !== frame.w || was.fh !== frame.h;
@@ -483,7 +490,7 @@ export function WorkflowGraph({
     const by: Record<string, [number, number]> = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
     if (e.key === '+' || e.key === '=') zoomTo(zoomStep(v.k, 1));
     else if (e.key === '-' || e.key === '_') zoomTo(zoomStep(v.k, -1));
-    else if (e.key === '0') fit(true);
+    else if (e.key === '0') fit(true, true);
     else if (by[e.key]) go((now) => clampPan({ ...now, x: now.x + by[e.key][0], y: now.y + by[e.key][1] }, size(), f), { glide: true, byHand: true });
     else return;
     e.preventDefault();
@@ -579,14 +586,14 @@ export function WorkflowGraph({
             <button type="button" className={ZOOM_BUTTON} onClick={() => zoomTo(zoomStep(percent / 100, -1))} disabled={!at || at.k <= MIN_ZOOM} aria-label="Zoom out" title="Zoom out (−)">
               <Minus aria-hidden className="size-3.5" />
             </button>
-            <button type="button" className={`${ZOOM_BUTTON} w-[46px] font-mono text-[11px] tabular-nums`} onClick={() => fit(true)} aria-label={`Zoom ${percent}%. Fit the graph to the frame`} title="Fit the graph to the frame (0)">
+            <button type="button" className={`${ZOOM_BUTTON} w-[46px] font-mono text-[11px] tabular-nums`} onClick={() => fit(true, true)} aria-label={`Zoom ${percent}%. Fit the graph to the frame`} title="Fit the graph to the frame (0)">
               {percent}%
             </button>
             <button type="button" className={ZOOM_BUTTON} onClick={() => zoomTo(zoomStep(percent / 100, 1))} disabled={!at || at.k >= MAX_ZOOM} aria-label="Zoom in" title="Zoom in (+)">
               <Plus aria-hidden className="size-3.5" />
             </button>
             <span aria-hidden className="mx-0.5 h-4 w-px bg-line" />
-            <button type="button" className={`${ZOOM_BUTTON} px-2 font-medium`} onClick={() => fit(true)} title="Fit the graph to the frame (0)">
+            <button type="button" className={`${ZOOM_BUTTON} px-2 font-medium`} onClick={() => fit(true, true)} title="Fit the graph to the frame (0)">
               Fit
             </button>
           </div>

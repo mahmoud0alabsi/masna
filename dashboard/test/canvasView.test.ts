@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { clampPan, clampZoom, fitView, gridOf, KEEP, MAX_ZOOM, MIN_ZOOM, nudge, pinchView, reveal, wheelPan, wheelZoom, zoomAbout, zoomStep, type View } from '../lib/canvasView.ts';
+import { clampPan, clampZoom, fitView, READ_ZOOM, gridOf, KEEP, MAX_ZOOM, MIN_ZOOM, nudge, pinchView, reveal, wheelPan, wheelZoom, zoomAbout, zoomStep, type View } from '../lib/canvasView.ts';
 
 const FRAME = { w: 1000, h: 600 };
 /** The point of the drawing that is under a point of the frame. */
@@ -36,6 +36,17 @@ describe('fitting a drawing to its frame', () => {
 });
 
 describe('zooming', () => {
+  it('opens a wide drawing readable, from its beginning, while Fit still shows all of it', () => {
+    const wide = { w: 1904, h: 300 };
+    const whole = fitView(wide, FRAME, 24);
+    assert.ok(whole.k < READ_ZOOM);
+    const opened = fitView(wide, FRAME, 24, READ_ZOOM);
+    assert.equal(opened.k, READ_ZOOM);
+    assert.equal(opened.x, 24, 'the first steps, not the middle');
+    assert.equal(opened.y, Math.round((FRAME.h - 300 * READ_ZOOM) / 2), 'still centred where it fits');
+    assert.deepEqual(fitView({ w: 600, h: 300 }, FRAME, 24, READ_ZOOM), fitView({ w: 600, h: 300 }, FRAME), 'a drawing that fits is not touched');
+  });
+
   it('keeps what is under the pointer under the pointer', () => {
     const at = { x: 640, y: 210 };
     let v: View = { x: 37, y: -52, k: 0.8 };
