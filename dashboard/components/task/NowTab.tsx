@@ -105,7 +105,11 @@ export function NowTab({ detail, run, feed, running, onWatch }: {
           <h3 id="now-ask-h" className={`mb-2 ${H}`}>
             You’ll be asked when
           </h3>
-          <p className="text-[13px]">The pull request is open, if your rules say this change needs you. Until then nothing waits for you.</p>
+          <p className="text-[13px]">
+            {detail.task.prNumber
+              ? `This round is done and PR #${detail.task.prNumber} has been judged again, if your rules say this change needs you. Until then nothing waits for you.`
+              : 'The pull request is open, if your rules say this change needs you. Until then nothing waits for you.'}
+          </p>
           <div className="mt-2 flex flex-wrap gap-2">
             <TaskActions detail={detail} only={['cancel']} size="sm" />
           </div>

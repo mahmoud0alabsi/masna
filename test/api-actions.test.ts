@@ -212,6 +212,18 @@ describe('actions: approve and merge', () => {
     return { ledger, service, client, me, drained: () => drained };
   }
 
+  it('does not merge a pull request agents are working on again', async () => {
+    const s = await setup();
+    s.client.pr(7, head);
+    const task = { id: 19, prNumber: 7, source: 'dashboard', state: 'reviewing' };
+    (s.service as any).tasks = { store: { list: async () => [task] } };
+    const r = await s.me.approveAndMerge('web', 7, head);
+    assert.equal(r.status, 409);
+    assert.match(r.error!, /task #19/);
+    task.state = 'pr_open';
+    assert.equal((await s.me.approveAndMerge('web', 7, head)).ok, true);
+  });
+
   it('records the approval for the head the person saw and queues the merge', async () => {
     const s = await setup();
     s.client.pr(7, head);

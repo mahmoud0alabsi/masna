@@ -148,6 +148,19 @@ describe('api views', () => {
     assert.equal(v.strip.needsYou, 2);
   });
 
+  it('a pull request does not wait for the person while agents work on its task again', async () => {
+    const t = await taskIn('new round', ['planning', 'plan_review', 'approved', 'building', 'reviewing', 'pr_open', 'fixing', 'reviewing'], { prNumber: 7, prUrl: 'u' });
+    await decide(7, 'needs_human');
+    const working = (await orchestration(deps, 'web'))!;
+    assert.equal(working.items.find((i) => i.id === `task:${t}`)!.signal, 'running');
+    assert.equal(working.items.find((i) => i.id === 'pr:7')!.signal, 'idle');
+    assert.equal(working.strip.needsYou, 0);
+    await store.transition(t, ['reviewing'], 'pr_open', {}, { type: 't' });
+    const back = (await orchestration(deps, 'web'))!;
+    assert.equal(back.items.find((i) => i.id === 'pr:7')!.signal, 'needs_person', 'the round is over: it is the person’s again');
+    assert.equal(back.strip.needsYou, 1);
+  });
+
   it('agents lists the running run per task with its finished steps', async () => {
     const t = await taskIn('build me', ['planning', 'plan_review', 'approved', 'building']);
     const run = async (role: any, ok: boolean | null) => {

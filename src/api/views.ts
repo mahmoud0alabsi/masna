@@ -260,9 +260,11 @@ export async function orchestration(d: ApiDeps, project: string): Promise<Orches
   const moving = tasks.filter((t) => t.state !== 'done' && t.state !== 'cancelled');
   for (const t of moving) items.push(taskItem(t));
 
-  // A task that already waits for the person (stuck, a plan or tests to read) speaks for its pull
-  // request too: one thing to look at, counted once, wherever the list is read.
-  const spokenFor = new Set(items.filter((i) => i.signal === 'needs_person' && i.pr !== undefined).map((i) => i.pr));
+  // A task speaks for its pull request unless it only waits on it (`pr_open`, the one idle state).
+  // While it waits for the person itself (stuck, a plan or tests to read) it is one thing to look
+  // at, counted once; while agents work on it again (a fix round, a new review) nothing waits for
+  // the person yet, and the pull request comes back to them when the round ends.
+  const spokenFor = new Set(items.filter((i) => i.signal !== 'idle' && i.pr !== undefined).map((i) => i.pr));
   const busy = new Set(jobs.filter((j) => j.project === p.id && j.kind === 'gate' && (j.status === 'queued' || j.status === 'running')).map((j) => j.prNumber));
   const ctx = await autoMergeContext(d, p);
   let merged7d = 0;
