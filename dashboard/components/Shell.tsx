@@ -14,6 +14,7 @@ import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
 import { useRoute } from './useRoute';
+import { useWindowTop } from './WindowControls';
 
 import { keysBlocked, typing } from './shellEvents';
 
@@ -27,6 +28,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const project = route && 'project' in route && route.project ? route.project : null;
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
+  const top = useWindowTop();
 
   useEffect(() => {
     try {
@@ -63,7 +65,14 @@ export function Shell({ children }: { children: ReactNode }) {
   }, [newTask, router]);
   useEffect(() => setDrawer(false), [pathname]);
 
-  if (isLoginPage(route, pathname)) return <main className="mx-auto max-w-md px-4 py-16">{children}</main>;
+  if (isLoginPage(route, pathname))
+    return (
+      <>
+        {/* In the desktop app on a Mac the window has no title bar: this page too needs a top to move it by. */}
+        <div aria-hidden className="win-drag fixed inset-x-0 top-0 hidden h-[52px] mactop:block" />
+        <main className="mx-auto max-w-md px-4 py-16">{children}</main>
+      </>
+    );
 
   const unknown = project && projects && !projects.some((p) => p.id === project);
   const shownProject = unknown ? null : project;
@@ -82,7 +91,7 @@ export function Shell({ children }: { children: ReactNode }) {
         aria-label="Sidebar"
         className={`hidden h-full shrink-0 motion-safe:transition-[width] motion-safe:duration-150 md:block ${collapsed ? 'w-14' : 'w-[212px]'}`}
       >
-        <Sidebar route={route} project={shownProject} projects={projects} collapsed={collapsed} onToggle={toggle} />
+        <Sidebar route={route} project={shownProject} projects={projects} collapsed={collapsed} top={top} onToggle={toggle} />
       </aside>
       <Dialog open={drawer} onOpenChange={setDrawer}>
         <DialogContent
@@ -90,11 +99,11 @@ export function Shell({ children }: { children: ReactNode }) {
           className="top-0 left-0 h-full max-w-64 translate-x-0 translate-y-0 gap-0 rounded-none border-0 border-r border-line bg-sunk p-0 sm:max-w-64 data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100"
         >
           <DialogTitle className="sr-only">Menu</DialogTitle>
-          <Sidebar route={route} project={shownProject} projects={projects} collapsed={false} onNavigate={() => setDrawer(false)} />
+          <Sidebar route={route} project={shownProject} projects={projects} collapsed={false} top={top} onNavigate={() => setDrawer(false)} />
         </DialogContent>
       </Dialog>
       <div className="flex min-w-0 flex-1 flex-col md:min-h-0">
-        <TopBar route={route} projects={projects} onMenu={() => setDrawer(true)} />
+        <TopBar route={route} projects={projects} onMenu={() => setDrawer(true)} top={top} collapsed={collapsed} onToggle={toggle} />
         {/* The one raised surface, as in the approved design: a hairline ring outside the panel and a soft shadow under it. */}
         <main
           className={`relative mx-1.5 mb-1.5 flex-1 rounded-xl bg-panel bg-[radial-gradient(70%_320px_at_55%_-80px,var(--glow),transparent)] px-4 py-6 shadow-pop md:mr-2.5 md:mb-2.5 md:ml-0 md:min-h-0 md:overflow-y-auto ${taskPad ? 'md:px-8' : 'md:px-[26px] md:pt-[18px] md:pb-7'} ${

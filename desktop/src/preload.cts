@@ -1,8 +1,11 @@
 // Runs in the window beside the dashboard. It tells the app which theme the person picked there (and hands
 // that choice back to a page that lost it), so the
-// title bar, the menus and the window's own background match the page, and gives the page three calls
-// (window.masnaDesktop) for the app's Notifications and Start at Login switches: read both, set one,
-// hear a change. The page gets nothing else, and the app checks every call (desktop/src/switches.ts).
+// title bar, the menus and the window's own background match the page, and gives the page its calls
+// (window.masnaDesktop): three for the app's Notifications and Start at Login switches (read both, set
+// one, hear a change) and four for the window's top (what it is, hear a change, go back, go forward).
+// On a Mac it also marks <html> before the page paints, so the page leaves room for the window's
+// buttons. The page gets nothing else, and the app checks every call (desktop/src/switches.ts,
+// desktop/src/window-top.ts).
 // A sandboxed window only runs CommonJS here, hence require and the .cts name.
 const { contextBridge, ipcRenderer } = require('electron') as typeof import('electron');
 
@@ -10,6 +13,12 @@ const { contextBridge, ipcRenderer } = require('electron') as typeof import('ele
 const THEME_KEY = 'sf-theme';
 // The same names as SWITCHES in switches.ts.
 const SWITCHES = { get: 'masna:switches', set: 'masna:set-switch', changed: 'masna:switches-changed' } as const;
+
+// The same names as WINDOW_TOP in window-top.ts.
+const WINDOW_TOP = { now: 'masna:window-top-now', get: 'masna:window-top', changed: 'masna:window-top-changed', go: 'masna:go' } as const;
+// The attribute on <html> the dashboard's styles look for (dashboard/app/globals.css): `inset` while
+// macOS draws the window's buttons over the page, `full` in full screen on a Mac, absent elsewhere.
+const TOP_ATTR = 'data-masna-top';
 
 // The same name as KEPT_THEME in settings.ts.
 const KEPT_THEME = 'masna:kept-theme';
@@ -24,6 +33,36 @@ try {
 } catch {
   // no storage: as the computer has it
 }
+
+let top: unknown = null;
+const markTop = (): void => {
+  const html = document.documentElement;
+  if (!html) return;
+  if (top === 'inset' || top === 'full') html.setAttribute(TOP_ATTR, top);
+  else html.removeAttribute(TOP_ATTR);
+};
+// Asked now, ahead of the page's first paint: a row that appeared later would push the sidebar down.
+try {
+  top = ipcRenderer.sendSync(WINDOW_TOP.now);
+} catch {
+  // an app that does not answer: a title bar of the system
+}
+if (top === 'inset' || top === 'full') {
+  if (document.documentElement) markTop();
+  else {
+    // This runs before the page has its <html>: mark it the moment it is there.
+    const waits = new MutationObserver(() => {
+      if (!document.documentElement) return;
+      waits.disconnect();
+      markTop();
+    });
+    waits.observe(document, { childList: true });
+  }
+}
+ipcRenderer.on(WINDOW_TOP.changed, (_e: unknown, now: unknown) => {
+  top = (now as { top?: unknown } | null)?.top ?? null;
+  markTop();
+});
 
 const tell = (): void => {
   let stored: string | null = null;
@@ -44,6 +83,15 @@ contextBridge.exposeInMainWorld('masnaDesktop', {
     ipcRenderer.on(SWITCHES.changed, listen);
     return () => void ipcRenderer.removeListener(SWITCHES.changed, listen);
   },
+  windowTop: (): Promise<unknown> => ipcRenderer.invoke(WINDOW_TOP.get),
+  /** Calls `heard` when the window went into or out of full screen, or moved in its history; the answer stops it. */
+  onWindowTop: (heard: (now: unknown) => void): (() => void) => {
+    const listen = (_e: unknown, now: unknown): void => heard(now);
+    ipcRenderer.on(WINDOW_TOP.changed, listen);
+    return () => void ipcRenderer.removeListener(WINDOW_TOP.changed, listen);
+  },
+  goBack: (): void => ipcRenderer.send(WINDOW_TOP.go, 'back'),
+  goForward: (): void => ipcRenderer.send(WINDOW_TOP.go, 'forward'),
 });
 
 // The dashboard writes its choice, then sets data-theme on <html>: each time it does, look again.

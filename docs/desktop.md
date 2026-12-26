@@ -140,6 +140,9 @@ elsewhere is the policy file in your repo, which says how to install and test it
 - The window, its title bar and its menus are dark or light as you pick with the theme button at the
   top right of the dashboard; **Match system** follows the computer. On Linux the menus that **Alt**
   shows keep the colours of your desktop's theme.
+- On a Mac the window has no title bar: its close, minimise and zoom buttons are at the top of the
+  sidebar, with **Back**, **Forward** and the button that folds the sidebar beside them. Drag the
+  window by the empty space around them or in the header. Linux and Windows keep their own title bar.
 - Links to GitHub and Linear, and creating the GitHub App, open in your browser.
 - **Help > Show Log** opens the engine's log. **Masna > Restart Masna** picks up changes to `.env`.
 

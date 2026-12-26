@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray, utilityProcess, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray, utilityProcess, type IpcMainEvent, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron';
 import { Engine, type Fork } from './engine.ts';
 import { DEFAULT_PORT, findEngine, freePort } from './find-engine.ts';
 import { linkTarget } from './links.ts';
@@ -15,6 +15,7 @@ import { engineEnv } from './tool-path.ts';
 import { isDashboard, menuStrip, switchChange, SWITCHES, type Switches } from './switches.ts';
 import { hasTray, trayComesUp } from './tray-host.ts';
 import { downloadFor, isNewer, newestRelease, type Release } from './updates.ts';
+import { goWhere, titleBar, topMode, WINDOW_TOP, type WindowTop } from './window-top.ts';
 
 const mac = process.platform === 'darwin';
 const windows = process.platform === 'win32';
@@ -149,6 +150,8 @@ function showWindow(at?: string): void {
     show: false,
     // Hidden or not, the menus' keyboard shortcuts work.
     ...menuStrip(),
+    // On a Mac no title bar: macOS draws its buttons over the row the dashboard keeps free for them.
+    ...titleBar(),
     title: 'Masna',
     backgroundColor: pageBackground(nativeTheme.shouldUseDarkColors),
     // The dashboard is a web page and gets nothing more than a browser would give it.
@@ -159,6 +162,15 @@ function showWindow(at?: string): void {
   w.once('ready-to-show', () => w.show());
   w.on('close', () => save({ window: w.getNormalBounds() }));
   w.on('closed', () => (win = null));
+  // The page leaves room for the Mac's buttons and offers Back and Forward: it hears when full screen
+  // hides the buttons, and after each move whether there is a page behind or ahead.
+  const tellTop = (): void => {
+    if (!w.isDestroyed()) w.webContents.send(WINDOW_TOP.changed, windowTop(w));
+  };
+  w.on('enter-full-screen', tellTop);
+  w.on('leave-full-screen', tellTop);
+  w.webContents.on('did-navigate', tellTop);
+  w.webContents.on('did-navigate-in-page', tellTop);
 
   const go = (url: string): boolean => {
     const target = linkTarget(url, origin);
@@ -181,6 +193,11 @@ function showWindow(at?: string): void {
   });
   void w.loadURL(origin + (at ?? '')).catch(() => {});
 }
+
+const windowTop = (w: BrowserWindow): WindowTop => {
+  const history = w.webContents.navigationHistory;
+  return { top: topMode(w.isFullScreen()), back: history.canGoBack(), forward: history.canGoForward() };
+};
 
 // The window's own session, so a Masna that asks for a password knows the person once they signed in there.
 const ask: Fetch = (url, init) => session.defaultSession.fetch(url, init);
@@ -537,7 +554,7 @@ else {
     });
     // The Settings page shows Notifications and Start at Login as switches. Only the dashboard's own page
     // in this window may read or set them, and only those two, to on or off.
-    const asks = (e: IpcMainInvokeEvent): boolean => e.sender === win?.webContents && e.senderFrame === e.sender.mainFrame && isDashboard(e.senderFrame?.url, origin);
+    const asks = (e: IpcMainEvent | IpcMainInvokeEvent): boolean => e.sender === win?.webContents && e.senderFrame === e.sender.mainFrame && isDashboard(e.senderFrame?.url, origin);
     ipcMain.handle(SWITCHES.get, (e) => (asks(e) ? switches() : null));
     ipcMain.handle(SWITCHES.set, async (e, name, on) => {
       const change = asks(e) ? switchChange(name, on) : null;
@@ -546,6 +563,20 @@ else {
       else if (change.on !== opensAtLogin()) await setLogin(change.on);
       redraw();
       return switches();
+    });
+    // Asked as a page starts, so that it paints with the room for the Mac's buttons at once. Any page of
+    // this window may know it (the sign-in page too); the answer must always come: the page waits for it.
+    ipcMain.on(WINDOW_TOP.now, (e) => {
+      e.returnValue = win && e.sender === win.webContents && e.senderFrame === e.sender.mainFrame ? topMode(win.isFullScreen()) : null;
+    });
+    ipcMain.handle(WINDOW_TOP.get, (e) => (win && asks(e) ? windowTop(win) : null));
+    // Back and Forward in the page: the window's own history, one step, and only for the dashboard.
+    ipcMain.on(WINDOW_TOP.go, (e, where) => {
+      const to = goWhere(where);
+      if (!win || !to || !asks(e)) return;
+      const history = win.webContents.navigationHistory;
+      if (to === 'back' && history.canGoBack()) history.goBack();
+      else if (to === 'forward' && history.canGoForward()) history.goForward();
     });
     nativeTheme.on('updated', () => win?.setBackgroundColor(pageBackground(nativeTheme.shouldUseDarkColors)));
     Menu.setApplicationMenu(menu());

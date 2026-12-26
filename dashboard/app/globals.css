@@ -415,3 +415,20 @@ select option {
     transform: translateY(-50%);
   }
 }
+
+/* The window's top in the desktop app on a Mac. The app marks <html> before the page paints
+   (desktop/src/preload.cts): `inset` while macOS draws the window's buttons over the page, `full` in
+   full screen, where it hides them. `mactop:` is either, `lights:` only the first. In a browser, and
+   in the app on Linux and Windows, the mark is absent and none of this applies. */
+@custom-variant mactop (html[data-masna-top] &);
+@custom-variant lights (html[data-masna-top='inset'] &);
+/* The window has no title bar there, so it is moved by the empty parts of the page's own top: the
+   sidebar's head and the header. Every control in them keeps its click, and so does whatever opens
+   over them (a dialog and the dimmed page behind it, a menu, a card). */
+html[data-masna-top] .win-drag {
+  -webkit-app-region: drag;
+}
+html[data-masna-top] .win-drag :is(a, button, input, select, textarea, summary, [role='button'], [tabindex]),
+html[data-masna-top] :is([role='dialog'], [role='menu'], [role='listbox'], [role='tooltip'], [data-slot$='overlay'], [data-radix-popper-content-wrapper]) {
+  -webkit-app-region: no-drag;
+}

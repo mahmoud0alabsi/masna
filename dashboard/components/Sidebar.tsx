@@ -5,13 +5,14 @@
 // the theme and sign-out behind your name. What Masna is doing is the pill in the header. It sits straight on the page
 // background, with no panel of its own. Folds to a strip of icons; the choice is remembered.
 
-import { ChartLine, CircleDashed, Inbox, ListChecks, LogOut, Monitor, Moon, PanelLeft, Plus, SlidersHorizontal, Sun, Workflow, type LucideIcon } from 'lucide-react';
+import { ChartLine, CircleDashed, Inbox, ListChecks, LogOut, Monitor, Moon, Plus, SlidersHorizontal, Sun, Workflow, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { ProjectSummary } from '@api/types.ts';
 import { postAction } from '../lib/api';
 import { activeKey, homeNav, needsYouTotal, personName, projectNav, runningTasks, setupNav, type NavItem, type NavKey } from '../lib/nav';
 import type { Route } from '../lib/route';
+import { NO_TOP, topLayout, type WindowTop } from '../lib/windowTop';
 import { applyTheme, storedChoice, type ThemeChoice } from '../lib/theme';
 import { useSetupReport } from './home/setup/useSetupReport';
 import { useSession } from './LiveProvider';
@@ -19,6 +20,7 @@ import { MasnaLogo, MasnaSymbol } from './MasnaMark';
 import { ProjectSwitcher } from './ProjectSwitcher';
 import { THEME_EVENT } from './shellEvents';
 import { KBD } from './TopBar';
+import { FoldButton, WindowArrows } from './WindowControls';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 
@@ -204,20 +206,12 @@ function Person({ collapsed }: { collapsed: boolean }) {
   );
 }
 
-/** The second shortcut as this computer writes it; `[` works everywhere. */
-function useFoldKeys(): string {
-  const [keys, setKeys] = useState('Ctrl+B');
-  useEffect(() => {
-    if (/Mac|iPhone|iPad/.test(navigator.platform)) setKeys('⌘B');
-  }, []);
-  return keys;
-}
-
 export function Sidebar({
   route,
   project,
   projects,
   collapsed,
+  top = NO_TOP,
   onToggle,
   onNavigate,
 }: {
@@ -225,6 +219,8 @@ export function Sidebar({
   project: string | null;
   projects: ProjectSummary[] | null;
   collapsed: boolean;
+  /** The window's top in the desktop app; in a browser, nothing. */
+  top?: WindowTop;
   onToggle?: () => void;
   onNavigate?: () => void;
 }) {
@@ -233,27 +229,35 @@ export function Sidebar({
   // A task needs a project that takes tasks: this one, or any when none is open.
   const takesTasks = (projects ?? []).some((p) => p.pipeline && (!project || p.id === project));
   const newTask = project ? `/p/${encodeURIComponent(project)}/tasks/new` : '/tasks/new';
-  const keys = useFoldKeys();
-  const what = collapsed ? 'Open sidebar' : 'Collapse sidebar';
+  // In a browser the fold button is beside the logo (under it when folded). In the app on a Mac the
+  // folded strip is narrower than the window's buttons, so there the header has it.
+  const fold = onToggle && topLayout(top.top, collapsed).controls !== 'header' ? <FoldButton collapsed={collapsed} onToggle={onToggle} /> : null;
   return (
-    <div className={`flex h-full flex-col gap-2 overflow-y-auto ${collapsed ? 'items-center px-0 pt-3.5 pb-3' : 'pt-3.5 pr-2 pb-2.5 pl-2.5'}`}>
-      {/* The logo goes home; the button beside it (under it when folded) folds the sidebar. */}
-      <div className={`flex shrink-0 items-center ${collapsed ? 'flex-col gap-2.5' : 'h-7 justify-between pl-2'}`}>
-        <Link href="/" onClick={onNavigate} aria-label="Masna, all projects" title="All projects" className={`sf-tap rounded-md ${RING}`}>
-          {collapsed ? <MasnaSymbol className="h-5 w-auto" /> : <MasnaLogo className="h-auto w-[84px]" />}
-        </Link>
-        {onToggle && (
-          <button
-            type="button"
-            onClick={onToggle}
-            aria-expanded={!collapsed}
-            aria-label={what}
-            title={`${what} ([ or ${keys})`}
-            className={`grid size-[26px] shrink-0 place-items-center rounded-[7px] text-faint hover:bg-sunk hover:text-ink ${RING}`}
+    <div className={`flex h-full flex-col gap-2 overflow-y-auto ${collapsed ? 'items-center px-0 pb-3' : 'pr-2 pb-2.5 pl-2.5'}`}>
+      {/* The sidebar's head reaches the window's edges: in the app on a Mac the window is moved by it. */}
+      <div className={`win-drag shrink-0 ${collapsed ? 'w-full pt-3.5 lights:pt-[57px]' : '-mr-2 -ml-2.5 pt-3.5 pr-2 pl-2.5 lights:pt-[13px]'}`}>
+        {/* The logo goes home; the button beside it (under it when folded) folds the sidebar. Where macOS
+            draws the window's buttons over the page, the controls are a row of their own above the
+            logo, at its right end, and the buttons have the left. */}
+        <div className={`flex items-center ${collapsed ? 'flex-col gap-2.5' : 'h-7 justify-between pl-2 lights:h-auto lights:flex-col-reverse lights:items-stretch lights:gap-3.5 lights:pl-0'}`}>
+          <Link
+            href="/"
+            onClick={onNavigate}
+            aria-label="Masna, all projects"
+            title="All projects"
+            className={`sf-tap rounded-md ${RING} ${collapsed ? '' : 'lights:ml-2 lights:flex lights:h-7 lights:items-center lights:self-start'}`}
           >
-            <PanelLeft aria-hidden className="size-4" />
-          </button>
-        )}
+            {collapsed ? <MasnaSymbol className="h-5 w-auto" /> : <MasnaLogo className="h-auto w-[84px]" />}
+          </Link>
+          {collapsed ? (
+            fold
+          ) : (
+            <div className="flex shrink-0 items-center gap-0.5 lights:h-[26px] lights:justify-end">
+              <WindowArrows top={top} className="hidden mactop:flex" />
+              {fold}
+            </div>
+          )}
+        </div>
       </div>
       <ProjectSwitcher project={project} projects={projects} collapsed={collapsed} />
       {takesTasks && <NewTask href={newTask} collapsed={collapsed} onNavigate={onNavigate} />}

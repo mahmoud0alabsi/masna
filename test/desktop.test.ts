@@ -16,6 +16,7 @@ import { KEPT_THEME, masnaFolderIn, pageBackground, readSettings, THEME_KEY, the
 import { DOWN, QUEUE_PAGE, readStatus, setAutoMerge, STARTING, StatusWatcher, type Fetch, type ItemsAnswer, type Need, type ProjectAnswer, type QueueAnswer, type Status } from '../desktop/src/status.ts';
 import { isDashboard, menuStrip, switchChange, SWITCHES } from '../desktop/src/switches.ts';
 import { engineEnv, toolPath } from '../desktop/src/tool-path.ts';
+import { goWhere, LIGHTS, lightsAt, titleBar, TOP_ROW, topMode, WINDOW_TOP } from '../desktop/src/window-top.ts';
 import { hasTray, trayComesUp } from '../desktop/src/tray-host.ts';
 import { debFor, DMG, downloadFor, EXE, isNewer, newestRelease } from '../desktop/src/updates.ts';
 import type { OrchestrationView, ProjectSummary, QueueView } from '../src/api/types.ts';
@@ -219,14 +220,57 @@ describe('desktop: the window\'s menus and the switches in Settings', () => {
     for (const other of ['http://127.0.0.1:4601/settings', 'http://localhost:4600/settings', 'https://127.0.0.1:4600/', 'https://example.com/', 'about:blank', 'file:///x', '', undefined, 7]) assert.equal(isDashboard(other, origin), false);
     assert.equal(isDashboard(`${origin}/`, ''), false);
   });
-  it('gives the page three calls under the names the app answers to, and no more', () => {
+  it('gives the page its calls under the names the app answers to, and no more', () => {
     const preload = read('desktop/src/preload.cts');
     assert.ok(preload.includes(`const SWITCHES = { get: '${SWITCHES.get}', set: '${SWITCHES.set}', changed: '${SWITCHES.changed}' } as const;`));
     const bridge = /exposeInMainWorld\('masnaDesktop', \{([\s\S]*?)\n\}\);/.exec(preload)?.[1] ?? '';
-    assert.deepEqual([...bridge.matchAll(/^  (\w+): /gm)].map((m) => m[1]), ['switches', 'setSwitch', 'onSwitches']);
+    assert.deepEqual([...bridge.matchAll(/^  (\w+): /gm)].map((m) => m[1]), ['switches', 'setSwitch', 'onSwitches', 'windowTop', 'onWindowTop', 'goBack', 'goForward']);
     assert.equal(preload.match(/exposeInMainWorld/g)?.length, 1);
     // What the dashboard looks for (dashboard/lib/desktopApp.ts).
     assert.ok(read('dashboard/lib/desktopApp.ts').includes('masnaDesktop'));
+  });
+});
+
+describe('desktop: the window\'s top', () => {
+  const read = (file: string) => fs.readFileSync(path.join(import.meta.dirname, '..', file), 'utf8');
+  it('has no title bar on a Mac, with the buttons of macOS in the middle of the row the page keeps for them', () => {
+    assert.deepEqual(titleBar('darwin'), { titleBarStyle: 'hidden', trafficLightPosition: { x: 16, y: 20 } });
+    assert.deepEqual(lightsAt(), { x: LIGHTS.x, y: TOP_ROW.top + (TOP_ROW.height - LIGHTS.size) / 2 });
+    assert.ok(read('desktop/src/main.ts').includes('...titleBar(),'));
+  });
+  it('keeps the title bar of the system on Linux and Windows', () => {
+    assert.deepEqual(titleBar('linux'), {});
+    assert.deepEqual(titleBar('win32'), {});
+  });
+  it('tells the page to leave room only on a Mac, and none in full screen', () => {
+    assert.equal(topMode(false, 'darwin'), 'inset');
+    assert.equal(topMode(true, 'darwin'), 'full');
+    for (const other of ['linux', 'win32']) for (const full of [false, true]) assert.equal(topMode(full, other), null);
+  });
+  it('has the row and the buttons where the dashboard thinks they are', () => {
+    // The dashboard's own copy (dashboard/lib/windowTop.ts), which its styles and tests go by.
+    const page = read('dashboard/lib/windowTop.ts');
+    assert.ok(page.includes(`export const TOP_ROW = { top: ${TOP_ROW.top}, height: ${TOP_ROW.height} } as const;`));
+    assert.ok(page.includes(`export const LIGHTS = { x: ${LIGHTS.x}, size: ${LIGHTS.size}, gap: 8 } as const;`));
+    assert.ok(page.includes("export type TopMode = 'inset' | 'full' | null;"));
+  });
+  it('moves in the history only back or forward', () => {
+    assert.equal(goWhere('back'), 'back');
+    assert.equal(goWhere('forward'), 'forward');
+    for (const other of ['reload', 'https://example.com/', -1, 1, null, undefined, {}, ['back']]) assert.equal(goWhere(other), null);
+  });
+  it('marks the page before it paints, under the names the app answers to', () => {
+    const preload = read('desktop/src/preload.cts');
+    assert.ok(preload.includes(`const WINDOW_TOP = { now: '${WINDOW_TOP.now}', get: '${WINDOW_TOP.get}', changed: '${WINDOW_TOP.changed}', go: '${WINDOW_TOP.go}' } as const;`));
+    assert.ok(preload.includes("const TOP_ATTR = 'data-masna-top';"));
+    assert.ok(read('dashboard/lib/windowTop.ts').includes("export const TOP_ATTR = 'data-masna-top';"));
+    assert.ok(preload.indexOf('ipcRenderer.sendSync(WINDOW_TOP.now)') < preload.indexOf("addEventListener('DOMContentLoaded'"));
+    // The app answers each of them, and checks who asks before it moves.
+    const main = read('desktop/src/main.ts');
+    for (const name of ['now', 'get', 'go']) assert.ok(main.includes(`(WINDOW_TOP.${name}, `), name);
+    assert.ok(main.includes('if (!win || !to || !asks(e)) return;'));
+    for (const event of ['enter-full-screen', 'leave-full-screen']) assert.ok(main.includes(`w.on('${event}', tellTop);`));
+    for (const event of ['did-navigate', 'did-navigate-in-page']) assert.ok(main.includes(`w.webContents.on('${event}', tellTop);`));
   });
 });
 
