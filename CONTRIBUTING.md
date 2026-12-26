@@ -46,7 +46,7 @@ the only git host supported.
 4. Update the docs when behaviour, a command, a flag or a setting changes: the matching page in
    [docs/](docs), and the [README](README.md) if it mentions it. They should always match `main`.
 5. Write commit messages as `type: what changed`, for example
-   `feat: resolve merge conflicts on the factory's own PRs` or `fix(linear): ...`.
+   `feat: resolve merge conflicts on Masna's own PRs` or `fix(linear): ...`.
 
 ## Conventions
 

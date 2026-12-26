@@ -32,7 +32,7 @@ export function StepPanel({ s, project, repo, days, now, mine }: { s: PipelineSt
           {s.title}
         </h2>
         <p className="text-sm text-dim">{s.does}</p>
-        <p className="text-xs text-dim">{s.path === 'task' ? 'Tasks the factory builds' : mine ? 'Your PRs and the factory’s' : 'Every PR on the repository'}</p>
+        <p className="text-xs text-dim">{s.path === 'task' ? 'Tasks Masna builds' : mine ? 'Your PRs and Masna’s' : 'Every PR on the repository'}</p>
         {!s.on && s.off && <p className="text-sm">{s.off}</p>}
       </header>
 

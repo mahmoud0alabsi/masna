@@ -45,7 +45,7 @@ export function Login() {
       }
       setError(r.status === 401 ? 'Wrong password.' : `Could not sign in (HTTP ${r.status}).`);
     } catch (err) {
-      setError(`Could not reach the factory: ${(err as Error).message}`);
+      setError(`Could not reach Masna: ${(err as Error).message}`);
     }
     setBusy(false);
     if (field.current) {
@@ -62,7 +62,7 @@ export function Login() {
       {state === 'checking' && <p className="text-sm text-dim">Checking…</p>}
       {state === 'open' && (
         <p className="text-sm">
-          This factory has no password; you are already in.{' '}
+          This Masna has no password; you are already in.{' '}
           <Link href="/" className="underline underline-offset-2">
             Go home
           </Link>

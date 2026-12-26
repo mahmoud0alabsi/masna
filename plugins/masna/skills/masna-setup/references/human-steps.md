@@ -26,13 +26,13 @@ If doctor says the name is commented out in `.masna/.env`, `masna env set` fixes
 
 ## Masna's GitHub App (`github-app`, `github-access`)
 
-> Open the dashboard (http://127.0.0.1:4600), Factory settings, and press Connect GitHub
+> Open the dashboard (http://127.0.0.1:4600), Settings, This computer, and press Connect GitHub
 > (or run `masna github-app create`). GitHub asks you to confirm the App. Then install it on your
 > account and choose the repos Masna may work on.
 
 The App acts as `masna-<login>[bot]`; no personal token is needed. If a repo shows
 "not installed", the person adds it on the App's installation page (the link is in
-`masna github-app status` and on Factory settings).
+`masna github-app status` and on Settings, This computer).
 
 ## Branch protection (`branch-protection`)
 

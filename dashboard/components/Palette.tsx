@@ -84,7 +84,7 @@ export function Palette() {
       setBusy(true);
       const r = await postAction(c.post.path, c.post.body, session.csrf);
       setBusy(false);
-      setResult({ ok: r.ok, text: r.ok ? `Done: ${c.label}.` : `${c.label}: ${r.error ?? 'the factory refused.'}` });
+      setResult({ ok: r.ok, text: r.ok ? `Done: ${c.label}.` : `${c.label}: ${r.error ?? 'Masna refused.'}` });
     }
   };
 

@@ -58,7 +58,7 @@ export function NewTaskForm({ fixedProject, onCancel }: { fixedProject?: string;
   if (fixedProject ? !pipeline.some((p) => p.id === fixedProject) : !pipeline.length) {
     return (
       <div className="flex flex-col gap-3">
-        <p className="text-sm">{fixedProject ? `The pipeline is off for ${fixedProject}, so the factory has nowhere to build a task.` : 'No project has the pipeline on, so the factory has nowhere to build a task.'} Turn it on in{' '}
+        <p className="text-sm">{fixedProject ? `The pipeline is off for ${fixedProject}, so Masna has nowhere to build a task.` : 'No project has the pipeline on, so Masna has nowhere to build a task.'} Turn it on in{' '}
           <Link href={fixedProject ? `/p/${encodeURIComponent(fixedProject)}/settings#workflow` : '/'} className="underline underline-offset-2">
             {fixedProject ? 'its settings' : 'the Get started list on Home'}
           </Link>
@@ -77,7 +77,7 @@ export function NewTaskForm({ fixedProject, onCancel }: { fixedProject?: string;
     const r = await postAction('/api/tasks', { project, title, body, testFirst }, session.csrf);
     setBusy(false);
     if (r.ok && r.id) router.push(`/p/${encodeURIComponent(project)}/tasks/${r.id}`);
-    else setErr(r.error ?? 'The factory refused.');
+    else setErr(r.error ?? 'Masna refused.');
   };
 
   return (
@@ -137,7 +137,7 @@ export function NewTask() {
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-4">
       <h1 className="text-2xl font-semibold tracking-tight">New task</h1>
-      <p className="text-sm text-dim">The factory writes a plan for it, waits for you to approve the plan, then builds it and opens a PR.</p>
+      <p className="text-sm text-dim">Masna writes a plan for it, waits for you to approve the plan, then builds it and opens a PR.</p>
       <NewTaskForm />
     </div>
   );

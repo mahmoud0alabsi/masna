@@ -62,7 +62,7 @@ using it when `masna` runs from inside the clone.
 masna setup --yes [--repo owner/name] [--stack node|python|go|java|rust|dotnet|ruby|php]
 ```
 
-It creates the factory home, adds the repo with the task pipeline on, builds the agents' image when
+It creates Masna's folder, adds the repo with the task pipeline on, builds the agents' image when
 Docker runs, and prints what is left. It never asks for a secret with `--yes`. If the person
 prefers to answer questions themselves, tell them to run `masna setup` in their own terminal.
 
@@ -75,7 +75,7 @@ root files when it can read them.
 masna doctor --json
 ```
 
-Each check has `id`, `project` (`-` for the factory), `status` (`ok`, `warn`, `fix`) and, when it
+Each check has `id`, `project` (`-` for Masna itself), `status` (`ok`, `warn`, `fix`) and, when it
 fails, `fix.who` and maybe `fix.command`:
 
 - `who: "cli"`: run `fix.command` yourself.

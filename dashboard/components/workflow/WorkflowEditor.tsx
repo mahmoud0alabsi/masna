@@ -311,11 +311,11 @@ export function WorkflowEditor({
       return;
     }
     setBusy(false);
-    setError(r.error ?? 'The factory refused.');
+    setError(r.error ?? 'Masna refused.');
   };
 
   const ciRounds = (
-                <Setting k="ciFixRounds" reset={back('ciFixRounds')} hint="When CI fails on a factory PR (or yours, with Fix CI on your PRs), it reads the log and pushes a fix. After these rounds the PR is yours. 0 is off." changed={ch('ciFixRounds')} from={presetName}>
+                <Setting k="ciFixRounds" reset={back('ciFixRounds')} hint="When CI fails on one of Masna’s PRs (or yours, with Fix CI on your PRs), it reads the log and pushes a fix. After these rounds the PR is yours. 0 is off." changed={ch('ciFixRounds')} from={presetName}>
                   <div className="flex items-center gap-2">
                     <input
                       id="wf-ciFixRounds"
@@ -459,13 +459,13 @@ export function WorkflowEditor({
                 <Setting k="memory" reset={back('memory')} hint="Agents get the notes in .masna/memory.md. After a merged task that taught something, Masna proposes new notes in a pull request you merge." changed={ch('memory')} from={presetName} inline>
                   <Switch id="wf-memory" on={s.memory} set={(v) => set('memory', v)} disabled={off} />
                 </Setting>
-                <Setting k="fixPrComments" reset={back('fixPrComments')} hint="Check review comments on the factory’s PRs and fix the real ones." changed={ch('fixPrComments')} from={presetName} inline>
+                <Setting k="fixPrComments" reset={back('fixPrComments')} hint="Check review comments on Masna’s PRs and fix the real ones." changed={ch('fixPrComments')} from={presetName} inline>
                   <Switch id="wf-fixPrComments" on={s.fixPrComments} set={(v) => set('fixPrComments', v)} disabled={off} />
                 </Setting>
                 {ciRounds}
               </>
             ) : (
-              <p className="px-4 py-3 text-sm text-dim">Off: the factory plans and builds nothing from your requests{ch('buildTasks') ? '' : ` in ${presetName}`}.</p>
+              <p className="px-4 py-3 text-sm text-dim">Off: Masna plans and builds nothing from your requests{ch('buildTasks') ? '' : ` in ${presetName}`}.</p>
             )}
           </Group>
 
@@ -537,10 +537,10 @@ export function WorkflowEditor({
           </Group>
 
           <Group title="Pull requests you open">
-            <Setting k="reviewOwnPrs" reset={back('reviewOwnPrs')} hint="The factory reviews the pull requests you open yourself too." changed={ch('reviewOwnPrs')} from={presetName} inline>
+            <Setting k="reviewOwnPrs" reset={back('reviewOwnPrs')} hint="Masna reviews the pull requests you open yourself too." changed={ch('reviewOwnPrs')} from={presetName} inline>
               <Switch id="wf-reviewOwnPrs" on={s.reviewOwnPrs} set={(v) => set('reviewOwnPrs', v)} disabled={off} />
             </Setting>
-            <Setting k="fixOwnPrCi" reset={back('fixOwnPrCi')} hint="When CI fails on a PR you opened, the factory pushes a fix onto your branch, for the rounds set under Fix failing CI. Never anyone else's PR." changed={ch('fixOwnPrCi')} from={presetName} inline>
+            <Setting k="fixOwnPrCi" reset={back('fixOwnPrCi')} hint="When CI fails on a PR you opened, Masna pushes a fix onto your branch, for the rounds set under Fix failing CI. Never anyone else's PR." changed={ch('fixOwnPrCi')} from={presetName} inline>
               <Switch id="wf-fixOwnPrCi" on={s.fixOwnPrCi} set={(v) => set('fixOwnPrCi', v)} disabled={off} />
             </Setting>
             {!s.buildTasks && s.fixOwnPrCi && ciRounds}
