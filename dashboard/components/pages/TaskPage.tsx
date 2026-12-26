@@ -27,6 +27,7 @@ import { doing } from '../../lib/watch';
 import { externalLabel, plural, prUrl, safeHttp } from '../../lib/words';
 import { Chip } from '../Chip';
 import { ChangesView } from '../diff/ChangesView';
+import { FindingActions } from '../task/Findings';
 import { State } from '../State';
 import { ActionBar } from '../task/ActionBar';
 import { NowTab } from '../task/NowTab';
@@ -295,8 +296,15 @@ export function TaskPage() {
               )}
               {tabs.includes('changes') && (
                 <TabsContent value="changes" className="flex flex-col">
-                  {/* No `actions` yet: the buttons under a reviewer note are passed here as `noteActions`. */}
-                  <ChangesView diff={diff && diff.taskId === t.id ? diff : null} error={diffApi.error} findings={notes} selected={fileParam} onSelect={setFile} gh={gh} />
+                  <ChangesView
+                    diff={diff && diff.taskId === t.id ? diff : null}
+                    error={diffApi.error}
+                    findings={notes}
+                    selected={fileParam}
+                    onSelect={setFile}
+                    gh={gh}
+                    noteActions={(f) => <FindingActions task={t.id} state={t.state} finding={f} asks={data.asks} />}
+                  />
                 </TabsContent>
               )}
               <TabsContent value="timeline" className={`${BODY} max-w-[952px] !gap-4`}>
