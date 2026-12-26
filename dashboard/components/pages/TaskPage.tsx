@@ -29,7 +29,7 @@ import { doing } from '../../lib/watch';
 import { externalLabel, plural, prUrl, safeHttp } from '../../lib/words';
 import { Chip } from '../Chip';
 import { ChangesView } from '../diff/ChangesView';
-import { FindingActions } from '../task/Findings';
+import { FindingActions, FixPicks } from '../task/Findings';
 import { State } from '../State';
 import { ActionBar } from '../task/ActionBar';
 import { NowTab } from '../task/NowTab';
@@ -79,6 +79,7 @@ export function TaskPage() {
   }, [diffApi.data]);
   const findings = data?.task.findings;
   const notes = useMemo(() => (findings ? findingList(findings).look : []), [findings]);
+  const fixable = useMemo(() => (findings ?? []).flatMap((f) => (f.key && !f.dismissed ? [f.key] : [])), [findings]);
   const [tab, setTab] = useQueryParam('tab', '');
   const [fileParam, setFile] = useQueryParam('file', '');
   const [watchParam, setWatch] = useQueryParam('run', '');
@@ -200,6 +201,7 @@ export function TaskPage() {
         <>
           {/* On a narrow screen the watch view takes the page: there is no room beside it. */}
           <div className={`relative min-w-0 flex-col xl:flex xl:flex-1 xl:overflow-y-auto ${watching !== null ? 'hidden' : 'flex'}`}>
+            <FixPicks task={t.id} state={t.state} valid={fixable}>
             <Tabs value={activeTab} onValueChange={(v) => setTab(v)} className="min-w-0 flex-1 gap-0">
               <header className={`border-b border-line xl:pt-4 ${PAD}`}>
                 <nav aria-label="Where this task is from" className="flex flex-wrap items-center gap-[5px] text-xs text-dim">
@@ -370,6 +372,7 @@ export function TaskPage() {
                 </div>
               </TabsContent>
             </Tabs>
+            </FixPicks>
             <ActionBar detail={data} pr={pr} className="-mx-4 -mb-6 px-4 md:-mx-8 md:px-8 xl:mx-0 xl:mb-0 xl:px-[26px]" />
           </div>
           {watching !== null && (

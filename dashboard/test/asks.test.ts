@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { taskAsk, refusalText } from '../lib/api.ts';
 import { describeEvent, eventLabel } from '../lib/events.ts';
-import { findingList, findingOffer, standing } from '../lib/findings.ts';
+import { findingList, findingOffer, fixPickLabel, standing } from '../lib/findings.ts';
 import { noteOffer, retryLabel } from '../lib/taskHead.ts';
 
 const f = (o: object = {}) => ({ severity: 'minor', message: 'From and To default to the same account. Move To off From.', key: 'k1', ...o }) as never;
@@ -144,5 +144,27 @@ describe('the new events in History', () => {
     assert.equal(eventLabel('task.hint'), 'Hint given to the agents');
     assert.equal(eventLabel('task.finding_dismissed'), 'Finding set aside');
     assert.equal(eventLabel('task.finding_restored'), 'Finding brought back');
+  });
+});
+
+describe('findings picked to fix together', () => {
+  it('says how many, and that several go as one round', () => {
+    assert.equal(fixPickLabel(1), '1 finding picked');
+    assert.equal(fixPickLabel(3), '3 findings picked, sent as one round');
+  });
+  it('sends every picked key in one request', async () => {
+    const calls: { url: string; body: string }[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init: { body: string }) => {
+      calls.push({ url: String(url), body: init.body });
+      return new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as never;
+    try {
+      await taskAsk.fix(17, ['a', 'b', 'c'], 'x');
+    } finally {
+      globalThis.fetch = real;
+    }
+    assert.equal(calls.length, 1);
+    assert.deepEqual(JSON.parse(calls[0]!.body).keys, ['a', 'b', 'c']);
   });
 });

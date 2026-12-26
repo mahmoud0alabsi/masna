@@ -6,16 +6,89 @@
 // those a finding offers, and the split, are decided in lib/findings.ts.
 
 import { ArrowUpRight, ChevronRight } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { TaskDetail } from '@api/types.ts';
 import { refusalText, taskAsk } from '../../lib/api';
-import { findingLink, findingOffer, type FindingList, type FindingRow } from '../../lib/findings';
+import { findingLink, findingOffer, fixPickLabel, type FindingList, type FindingRow } from '../../lib/findings';
 import { useSession } from '../LiveProvider';
 import { InlineMarkdown } from '../Markdown';
 import { Button } from '../ui/button';
 import { useQueryParam } from '../useQuery';
 
 type Asked = 'fix' | 'dismiss' | 'restore';
+
+/** The findings ticked to be fixed together: one request, so one fix round, for all of them. */
+type Picks = { keys: ReadonlySet<string>; toggle: (key: string) => void; clear: () => void };
+const PicksContext = createContext<Picks | null>(null);
+
+/**
+ * Holds the ticked findings of one task for everything inside it (the list on Review, the notes
+ * under lines in Changes), and shows the bar that sends them together. Asking for a fix moves the
+ * task on at once, so findings sent one by one would each cost a round of their own.
+ */
+export function FixPicks({ task, state, valid, children }: {
+  task: number;
+  state: string;
+  /** Keys of the findings that can still be sent: a tick on anything else is dropped. */
+  valid: readonly string[];
+  children: ReactNode;
+}) {
+  const { session } = useSession();
+  const [, setTab] = useQueryParam('tab', '');
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  const validKey = valid.join('\n');
+  const keys = useMemo(() => new Set([...picked].filter((k) => valid.includes(k))), [picked, validKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setPicked(new Set());
+    setRefused(null);
+  }, [task, state]);
+  const toggle = useCallback((key: string) => {
+    setRefused(null);
+    setPicked((old) => {
+      const next = new Set(old);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  }, []);
+  const clear = useCallback(() => setPicked(new Set()), []);
+  const value = useMemo(() => ({ keys, toggle, clear }), [keys, toggle, clear]);
+  const send = async () => {
+    if (!session || busy || keys.size === 0) return;
+    setBusy(true);
+    setRefused(null);
+    const r = await taskAsk.fix(task, [...keys], session.csrf);
+    setBusy(false);
+    if (!r.ok) return setRefused(refusalText(r));
+    clear();
+    setTab('');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  };
+  return (
+    <PicksContext.Provider value={value}>
+      {children}
+      {keys.size > 0 && (
+        <div role="region" aria-label="Findings to fix" className="sticky bottom-[76px] z-20 mx-auto mt-4 flex w-fit max-w-full flex-col gap-1.5 rounded-[10px] bg-panel px-3 py-2 shadow-pop">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[13px] text-dim">{fixPickLabel(keys.size)}</span>
+            <Button type="button" size="sm" disabled={busy || !session} onClick={() => void send()}>
+              {busy ? 'Asking…' : keys.size === 1 ? 'Ask agent to fix it' : `Ask agent to fix all ${keys.size}`}
+            </Button>
+            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={clear}>
+              Clear
+            </Button>
+          </div>
+          {refused && (
+            <p role="alert" className="max-w-[60ch] text-xs [overflow-wrap:anywhere] text-bad">
+              {refused}
+            </p>
+          )}
+        </div>
+      )}
+    </PicksContext.Provider>
+  );
+}
 const ACCEPTED: Record<Asked, string> = { fix: 'Sent to the agent.', dismiss: 'Set aside.', restore: 'Brought back.' };
 
 /**
@@ -39,6 +112,7 @@ export function FindingActions({ task, state, finding, asks, settled, className 
   children?: ReactNode;
 }) {
   const { session } = useSession();
+  const picks = useContext(PicksContext);
   const [, setTab] = useQueryParam('tab', '');
   const [busy, setBusy] = useState<Asked | null>(null);
   const [accepted, setAccepted] = useState<Asked | null>(null);
@@ -78,7 +152,13 @@ export function FindingActions({ task, state, finding, asks, settled, className 
           </span>
         ) : (
           <>
-            {offer.fix && (
+            {offer.fix && picks && offer.fix.blocked === null && (
+              <label className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-[12.5px] text-dim hover:text-ink">
+                <input type="checkbox" className="size-3.5 accent-[var(--main)]" checked={picks.keys.has(key)} onChange={() => picks.toggle(key)} />
+                Fix with others
+              </label>
+            )}
+            {offer.fix && !(picks && picks.keys.size > 0) && (
               <Button type="button" variant="outline" size="sm" disabled={busy !== null || offer.fix.blocked !== null || !session} aria-describedby={offer.fix.blocked ? `no-fix-${task}` : undefined} onClick={() => void run('fix')}>
                 {busy === 'fix' ? 'Asking…' : 'Ask agent to fix'}
               </Button>

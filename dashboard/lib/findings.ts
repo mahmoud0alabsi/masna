@@ -132,3 +132,8 @@ export function findingLink(repo: string | null | undefined, commit: string | nu
   const lines = f.lines ? `#L${f.lines[0]}${f.lines[1] !== f.lines[0] ? `-L${f.lines[1]}` : ''}` : '';
   return `https://github.com/${repo}/blob/${commit}/${path}${lines}`;
 }
+
+/** What the bar says about the findings ticked to be fixed together. */
+export function fixPickLabel(n: number): string {
+  return n === 1 ? '1 finding picked' : `${n} findings picked, sent as one round`;
+}
