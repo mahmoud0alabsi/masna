@@ -135,6 +135,33 @@ describe('setup checks from zero', () => {
     assert.deepEqual(fixes(checks), []);
     assert.equal(report(checks, cfg).ready, true);
   });
+
+  it('asks for a Linear key or a board token only of a project that uses Linear or a board', async () => {
+    const access = () => ({ via: 'app', token: async () => 'tok' }) as never;
+    const env = { CLAUDE_CODE_OAUTH_TOKEN: 'z' };
+    const run = (projects: FactoryConfig['projects'], more: Record<string, string> = {}, probe = {}) => setupChecks({ ...empty, projects }, { ...env, ...more }, machine(), { ...doctorProbe, access, ...probe }, 'me@x');
+    const ids = (checks: { id: string }[]) => checks.map((c) => c.id).filter((id) => /^(linear|board)-/.test(id));
+
+    // Neither is set up: no line about them at all, and nothing to fix.
+    const plain = await run([project('web', { pipeline: true })]);
+    assert.deepEqual(ids(plain), []);
+    assert.deepEqual(fixes(plain), []);
+
+    // The project takes its tasks from there: without the key they cannot arrive.
+    const linear = { apiKeyEnv: 'LINEAR_API_KEY', team: 'ENG', label: 'masna', states: { ...DEFAULT_LINEAR_STATES } };
+    const board = { url: 'https://github.com/users/me/projects/2', tokenEnv: 'MASNA_BOARD_TOKEN', states: {} };
+    const projects = [project('web', { pipeline: true, linear }), project('api', { pipeline: true, board } as never)];
+    const missing = await run(projects);
+    assert.deepEqual(fixes(missing), ['linear-key', 'board-token']);
+    assert.deepEqual(missing.filter((c) => c.status === 'fix').map((c) => [c.project, c.env]), [['web', 'LINEAR_API_KEY'], ['api', 'MASNA_BOARD_TOKEN']]);
+    assert.equal(report(missing, { projects }).ready, false);
+
+    // A key Linear refuses is as good as none.
+    const wrong = await run(projects, { LINEAR_API_KEY: 'bad', MASNA_BOARD_TOKEN: 't' }, { linearStates: async () => Promise.reject(new Error('401 Unauthorized')) });
+    assert.deepEqual(fixes(wrong), ['linear-states']);
+    const set = await run(projects, { LINEAR_API_KEY: 'k', MASNA_BOARD_TOKEN: 't' });
+    assert.deepEqual(fixes(set), []);
+  });
 });
 
 describe('masna env set', () => {
