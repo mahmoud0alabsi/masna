@@ -1,4 +1,5 @@
-// Runs in the window beside the dashboard. It tells the app which theme the person picked there, so the
+// Runs in the window beside the dashboard. It tells the app which theme the person picked there (and hands
+// that choice back to a page that lost it), so the
 // title bar, the menus and the window's own background match the page, and gives the page three calls
 // (window.masnaDesktop) for the app's Notifications and Start at Login switches: read both, set one,
 // hear a change. The page gets nothing else, and the app checks every call (desktop/src/switches.ts).
@@ -9,6 +10,20 @@ const { contextBridge, ipcRenderer } = require('electron') as typeof import('ele
 const THEME_KEY = 'sf-theme';
 // The same names as SWITCHES in switches.ts.
 const SWITCHES = { get: 'masna:switches', set: 'masna:set-switch', changed: 'masna:switches-changed' } as const;
+
+// The same name as KEPT_THEME in settings.ts.
+const KEPT_THEME = 'masna:kept-theme';
+
+// The page keeps its choice per address, and the address changes when Masna gets another port. Before the
+// page reads it, a page that has none takes the Dark or Light the app remembers.
+try {
+  if (localStorage.getItem(THEME_KEY) === null) {
+    const kept: unknown = ipcRenderer.sendSync(KEPT_THEME);
+    if (kept === 'dark' || kept === 'light') localStorage.setItem(THEME_KEY, kept);
+  }
+} catch {
+  // no storage: as the computer has it
+}
 
 const tell = (): void => {
   let stored: string | null = null;

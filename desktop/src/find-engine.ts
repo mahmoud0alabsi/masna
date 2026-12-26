@@ -57,8 +57,8 @@ export async function findEngine(o: { home: string; chosen: boolean; ask?: (port
   return null;
 }
 
-/** The usual port, or any free one when something else has it. */
-export async function freePort(wanted = DEFAULT_PORT): Promise<number> {
+/** The first of the wanted ports that is free (the usual one unless told), or any free one when something else has them. */
+export async function freePort(...wanted: number[]): Promise<number> {
   const tryPort = (port: number) =>
     new Promise<number | null>((resolve) => {
       const s = net.createServer();
@@ -68,7 +68,9 @@ export async function freePort(wanted = DEFAULT_PORT): Promise<number> {
         s.close(() => resolve(got));
       });
     });
-  const port = (await tryPort(wanted)) ?? (await tryPort(0));
-  if (port === null) throw new Error('no free port on this computer');
-  return port;
+  for (const port of new Set([...(wanted.length ? wanted : [DEFAULT_PORT]), 0])) {
+    const got = await tryPort(port);
+    if (got !== null) return got;
+  }
+  throw new Error('no free port on this computer');
 }

@@ -12,11 +12,15 @@ export interface AppSettings {
   toldVersion?: string;
   /** Dark or light, once the person picked one in the dashboard; unset = as the computer has it. */
   theme?: 'dark' | 'light';
+  /** The port this app's own Masna last ran on. It is tried first: the dashboard keeps what it remembers per address. */
+  port?: number;
 }
 
 /** The localStorage key the dashboard keeps its Dark / Light / System choice under (dashboard/lib/theme.ts). */
 export const THEME_KEY = 'sf-theme';
 export type Theme = 'dark' | 'light' | 'system';
+/** The page's question at its start: which theme the app remembers. preload.cts asks, main.ts answers. */
+export const KEPT_THEME = 'masna:kept-theme';
 /** What the dashboard stored, as a choice: anything but dark or light follows the computer. */
 export const themeChoice = (stored: unknown): Theme => (stored === 'dark' || stored === 'light' ? stored : 'system');
 
@@ -33,6 +37,7 @@ export function readSettings(file: string): AppSettings {
       ...(typeof v.notify === 'boolean' ? { notify: v.notify } : {}),
       ...(typeof v.toldVersion === 'string' ? { toldVersion: v.toldVersion } : {}),
       ...(v.theme === 'dark' || v.theme === 'light' ? { theme: v.theme } : {}),
+      ...(Number.isInteger(v.port) && v.port! >= 1024 && v.port! <= 65535 ? { port: v.port } : {}),
     };
   } catch {
     return {};

@@ -5,11 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray, utilityProcess, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron';
 import { Engine, type Fork } from './engine.ts';
-import { findEngine, freePort } from './find-engine.ts';
+import { DEFAULT_PORT, findEngine, freePort } from './find-engine.ts';
 import { linkTarget } from './links.ts';
 import { AT_LOGIN, autostartFile, setStartAtLogin, startsAtLogin } from './login.ts';
 import { countLabel, menuRows, NewsDesk, type Click, type News } from './menu-bar.ts';
-import { masnaFolderIn, pageBackground, readSettings, themeChoice, writeSettings, type AppSettings } from './settings.ts';
+import { KEPT_THEME, masnaFolderIn, pageBackground, readSettings, themeChoice, writeSettings, type AppSettings } from './settings.ts';
 import { setAutoMerge, STARTING, StatusWatcher, type Fetch, type Status } from './status.ts';
 import { engineEnv } from './tool-path.ts';
 import { isDashboard, menuStrip, switchChange, SWITCHES, type Switches } from './switches.ts';
@@ -70,7 +70,9 @@ async function startEngine(home: string): Promise<Engine> {
     fork: utilityProcess.fork as unknown as Fork,
     cli: path.join(engineDir, 'dist', 'cli.js'),
     home,
-    port: await freePort(),
+    // The port of last time first: the dashboard's address stays the same, and with it what the page keeps
+    // in the browser's storage (theme, sidebar, viewed files).
+    port: await freePort(...(settings.port ? [settings.port] : []), DEFAULT_PORT),
     env: engineEnv(process.env, os.homedir()),
     logFile,
     onCrash: (output) => {
@@ -78,6 +80,7 @@ async function startEngine(home: string): Promise<Engine> {
       void problem('Masna stopped unexpectedly', output);
     },
   });
+  if (e.port !== settings.port) save({ port: e.port });
   return e;
 }
 
@@ -525,6 +528,12 @@ else {
     // Only the window's own page says so, never a frame inside it.
     ipcMain.on('masna:theme', (e, stored) => {
       if (e.sender === win?.webContents && e.senderFrame === e.sender.mainFrame) followTheme(stored);
+    });
+    // On a new address the page remembers nothing, so it asks for the theme the app kept. The answer must
+    // always come: the page waits for it.
+    ipcMain.on(KEPT_THEME, (e) => {
+      const own = e.sender === win?.webContents && e.senderFrame === e.sender.mainFrame && isDashboard(e.senderFrame?.url, origin);
+      e.returnValue = own ? (settings.theme ?? null) : null;
     });
     // The Settings page shows Notifications and Start at Login as switches. Only the dashboard's own page
     // in this window may read or set them, and only those two, to on or off.

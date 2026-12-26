@@ -12,7 +12,7 @@ import { askHealth, DEFAULT_PORT, findEngine, freePort, homeId } from '../deskto
 import { linkTarget } from '../desktop/src/links.ts';
 import { AT_LOGIN, autostartFile, setStartAtLogin, startsAtLogin } from '../desktop/src/login.ts';
 import { countLabel, menuRows, NewsDesk } from '../desktop/src/menu-bar.ts';
-import { masnaFolderIn, pageBackground, readSettings, THEME_KEY, themeChoice, writeSettings } from '../desktop/src/settings.ts';
+import { KEPT_THEME, masnaFolderIn, pageBackground, readSettings, THEME_KEY, themeChoice, writeSettings } from '../desktop/src/settings.ts';
 import { DOWN, QUEUE_PAGE, readStatus, setAutoMerge, STARTING, StatusWatcher, type Fetch, type ItemsAnswer, type Need, type ProjectAnswer, type QueueAnswer, type Status } from '../desktop/src/status.ts';
 import { isDashboard, menuStrip, switchChange, SWITCHES } from '../desktop/src/switches.ts';
 import { engineEnv, toolPath } from '../desktop/src/tool-path.ts';
@@ -89,7 +89,24 @@ describe('desktop: finding a running Masna', () => {
     const taken = await new Promise<number>((r) => s.listen(0, '127.0.0.1', () => r((s.address() as net.AddressInfo).port)));
     const port = await freePort(taken);
     assert.notEqual(port, taken);
+    // The port of last time comes first, so the dashboard keeps its address; then the usual one, then any.
+    const last = await freePort(0);
+    assert.equal(await freePort(last, taken), last);
+    assert.equal(await freePort(taken, last), last);
+    assert.ok(![taken, last].includes(await freePort(taken, taken)));
     s.close();
+    const main = fs.readFileSync(path.join(import.meta.dirname, '..', 'desktop/src/main.ts'), 'utf8');
+    assert.ok(main.includes('port: await freePort(...(settings.port ? [settings.port] : []), DEFAULT_PORT),'));
+    assert.ok(main.includes('if (e.port !== settings.port) save({ port: e.port });'));
+  });
+  it('remembers the port, and only one a program may listen on', () => {
+    const file = path.join(tmp(), 'settings.json');
+    writeSettings(file, { port: 51234 });
+    assert.deepEqual(readSettings(file), { port: 51234 });
+    for (const bad of ['80', '0', '70000', '4600.5', '"4600"', 'null']) {
+      fs.writeFileSync(file, `{"port": ${bad}}`);
+      assert.deepEqual(readSettings(file), {});
+    }
   });
 });
 
@@ -148,6 +165,33 @@ describe('desktop: the dashboard\'s theme', () => {
     assert.deepEqual(readSettings(file), { theme: 'dark' });
     fs.writeFileSync(file, '{"theme": "system"}');
     assert.deepEqual(readSettings(file), {});
+  });
+  it('hands the remembered theme to a page that has none, before the page reads it', () => {
+    const preload = read('desktop/src/preload.cts');
+    assert.ok(preload.includes(`const KEPT_THEME = '${KEPT_THEME}';`));
+    // The preload's own code: what it would do in a page, with that page's storage and the app's answer.
+    const body = /\ntry \{\n([\s\S]*?)\n\} catch \{/.exec(preload)?.[1] ?? '';
+    const hand = (stored: string | null, kept: unknown): { now: string | null; asked: number } => {
+      const page = new Map<string, string>(stored === null ? [] : [[THEME_KEY, stored]]);
+      let asked = 0;
+      const localStorage = { getItem: (k: string) => page.get(k) ?? null, setItem: (k: string, v: string) => void page.set(k, v) };
+      const ipcRenderer = { sendSync: (channel: string) => (asked++, channel === KEPT_THEME ? kept : undefined) };
+      new Function('localStorage', 'ipcRenderer', 'THEME_KEY', 'KEPT_THEME', body.replace('const kept: unknown', 'const kept'))(localStorage, ipcRenderer, THEME_KEY, KEPT_THEME);
+      return { now: page.get(THEME_KEY) ?? null, asked };
+    };
+    assert.deepEqual(hand(null, 'dark'), { now: 'dark', asked: 1 });
+    assert.deepEqual(hand(null, 'light'), { now: 'light', asked: 1 });
+    assert.deepEqual(hand(null, null), { now: null, asked: 1 });
+    assert.deepEqual(hand(null, 'pink'), { now: null, asked: 1 });
+    // What the person picked on this address stays, System too.
+    assert.deepEqual(hand('system', 'dark'), { now: 'system', asked: 0 });
+    assert.deepEqual(hand('light', 'dark'), { now: 'light', asked: 0 });
+    // It runs as the preload starts, ahead of the page's scripts, not once the page is read.
+    assert.ok(preload.indexOf('ipcRenderer.sendSync(KEPT_THEME)') < preload.indexOf("addEventListener('DOMContentLoaded'"));
+    // The app always answers, or the page would wait for ever; only its own dashboard gets the theme.
+    const answer = /ipcMain\.on\(KEPT_THEME, \(e\) => \{([\s\S]*?)\n    \}\);/.exec(read('desktop/src/main.ts'))?.[1] ?? '';
+    assert.match(answer, /isDashboard\(e\.senderFrame\?\.url, origin\)/);
+    assert.match(answer, /e\.returnValue = own \? \(settings\.theme \?\? null\) : null;/);
   });
 });
 
