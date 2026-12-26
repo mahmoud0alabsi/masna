@@ -1,0 +1,34 @@
+diff --git a/docs/faq.md b/docs/faq.md
+index 3f1c2aa..9b04d1e 100644
+--- a/docs/faq.md
++++ b/docs/faq.md
+@@ -18,4 +18,27 @@
+ You can. Archive it from its menu, and it stays in your reports.
+ 
+-## Exports, currencies, backups
+-To be written.
++## Can I export my data?
++
++Yes. Open **Settings**, then **Export**, and pick CSV or JSON. The file has every
++transaction, budget and category. Nothing is left out.
++
++To export a single month, open the month first.
++
++## Which currencies can I use?
++
++Any of them. You choose one currency for the whole budget during setup.
++
++- Amounts are stored in the currency's smallest unit, so nothing is lost to rounding.
++- Changing the currency later changes the sign, not the amounts.
++- Two currencies in one budget are not supported yet.
++
++## Where are my backups?
++
++The app writes a backup every night to the `backups` folder and keeps the last seven.
++
++1. Stop the app.
++2. Copy the backup over `data/budget.db`.
++3. Start the app again.
++
++Copy the folder somewhere else now and then. A backup on the same disk does not
++help when the disk breaks.

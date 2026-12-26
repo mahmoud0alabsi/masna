@@ -1,0 +1,80 @@
+diff --git a/src/dates.test.ts b/src/dates.test.ts
+new file mode 100644
+index 3f1c2aa..9b04d1e 100644
+--- /dev/null
++++ b/src/dates.test.ts
+@@ -0,0 +1,74 @@
++import { describe, expect, it } from "vitest";
++import { daysLeft, monthOf, parseDate } from "./dates";
++
++describe("parseDate", () => {
++  it("reads a plain date", () => {
++    expect(parseDate("2026-03-09")).toEqual({ year: 2026, month: 3, day: 9 });
++  });
++
++  it("reads a date with spaces around it", () => {
++    expect(parseDate(" 2026-03-09 ")).toEqual({ year: 2026, month: 3, day: 9 });
++  });
++
++  it.each(["", "2026", "2026-13-01", "2026-04-31", "09/03/2026", "tomorrow"])("refuses %j", (text) => {
++    expect(parseDate(text)).toBeNull();
++  });
++});
++
++describe("leap years", () => {
++  it.each([2024, 2028, 2000])("accepts 29 February in %i", (year) => {
++    expect(parseDate(`${year}-02-29`)).toEqual({ year, month: 2, day: 29 });
++  });
++
++  it.each([2025, 2026, 1900, 2100])("refuses 29 February in %i", (year) => {
++    expect(parseDate(`${year}-02-29`)).toBeNull();
++  });
++});
++
++describe("month ends", () => {
++  it.each([
++    ["2026-01-31", 0],
++    ["2026-01-30", 1],
++    ["2026-02-01", 27],
++    ["2028-02-01", 28],
++    ["2026-04-01", 29],
++    ["2026-12-01", 30],
++  ])("counts the days left after %s", (date, left) => {
++    expect(daysLeft(date)).toBe(left);
++  });
++
++  it("puts the last day in the month that ends", () => {
++    expect(monthOf(new Date("2026-01-31T12:00:00Z"), "UTC")).toBe("2026-01");
++  });
++});
++
++describe("time zones", () => {
++  const newYear = new Date("2026-12-31T22:30:00Z");
++
++  it("uses the person's time zone, not the server's", () => {
++    expect(monthOf(newYear, "UTC")).toBe("2026-12");
++    expect(monthOf(newYear, "Asia/Amman")).toBe("2027-01");
++    expect(monthOf(newYear, "America/New_York")).toBe("2026-12");
++  });
++
++  it("keeps the month across a clock change", () => {
++    const before = new Date("2026-03-29T00:59:00Z");
++    const after = new Date("2026-03-29T01:01:00Z");
++    expect(monthOf(before, "Europe/Paris")).toBe("2026-03");
++    expect(monthOf(after, "Europe/Paris")).toBe("2026-03");
++  });
++
++  it("falls back to UTC when the time zone is unknown", () => {
++    expect(monthOf(newYear, "Mars/Olympus")).toBe("2026-12");
++  });
++});
++
++describe("round trips", () => {
++  it("gives back what it read", () => {
++    for (const text of ["2026-01-01", "2026-06-15", "2026-12-31"]) {
++      const { year, month, day } = parseDate(text)!;
++      const two = (n: number) => String(n).padStart(2, "0");
++      expect(`${year}-${two(month)}-${two(day)}`).toBe(text);
++    }
++  });
++});

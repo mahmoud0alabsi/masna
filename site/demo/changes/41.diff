@@ -1,0 +1,27 @@
+diff --git a/docs/setup.md b/docs/setup.md
+index 3f1c2aa..9b04d1e 100644
+--- a/docs/setup.md
++++ b/docs/setup.md
+@@ -3,9 +3,9 @@
+ ## Before you start
+ 
+-You need Node 24 and a databse. The app creates its own tables
+-the first time it runs, so there is nothign to import.
++You need Node 24 and a database. The app creates its own tables
++the first time it runs, so there is nothing to import.
+ 
+ ## Install
+ 
+-Clone the repo and instal the packages:
++Clone the repo and install the packages:
+ 
+@@ -24,6 +24,6 @@
+ ## Settings
+ 
+-Copy `.env.example` to `.env`. Every setting has a coment.
+-The curency is the only one you have to choose.
++Copy `.env.example` to `.env`. Every setting has a comment.
++The currency is the only one you have to choose.
+ 
+-Restart the app afterwords.
++Restart the app afterwards.

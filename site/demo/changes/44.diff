@@ -1,0 +1,153 @@
+diff --git a/src/budgets/form.tsx b/src/budgets/form.tsx
+index 3f1c2aa..9b04d1e 100644
+--- a/src/budgets/form.tsx
++++ b/src/budgets/form.tsx
+@@ -1,11 +1,68 @@
+-import { Budget } from "./types";
++import { useState } from "react";
++import type { Budget } from "./types";
+ import { money } from "../money";
++import { parseLimit, setLimit } from "./limits";
+ 
+-export function BudgetRow({ budget }: { budget: Budget }) {
++interface Props {
++  budget: Budget;
++  onSave: (budget: Budget) => void;
++}
++
++export function BudgetRow({ budget, onSave }: Props) {
++  const [draft, setDraft] = useState<string | null>(null);
++  const [error, setError] = useState<string | null>(null);
++
++  const open = () => {
++    setDraft(String(budget.limit));
++    setError(null);
++  };
++
++  const cancel = () => setDraft(null);
++
++  const save = () => {
++    const limit = parseLimit(draft ?? "");
++    if (limit === null) {
++      setError("Enter an amount like 250");
++      return;
++    }
++    try {
++      onSave(setLimit(budget, limit));
++      setDraft(null);
++    } catch {
++      setError("A limit can't be below zero");
++    }
++  };
++
++  if (draft === null) {
++    return (
++      <li>
++        <span>{budget.name}</span>
++        <span>{money(budget.limit)}</span>
++        <button type="button" onClick={open}>
++          Edit
++        </button>
++      </li>
++    );
++  }
++
+   return (
+     <li>
+-      <span>{budget.name}</span>
+-      <span>{money(budget.limit)}</span>
++      <label>
++        {budget.name}
++        <input
++          inputMode="decimal"
++          value={draft}
++          aria-invalid={error !== null}
++          onChange={(event) => setDraft(event.target.value)}
++        />
++      </label>
++      {error && <p role="alert">{error}</p>}
++      <button type="button" onClick={cancel}>
++        Cancel
++      </button>
++      <button type="button" onClick={save}>
++        Save
++      </button>
+     </li>
+   );
+ }
+diff --git a/src/budgets/form.test.tsx b/src/budgets/form.test.tsx
+new file mode 100644
+index 0000000..51d0c7b
+--- /dev/null
++++ b/src/budgets/form.test.tsx
+@@ -0,0 +1,70 @@
++import { fireEvent, render, screen } from "@testing-library/react";
++import { describe, expect, test, vi } from "vitest";
++import { BudgetRow } from "./form";
++import { setLimit } from "./limits";
++
++const food = { id: "food", name: "Food", limit: 400 };
++
++const edit = (value: string) => {
++  fireEvent.click(screen.getByText("Edit"));
++  fireEvent.change(screen.getByLabelText("Food"), {
++    target: { value },
++  });
++};
++
++describe("editing a budget", () => {
++  test("saves a new limit for a budget", () => {
++    const onSave = vi.fn();
++    render(<BudgetRow budget={food} onSave={onSave} />);
++    edit("250");
++    fireEvent.click(screen.getByText("Save"));
++    expect(onSave).toHaveBeenCalledWith({ ...food, limit: 250 });
++  });
++
++  test("refuses a limit below zero", () => {
++    expect(() => setLimit(food, -5)).toThrow();
++  });
++
++  test("keeps the old limit when you cancel", () => {
++    const onSave = vi.fn();
++    render(<BudgetRow budget={food} onSave={onSave} />);
++    edit("90");
++    fireEvent.click(screen.getByText("Cancel"));
++    expect(onSave).not.toHaveBeenCalled();
++  });
++
++  test("refuses text that is not a number", () => {
++    const onSave = vi.fn();
++    render(<BudgetRow budget={food} onSave={onSave} />);
++    edit("lots");
++    fireEvent.click(screen.getByText("Save"));
++    expect(onSave).not.toHaveBeenCalled();
++    expect(screen.getByRole("alert").textContent).toBe(
++      "Enter an amount like 250",
++    );
++  });
++
++  test("shows why a limit below zero is refused", () => {
++    const onSave = vi.fn();
++    render(<BudgetRow budget={food} onSave={onSave} />);
++    edit("-5");
++    fireEvent.click(screen.getByText("Save"));
++    expect(onSave).not.toHaveBeenCalled();
++    expect(screen.getByRole("alert").textContent).toBe(
++      "A limit can't be below zero",
++    );
++  });
++
++  test("allows a limit of zero", () => {
++    expect(setLimit(food, 0).limit).toBe(0);
++  });
++
++  test("clears the message when you open it again", () => {
++    render(<BudgetRow budget={food} onSave={vi.fn()} />);
++    edit("lots");
++    fireEvent.click(screen.getByText("Save"));
++    fireEvent.click(screen.getByText("Cancel"));
++    fireEvent.click(screen.getByText("Edit"));
++    expect(screen.queryByRole("alert")).toBeNull();
++  });
++});

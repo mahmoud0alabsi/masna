@@ -1,0 +1,20 @@
+diff --git a/src/auth/session.ts b/src/auth/session.ts
+index 3f1c2aa..9b04d1e 100644
+--- a/src/auth/session.ts
++++ b/src/auth/session.ts
+@@ -1,8 +1,13 @@
+ import { sign, verify } from "./token";
+ 
+-const LIFETIME = 60 * 60;
++const LIFETIME = 60 * 60, REFRESH_BELOW = 10 * 60;
++// Never past the first sign-in plus 30 days.
++const MAX_AGE = 30 * 24 * 60 * 60;
+ 
+ export function readSession(cookie: string, now: number) {
+   const session = verify(cookie);
+-  return session && session.ends > now ? { session } : null;
++  if (!session || session.ends <= now) return null;
++  if (session.ends - now > REFRESH_BELOW) return { session };
++  const ends = Math.min(now + LIFETIME, session.started + MAX_AGE);
++  return { session, cookie: sign({ ...session, ends }) };
+ }
