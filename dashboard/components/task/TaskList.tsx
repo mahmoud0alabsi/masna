@@ -40,9 +40,11 @@ function LiveLine({ project, task, run, onWatch }: { project: string; task: numb
   );
 }
 
-export function TaskList({ project, current, now, onWatch, onOpen }: {
+export function TaskList({ project, current, loading = false, now, onWatch, onOpen }: {
   project: string;
   current: number;
+  /** The open task is still being read: its row says so. */
+  loading?: boolean;
   now: number;
   onWatch?: (run: number) => void;
   /** On a task's own page: opens another task in place, so the list is not drawn again. */
@@ -71,6 +73,7 @@ export function TaskList({ project, current, now, onWatch, onOpen }: {
         needsYou={needsYouTotal(projects, project)}
         now={now}
         selected={current}
+        busy={loading}
         keys
         hrefOf={inTask}
         onOpen={open ? (r) => open(r.task!) : undefined}

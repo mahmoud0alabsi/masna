@@ -432,3 +432,69 @@ html[data-masna-top] .win-drag :is(a, button, input, select, textarea, summary, 
 html[data-masna-top] :is([role='dialog'], [role='menu'], [role='listbox'], [role='tooltip'], [data-slot$='overlay'], [data-radix-popper-content-wrapper]) {
   -webkit-app-region: no-drag;
 }
+
+/* Loading over content (loading pass). One pattern for a pane that keeps what it showed while the
+   next content is read: a 2px line in Masna's colour that travels along the pane's top edge. It
+   fades in and out, so a wait of a few frames never flashes it. With less motion asked for, the
+   line stays whole and breathes instead of travelling. */
+@keyframes sf-loadline {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(350%);
+  }
+}
+.sf-loadline {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 30;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.sf-loadline[data-on] {
+  opacity: 1;
+}
+.sf-loadline::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 40%;
+  border-radius: 999px;
+  background: var(--masna);
+}
+.sf-loadline[data-on]::before {
+  animation: sf-loadline 1.15s cubic-bezier(0.45, 0, 0.35, 1) infinite;
+}
+/* The same wait at the size of a word: a ring with one quarter in Masna's colour. */
+@keyframes sf-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.sf-spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border: 1.5px solid var(--line-2);
+  border-top-color: var(--masna);
+  border-radius: 999px;
+  animation: sf-spin 0.7s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sf-loadline::before {
+    width: 100%;
+  }
+  .sf-loadline[data-on]::before {
+    animation: sf-pulse 1.6s ease-in-out infinite;
+  }
+  .sf-spinner {
+    animation: sf-pulse 1.6s ease-in-out infinite;
+  }
+}

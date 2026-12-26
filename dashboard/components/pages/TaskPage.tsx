@@ -23,12 +23,13 @@ import { runTotals } from '../../lib/runs';
 import { inboxHref, taskHref, workflowHref } from '../../lib/route';
 import { barLine, headMeta, taskCrumb, taskWhy } from '../../lib/taskHead';
 import { taskLanes } from '../../lib/taskLanes';
-import { GIVE_UP_MS, HOLD_MS, paneView } from '../../lib/taskPane';
+import { GIVE_UP_MS, HOLD_MS, paneLoads, paneView } from '../../lib/taskPane';
 import { stepDuration } from '../../lib/timeline';
 import { defaultTaskTab, TASK_TAB_LABELS, taskTabFrom, taskTabs, type TaskTab } from '../../lib/tasks';
 import { doing } from '../../lib/watch';
 import { externalLabel, plural, prUrl, safeHttp } from '../../lib/words';
 import { Chip } from '../Chip';
+import { LoadingLine, WAIT_DIM, WAIT_FADE } from '../LoadingLine';
 import { ChangesView } from '../diff/ChangesView';
 import { FindingActions, FixPicks, FixPicksBar } from '../task/Findings';
 import { ScrollHints, useKeepInView, useScrollEdges } from '../ScrollHints';
@@ -87,13 +88,13 @@ export function TaskPage() {
   const route = useRoute();
   const id = route?.kind === 'task' ? route.task : null;
   const now = useNow(30_000);
-  const { data, error } = useApi<TaskDetail>(id ? `/api/tasks/${id}` : null, { task: id ?? undefined, runs: true }, { keep: true });
+  const { data, error, refreshing } = useApi<TaskDetail>(id ? `/api/tasks/${id}` : null, { task: id ?? undefined, runs: true }, { keep: true });
   // The task that was open last, kept on screen while the next one is read.
   const last = useRef<TaskDetail | null>(null);
   if (data) last.current = data;
   const previous = last.current;
   const failed = Boolean(error && !data);
-  const waitedMs = useWaited(String(id), !data && !failed);
+  const waitedMs = useWaited(String(id), (!data && !failed) || refreshing);
   const [runPanel, setRunPanel] = useState<RunPanel>('closed');
   // The open task's own way to watch a run, for the list's "watch the agent" line.
   const watchRun = useRef<((run: number) => void) | null>(null);
@@ -111,6 +112,7 @@ export function TaskPage() {
   if (!route || route.kind !== 'task' || id === null) return <State kind="loading" layout="detail" className="xl:p-6" />;
   const view = paneView({ loaded: Boolean(data), failed, previous: Boolean(previous), waitedMs });
   const shown = view === 'task' ? data : view === 'held' || view === 'dimmed' ? previous : null;
+  const loads = paneLoads({ view, refreshing, waitedMs });
   const listProject = (data ?? previous)?.task.project ?? route.project;
   // Beside an open agent run there is room for the list only on a very wide screen.
   const listAt = runPanel === 'full' ? '' : runPanel === 'side' ? '2xl:block' : 'xl:block';
@@ -118,10 +120,14 @@ export function TaskPage() {
   return (
     <div className="flex w-full flex-col xl:min-h-0 xl:flex-1 xl:flex-row">
       <aside aria-label="Tasks" className={`sf-list relative hidden w-[340px] shrink-0 overflow-y-auto border-r border-line ${listAt}`}>
-        <TaskList project={listProject} current={id} now={now} onWatch={(run) => watchRun.current?.(run)} onOpen={inInbox ? undefined : openHere} />
+        <TaskList project={listProject} current={id} loading={loads || view === 'skeleton'} now={now} onWatch={(run) => watchRun.current?.(run)} onOpen={inInbox ? undefined : openHere} />
       </aside>
       {shown ? (
-        <TaskBody key={shown.task.id} data={shown} stale={view !== 'task'} dimmed={view === 'dimmed'} onRunPanel={setRunPanel} watchRun={watchRun} />
+        // The pane that waits: the line runs along its top edge, above the task that fades under it.
+        <div className="relative flex min-w-0 flex-col xl:min-h-0 xl:flex-1">
+          <LoadingLine show={loads} label={`Loading task #${id}`} />
+          <TaskBody key={shown.task.id} data={shown} stale={view !== 'task'} dimmed={view === 'dimmed'} onRunPanel={setRunPanel} watchRun={watchRun} />
+        </div>
       ) : (
         <div className="min-w-0 xl:flex-1 xl:overflow-y-auto xl:p-6">
           {view === 'skeleton' ? (
@@ -303,7 +309,7 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
   });
 
   return (
-    <div inert={stale} aria-busy={stale || undefined} className={`flex min-w-0 flex-col transition-opacity duration-150 xl:min-h-0 xl:flex-1 xl:flex-row ${dimmed ? 'opacity-50' : ''}`}>
+    <div inert={stale} aria-busy={stale || undefined} className={`flex min-w-0 flex-col ${WAIT_FADE} xl:min-h-0 xl:flex-1 xl:flex-row ${dimmed ? WAIT_DIM : ''}`}>
       {full && panel}
       {!full && (
         <>

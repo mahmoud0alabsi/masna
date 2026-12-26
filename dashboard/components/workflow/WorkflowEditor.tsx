@@ -18,6 +18,7 @@ import { CLAUDE_TOKEN } from '../../lib/setup';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { KeyForm } from '../home/SetupActions';
 import { useSession } from '../LiveProvider';
+import { LoadingLine, WAIT_DIM, WAIT_FADE } from '../LoadingLine';
 import { SaveLabel } from '../Saving';
 import { Specialists } from './Specialists';
 
@@ -355,7 +356,8 @@ export function WorkflowEditor({
                 </Setting>
   );
   return (
-    <section aria-labelledby="wf-edit-h" aria-busy={busy} className="flex min-h-full flex-col">
+    <section aria-labelledby="wf-edit-h" aria-busy={busy} className="relative flex min-h-full flex-col">
+      <LoadingLine show={busy} label="Applying to the workflow" />
       <header className="flex flex-col gap-1 border-b border-line px-5 pt-5 pb-4 pr-14 xl:px-6 xl:pt-6 xl:pr-14">
         <h2 id="wf-edit-h" tabIndex={-1} className="scroll-mt-20 text-xl font-semibold tracking-tight outline-none">
           Edit workflow
@@ -363,7 +365,7 @@ export function WorkflowEditor({
         <p className="text-sm text-dim">The graph shows your changes as you make them.</p>
       </header>
 
-      <div className={`flex flex-1 flex-col gap-6 px-5 pt-5 pb-6 transition-opacity xl:px-6 ${busy ? 'pointer-events-none opacity-60' : ''}`}>
+      <div className={`flex flex-1 flex-col gap-6 px-5 pt-5 pb-6 ${WAIT_FADE} xl:px-6 ${busy ? `pointer-events-none ${WAIT_DIM}` : ''}`}>
         {locked && (
           <div role="alert" className="flex gap-3 rounded-lg border border-you/50 bg-you/5 px-3.5 py-3 text-sm">
             <Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-you" />

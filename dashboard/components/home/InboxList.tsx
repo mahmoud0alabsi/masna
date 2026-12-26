@@ -15,6 +15,7 @@ import { inboxOrder, type Inbox, type InboxIcon, type InboxRow } from '../../lib
 import { inboxStep, moveSelection } from '../../lib/nav';
 import type { Actor } from '../../lib/tasks';
 import { Chip } from '../Chip';
+import { Spinner } from '../LoadingLine';
 import { ReadBar } from '../diff/ReadBar';
 import { keysBlocked } from '../shellEvents';
 import { InboxSelect } from '../useInbox';
@@ -33,15 +34,26 @@ interface RowProps {
   r: InboxRow;
   quiet: boolean;
   on: boolean;
+  /** Its task is being read into the pane beside the list. */
+  busy: boolean;
   href: string;
   now: number;
   onOpen?: (r: InboxRow) => void;
   extra?: ReactNode;
 }
 
-function Row({ r, quiet, on, href, now, onOpen, extra }: RowProps) {
+function Row({ r, quiet, on, busy, href, now, onOpen, extra }: RowProps) {
   const Icon = ICON[r.icon];
   const when = r.runningSince ? `${durationText(now - Date.parse(r.runningSince))} in` : ago(r.at, now);
+  // While its task loads, the row's time gives its place to the wait; nothing else in the row moves.
+  const time = busy ? (
+    <>
+      <Spinner className="my-0.5 block" />
+      <span className="sr-only">Loading</span>
+    </>
+  ) : (
+    when
+  );
   return (
     <li id={rowId(r)} className={`scroll-my-10 rounded-lg ${on ? 'bg-sunk ring-1 ring-line ring-inset' : 'hover:bg-sunk/60'}`}>
       <Link
@@ -64,7 +76,7 @@ function Row({ r, quiet, on, href, now, onOpen, extra }: RowProps) {
           {!quiet && (
             <span className={`flex justify-between gap-2 text-xs font-medium ${INK[r.actor]}`}>
               {r.kicker}
-              <span className="shrink-0 font-normal text-faint">{when}</span>
+              <span className="shrink-0 font-normal text-faint">{time}</span>
             </span>
           )}
           <span className={`text-[13px] leading-[1.35] ${quiet ? 'font-[450] text-dim' : 'font-medium text-ink'}`}>{r.title}</span>
@@ -80,7 +92,7 @@ function Row({ r, quiet, on, href, now, onOpen, extra }: RowProps) {
               // Who merged it is the colour of the tick; in words here for a screen reader and on hover.
               <span className="ml-auto shrink-0 text-faint" title={`${r.kicker}, ${when}`}>
                 <span className="sr-only">{r.kicker}, </span>
-                {when}
+                {time}
               </span>
             )}
           </span>
@@ -102,6 +114,8 @@ interface ListProps {
   now: number;
   /** The task whose row is marked as open. */
   selected?: number | null;
+  /** The marked row's task is still being read. */
+  busy?: boolean;
   /** Where a row goes; its own page when not given. */
   hrefOf?: (r: InboxRow) => string;
   /** Opens a row's task in place instead of following the link. Rows without a task still follow it. */
@@ -123,7 +137,7 @@ function Group({ id, title, who, count, rows, empty, quiet = false, ...p }: { id
       ) : (
         <ul className="flex flex-col gap-px">
           {rows.map((r) => (
-            <Row key={r.key} r={r} quiet={quiet} on={r.task !== undefined && r.task === p.selected} href={p.hrefOf ? p.hrefOf(r) : r.href} now={p.now} onOpen={p.onOpen && r.task !== undefined ? p.onOpen : undefined} extra={p.extra?.(r)} />
+            <Row key={r.key} r={r} quiet={quiet} on={r.task !== undefined && r.task === p.selected} busy={Boolean(p.busy) && r.task !== undefined && r.task === p.selected} href={p.hrefOf ? p.hrefOf(r) : r.href} now={p.now} onOpen={p.onOpen && r.task !== undefined ? p.onOpen : undefined} extra={p.extra?.(r)} />
           ))}
         </ul>
       )}

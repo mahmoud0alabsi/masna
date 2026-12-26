@@ -19,3 +19,11 @@ export function paneView(p: { /** The task asked for is read. */ loaded: boolean
   if (!p.previous || p.waitedMs >= GIVE_UP_MS) return 'skeleton';
   return p.waitedMs >= HOLD_MS ? 'dimmed' : 'held';
 }
+
+/**
+ * Whether the pane shows its loading line: with the dimmed task, and over a task shown from what
+ * was kept of it (`refreshing`) once the fresh answer has taken as long as the dim waits for.
+ */
+export function paneLoads(p: { view: PaneView; refreshing: boolean; waitedMs: number }): boolean {
+  return p.view === 'dimmed' || (p.view === 'task' && p.refreshing && p.waitedMs >= HOLD_MS);
+}
