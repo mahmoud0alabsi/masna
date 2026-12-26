@@ -23,7 +23,7 @@ import { runTotals } from '../../lib/runs';
 import { inboxHref, taskHref, workflowHref } from '../../lib/route';
 import { barLine, headMeta, taskCrumb, taskWhy } from '../../lib/taskHead';
 import { taskLanes } from '../../lib/taskLanes';
-import { GIVE_UP_MS, HOLD_MS, paneLoads, paneView } from '../../lib/taskPane';
+import { HOLD_MS, paneLoads, paneSlow, paneView, SLOW_MS } from '../../lib/taskPane';
 import { stepDuration } from '../../lib/timeline';
 import { defaultTaskTab, TASK_TAB_LABELS, taskTabFrom, taskTabs, type TaskTab } from '../../lib/tasks';
 import { doing } from '../../lib/watch';
@@ -70,7 +70,7 @@ function useWaited(key: string, waiting: boolean): number {
   useEffect(() => {
     setMs(0);
     if (!waiting) return;
-    const timers = [HOLD_MS, GIVE_UP_MS].map((at) => setTimeout(() => setMs(at), at));
+    const timers = [HOLD_MS, SLOW_MS].map((at) => setTimeout(() => setMs(at), at));
     return () => timers.forEach(clearTimeout);
   }, [key, waiting]);
   return ms;
@@ -79,10 +79,20 @@ function useWaited(key: string, waiting: boolean): number {
 /** Where the agent run's panel is, which decides whether there is room for the list. */
 type RunPanel = 'closed' | 'side' | 'full';
 
+/** Said over a pane that has waited long, so a request that hangs is not silent. */
+function StillLoading() {
+  return (
+    <p role="status" className="pointer-events-none absolute inset-x-0 top-[min(50%,40vh)] z-20 flex -translate-y-1/2 justify-center">
+      <span className="rounded-full bg-panel px-3 py-1.5 text-[12.5px] text-dim shadow-card ring-1 ring-line-2 ring-inset">Still loading…</span>
+    </p>
+  );
+}
+
 /**
  * The page's frame: the list on the left, which stays exactly as it is while you move between
- * tasks, and the task beside it. Only the task side waits for a task to load, and it keeps the
- * one that was open until the next is read (a task opened before is shown at once).
+ * tasks, and the task beside it. Only the task side waits for a task to load: it keeps the one
+ * that was open, dimmed under the loading line, until the next is read (a task opened before is
+ * shown at once), and with nothing to keep it stays empty under the same line.
  */
 export function TaskPage() {
   const route = useRoute();
@@ -109,10 +119,12 @@ export function TaskPage() {
     [routeProject],
   );
 
-  if (!route || route.kind !== 'task' || id === null) return <State kind="loading" layout="task" />;
+  // Before the address is read there is nothing to draw: the frame comes with it, a moment later.
+  if (!route || route.kind !== 'task' || id === null) return <div className="w-full xl:flex-1" />;
   const view = paneView({ loaded: Boolean(data), failed, previous: Boolean(previous), waitedMs });
   const shown = view === 'task' ? data : view === 'held' || view === 'dimmed' ? previous : null;
   const loads = paneLoads({ view, refreshing, waitedMs });
+  const slow = paneSlow({ view, waitedMs });
   const listProject = (data ?? previous)?.task.project ?? route.project;
   // Beside an open agent run there is room for the list only on a very wide screen.
   const listAt = runPanel === 'full' ? '' : runPanel === 'side' ? '2xl:block' : 'xl:block';
@@ -120,20 +132,24 @@ export function TaskPage() {
   return (
     <div className="flex w-full flex-col xl:min-h-0 xl:flex-1 xl:flex-row">
       <aside aria-label="Tasks" className={`sf-list relative hidden w-[340px] shrink-0 overflow-y-auto border-r border-line ${listAt}`}>
-        <TaskList project={listProject} current={id} loading={loads || view === 'skeleton'} now={now} onWatch={(run) => watchRun.current?.(run)} onOpen={inInbox ? undefined : openHere} />
+        <TaskList project={listProject} current={id} loading={loads || view === 'empty'} now={now} onWatch={(run) => watchRun.current?.(run)} onOpen={inInbox ? undefined : openHere} />
       </aside>
       {shown ? (
         // The pane that waits: the line runs along its top edge, above the task that fades under it.
         <div className="relative flex min-w-0 flex-col xl:min-h-0 xl:flex-1">
           <LoadingLine show={loads} label={`Loading task #${id}`} />
           <TaskBody key={shown.task.id} data={shown} stale={view !== 'task'} dimmed={view === 'dimmed'} onRunPanel={setRunPanel} watchRun={watchRun} />
+          {slow && <StillLoading />}
+        </div>
+      ) : view === 'empty' ? (
+        // Nothing was open before: the pane stays empty under the same line, with no drawing of a task.
+        <div aria-busy className="relative min-h-[50vh] min-w-0 xl:min-h-0 xl:flex-1">
+          <LoadingLine show={loads} label={`Loading task #${id}`} />
+          {slow && <StillLoading />}
         </div>
       ) : (
-        <div className={`min-w-0 xl:flex-1 xl:overflow-y-auto ${view === 'skeleton' ? '' : 'xl:p-6'}`}>
-          {view === 'skeleton' ? (
-            // After a task that already waited dimmed, the placeholder comes at once.
-            <State kind="loading" text="Loading the task…" layout="task" now={Boolean(previous)} />
-          ) : /not found|no such/i.test(error ?? '') ? (
+        <div className="min-w-0 xl:flex-1 xl:overflow-y-auto xl:p-6">
+          {/not found|no such/i.test(error ?? '') ? (
             <State kind="empty" text={`No task #${id}.`}>
               <Link href={`/p/${encodeURIComponent(route.project)}/tasks`} className="mt-2 block underline underline-offset-2 hover:text-ink">
                 Back to tasks

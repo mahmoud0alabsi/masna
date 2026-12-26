@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { GIVE_UP_MS, HOLD_MS, paneLoads, paneView } from '../lib/taskPane.ts';
+import { HOLD_MS, paneLoads, paneSlow, paneView, SLOW_MS } from '../lib/taskPane.ts';
 
 describe('the task pane while another task loads', () => {
   const p = { loaded: false, failed: false, previous: true, waitedMs: 0 };
@@ -10,28 +10,43 @@ describe('the task pane while another task loads', () => {
     assert.equal(paneView({ ...p, loaded: true, failed: true, waitedMs: 5000 }), 'task', 'a failed refresh keeps the task');
   });
 
-  it('keeps the task that was open, then dims it, then gives up on it', () => {
+  it('keeps the task that was open, then dims it, and never gives it up for a placeholder', () => {
     assert.equal(paneView(p), 'held');
     assert.equal(paneView({ ...p, waitedMs: HOLD_MS - 1 }), 'held');
     assert.equal(paneView({ ...p, waitedMs: HOLD_MS }), 'dimmed');
-    assert.equal(paneView({ ...p, waitedMs: GIVE_UP_MS }), 'skeleton');
+    assert.equal(paneView({ ...p, waitedMs: 1000 }), 'dimmed');
+    assert.equal(paneView({ ...p, waitedMs: SLOW_MS }), 'dimmed');
+    assert.equal(paneView({ ...p, waitedMs: 10 * 60_000 }), 'dimmed', 'however long it takes');
   });
 
-  it('has only the placeholder to show when nothing was open before', () => {
-    assert.equal(paneView({ ...p, previous: false }), 'skeleton');
+  it('stays empty when nothing was open before', () => {
+    assert.equal(paneView({ ...p, previous: false }), 'empty');
+    assert.equal(paneView({ ...p, previous: false, waitedMs: SLOW_MS }), 'empty');
   });
 
   it('says so when the task cannot be read, instead of leaving the old one up', () => {
     assert.equal(paneView({ ...p, failed: true }), 'error');
+    assert.equal(paneView({ ...p, failed: true, previous: false }), 'error');
   });
 
-  it('shows the loading line with the dim, and over a kept task once its fresh answer is slow', () => {
+  it('shows the loading line with the dim, in the empty pane after a beat, and over a kept task once its fresh answer is slow', () => {
     assert.equal(paneLoads({ view: 'held', refreshing: false, waitedMs: 0 }), false);
     assert.equal(paneLoads({ view: 'dimmed', refreshing: false, waitedMs: HOLD_MS }), true);
-    assert.equal(paneLoads({ view: 'skeleton', refreshing: false, waitedMs: GIVE_UP_MS }), false, 'the placeholder says it itself');
-    assert.equal(paneLoads({ view: 'task', refreshing: false, waitedMs: GIVE_UP_MS }), false);
+    assert.equal(paneLoads({ view: 'empty', refreshing: false, waitedMs: 0 }), false, 'a fast first load never flashes it');
+    assert.equal(paneLoads({ view: 'empty', refreshing: false, waitedMs: HOLD_MS }), true);
+    assert.equal(paneLoads({ view: 'task', refreshing: false, waitedMs: SLOW_MS }), false);
     assert.equal(paneLoads({ view: 'task', refreshing: true, waitedMs: 0 }), false, 'a fast refresh never flashes it');
     assert.equal(paneLoads({ view: 'task', refreshing: true, waitedMs: HOLD_MS }), true);
     assert.equal(paneLoads({ view: 'error', refreshing: false, waitedMs: HOLD_MS }), false);
+  });
+
+  it('says it is still loading only after a long wait, and only while it waits', () => {
+    assert.equal(paneSlow({ view: 'dimmed', waitedMs: HOLD_MS }), false);
+    assert.equal(paneSlow({ view: 'dimmed', waitedMs: SLOW_MS - 1 }), false);
+    assert.equal(paneSlow({ view: 'dimmed', waitedMs: SLOW_MS }), true);
+    assert.equal(paneSlow({ view: 'empty', waitedMs: SLOW_MS }), true);
+    assert.equal(paneSlow({ view: 'task', waitedMs: SLOW_MS }), false, 'a slow refresh of the task on screen stays quiet');
+    assert.equal(paneSlow({ view: 'error', waitedMs: SLOW_MS }), false);
+    assert.equal(paneSlow({ view: 'held', waitedMs: 0 }), false);
   });
 });

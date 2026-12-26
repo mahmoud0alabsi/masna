@@ -14,6 +14,7 @@ import { inboxHref, taskHref, tasksHref } from '../../lib/route';
 import { InboxList } from '../home/InboxList';
 import { InboxSkeleton } from '../home/InboxSkeleton';
 import { useProjects } from '../LiveProvider';
+import { LoadingLine } from '../LoadingLine';
 import { State } from '../State';
 import { InboxSelect, useInbox, useWide } from '../useInbox';
 import { useNow } from '../useNow';
@@ -125,7 +126,10 @@ export function Inbox() {
             <InboxSkeleton />
           </div>
         </div>
-        <div className="min-w-0 flex-1">{(named || needsYouTotal(projects, project) > 0) && <State kind="loading" text="Loading the task…" layout="task" />}</div>
+        {/* The task's side stays empty under its loading line: nothing of a task is drawn before it is read. */}
+        <div className="relative min-w-0 flex-1">
+          <LoadingLine show={Boolean(named) || needsYouTotal(projects, project) > 0} label="Loading the task" />
+        </div>
       </div>
     ) : (
       <div className="mx-auto w-full max-w-3xl">
