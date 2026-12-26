@@ -405,7 +405,7 @@ export function FactorySettings() {
               <SettingRow
                 key={p.id}
                 label={
-                  <Link href={`/p/${encodeURIComponent(p.id)}/settings#github`} className="hover:underline">
+                  <Link href={`/p/${encodeURIComponent(p.id)}/settings#github`} className="sf-tap hover:underline">
                     {p.id}
                   </Link>
                 }
@@ -454,7 +454,7 @@ export function FactorySettings() {
           <SettingRow
             key={p.id}
             label={
-              <Link href={`/p/${encodeURIComponent(p.id)}/settings`} className="hover:underline">
+              <Link href={`/p/${encodeURIComponent(p.id)}/settings`} className="sf-tap hover:underline">
                 {p.id}
               </Link>
             }

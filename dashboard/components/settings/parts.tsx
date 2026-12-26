@@ -18,7 +18,7 @@ import type { Answer } from '../../lib/settings';
 export const FIELD = `${INPUT} max-w-full`;
 
 /** A link inside a sentence. */
-export const TEXT_LINK = 'font-medium text-ink underline decoration-line-2 underline-offset-2 hover:decoration-ink';
+export const TEXT_LINK = 'sf-tap font-medium text-ink underline decoration-line-2 underline-offset-2 hover:decoration-ink';
 
 const ANCHOR = 'scroll-mt-28 md:scroll-mt-6';
 

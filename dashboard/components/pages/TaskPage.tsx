@@ -151,7 +151,7 @@ export function TaskPage() {
         <div className="min-w-0 xl:flex-1 xl:overflow-y-auto xl:p-6">
           {/not found|no such/i.test(error ?? '') ? (
             <State kind="empty" text={`No task #${id}.`}>
-              <Link href={`/p/${encodeURIComponent(route.project)}/tasks`} className="mt-2 block underline underline-offset-2 hover:text-ink">
+              <Link href={`/p/${encodeURIComponent(route.project)}/tasks`} className="sf-tap mt-2 block underline underline-offset-2 hover:text-ink">
                 Back to tasks
               </Link>
             </State>

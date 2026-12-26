@@ -32,7 +32,7 @@ const FILTERS: { key: PrFilter; label: string }[] = [
   { key: 'all', label: 'All' },
 ];
 
-const INNER = 'relative z-10 underline underline-offset-2 hover:text-ink';
+const INNER = 'sf-tap relative z-10 underline underline-offset-2 hover:text-ink';
 
 export function HealthLine({ health, now }: { health: ProjectHealthView; now: number }) {
   const parts: { text: string; bad?: boolean }[] = [];
@@ -219,7 +219,7 @@ export function PrList() {
           <HealthLine health={data.health} now={now} />
         </div>
         <div className="flex flex-col items-end gap-1">
-          <button type="button" onClick={pollNow} disabled={data.health.inFlight > 0} className="rounded-md border border-line-2 bg-panel px-3 py-1.5 text-sm font-medium hover:bg-sunk disabled:opacity-50">
+          <button type="button" onClick={pollNow} disabled={data.health.inFlight > 0} className="rounded-md border border-line-2 bg-panel px-3 py-1.5 text-sm font-medium hover:bg-sunk disabled:opacity-50 max-md:min-h-10">
             {data.health.inFlight ? 'Checking…' : 'Check GitHub now'}
           </button>
           {note && <span className={`text-xs ${note.ok ? 'text-dim' : 'text-bad'}`}>{note.text}</span>}

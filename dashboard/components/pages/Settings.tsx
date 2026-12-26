@@ -350,7 +350,7 @@ export function Settings() {
           <ul className="flex flex-col divide-y divide-line">
             {reverts.map((w) => (
               <li key={`${w.pr}-${w.mergeSha}`} className="flex flex-wrap items-baseline gap-x-3 py-1.5">
-                <Link href={`/p/${enc}/prs/${w.pr}`} className="hover:underline">
+                <Link href={`/p/${enc}/prs/${w.pr}`} className="sf-tap hover:underline">
                   <span className="mono text-dim">#{w.pr}</span> {w.title}
                 </Link>
                 <Mark tone="bad">{WATCH_WORDS[w.status]}</Mark>

@@ -199,7 +199,7 @@ export function Ledger({ project: fixed = null }: { project?: string | null }) {
               <div className={HEAD}>
                 <h2 className={`min-w-0 truncate ${BLOCK_TITLE}`}>
                   {g.n !== null && g.events[0].project ? (
-                    <Link href={`${projectHref(g.events[0].project)}/${g.kind === 'pr' ? 'prs' : 'tasks'}/${g.n}`} className="hover:underline">
+                    <Link href={`${projectHref(g.events[0].project)}/${g.kind === 'pr' ? 'prs' : 'tasks'}/${g.n}`} className="sf-tap hover:underline">
                       {g.title}
                     </Link>
                   ) : (
