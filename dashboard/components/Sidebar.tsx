@@ -1,8 +1,8 @@
 'use client';
 
 // The left sidebar: the current project, New task, and the project's five pages (with no project
-// open: the Inbox of every project and this computer's settings); at the bottom what Masna is doing
-// and who you are, with the theme and sign-out behind your name. It sits straight on the page
+// open: the Inbox of every project and this computer's settings); at the bottom who you are, with
+// the theme and sign-out behind your name. What Masna is doing is the pill in the header. It sits straight on the page
 // background, with no panel of its own. Folds to a strip of icons; the choice is remembered.
 
 import { ChartLine, Inbox, ListChecks, LogOut, Monitor, Moon, PanelLeft, Plus, SlidersHorizontal, Sun, Workflow, type LucideIcon } from 'lucide-react';
@@ -16,7 +16,6 @@ import { applyTheme, storedChoice, type ThemeChoice } from '../lib/theme';
 import { useSession } from './LiveProvider';
 import { MasnaLogo, MasnaSymbol } from './MasnaMark';
 import { ProjectSwitcher } from './ProjectSwitcher';
-import { EngineBlock } from './QueueIndicator';
 import { THEME_EVENT } from './shellEvents';
 import { KBD } from './TopBar';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu';
@@ -233,8 +232,7 @@ export function Sidebar({
       <ProjectSwitcher project={project} projects={projects} collapsed={collapsed} />
       {takesTasks && <NewTask href={newTask} collapsed={collapsed} onNavigate={onNavigate} />}
       <Pages items={project ? projectNav(project, waiting, runningTasks(projects?.find((p) => p.id === project))) : homeNav(waiting)} active={active} collapsed={collapsed} onNavigate={onNavigate} />
-      <div className={`mt-auto flex w-full flex-col pt-3 ${collapsed ? 'items-center gap-2.5' : 'gap-1'}`}>
-        <EngineBlock projects={projects} collapsed={collapsed} onNavigate={onNavigate} />
+      <div className={`mt-auto flex w-full flex-col pt-3 ${collapsed ? 'items-center' : ''}`}>
         <Person collapsed={collapsed} />
       </div>
     </div>

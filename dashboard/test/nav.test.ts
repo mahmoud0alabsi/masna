@@ -193,6 +193,10 @@ describe('the bottom of the sidebar', () => {
   it('an engine that does not say how much room there is gets no second line', () => {
     assert.equal(engineStatus({ jobs: 0, agents: 0, waiting: 0, failed: 0 }).sub, '');
   });
+  it('says so in red when the engine did not answer, whatever GitHub last said', () => {
+    assert.deepEqual(engineStatus(null), { tone: 'bad', label: 'Masna is not answering', sub: '' });
+    assert.deepEqual(engineStatus(null, 'GitHub check failed for web'), { tone: 'bad', label: 'Masna is not answering', sub: '' });
+  });
 
   it('the person is named by what the session acts as', () => {
     assert.equal(personName('44245032+mahmoud0alabsi@users.noreply.github.com'), 'mahmoud0alabsi');

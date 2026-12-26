@@ -1,7 +1,7 @@
 'use client';
 
-// The bottom of the sidebar: how much Masna is doing right now, and how much room there is. Hover for
-// what each worker is on; click for the Queue in this computer's settings.
+// The pill in the header: how much Masna is doing right now. Hover for what each worker is on and
+// how much room there is; click for the Queue in this computer's settings.
 
 import Link from 'next/link';
 import type { ProjectSummary, QueueView } from '@api/types.ts';
@@ -10,6 +10,7 @@ import { engineStatus, type EngineStatus, type QueueNow } from '../lib/nav';
 import { factoryLive } from '../lib/projects';
 import { COMPUTER_SETTINGS, QUEUE_SECTION } from '../lib/route';
 import { KIND_LABEL } from './pages/Queue';
+import { useEffect } from 'react';
 import { useApi } from './useApi';
 import { useNow } from './useNow';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from './ui/hover-card';
@@ -120,36 +121,39 @@ const DOT: Record<EngineStatus['tone'], string> = {
 };
 
 /**
- * "1 agent working" over "1 of 2 agents, 0 of 8 jobs". A failed check of GitHub or a job that gave
- * up shows here in red, since nothing else on the page would say so.
+ * "Idle" or "1 agent working", with a dot in the colour of who is at work. A failed check of GitHub,
+ * a job that gave up or an engine that does not answer shows here in red, since nothing else on the
+ * page would say so. On a phone only the dot is left.
  */
-export function EngineBlock({ projects, collapsed, onNavigate }: { projects: ProjectSummary[] | null; collapsed: boolean; onNavigate?: () => void }) {
-  const { data } = useApi<QueueNow>('/api/queue/counts', { jobs: true, runs: true });
+export function QueueIndicator({ projects }: { projects: ProjectSummary[] | null }) {
+  const { data, error, reload } = useApi<QueueNow>('/api/queue/counts', { jobs: true, runs: true });
   const now = useNow(15_000);
-  if (!data) return null;
+  // Live events stop when the engine does, so nothing would ask again: ask on the clock as well.
+  useEffect(() => {
+    void reload();
+  }, [now, reload]);
+  if (!data && !error) return null;
   const live = projects ? factoryLive(projects, now) : null;
-  const st = engineStatus(data, live?.tone === 'stuck' ? live.label : '');
+  const st = engineStatus(error ? null : data, live?.tone === 'stuck' ? live.label : '');
   return (
     <HoverCard>
       <HoverCardTrigger asChild>
         <Link
           href={`${COMPUTER_SETTINGS}#${QUEUE_SECTION}`}
-          onClick={onNavigate}
           aria-label={`${st.label}${st.sub ? `. ${st.sub}` : ''}. Open the Queue`}
-          className={`flex items-start rounded-lg text-[13px] font-medium hover:bg-sunk focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-masna ${collapsed ? 'p-1.5' : 'gap-2.5 px-2.5 py-[7px]'}`}
+          className={`flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-panel px-3.5 text-[13px] leading-[1.45] tracking-normal shadow-card hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-masna sm:px-3 md:h-[33px] ${
+            st.tone === 'bad' ? 'text-bad' : st.tone === 'idle' ? 'text-dim' : 'text-ink'
+          }`}
         >
-          <span aria-hidden className={`size-2 shrink-0 rounded-full ${collapsed ? '' : 'mt-1.5'} ${DOT[st.tone]}`} />
-          {!collapsed && (
-            <span className="min-w-0">
-              <span className={`block truncate ${st.tone === 'bad' ? 'text-bad' : 'text-ink'}`}>{st.label}</span>
-              {st.sub && <span className="block truncate text-xs font-normal text-dim">{st.sub}</span>}
-            </span>
-          )}
+          <span aria-hidden className={`size-2 shrink-0 rounded-full ${DOT[st.tone]}`} />
+          <span className="hidden sm:inline">{st.label}</span>
         </Link>
       </HoverCardTrigger>
-      <HoverCardContent side="right" align="end">
-        <QueueSummary />
-      </HoverCardContent>
+      {!error && (
+        <HoverCardContent side="bottom" align="end">
+          <QueueSummary />
+        </HoverCardContent>
+      )}
     </HoverCard>
   );
 }

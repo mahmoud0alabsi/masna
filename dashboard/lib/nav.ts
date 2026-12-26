@@ -152,8 +152,12 @@ export interface EngineStatus {
 
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
-/** The sidebar's status block: what is broken first, then who works, then what waits, else idle. */
-export function engineStatus(q: QueueNow, pollFailed = ''): EngineStatus {
+/**
+ * The header's status pill: what is broken first, then who works, then what waits, else idle.
+ * No counts at all (`null`) means the engine did not answer.
+ */
+export function engineStatus(q: QueueNow | null, pollFailed = ''): EngineStatus {
+  if (!q) return { tone: 'bad', label: 'Masna is not answering', sub: '' };
   const sub = q.capacity ? `${q.agents} of ${many(q.capacity.agents, 'agent')}, ${q.jobs} of ${many(q.capacity.jobs, 'job')}` : '';
   if (pollFailed) return { tone: 'bad', label: pollFailed, sub };
   if (q.failed > 0) return { tone: 'bad', label: `${many(q.failed, 'job')} gave up`, sub };
