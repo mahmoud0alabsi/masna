@@ -1,11 +1,12 @@
 'use client';
 
-// A project's settings. The section list also carries this computer's settings, which apply to
-// every project, so the two pages read as one Settings area.
+// A project's settings. The section list has three groups, as one Settings area: this project,
+// its connections, and this computer (what applies to every project, on its own page).
 
 import Link from 'next/link';
 import { useState } from 'react';
-import type { SettingsView } from '@api/types.ts';
+import type { SettingsView, SetupReport } from '@api/types.ts';
+import { connectionSummary } from '../../lib/connections';
 import { postAction } from '../../lib/api';
 import { ago } from '../../lib/format';
 import { BROKE_STATUSES, enforceEventText, plural, WATCH_WORDS } from '../../lib/words';
@@ -13,7 +14,7 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { Graduation } from '../Graduation';
 import { COMPUTER_SECTIONS, SettingsNav, type NavGroup } from '../SettingsNav';
 import { COMPUTER_SETTINGS } from '../../lib/route';
-import { ProjectConfig, Row, SETTINGS_SECTIONS, SettingsSection } from '../ProjectConfig';
+import { CONNECTION_SECTIONS, PROJECT_SECTIONS, ProjectConfig, Row, SettingsSection } from '../ProjectConfig';
 import { useSession } from '../LiveProvider';
 import { State } from '../State';
 import { useApi } from '../useApi';
@@ -21,7 +22,7 @@ import { useHashTarget } from '../useHashTarget';
 import { useNow } from '../useNow';
 import { useRoute } from '../useRoute';
 
-const PAD = 'flex flex-col gap-3 px-5 py-4 text-[13px]';
+const PAD = 'flex flex-col gap-3 px-4 py-3.5 text-[13px]';
 const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-[13px] font-medium hover:bg-line disabled:opacity-50';
 const TIER_NAME = { low: 'Low risk', medium: 'Medium risk' } as const;
 const MODE_TEXT: Record<string, string> = {
@@ -41,6 +42,8 @@ export function Settings() {
   const { session } = useSession();
   const now = useNow(30_000);
   const { data, error, reload } = useApi<SettingsView>(project ? `/api/projects/${enc}/settings` : null, { project: project ?? undefined, jobs: true });
+  // The same checks as the setup list, for the Connections row.
+  const setup = useApi<SetupReport>(project ? '/api/setup' : null, { setup: true });
   useHashTarget(Boolean(data));
   const [pending, setPending] = useState<Pending>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -295,7 +298,9 @@ export function Settings() {
         </div>
       )}
 
-      {reverts.length > 0 && (
+    </>
+  );
+  const afterBlock = reverts.length > 0 ? (
         <div className={PAD}>
           <h3 className="text-[13.5px] font-medium">Recent reverts</h3>
           <ul className="flex flex-col divide-y divide-line text-[13px]">
@@ -316,20 +321,68 @@ export function Settings() {
             ))}
           </ul>
         </div>
-      )}
-
-    </>
+  ) : null;
+  const stopRow = (
+            <Row id="danger" title="Stop auto-merging" hint="Every PR in this project then needs a person, until you resume it. Use it when something looks wrong.">
+              {k?.on ? (
+                <p className="text-[13px] text-dim">Auto-merging is already stopped. Resume it under Gate and auto-merge.</p>
+              ) : e && data.mode === 'enforce' && can?.killOn ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  className="rounded-md border border-bad px-3 py-1.5 text-[13px] font-medium text-bad hover:bg-bad-bg disabled:opacity-50"
+                  onClick={() =>
+                    setPending({
+                      title: `Stop auto-merging in ${data.project}?`,
+                      body: 'Every PR in this project then needs a person, until someone resumes it.',
+                      label: 'Stop auto-merging',
+                      danger: true,
+                      run: () => send('/api/kill', { project: data.project, on: true }, 'Auto-merging is stopped.'),
+                    })
+                  }
+                >
+                  Stop auto-merging
+                </button>
+              ) : (
+                <p className="text-[13px] text-dim">Nothing to stop: in {data.mode} mode Masna merges nothing here.</p>
+              )}
+            </Row>
   );
+  const conn = setup.data
+    ? connectionSummary(setup.data, data.project, { bot: gh.via === 'app' ? gh.bot : null, linearTeam: data.config.linear?.team || null, board: data.config.board !== null })
+    : null;
+  // Left out until the checks are in: the row never guesses.
+  const connectionsRow = conn ? (
+    <div className="flex flex-col gap-2 px-4 py-3 text-[13px]">
+      <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-1.5">
+        <div className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
+          <span className="font-medium">Connections</span>
+          <p className="max-w-[46ch] text-dim">{conn.detail}</p>
+        </div>
+        <span className={`text-[12.5px] font-semibold ${conn.ok ? 'text-ok' : 'text-bad'}`}>{conn.label}</span>
+      </div>
+      {conn.problems.length > 0 && (
+        <ul className="flex flex-col gap-1">
+          {conn.problems.map((p) => (
+            <li key={`${p.what}-${p.line}`} className="flex flex-wrap items-baseline gap-x-2 text-dim">
+              <Link href={p.href} className="font-medium text-ink underline decoration-line-2 underline-offset-2 hover:decoration-ink">
+                {p.what}
+              </Link>
+              <span className="min-w-0 break-words">{shortError(p.line)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  ) : null;
   const groups: NavGroup[] = [
-    {
-      label: data.project,
-      sections: [...SETTINGS_SECTIONS.filter((x) => can?.config || x.id === 'gate' || x.id === 'github'), { id: 'danger', label: 'Danger zone', danger: true }],
-    },
+    { label: data.project, sections: [...PROJECT_SECTIONS.filter((x) => can?.config || x.id === 'gate' || (x.id === 'after' && afterBlock))] },
+    { label: 'Connections', sections: [...CONNECTION_SECTIONS.filter((x) => can?.config || x.id === 'github')] },
     { label: 'This computer', href: COMPUTER_SETTINGS, sections: COMPUTER_SECTIONS.map((x) => ({ ...x, href: `${COMPUTER_SETTINGS}#${x.id}` })) },
   ];
 
   return (
-    <div className="flex max-w-5xl flex-col gap-4">
+    <div className="flex max-w-[978px] flex-col gap-4">
       <div>
         <h1 className="sr-only">Settings for {data.project}</h1>
         <p className="text-[13px] text-dim">
@@ -377,44 +430,24 @@ export function Settings() {
 
         <div className="flex min-w-0 flex-col gap-4">
           {can?.config && session ? (
-            <ProjectConfig data={data} csrf={session.csrf} onSaved={reload} slots={{ gate: gateBlock, github: githubBlock }} />
+            <ProjectConfig data={data} csrf={session.csrf} onSaved={reload} slots={{ gate: gateBlock, stop: stopRow, after: afterBlock, github: githubBlock, connections: connectionsRow }} />
           ) : (
             <>
               <SettingsSection id="gate" title="Gate and auto-merge">
                 {gateBlock}
+                {stopRow}
               </SettingsSection>
-              <SettingsSection id="github" title="GitHub">
+              {afterBlock && (
+                <SettingsSection id="after" title="After merge">
+                  {afterBlock}
+                </SettingsSection>
+              )}
+              <SettingsSection id="github" title="GitHub bot" aside="Connections">
                 {githubBlock}
               </SettingsSection>
             </>
           )}
 
-          <SettingsSection id="danger" title="Danger zone" danger>
-            <Row title="Stop auto-merging" hint="Every PR in this project then needs a person, until you resume it. Use it when something looks wrong.">
-              {k?.on ? (
-                <p className="text-[13px] text-dim">Auto-merging is already stopped. Resume it under Gate and auto-merge.</p>
-              ) : e && data.mode === 'enforce' && can?.killOn ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="rounded-md border border-bad px-3 py-1.5 text-[13px] font-medium text-bad hover:bg-bad-bg disabled:opacity-50"
-                  onClick={() =>
-                    setPending({
-                      title: `Stop auto-merging in ${data.project}?`,
-                      body: 'Every PR in this project then needs a person, until someone resumes it.',
-                      label: 'Stop auto-merging',
-                      danger: true,
-                      run: () => send('/api/kill', { project: data.project, on: true }, 'Auto-merging is stopped.'),
-                    })
-                  }
-                >
-                  Stop auto-merging
-                </button>
-              ) : (
-                <p className="text-[13px] text-dim">Nothing to stop: in {data.mode} mode Masna merges nothing here.</p>
-              )}
-            </Row>
-          </SettingsSection>
         </div>
       </div>
 

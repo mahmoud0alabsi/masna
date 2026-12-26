@@ -1,6 +1,7 @@
 // Shared wording for the pages, carried over from the server-rendered pages the app replaced.
 
 import type { MergeWatch, PrDetail, Signal } from '@api/types.ts';
+import { eventLabel } from './events.ts';
 
 type WatchStatus = MergeWatch['status'];
 type Verdict = 'would_auto_merge' | 'needs_human' | 'blocked' | 'pending' | 'not_ready';
@@ -21,21 +22,21 @@ export function watchSentence(w: MergeWatch): string {
   const check = w.check ?? 'a required check';
   switch (w.status) {
     case 'watching':
-      return 'The factory is watching CI on the merge commit.';
+      return 'Masna is watching CI on the merge commit.';
     case 'rerun_requested':
-      return `${check} failed on the merge commit. The factory re-ran it to rule out a flaky test.`;
+      return `${check} failed on the merge commit. Masna re-ran it to rule out a flaky test.`;
     case 'reverting':
-      return `${check} failed on the default branch after this merge. The factory is opening a revert.`;
+      return `${check} failed on the default branch after this merge. Masna is opening a revert.`;
     case 'revert_open':
-      return `${check} failed on the default branch after this merge, so a revert is open.${w.autoMerge ? ' The factory will merge it on its own once its CI passes.' : ' A person needs to merge it.'}`;
+      return `${check} failed on the default branch after this merge, so a revert is open.${w.autoMerge ? ' Masna will merge it on its own once its CI passes.' : ' A person needs to merge it.'}`;
     case 'reverted':
       return `${check} failed on the default branch after this merge. The revert was merged.`;
     case 'reported':
-      return `${check} failed on the default branch after this merge. The factory reported it and did not revert on its own.`;
+      return `${check} failed on the default branch after this merge. Masna reported it and did not revert on its own.`;
     case 'unconfirmed':
       return `${check} failed once on the merge commit, but the failure was never confirmed.`;
     case 'skipped':
-      return 'The factory stopped watching without acting.';
+      return 'Masna stopped watching without acting.';
     case 'clean':
       return 'CI passed on the merge commit.';
   }
@@ -97,17 +98,18 @@ const ENFORCE_TEXT: Record<string, (p: any) => string> = {
   'enforce.auto_merge_enabled': (p) => `turned on GitHub auto-merge for #${p.pr}`,
   'enforce.disarmed': (p) => `took #${p.pr} out of auto-merge: ${p.why ?? ''}`,
   'enforce.branch_updated': (p) => `updated the branch of #${p.pr}`,
-  'enforce.tier_on': (p) => `${p.by} switched the ${p.tier} tier on${p.forced ? ' before it graduated' : ''}`,
-  'enforce.tier_off': (p) => `${p.by} sent the ${p.tier} tier back to a person`,
+  'enforce.tier_on': (p) => `${p.by} switched auto-merge on for ${p.tier} risk${p.forced ? ' before it graduated' : ''}`,
+  'enforce.tier_off': (p) => `${p.by} sent ${p.tier} risk back to a person`,
   'enforce.kill_on': (p) => `${p.by} stopped auto-merging`,
   'enforce.kill_off': (p) => `${p.by} resumed auto-merging`,
-  'enforce.drop_back': (p) => `the ${p.tier} tier dropped back: ${p.why}`,
+  'enforce.drop_back': (p) => `${p.tier} risk went back to a person: ${p.why}`,
   'enforce.group_checked': (p) => `merge group of ${(p.prs ?? []).map((n: number) => `#${n}`).join(', ')}: ${p.state}`,
 };
 
 export function enforceEventText(type: string, payload: unknown): string {
   const f = ENFORCE_TEXT[type];
-  return f ? f(payload ?? {}) : type;
+  // An event with no sentence here still gets plain words, never its internal name.
+  return f ? f(payload ?? {}) : eventLabel(type).replace(/^./, (c) => c.toLowerCase());
 }
 
 /** How a task names its counterpart outside Masna: a Linear issue, a GitHub board card, or neither (null). */

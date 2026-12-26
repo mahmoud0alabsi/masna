@@ -1,7 +1,7 @@
 'use client';
 
-// The project's masna.yml entry, editable on an individual deployment, in sections that follow
-// the workflow. Edits collect in one form and save together from the bar at the bottom. The engine
+// The project's masna.yml entry, editable on an individual deployment, in the sections of the
+// Settings page: General, Gate and auto-merge, After merge, then the project's connections. Edits collect in one form and save together from the bar at the bottom. The engine
 // checks every field again.
 
 import Link from 'next/link';
@@ -10,49 +10,58 @@ import { SavedNote, SaveLabel } from './Saving';
 import type { SettingsView } from '@api/types.ts';
 import { postAction } from '../lib/api';
 import { configChanges, configPatch, type Config } from '../lib/configPatch';
+import { Seg, type SegOption } from './Seg';
 
 // Fields sit on a sunk section card, so they take the panel colour to stand out from it.
-const INPUT = 'h-9 rounded-md border border-line-2 bg-panel px-2.5 text-[13px]';
+const INPUT = 'h-8 rounded-md border border-line-2 bg-panel px-2.5 text-[13px]';
 
-export const SETTINGS_SECTIONS = [
+/** A project's own sections, then its connections, in the order the page shows them. */
+export const PROJECT_SECTIONS = [
   { id: 'general', label: 'General' },
-  { id: 'workflow', label: 'Workflow steps' },
   { id: 'gate', label: 'Gate and auto-merge' },
+  { id: 'after', label: 'After merge' },
+] as const;
+export const CONNECTION_SECTIONS = [
+  { id: 'github', label: 'GitHub bot' },
   { id: 'linear', label: 'Linear' },
   { id: 'board', label: 'GitHub board' },
-  { id: 'github', label: 'GitHub' },
 ] as const;
-export type SectionId = (typeof SETTINGS_SECTIONS)[number]['id'];
+/** Read-only blocks the page puts into the sections: the tiers into Gate, the summary row into General, and so on. */
+export type SlotId = 'gate' | 'stop' | 'after' | 'github' | 'connections';
 
 export function SettingsSection({ id, title, children, aside, danger }: { id: string; title: string; children: ReactNode; aside?: ReactNode; danger?: boolean }) {
   return (
-    <section id={id} aria-labelledby={`${id}-h`} className={`scroll-mt-28 overflow-hidden rounded-xl border bg-sunk md:scroll-mt-6 ${danger ? 'border-bad/40' : 'border-line'}`}>
-      <div className={`flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b px-5 pt-3.5 pb-3 ${danger ? 'border-bad/30' : 'border-line'}`}>
-        <h2 id={`${id}-h`} tabIndex={-1} className={`text-[13px] font-semibold outline-none ${danger ? 'text-bad' : 'text-ink'}`}>
+    <section id={id} aria-labelledby={`${id}-h`} className={`scroll-mt-28 overflow-hidden rounded-xl bg-sunk ring-1 ring-inset md:scroll-mt-6 ${danger ? 'ring-bad/40' : 'ring-line'}`}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 pt-3.5 pb-2.5">
+        <h2 id={`${id}-h`} tabIndex={-1} className={`text-[13px] font-[550] outline-none ${danger ? 'text-bad' : 'text-ink'}`}>
           {title}
         </h2>
         {aside && <span className="text-xs text-dim">{aside}</span>}
       </div>
-      <div className="flex flex-col divide-y divide-line">{children}</div>
+      {/* Every part starts with a hairline, so the first one also rules off the heading. */}
+      <div className={`flex flex-col [&>*]:border-t ${danger ? '[&>*]:border-bad/30' : '[&>*]:border-line'}`}>{children}</div>
     </section>
   );
 }
 
-/** One setting: what it is on the left, the control on the right. */
-export function Row({ title, hint, htmlFor, children }: { title: string; hint?: ReactNode; htmlFor?: string; children: ReactNode }) {
+/**
+ * One setting: what it is on the left, the control at the right end. `wide` puts a control that
+ * needs the room (several fields, or a note under them) on its own line below.
+ */
+export function Row({ id, title, hint, htmlFor, wide, children }: { id?: string; title: string; hint?: ReactNode; htmlFor?: string; wide?: boolean; children: ReactNode }) {
   return (
-    <div className="grid gap-3 px-5 py-3.5 text-[13px] lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-6">
-      <div className="flex flex-col gap-1">
+    <div id={id} className={`flex scroll-mt-28 px-4 py-3 text-[13px] md:scroll-mt-6 ${wide ? 'flex-col gap-2.5' : 'flex-wrap items-center justify-between gap-x-5 gap-y-2.5'}`}>
+      <div className={`flex min-w-0 flex-col gap-0.5 ${wide ? '' : 'flex-1 basis-56'}`}>
         {htmlFor ? (
-          <label htmlFor={htmlFor} className="text-[13.5px] font-medium">
+          <label htmlFor={htmlFor} className="font-medium">
             {title}
           </label>
         ) : (
-          <span className="text-[13.5px] font-medium">{title}</span>
+          <span className="font-medium">{title}</span>
         )}
-        {hint && <p className="text-dim">{hint}</p>}
+        {hint && <p className="max-w-[46ch] text-dim">{hint}</p>}
       </div>
-      <div className="flex min-w-0 flex-col items-start gap-2">{children}</div>
+      <div className={`flex max-w-full min-w-0 flex-col gap-2 ${wide ? 'items-start' : 'items-start sm:items-end'}`}>{children}</div>
     </div>
   );
 }
@@ -73,30 +82,15 @@ function Switch({ id, on, onChange, label }: { id?: string; on: boolean; onChang
   );
 }
 
-function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
-  return (
-    <div role="radiogroup" aria-label={label} className="inline-flex flex-wrap gap-0.5 rounded-lg border border-line-2 p-0.5">
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          role="radio"
-          aria-checked={value === o.value}
-          onClick={() => onChange(o.value)}
-          className={`rounded-md px-3 py-1 text-[13px] font-medium ${value === o.value ? 'bg-panel text-ink ring-1 ring-line-2 ring-inset' : 'text-dim hover:text-ink'}`}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
+function Segmented<T extends string>(props: { value: T; options: SegOption<T>[]; onChange: (v: T) => void; label: string }) {
+  return <Seg role="radiogroup" {...props} />;
 }
 
 /**
  * The editable settings, plus read-only blocks the page slots into the matching section
- * (the auto-merge tiers into Gate, the identity into GitHub).
+ * (the auto-merge tiers into Gate, the identity into GitHub bot, recent reverts into After merge).
  */
-export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsView; csrf: string; onSaved: () => Promise<void>; slots: Partial<Record<SectionId, ReactNode>> }) {
+export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsView; csrf: string; onSaved: () => Promise<void>; slots: Partial<Record<SlotId, ReactNode>> }) {
   const [c, setC] = useState<Config>(data.config);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -127,9 +121,26 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
   return (
     <>
       <SettingsSection id="general" title="General">
+        <Row title="How much Masna may do" hint="Watch only, comment on each PR, or merge what your rules allow.">
+          <Segmented
+            label="How much Masna may do"
+            value={c.mode}
+            onChange={(v) => setC({ ...c, mode: v })}
+            options={[
+              { value: 'observe', label: 'Observe' },
+              { value: 'advisory', label: 'Advise' },
+              { value: 'enforce', label: 'Enforce' },
+            ]}
+          />
+          {c.mode === 'advisory' && (
+            <select aria-label="Post the verdict as" className={INPUT} value={c.advisoryChannel} onChange={(e) => setC({ ...c, advisoryChannel: e.target.value as Config['advisoryChannel'] })}>
+              <option value="comment">As one PR comment, edited in place</option>
+              <option value="check_run">As a neutral check run (needs the GitHub App)</option>
+            </select>
+          )}
+        </Row>
         <Row
-          title="Pull requests"
-          htmlFor="cfg-prs"
+          title="Which pull requests"
           hint={
             scope === 'mine'
               ? data.prScope.login
@@ -138,10 +149,15 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
               : 'Every PR on the repository, including collaborators’ and bots’ such as Dependabot.'
           }
         >
-          <select id="cfg-prs" className={INPUT} value={scope} onChange={(e) => setC({ ...c, prs: e.target.value as 'mine' | 'all' })}>
-            <option value="mine">Yours and Masna’s</option>
-            <option value="all">Every PR on the repository</option>
-          </select>
+          <Segmented
+            label="Which pull requests"
+            value={scope}
+            onChange={(v) => setC({ ...c, prs: v })}
+            options={[
+              { value: 'mine', label: 'Yours and Masna’s' },
+              { value: 'all', label: 'Every pull request' },
+            ]}
+          />
         </Row>
         <Row
           title="Your GitHub username"
@@ -158,31 +174,10 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
             onChange={(e) => setC({ ...c, githubLogin: e.target.value || null })}
           />
         </Row>
-        <Row title="Mode" hint="Observe writes nothing to GitHub. Advisory posts the verdict on each PR. Enforce posts a required check and merges the tiers you switch on.">
-          <Segmented
-            label="Mode"
-            value={c.mode}
-            onChange={(v) => setC({ ...c, mode: v })}
-            options={[
-              { value: 'observe', label: 'Observe' },
-              { value: 'advisory', label: 'Advisory' },
-              { value: 'enforce', label: 'Enforce' },
-            ]}
-          />
-          {c.mode === 'advisory' && (
-            <select aria-label="Post the verdict as" className={INPUT} value={c.advisoryChannel} onChange={(e) => setC({ ...c, advisoryChannel: e.target.value as Config['advisoryChannel'] })}>
-              <option value="comment">As one PR comment, edited in place</option>
-              <option value="check_run">As a neutral check run (needs the GitHub App)</option>
-            </select>
-          )}
-        </Row>
-      </SettingsSection>
-
-      <SettingsSection id="workflow" title="Workflow steps">
-        <Row title="Task pipeline" hint="Masna plans, builds and opens PRs for tasks from the dashboard or Linear. You approve each plan before any code is written.">
+        <Row id="workflow" title="Task pipeline" hint="Masna plans, builds and opens PRs for tasks from the dashboard or Linear. You approve each plan before any code is written.">
           <Switch label="Task pipeline" on={c.pipeline} onChange={(v) => setC({ ...c, pipeline: v })} />
         </Row>
-        <Row title="Build" htmlFor="cfg-stack" hint="The toolchain the agents and tests run with, and how long one run may take.">
+        <Row wide title="Build" htmlFor="cfg-stack" hint="The toolchain the agents and tests run with, and how long one run may take.">
           <div className="flex flex-wrap items-center gap-2">
             <select
               id="cfg-stack"
@@ -223,43 +218,17 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
           </p>
           <p className="text-xs text-dim">
             Who plans, builds and reviews, and with which model, is chosen on the{' '}
-            <Link href={`/p/${encodeURIComponent(data.project)}/pipeline`} className="underline underline-offset-2 hover:text-ink">
+            <Link href={`/p/${encodeURIComponent(data.project)}/workflow`} className="underline underline-offset-2 hover:text-ink">
               Workflow page
             </Link>
             .
           </p>
           {c.agent.handSetImage && <p className="text-xs text-you">This project runs the hand-set image {c.agent.handSetImage}. Saving a toolchain here replaces it with one Masna builds.</p>}
         </Row>
-        <Row title="Watch main" hint="After a merge, Masna watches the default branch’s CI. If it breaks, Masna can revert its own clear-cut merges, or hand you a revert PR.">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="flex items-center gap-1.5 text-[13px] text-dim">
-              <input
-                aria-label="Watch hours"
-                type="number"
-                min={1}
-                max={168}
-                placeholder="24"
-                className={`${INPUT} w-20`}
-                value={c.enforce.revertWatchHours ?? ''}
-                onChange={(e) => enforce({ revertWatchHours: e.target.value ? Number(e.target.value) : null })}
-              />
-              hours
-            </span>
-            <Segmented
-              label="When main breaks"
-              value={c.enforce.revert ?? 'auto'}
-              onChange={(v) => enforce({ revert: v })}
-              options={[
-                { value: 'auto', label: 'Revert for me' },
-                { value: 'ask', label: 'Open a revert PR' },
-                { value: 'off', label: 'Don’t watch' },
-              ]}
-            />
-          </div>
-        </Row>
         <Row title="Unprotected branch" hint="Testing only: push even though the default branch is not protected. Every such push is recorded.">
           <Switch label="Allow pushing to an unprotected branch" on={c.allowUnprotectedBranch} onChange={(v) => setC({ ...c, allowUnprotectedBranch: v })} />
         </Row>
+        {slots.connections}
       </SettingsSection>
 
       <SettingsSection id="gate" title="Gate and auto-merge">
@@ -296,6 +265,45 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
             ]}
           />
         </Row>
+        <Row title="CI that must pass" htmlFor="cfg-ci" hint="Check names as GitHub shows them, separated by commas.">
+          <input
+            id="cfg-ci"
+            className={`${INPUT} code w-full max-w-md`}
+            value={c.enforce.ciChecks.join(', ')}
+            onChange={(e) => enforce({ ciChecks: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })}
+          />
+        </Row>
+        {slots.stop}
+      </SettingsSection>
+
+      <SettingsSection id="after" title="After merge">
+        <Row wide title="Watch main" hint="After a merge, Masna watches the default branch’s CI. If it breaks, Masna can revert its own clear-cut merges, or hand you a revert PR.">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="flex items-center gap-1.5 text-[13px] text-dim">
+              <input
+                aria-label="Watch hours"
+                type="number"
+                min={1}
+                max={168}
+                placeholder="24"
+                className={`${INPUT} w-20`}
+                value={c.enforce.revertWatchHours ?? ''}
+                onChange={(e) => enforce({ revertWatchHours: e.target.value ? Number(e.target.value) : null })}
+              />
+              hours
+            </span>
+            <Segmented
+              label="When main breaks"
+              value={c.enforce.revert ?? 'auto'}
+              onChange={(v) => enforce({ revert: v })}
+              options={[
+                { value: 'auto', label: 'Revert for me' },
+                { value: 'ask', label: 'Open a revert PR' },
+                { value: 'off', label: 'Don’t watch' },
+              ]}
+            />
+          </div>
+        </Row>
         <Row
           title="Delete branch after merge"
           hint="Masna deletes a PR’s branch once it merges, however it merged. Each PR can keep its branch, or ask for this, from its page. Forks, protected branches and branches other PRs use are always kept."
@@ -307,17 +315,14 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
             </p>
           )}
         </Row>
-        <Row title="CI that must pass" htmlFor="cfg-ci" hint="Check names as GitHub shows them, separated by commas.">
-          <input
-            id="cfg-ci"
-            className={`${INPUT} code w-full max-w-md`}
-            value={c.enforce.ciChecks.join(', ')}
-            onChange={(e) => enforce({ ciChecks: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })}
-          />
-        </Row>
+        {slots.after}
       </SettingsSection>
 
-      <SettingsSection id="linear" title="Linear">
+      <SettingsSection id="github" title="GitHub bot" aside="Connections">
+        {slots.github}
+      </SettingsSection>
+
+      <SettingsSection id="linear" title="Linear" aside="Connections">
         <Row title="Use Linear" hint="Only issues with the label become tasks; others are left alone. Each task’s status follows in Linear, and removing the label stops the task.">
           <Switch label="Use Linear" on={c.linear !== null} onChange={(v) => setC({ ...c, linear: v ? (base.linear ?? { team: '', label: 'masna', project: null, apiKeyEnv: 'LINEAR_API_KEY' }) : null, ...(v ? { board: null } : {}) })} />
         </Row>
@@ -337,7 +342,7 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
         )}
       </SettingsSection>
 
-      <SettingsSection id="board" title="GitHub board">
+      <SettingsSection id="board" title="GitHub board" aside="Connections">
         <Row title="Use a GitHub board" hint={`Cards moved to “Ready for Masna” become tasks, and each card follows its task across the board. ${c.linear ? 'Turn Linear off first: a project takes tasks from one of them.' : ''}`}>
           <Switch label="Use a GitHub board" on={c.board !== null} onChange={(v) => setC({ ...c, board: v ? (base.board ?? { url: '', tokenEnv: 'MASNA_BOARD_TOKEN' }) : null, ...(v ? { linear: null } : {}) })} />
         </Row>
@@ -351,10 +356,6 @@ export function ProjectConfig({ data, csrf, onSaved, slots }: { data: SettingsVi
             <input id="cfg-board-key" className={`${INPUT} code`} value={c.board.tokenEnv} onChange={(e) => setC({ ...c, board: { ...c.board!, tokenEnv: e.target.value } })} />
           </Row>
         )}
-      </SettingsSection>
-
-      <SettingsSection id="github" title="GitHub">
-        {slots.github}
       </SettingsSection>
 
       {(changes.length > 0 || note) && (

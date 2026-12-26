@@ -1,27 +1,28 @@
 'use client';
 
-// The ledger: every event, hash-chained. It is the Ledger tab of a project's Insights, and the
-// page at /ledger for every project on this computer.
+// The full record: every event, hash-chained, at /ledger for every project on this computer.
+// History on a project's Insights page is the same record as plain lines, and links here.
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { LedgerView } from '@api/types.ts';
-import { whoOf } from '../../lib/activity';
 import { pillTab } from '../../lib/chip';
-import { eventLabel } from '../../lib/events';
+import { describeEvent } from '../../lib/events';
 import { groupEvents, refsOf } from '../../lib/ledgerGroups';
 import { ago } from '../../lib/format';
-import { useProjects } from '../LiveProvider';
+import { useProjects, useSession } from '../LiveProvider';
 import { State } from '../State';
-import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 import { useApi } from '../useApi';
 import { useNow } from '../useNow';
 import { useQueryParam } from '../useQuery';
-import { WHO } from './Activity';
-import { BLOCK, BLOCK_HEAD, BLOCK_TITLE } from './Spend';
+import { WHO_DOT } from './Activity';
+import { KIND_LABEL } from './Queue';
+import { BLOCK_TITLE } from './Spend';
 
-const PANEL = BLOCK;
-const HEAD = `${BLOCK_HEAD} border-b border-line pb-3`;
+const PANEL = 'overflow-hidden rounded-xl bg-sunk ring-1 ring-inset ring-line';
+const HEAD = 'flex flex-wrap items-baseline justify-between gap-3 border-b border-line px-4 pt-3.5 pb-3';
+/** A job's state in the queue, in words. */
+const JOB_STATUS: Record<string, string> = { queued: 'Waiting', running: 'Running', failed: 'Gave up', done: 'Done' };
 const FIELD = 'h-[30px] rounded-[7px] border border-line-2 bg-panel px-2.5 text-[13px]';
 const pill = (on: boolean) => pillTab(on);
 const GROUP_ROWS = 8;
@@ -65,6 +66,8 @@ export function Ledger({ project: fixed = null }: { project?: string | null }) {
   const task = digits(taskQ);
   const pr = digits(prQ);
   const projects = useProjects();
+  const { session } = useSession();
+  const me = session?.actor ?? null;
   const now = useNow(30_000);
   const qs = new URLSearchParams();
   if (project) qs.set('project', project);
@@ -99,27 +102,21 @@ export function Ledger({ project: fixed = null }: { project?: string | null }) {
   const grouped = view !== 'flat' && !heading;
   const Row = ({ e, showProject }: { e: (typeof data.events)[number]; showProject: boolean }) => {
     const { pr: prN, task: taskN } = refsOf(e);
-    const w = WHO[whoOf(e)];
+    const d = describeEvent(e.type, e.payload, me);
     return (
       <li className="grid grid-cols-[2.5rem_4.5rem_0.5rem_minmax(0,1fr)] items-center gap-x-3 px-4 py-2 text-[13px] max-sm:grid-cols-[4.5rem_0.5rem_minmax(0,1fr)]">
         <span className="mono text-xs text-faint max-sm:hidden">{e.seq}</span>
         <span className="whitespace-nowrap text-xs text-dim" title={e.ts}>
           {ago(e.ts, now)}
         </span>
-        <span title={w.label} className={`size-1.5 rounded-full ${w.dot}`}>
-          <span className="sr-only">{w.label}</span>
+        <span title={d.name} className={`size-[7px] rounded-full ${d.good ? 'bg-ok' : WHO_DOT[d.who]}`}>
+          <span className="sr-only">{d.name}</span>
         </span>
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-3">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span tabIndex={0} className="cursor-default">
-                {eventLabel(e.type)}
-              </span>
-            </TooltipTrigger>
-            <TooltipContent>
-              <span className="code">{e.type}</span>
-            </TooltipContent>
-          </Tooltip>
+          <span className="min-w-0 break-words">
+            <span className="mr-2 text-dim">{d.name}</span>
+            {d.text}
+          </span>
           {showProject && e.project && (
             <Link href={projectHref(e.project)} className="text-xs text-dim hover:underline">
               {e.project}
@@ -259,7 +256,7 @@ export function Ledger({ project: fixed = null }: { project?: string | null }) {
         <p className="flex flex-wrap gap-3 text-xs">
           {['queued', 'running', 'failed', 'done'].map((k) => (
             <span key={k} className={k === 'failed' && data.jobCounts[k] ? 'text-bad' : k === 'running' && data.jobCounts[k] ? 'text-masna' : 'text-dim'}>
-              <span className="mono">{data.jobCounts[k] ?? 0}</span> {k}
+              <span className="mono">{data.jobCounts[k] ?? 0}</span> {JOB_STATUS[k].toLowerCase()}
             </span>
           ))}
         </p>
@@ -281,11 +278,11 @@ export function Ledger({ project: fixed = null }: { project?: string | null }) {
                   <tr key={j.id} className="border-t border-line align-top">
                     <td className="py-1.5 pr-3 text-xs">{j.project}</td>
                     <td className="py-1.5 pr-3 text-xs">
-                      {j.kind}
+                      {KIND_LABEL[j.kind] ?? 'Job'}
                       <span className="mono">{j.kind === 'gate' || j.kind === 'outcome' || j.kind === 'revert' ? ` #${j.prNumber}` : j.kind === 'task' || j.kind === 'learn' ? ` task #${j.prNumber}` : ''}</span>
                     </td>
                     <td className="py-1.5 pr-3 text-xs text-dim">{j.reason}</td>
-                    <td className={`py-1.5 pr-3 text-xs ${j.status === 'failed' ? 'text-bad' : j.status === 'running' ? 'text-masna' : 'text-dim'}`}>{j.status}</td>
+                    <td className={`py-1.5 pr-3 text-xs ${j.status === 'failed' ? 'text-bad' : j.status === 'running' ? 'text-masna' : 'text-dim'}`}>{JOB_STATUS[j.status] ?? 'Waiting'}</td>
                     <td className="mono py-1.5 pr-3 text-xs">{j.attempts}</td>
                     <td className="py-1.5 text-xs text-bad">{j.lastError ? shortError(j.lastError) : ''}</td>
                   </tr>

@@ -1,47 +1,26 @@
 'use client';
 
-// Insights: one page per project. A row of numbers, then Spend, Activity and Ledger as tabs.
-// The open tab is kept in the address (?tab=activity), so a reload or a shared link opens it.
+// Insights: what got merged, what it cost, and how much of it needed you. One page: the period
+// and project switches, four numbers, pull requests by day beside where the money goes, then
+// History. The switches are kept in the address, so a reload or a shared link opens the same view.
 
-import { usePathname, useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
-import type { SpendView } from '@api/types.ts';
-import { insightsKpis, mergeBars, type Kpi } from '../../lib/insights';
-import { INSIGHTS_TABS, insightsHref, insightsTab, movedTo, type InsightsTab } from '../../lib/route';
+import { useRouter } from 'next/navigation';
+import { useEffect } from 'react';
+import type { InsightsView } from '@api/types.ts';
+import { insightsKpis, isPeriod, mergeBars, periodOptions, periodWords, projectOptions, type Kpi } from '../../lib/insights';
+import { movedTo } from '../../lib/route';
 import { useProjects } from '../LiveProvider';
+import { Seg } from '../Seg';
 import { State } from '../State';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { useApi } from '../useApi';
+import { useNow } from '../useNow';
+import { useQueryParam } from '../useQuery';
 import { useRoute } from '../useRoute';
-import { Activity } from './Activity';
-import { Ledger } from './Ledger';
-import { BLOCK, BLOCK_HEAD, BLOCK_TITLE, Spend } from './Spend';
-
-const TAB_LABEL: Record<InsightsTab, string> = { spend: 'Spend', activity: 'Activity', ledger: 'Ledger' };
-
-/** The open tab, read from and written to `?tab=`. Changing tab drops the last tab's filters. */
-function useTab(project: string | null): [InsightsTab, (t: InsightsTab) => void] {
-  const pathname = usePathname();
-  const [tab, setTab] = useState<InsightsTab>('spend');
-  useEffect(() => {
-    const read = () => setTab(insightsTab(new URLSearchParams(location.search).get('tab')));
-    read();
-    window.addEventListener('popstate', read);
-    return () => window.removeEventListener('popstate', read);
-  }, [pathname]);
-  const pick = useCallback(
-    (t: InsightsTab) => {
-      if (project) history.replaceState(history.state, '', insightsHref(project, t));
-      setTab(t);
-    },
-    [project],
-  );
-  return [tab, pick];
-}
+import { History } from './Activity';
+import { BLOCK, BLOCK_HEAD, BLOCK_TITLE, CostByTask, FINE, MoneyByModel, MoneyByStep } from './Spend';
 
 /** The row of numbers: each card is one number and one line saying what it counts. */
 function Kpis({ items }: { items: Kpi[] }) {
-  if (!items.length) return null;
   return (
     <dl className="grid grid-cols-2 gap-2 lg:grid-cols-4">
       {items.map((k) => (
@@ -60,80 +39,105 @@ function Kpis({ items }: { items: Kpi[] }) {
   );
 }
 
-const dayLabel = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toLocaleString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-
-/** Merges per day for the last 14 days: the same numbers the project list draws as a sparkline. */
-function MergesByDay({ daily }: { daily: (number | null)[] }) {
-  // Before Masna judged a pull request here there is nothing to draw.
-  if (!daily.some((n) => n !== null)) return null;
-  const bars = mergeBars(daily);
-  const last = bars.length - 1;
+/** Merges per day for the last 14 days, the tallest day solid. */
+function PrsByDay({ daily, now }: { daily: (number | null)[]; now: number }) {
+  const bars = mergeBars(daily, now);
+  const any = daily.some((n) => n !== null);
   return (
-    <section aria-labelledby="merges-h" className={BLOCK}>
+    <section aria-labelledby="prs-day-h" className={BLOCK}>
       <div className={BLOCK_HEAD}>
-        <h2 id="merges-h" className={BLOCK_TITLE}>
-          Pull requests merged by day
+        <h2 id="prs-day-h" className={BLOCK_TITLE}>
+          Pull requests by day
         </h2>
-        <span className="text-xs text-dim">last {bars.length} days</span>
+        <span className={FINE}>merged, last {bars.length} days</span>
       </div>
-      <div className="px-4 pb-3.5">
-        <ol className="flex h-28 items-end gap-1 border-b border-line sm:gap-2" aria-label={`Pull requests merged per day, last ${bars.length} days`}>
+      {!any ? (
+        <p className="py-1 text-[13px] text-dim">Masna has not judged a pull request here yet.</p>
+      ) : (
+        <ol className="grid h-[190px] items-end gap-1 pt-[18px] sm:gap-1.5" style={{ gridTemplateColumns: `repeat(${bars.length}, minmax(0, 1fr))` }} aria-label={`Pull requests merged per day, last ${bars.length} days`}>
           {bars.map((b, i) => (
-            <li key={i} className="flex h-full flex-1 flex-col items-center justify-end gap-1" title={`${dayLabel(last - i)}: ${b.n === null ? 'no record' : b.n}`}>
+            <li key={i} className="relative flex h-full flex-col items-center justify-end gap-[3px] pb-5" title={`${b.day}: ${b.n === null ? 'no record' : `${b.n} merged`}`}>
               <span className="sr-only">
-                {dayLabel(last - i)}: {b.n === null ? 'no record' : `${b.n} merged`}
+                {b.day}: {b.n === null ? 'no record' : `${b.n} merged`}
               </span>
               {b.n ? (
-                <span aria-hidden className="mono text-[11px] leading-none text-dim">
+                <b aria-hidden className="text-[11.5px] leading-none font-medium text-dim tabular-nums">
                   {b.n}
-                </span>
+                </b>
               ) : null}
-              <span aria-hidden className={`block w-full max-w-7 rounded-t-[3px] ${b.pct === 100 ? 'bg-masna' : 'bg-masna/45'}`} style={{ height: `${b.pct * 0.8}%` }} />
+              <i aria-hidden className={`block w-full max-w-[26px] rounded-t-[3px] bg-masna ${b.peak ? '' : 'opacity-55'}`} style={{ height: `${b.pct}%` }} />
+              <span aria-hidden className={`absolute bottom-0 text-[11px] whitespace-nowrap text-faint ${i === 0 ? 'left-0' : i === bars.length - 1 ? 'right-0' : ''}`}>
+                {b.label}
+              </span>
+              <span aria-hidden className="absolute -inset-x-[3px] bottom-[19px] h-px bg-line-2" />
             </li>
           ))}
         </ol>
-        <div className="mono mt-1.5 flex justify-between text-[11px] text-faint">
-          <span>{dayLabel(last)}</span>
-          <span>{dayLabel(0)}</span>
-        </div>
-      </div>
+      )}
     </section>
   );
 }
 
 export function Insights() {
   const route = useRoute();
+  const router = useRouter();
   const project = route?.kind === 'insights' ? route.project : null;
-  const [tab, setTab] = useTab(project);
   const projects = useProjects();
-  const summary = projects?.find((p) => p.id === project) ?? null;
-  const spend = useApi<SpendView>(project ? `/api/projects/${encodeURIComponent(project)}/spend` : null, { project: project ?? undefined, runs: true });
+  const now = useNow(60_000);
+  const [periodQ, setPeriod] = useQueryParam('period', 'month');
+  const [scopeQ, setScope] = useQueryParam('scope', 'project');
+  const period = isPeriod(periodQ) ? periodQ : 'month';
+  const ids = (projects ?? []).map((p) => p.id).sort();
+  const options = projectOptions(ids);
+  // Every project together only when there is more than one to add up.
+  const all = scopeQ === 'all' && options.length > 0;
+  const shown = all ? null : project;
+  const q = new URLSearchParams({ period });
+  if (shown) q.set('project', shown);
+  const { data, error } = useApi<InsightsView>(project ? `/api/insights?${q}` : null, { project: shown ?? undefined, runs: true });
+
+  // An old Activity or Ledger address lands on History.
+  useEffect(() => {
+    const tab = new URLSearchParams(location.search).get('tab');
+    if (!data || (tab !== 'activity' && tab !== 'ledger')) return;
+    document.getElementById('history')?.scrollIntoView({ block: 'start' });
+  }, [data]);
 
   if (!project) return <State kind="loading" layout="cards" />;
 
+  const pick = (id: string) => {
+    if (id === '') return setScope('all');
+    if (id === project) return setScope('project');
+    // Another project's numbers are that project's Insights page; the period comes along.
+    router.push(`/p/${encodeURIComponent(id)}/insights${period === 'week' ? '?period=week' : ''}`);
+  };
+  const summary = projects?.find((p) => p.id === project) ?? null;
+
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
-      <h1 className="sr-only">Insights for {project}</h1>
-      <Kpis items={insightsKpis(project, summary?.week ?? null, spend.data?.summary ?? null)} />
-      <Tabs value={tab} onValueChange={(v) => setTab(insightsTab(v))}>
-        <TabsList aria-label="Insights">
-          {INSIGHTS_TABS.map((t) => (
-            <TabsTrigger key={t} value={t}>
-              {TAB_LABEL[t]}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        <TabsContent value="spend">
-          <Spend project={project} data={spend.data} error={spend.error} />
-        </TabsContent>
-        <TabsContent value="activity" className="data-[state=active]:flex data-[state=active]:flex-col data-[state=active]:gap-4">
-          {summary && <MergesByDay daily={summary.daily} />}
-          <Activity project={project} onLedger={() => setTab('ledger')} />
-        </TabsContent>
-        <TabsContent value="ledger">
-          <Ledger project={project} />
-        </TabsContent>
-      </Tabs>
+      <h1 className="sr-only">Insights{shown ? ` for ${shown}` : ''}</h1>
+      <div className="flex flex-wrap items-center gap-2.5">
+        <Seg label="Period" value={period} options={periodOptions(now)} onChange={setPeriod} />
+        {options.length > 0 && <Seg label="Project" value={all ? '' : project} options={options} onChange={pick} />}
+      </div>
+      {error && !data ? (
+        <State kind="error" text={error} />
+      ) : !data ? (
+        <State kind="loading" text="Loading the numbers…" layout="cards" />
+      ) : (
+        <>
+          <Kpis items={insightsKpis(data, shown ? (summary?.tiersOn ?? null) : null)} />
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(260px,1fr)]">
+            <PrsByDay daily={data.daily} now={Date.parse(data.to)} />
+            <div className="flex min-w-0 flex-col gap-4">
+              <MoneyByStep spend={data.spend} />
+              <MoneyByModel spend={data.spend} />
+            </div>
+          </div>
+        </>
+      )}
+      <History project={shown} />
+      {data && <CostByTask spend={data.spend} when={periodWords(data)} showProject={!shown} />}
     </div>
   );
 }

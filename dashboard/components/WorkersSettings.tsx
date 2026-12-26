@@ -1,20 +1,20 @@
 'use client';
 
-// This computer's settings: how many jobs and agents run at once, and how big each agent container is.
+// The limits in Engine and limits: how many jobs and agents run at once, and how big each agent
+// container is. Rendered inside that section, after what is running.
 
 import { SkeletonRows } from './Skeleton';
 import { SavedNote, SaveLabel } from './Saving';
-import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { QueueView, WorkerSettingsView } from '@api/types.ts';
 import { postAction } from '../lib/api';
 import { useSession } from './LiveProvider';
 import { useApi } from './useApi';
-import { Row, SettingsSection } from './ProjectConfig';
+import { Row } from './ProjectConfig';
 
-const CARD = 'rounded-xl border border-line bg-sunk px-5 py-4';
+const CARD = 'px-4 py-3.5';
 const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-[13px] font-medium hover:bg-line disabled:opacity-50';
-const INPUT = 'h-9 w-24 rounded-md border border-line-2 bg-panel px-2.5 text-[13px]';
+const INPUT = 'h-8 w-24 rounded-md border border-line-2 bg-panel px-2.5 text-[13px]';
 
 const FIELDS: { key: keyof WorkerSettingsView; label: string; hint: string; step: number; min: number; max: number; unit?: string; suggest?: 'jobs' | 'agents' }[] = [
   { key: 'jobs', label: 'Jobs at once', hint: 'Judging, merging, outcome checks, Linear sync. Quick, and mostly waiting on GitHub.', suggest: 'jobs', step: 1, min: 1, max: 32 },
@@ -33,7 +33,7 @@ export function WorkersSettings({ editable }: { editable: boolean }) {
     if (data && !form) setForm(data.settings);
   }, [data, form]);
 
-  if (!data || !form) return <section className={CARD}>{error ? <p className="text-[13px] text-bad">{error}</p> : <div role="status"><span className="sr-only">Loading workers</span><SkeletonRows rows={3} bare /></div>}</section>;
+  if (!data || !form) return <div id="workers" className={CARD}>{error ? <p className="text-[13px] text-bad">{error}</p> : <div role="status"><span className="sr-only">Loading workers</span><SkeletonRows rows={3} bare /></div>}</div>;
   const m = data.machine;
   const changed = FIELDS.some((f) => form[f.key] !== data.settings[f.key]);
   const save = async (next: WorkerSettingsView) => {
@@ -51,18 +51,13 @@ export function WorkersSettings({ editable }: { editable: boolean }) {
   const suggestionDiffers = data.suggested.jobs !== form.jobs || data.suggested.agents !== form.agents;
 
   return (
-    <SettingsSection
-      id="workers"
-      title="Workers"
-      aside={
-        <>
-          This computer: {m.cpus} CPUs, {m.memoryGb} GB{m.docker ? ` · Docker may use ${m.docker.cpus} CPUs and ${m.docker.memoryGb} GB` : ' · Docker is not running'} ·{' '}
-          <Link href="#queue" className="underline decoration-line underline-offset-2 hover:text-ink">
-            See what they are doing
-          </Link>
-        </>
-      }
-    >
+    <>
+      <div id="workers" className="flex scroll-mt-28 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 pt-3 pb-2 md:scroll-mt-6">
+        <h3 className="text-[13px] font-medium">Limits</h3>
+        <span className="text-xs text-dim">
+          This computer: {m.cpus} CPUs, {m.memoryGb} GB{m.docker ? ` · Docker may use ${m.docker.cpus} CPUs and ${m.docker.memoryGb} GB` : ' · Docker is not running'}
+        </span>
+      </div>
       {FIELDS.map((f) => (
         <Row key={f.key} title={f.label} hint={f.hint} htmlFor={`w-${f.key}`}>
           <span className="flex items-center gap-2">
@@ -83,16 +78,16 @@ export function WorkersSettings({ editable }: { editable: boolean }) {
         </Row>
       ))}
       {data.warnings.length > 0 && (
-        <ul role="alert" className="px-5 py-3 text-[13px] text-bad">
+        <ul role="alert" className="px-4 py-3 text-[13px] text-bad">
           {data.warnings.map((w) => (
             <li key={w}>{w}</li>
           ))}
         </ul>
       )}
       {editable && (
-        <div className="flex flex-wrap items-center gap-2 px-5 py-3">
+        <div className="flex flex-wrap items-center gap-2 px-4 py-3">
           <button type="button" className="rounded-md bg-main px-3 py-1.5 text-[13px] font-medium text-on-main hover:opacity-90 disabled:opacity-40" disabled={busy || !changed} onClick={() => save(form)}>
-            <SaveLabel busy={busy} idle="Save workers" />
+            <SaveLabel busy={busy} idle="Save limits" />
           </button>
           {suggestionDiffers && (
             <button type="button" className={BTN} disabled={busy} onClick={() => save(suggestion)}>
@@ -103,6 +98,6 @@ export function WorkersSettings({ editable }: { editable: boolean }) {
           {note && (note.ok ? <SavedNote text={note.text} className="basis-full" /> : <span role="status" className="basis-full text-[13px] text-bad">{note.text}</span>)}
         </div>
       )}
-    </SettingsSection>
+    </>
   );
 }

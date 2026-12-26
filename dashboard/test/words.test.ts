@@ -9,7 +9,7 @@ const w = (p: Partial<MergeWatch>): MergeWatch =>
 describe('words', () => {
   it('say what happened after a merge, in the old dashboard wording', () => {
     assert.equal(WATCH_WORDS.revert_open, 'revert open');
-    assert.equal(watchSentence(w({ status: 'watching' })), 'The factory is watching CI on the merge commit.');
+    assert.equal(watchSentence(w({ status: 'watching' })), 'Masna is watching CI on the merge commit.');
     assert.equal(
       watchSentence(w({ status: 'revert_open', check: 'test', autoMerge: false })),
       'test failed on the default branch after this merge, so a revert is open. A person needs to merge it.',
@@ -44,9 +44,11 @@ describe('words', () => {
 
   it('word enforcement events like the old panel', () => {
     assert.equal(enforceEventText('enforce.merged', { pr: 7, sha: 'abcdef123456', auto: true }), 'merged #7 at abcdef12 without a person');
-    assert.equal(enforceEventText('enforce.tier_on', { by: 'ana', tier: 'low', forced: true }), 'ana switched the low tier on before it graduated');
+    assert.equal(enforceEventText('enforce.tier_on', { by: 'ana', tier: 'low', forced: true }), 'ana switched auto-merge on for low risk before it graduated');
     assert.equal(enforceEventText('enforce.group_checked', { prs: [1, 2], state: 'passed' }), 'merge group of #1, #2: passed');
-    assert.equal(enforceEventText('enforce.something_new', {}), 'enforce.something_new');
+    // An event with no sentence of its own never shows its internal name.
+    assert.equal(enforceEventText('enforce.something_new', {}), 'auto-merge updated');
+    assert.equal(enforceEventText('enforce.disarm_failed', {}), 'could not take out of auto-merge');
     assert.ok(BROKE_STATUSES.includes('reverted') && !BROKE_STATUSES.includes('watching'));
   });
 });

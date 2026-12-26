@@ -1,14 +1,14 @@
 'use client';
 
-// The section list beside a settings page. Settings is one area with two groups: the open
-// project, and this computer (what applies to every project). The group of the page you are on
-// marks the section on screen as you scroll and jumps smoothly when you pick one; the other group's
-// entries are links to the other page. Wide screens get a sticky list; phones get a row of pills
+// The section list beside a settings page. Settings is one area with three groups: the open
+// project, its connections, and this computer (what applies to every project). The groups of the
+// page you are on mark the section on screen as you scroll and jump smoothly when you pick one;
+// the other page's entries are links to it. Wide screens get a sticky list; phones get a row of pills
 // under the top bar.
 
 import Link from 'next/link';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
-import { activeSection } from '../lib/sectionSpy';
+import { activeSection, sectionOfHash } from '../lib/sectionSpy';
 
 export interface NavSection {
   id: string;
@@ -27,11 +27,8 @@ export interface NavGroup {
 
 /** The settings of every project on this computer, as entries for a project's settings page. */
 export const COMPUTER_SECTIONS = [
-  { id: 'github', label: 'GitHub bot' },
-  { id: 'you', label: 'You' },
-  { id: 'workers', label: 'Workers' },
-  { id: 'queue', label: 'Queue' },
-  { id: 'credentials', label: 'Credentials' },
+  { id: 'agents', label: 'Agents and sign-in' },
+  { id: 'engine', label: 'Engine and limits' },
   { id: 'projects', label: 'Projects' },
 ] as const;
 
@@ -67,14 +64,16 @@ function useActive(ids: string[]): [string | null, (id: string) => void] {
     window.addEventListener('keydown', unpin);
     const hash = decodeURIComponent(location.hash.slice(1));
     const timers: ReturnType<typeof setTimeout>[] = [];
-    if (hash && list.includes(hash)) {
+    // The section a link names, or the one that now holds what an older link named (#queue, #you).
+    const owner = sectionOfHash(hash, list);
+    if (owner) {
       // A link to a section (such as the old Queue address): mark it, and put its top at the top
       // of the panel. Sections that load their own data change height a moment later, so the
       // jump is repeated once they have settled, unless the reader has scrolled away by then.
-      pinned.current = hash;
-      setActive(hash);
+      pinned.current = owner;
+      setActive(owner);
       const jump = () => {
-        if (pinned.current === hash) document.getElementById(hash)?.scrollIntoView({ block: 'start' });
+        if (pinned.current === owner) (document.getElementById(hash) ?? document.getElementById(owner))?.scrollIntoView({ block: 'start' });
       };
       timers.push(setTimeout(jump, 350), setTimeout(jump, 1200));
     } else measure();

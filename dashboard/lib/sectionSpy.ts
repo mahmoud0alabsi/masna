@@ -20,3 +20,17 @@ export function inlineCode(text: string): { code: boolean; text: string }[] {
   if (parts.length < 3 || parts.length % 2 === 0) return [{ code: false, text }];
   return parts.map((t, i) => ({ code: i % 2 === 1, text: t })).filter((p) => p.text !== '');
 }
+
+/** Parts that were sections of their own before Settings was regrouped, and the section each is in now. */
+const MOVED: Record<string, string> = { you: 'agents', credentials: 'agents', workers: 'engine', queue: 'engine', stop: 'projects', danger: 'gate', workflow: 'general' };
+
+/**
+ * The section of this page that a #hash names: itself, or the section that now holds it for a
+ * link from before the regrouping. Null when the hash names nothing on this page.
+ */
+export function sectionOfHash(hash: string, ids: string[]): string | null {
+  if (!hash) return null;
+  if (ids.includes(hash)) return hash;
+  const now = MOVED[hash];
+  return now && ids.includes(now) ? now : null;
+}

@@ -5,7 +5,7 @@
 
 import Link from 'next/link';
 import { COMPUTER_SECTIONS, SettingsNav, type NavGroup } from '../SettingsNav';
-import { QueueSection } from './Queue';
+import { EngineSection } from './Queue';
 import { inlineCode } from '../../lib/sectionSpy';
 import { useState } from 'react';
 import type { FactoryView } from '@api/types.ts';
@@ -17,13 +17,12 @@ import { useSession } from '../LiveProvider';
 import { State } from '../State';
 import { useApi } from '../useApi';
 import { useHashTarget } from '../useHashTarget';
-import { WorkersSettings } from '../WorkersSettings';
 import { Row, SettingsSection } from '../ProjectConfig';
 import { useNow } from '../useNow';
 import { CLAUDE_TOKEN } from '../../lib/setup';
 import { ApproverForm, ClaudeSignIn, KeyForm, useSetupWork } from '../home/SetupActions';
 
-const PAD = 'flex flex-col gap-3 px-5 py-4 text-[13px]';
+const PAD = 'flex flex-col gap-3 px-4 py-3.5 text-[13px]';
 const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-[13px] font-medium hover:bg-line disabled:opacity-50';
 const PRIMARY = 'rounded-md bg-main px-3 py-1.5 text-[13px] font-medium text-on-main hover:opacity-90 disabled:opacity-50';
 const INPUT = 'rounded-md border border-line-2 bg-panel px-2.5 py-1.5 text-[13px]';
@@ -145,13 +144,14 @@ export function FactorySettings() {
   const unused = data.credentials.filter((c) => !c.needed);
 
   const groups: NavGroup[] = [
-    { label: 'This computer', sections: [...COMPUTER_SECTIONS, ...(data.kill ? [{ id: 'stop', label: 'Stop everything', danger: true }] : [])] },
+    { label: 'Connections', sections: [{ id: 'github', label: 'GitHub bot' }] },
+    { label: 'This computer', sections: [...COMPUTER_SECTIONS] },
     // The way back to a project's own settings.
     ...(data.projects.length ? [{ label: 'Project settings', sections: data.projects.map((p) => ({ id: `p-${p.id}`, label: p.id, href: `/p/${encodeURIComponent(p.id)}/settings` })) }] : []),
   ];
 
   return (
-    <div className="flex max-w-5xl flex-col gap-4">
+    <div className="flex max-w-[978px] flex-col gap-4">
       <div>
         <h1 className="sr-only">Settings for this computer</h1>
         <p className="text-[13px] text-dim">
@@ -169,7 +169,7 @@ export function FactorySettings() {
         <SettingsNav groups={groups} />
         <div className="flex min-w-0 flex-col gap-4">
 
-      <SettingsSection id="github" title="GitHub bot">
+      <SettingsSection id="github" title="GitHub bot" aside="Connections">
         <div className={PAD}>
         {app ? (
           <>
@@ -260,8 +260,8 @@ export function FactorySettings() {
         </div>
       </SettingsSection>
 
-      <SettingsSection id="you" title="You">
-        <div className={PAD}>
+      <SettingsSection id="agents" title="Agents and sign-in" aside="Names only; values stay on this computer">
+        <div id="you" className={`${PAD} scroll-mt-28 md:scroll-mt-6`}>
         <p className="text-[13px]">
           {data.actor ? (
             <>
@@ -276,20 +276,13 @@ export function FactorySettings() {
           {data.serve.pollSeconds ? `Checks GitHub every ${data.serve.pollSeconds}s` : 'Does not poll GitHub'} · webhooks {data.serve.webhooks ? 'on' : 'off'} · dashboard password {data.serve.password ? 'on' : 'off (localhost only)'}
         </p>
         </div>
-      </SettingsSection>
-
-      <WorkersSettings editable={Boolean(session?.can.config)} />
-
-      <QueueSection />
-
-      <SettingsSection id="credentials" title="Credentials" aside="Names only; values stay on this computer">
-        <p className="px-5 py-3 text-xs text-dim">
+        <p id="credentials" className="scroll-mt-28 px-4 py-3 text-xs text-dim md:scroll-mt-6">
           {edit ? 'Save the missing ones here. They go in ' : 'Put the missing ones in '}
           <span className="code break-all">{data.home}/.env</span>{edit ? '' : <>, one <span className="code">NAME=value</span> per line, then restart Masna</>}. That file stays on this computer, only you can read it, and variables exported in your shell win over it. Only names are shown here; values never leave Masna.
         </p>
         <ul className="divide-y divide-line text-[13px]">
           {needed.map((c) => (
-            <li key={c.name} className="grid gap-x-6 gap-y-2 px-5 py-3.5 lg:grid-cols-[17rem_minmax(0,1fr)]">
+            <li key={c.name} className="grid gap-x-6 gap-y-2 px-4 py-3 lg:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]">
               <span className="flex flex-col gap-0.5">
                 <span className="code font-medium">{c.name}</span>
                 <span className="text-dim">
@@ -309,10 +302,10 @@ export function FactorySettings() {
               </span>
             </li>
           ))}
-          {needed.length === 0 && <li className="px-5 py-4 text-dim">Nothing is needed yet.</li>}
+          {needed.length === 0 && <li className="px-4 py-4 text-dim">Nothing is needed yet.</li>}
         </ul>
         {unused.length > 0 && (
-          <details className="px-5 py-3 text-[13px]">
+          <details className="px-4 py-3 text-[13px]">
             <summary className="cursor-pointer text-xs text-dim">Not needed now ({unused.length})</summary>
             <ul className="mt-1 flex flex-col gap-0.5">
               {unused.map((c) => (
@@ -324,6 +317,8 @@ export function FactorySettings() {
           </details>
         )}
       </SettingsSection>
+
+      <EngineSection editable={Boolean(session?.can.config)} />
 
       <SettingsSection id="projects" title="Projects">
         <div className={PAD}>
@@ -368,11 +363,8 @@ export function FactorySettings() {
         )}
         {edit && <p className="text-xs text-dim">New projects start in observe mode: Masna judges their PRs and writes nothing to GitHub until you change it on the project’s Settings page.</p>}
         </div>
-      </SettingsSection>
-
-      {data.kill && (
-        <SettingsSection id="stop" title="Stop everything" danger>
-          <Row title="Auto-merging, every project" hint="Sends every PR, in every project, to a person until you resume it.">
+        {data.kill && (
+          <Row id="stop" wide title="Auto-merging, every project" hint="Sends every PR, in every project, to a person until you resume it.">
           <div className="flex flex-col items-start gap-3 text-[13px]">
             <p>
               {data.kill.on
@@ -408,8 +400,9 @@ export function FactorySettings() {
                 )}
           </div>
           </Row>
-        </SettingsSection>
-      )}
+        )}
+      </SettingsSection>
+
         </div>
       </div>
 
