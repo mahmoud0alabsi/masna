@@ -278,7 +278,28 @@ export interface TaskPr {
 }
 
 /** A task as the tasks list shows it. */
-export type TaskRow = Task & { mergedBy?: 'factory' | 'person'; costUsd?: number; elapsedMs: number; watch: { status: WatchStatus } | null; workflow?: TaskWorkflowView; /** The agent run going on now, when it can be watched. */ liveRun?: number };
+export type TaskRow = Task & {
+  mergedBy?: 'factory' | 'person';
+  costUsd?: number;
+  elapsedMs: number;
+  watch: { status: WatchStatus } | null;
+  workflow?: TaskWorkflowView;
+  /** The agent run going on now, when it can be watched. */
+  liveRun?: number;
+  /** How long agents worked on it: the sum of its plan, tests, build, review, challenge and fix runs. Absent when none ran. */
+  agentMs?: number;
+  /** The size of its pull request as the gate last judged it. Absent before the first judgement. */
+  changes?: { files: number; additions: number; deletions: number };
+};
+
+/** What the workers are doing now, and how many of each kind may run at once. */
+export interface QueueCounts {
+  jobs: number;
+  agents: number;
+  waiting: number;
+  failed: number;
+  capacity: { jobs: number; agents: number };
+}
 
 export interface TaskDetail {
   task: Task;

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { Actions } from '../src/api/actions.ts';
-import { queueView } from '../src/api/queue.ts';
+import { queueCounts, queueView } from '../src/api/queue.ts';
 import { containerLimits } from '../src/agents/runner.ts';
 import { loadConfig, saveConfig, type FactoryConfig } from '../src/config.ts';
 import { SqliteDb } from '../src/db.ts';
@@ -40,6 +40,8 @@ describe('workers and the Queue page', () => {
     assert.deepEqual(v.slots.map((s) => [s.lane, s.job?.kind ?? null]), [['jobs', 'gate'], ['jobs', 'gate'], ['agents', 'task']]);
     assert.equal(v.counts.running, 3);
     assert.equal(v.counts.waiting, 2, 'one gate and one task wait');
+    // The short counts every page shows: what runs in each lane, what waits, and the room there is.
+    assert.deepEqual(await queueCounts(service), { jobs: 2, agents: 1, waiting: 2, failed: 0, capacity: { jobs: 2, agents: 1 } });
 
     // More slots take effect at once.
     service.setWorkers({ ...service.workers, jobs: 3 });

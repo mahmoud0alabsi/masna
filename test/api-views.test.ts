@@ -14,8 +14,8 @@ import { FactoryService } from '../src/service.ts';
 import { EnforceState } from '../src/enforce/state.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import { resolveWorkflow } from '../src/workflow/workflow.ts';
-import type { TaskState } from '../src/tasks/types.ts';
-import { eventText, healthOf, ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, signalOfWatch, spendView, runFeed, taskDetail, taskRows, type ApiDeps } from '../src/api/views.ts';
+import type { AgentRun, TaskState } from '../src/tasks/types.ts';
+import { agentTimeOf, eventText, healthOf, ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, signalOfWatch, spendView, runFeed, taskDetail, taskRows, type ApiDeps } from '../src/api/views.ts';
 import { pipelineView, stageOfTask } from '../src/api/pipeline.ts';
 import { rulesView } from '../src/api/rules-view.ts';
 import { pr as prFacts, file, FakeHost, examplePolicyText, project } from './helpers.ts';
@@ -375,6 +375,41 @@ describe('api views', () => {
     assert.deepEqual(by(a).watch, { status: 'reverted' });
     assert.equal(by(b).watch, null);
     assert.equal((await taskRows(deps)).length, 3);
+  });
+
+  it('task list rows carry the agents\' time and the size of the pull request as the gate last judged it', async () => {
+    const id = await taskIn('sized', ['planning']);
+    const bare = await taskIn('bare', ['planning']);
+    const at = (min: number) => new Date(NOW - min * 60_000).toISOString();
+    const done = { exitCode: 0, ok: true, summary: '', usage: null, transcriptPath: null };
+    // Two agent runs of 4 and 6 minutes, a test run that is Masna's own check, and a build still going for 2 minutes.
+    for (const [role, from, to] of [['plan', 30, 26], ['build', 25, 19], ['test', 19, 10]] as const) {
+      const run = await store.startRun({ taskId: id, role, runner: 'claude-code', startedAt: at(from) });
+      await store.finishRun(run, done);
+      await ledger.db.query('UPDATE agent_runs SET ended_at = $1 WHERE id = $2', [at(to), run]);
+    }
+    await store.startRun({ taskId: id, role: 'fix', runner: 'claude-code', startedAt: at(2) });
+    await store.transition(id, ['planning'], 'pr_open', { prNumber: 9 }, { type: 't' });
+    await ledger.recordDecision({
+      project: 'web', prNumber: 9, headSha: 'h9', baseSha: 'b', policyHash: 'p', policySource: 's', mode: 'observe',
+      deterministicTier: 'low', finalTier: 'low', verdict: 'needs_human' as any, reasons: [], tripwires: [], llm: null,
+      facts: prFacts([file('a.ts', 10, 2), file('b.ts', 30, 0)], { number: 9, title: 'PR 9' }),
+    } as any);
+    const rows = await taskRows(deps, 'web');
+    const row = rows.find((r) => r.id === id)!;
+    assert.equal(row.agentMs, 12 * 60_000);
+    assert.deepEqual(row.changes, { files: 2, additions: 40, deletions: 2 });
+    const none = rows.find((r) => r.id === bare)!;
+    assert.equal('agentMs' in none, false, 'no agent ran');
+    assert.equal('changes' in none, false, 'no pull request was judged');
+  });
+
+  it('agent time skips runs that were cut off and counts a running one up to now', () => {
+    const run = (o: Partial<AgentRun>): AgentRun => ({ id: 1, taskId: 1, role: 'build', runner: 'claude-code', startedAt: new Date(NOW - 600_000).toISOString(), endedAt: null, exitCode: null, ok: false, summary: '', usage: null, transcriptPath: null, ...o });
+    assert.equal(agentTimeOf([], NOW), null);
+    assert.equal(agentTimeOf([run({ role: 'ci' })], NOW), null);
+    assert.equal(agentTimeOf([run({})], NOW), 600_000);
+    assert.equal(agentTimeOf([run({ stopped: true }), run({ endedAt: new Date(NOW - 300_000).toISOString() })], NOW), 300_000);
   });
 
   it('orchestration and prDetail return null for an unknown project or PR', async () => {

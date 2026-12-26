@@ -11,7 +11,7 @@ import type { TaskActionName } from './actions.ts';
 import { header, readBody, sameOrigin } from './http.ts';
 import type { ActionResult, SessionView } from './types.ts';
 import { factoryView } from './factory-settings.ts';
-import { cachedMachine, queueView } from './queue.ts';
+import { cachedMachine, queueCounts, queueView } from './queue.ts';
 import { pipelineView } from './pipeline.ts';
 import { realExec } from '../agents/runner.ts';
 import { ledgerView, orchestration, prDetail, prList, projectSummaries, runFeed, settingsView, spendView, taskDetail, taskRows, type ApiDeps } from './views.ts';
@@ -129,9 +129,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     return send(await factoryView(deps.service, { actor: c.session.actor, pollSeconds: deps.service.pollSeconds, webhooks: Boolean(deps.serve?.webhooks), password: Boolean(deps.serve?.password) })), true;
   }
   if (path === '/api/queue/counts') {
-    const c = await deps.service.ledger.jobCounts();
-    const lanes = [...deps.service.active.values()].map((a) => a.lane);
-    return send({ jobs: lanes.filter((l) => l === 'jobs').length, agents: lanes.filter((l) => l === 'agents').length, waiting: c.queued ?? 0, failed: c.failed ?? 0 }), true;
+    return send(await queueCounts(deps.service)), true;
   }
   if (path === '/api/queue') return send(await queueView(deps.service, { machine: await (deps.machine ?? (() => cachedMachine(realExec)))() })), true;
   if (path === '/api/spend') return send(await spendView(deps)), true;

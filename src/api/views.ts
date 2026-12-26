@@ -30,7 +30,7 @@ import { PRESET_INFO, type PresetName, type WorkflowSettings } from '../workflow
 import { buildHistory } from './history.ts';
 import { settleRuns } from '../tasks/runs.ts';
 import { parseReasons } from './reasons.ts';
-import type { Task, TaskState } from '../tasks/types.ts';
+import type { AgentRun, Task, TaskState } from '../tasks/types.ts';
 import type {
   RunFeed,
   NowKind, CiState, PrFilter, PrRow, BranchView,
@@ -644,13 +644,20 @@ export async function taskRows(d: ApiDeps, project?: string): Promise<TaskRow[]>
   const byProject = new Map<string, (t: Task) => 'factory' | 'person' | undefined>();
   for (const id of new Set(tasks.map((t) => t.project))) byProject.set(id, (await mergesOf(d, id)).by);
   const reverts = revertsOf(d);
+  // The newest judgement of each pull request, for the size of the change it saw.
+  const judged = new Map<string, StoredDecision>();
+  if (tasks.some((t) => t.prNumber)) for (const dec of await d.service.ledger.latestDecisions(project)) judged.set(`${dec.project}#${dec.prNumber}`, dec);
   const out: TaskRow[] = [];
   for (const t of tasks) {
-    const priced = (await store.runs(t.id)).filter((r) => typeof r.usage?.costUsd === 'number');
+    const runs = await store.runs(t.id);
+    const priced = runs.filter((r) => typeof r.usage?.costUsd === 'number');
     const by = byProject.get(t.project)!(t);
     const w = by && t.prNumber ? await reverts.get(t.project, t.prNumber) : null;
     const wf = await store.workflow(t.id);
-    const last = (await store.runs(t.id)).at(-1);
+    const last = runs.at(-1);
+    const agentMs = agentTimeOf(runs, now);
+    const dec = t.prNumber ? judged.get(`${t.project}#${t.prNumber}`) : undefined;
+    const files = dec ? (await d.service.ledger.decisionFacts(dec.id))?.files : undefined;
     out.push({
       ...t,
       ...(by ? { mergedBy: by } : {}),
@@ -659,9 +666,32 @@ export async function taskRows(d: ApiDeps, project?: string): Promise<TaskRow[]>
       watch: w ? { status: w.status } : null,
       workflow: taskWorkflowView(wf),
       ...(last && !last.endedAt && last.runner in AGENT_NAME ? { liveRun: last.id } : {}),
+      ...(agentMs === null ? {} : { agentMs }),
+      ...(files?.length ? { changes: { files: files.length, additions: files.reduce((n, f) => n + f.additions, 0), deletions: files.reduce((n, f) => n + f.deletions, 0) } } : {}),
     });
   }
   return out;
+}
+
+/** The steps an agent does; installs, test runs, CI and screenshots are Masna's own checks. */
+const AGENT_STEPS = new Set<AgentRun['role']>(['plan', 'tests', 'build', 'review', 'challenge', 'fix']);
+
+/**
+ * How long agents worked on a task: each agent run from its start to its end, or to now while it
+ * still runs. A run that was cut off (Masna stopped in the middle of it) has no known length and
+ * counts as nothing. Null when no agent ran.
+ */
+export function agentTimeOf(runs: AgentRun[], nowMs: number): number | null {
+  let ms = 0;
+  let any = false;
+  for (const r of runs) {
+    if (!AGENT_STEPS.has(r.role)) continue;
+    any = true;
+    if (r.stopped) continue;
+    const one = (r.endedAt ? Date.parse(r.endedAt) : nowMs) - Date.parse(r.startedAt);
+    if (Number.isFinite(one) && one > 0) ms += one;
+  }
+  return any ? ms : null;
 }
 
 /** One agent run and what it has done since byte `after` of its log. */

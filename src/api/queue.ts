@@ -5,7 +5,7 @@ import { WORKER_DEFAULTS, type WorkerSettings } from '../config.ts';
 import type { Job } from '../ledger.ts';
 import { machineInfo, suggestWorkers, workerWarnings, type MachineInfo } from '../machine.ts';
 import type { FactoryService } from '../service.ts';
-import type { QueueJobView, QueueView } from './types.ts';
+import type { QueueCounts, QueueJobView, QueueView } from './types.ts';
 
 const jobView = (j: Job & { lastError?: string | null }): QueueJobView => ({
   id: j.id,
@@ -102,3 +102,17 @@ export function parseWorkerPatch(cur: WorkerSettings, body: unknown): { next: Wo
 }
 
 export { WORKER_DEFAULTS };
+
+/** The few numbers every page shows about the queue: what runs now, what waits, what gave up, and the room there is. */
+export async function queueCounts(service: FactoryService): Promise<QueueCounts> {
+  const c = await service.ledger.jobCounts();
+  const lanes = [...service.active.values()].map((a) => a.lane);
+  const w = service.workers;
+  return {
+    jobs: lanes.filter((l) => l === 'jobs').length,
+    agents: lanes.filter((l) => l === 'agents').length,
+    waiting: c.queued ?? 0,
+    failed: c.failed ?? 0,
+    capacity: { jobs: w.jobs, agents: w.agents },
+  };
+}
