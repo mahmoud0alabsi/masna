@@ -62,7 +62,7 @@ export function RequestTab({ t, now, workflow, side = false }: {
             <PlanProse size="small" text={text} />
           </div>
           {cut && !whole && (
-            <button type="button" onClick={() => setWhole(true)} className="self-start rounded-sm text-[12.5px] text-masna underline underline-offset-2 @[760px]/pr:hidden">
+            <button type="button" onClick={() => setWhole(true)} className="sf-tap self-start rounded-sm text-[12.5px] text-masna underline underline-offset-2 @[760px]/pr:hidden">
               Show the whole request
             </button>
           )}

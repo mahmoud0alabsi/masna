@@ -9,7 +9,7 @@ import type { WorkflowView } from '@api/types.ts';
 import { addSpecialist, LEVELS, pathSpecialists, removeSpecialist, specialistNameProblem, specialistRows, toggleSpecialist, type Draft, type Level } from '../../lib/workflowEdit';
 
 const INPUT = 'w-full rounded-md border border-line bg-sunk px-2.5 py-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-masna/40 disabled:opacity-50';
-const BTN = 'h-8 rounded-md border border-line px-3 text-sm font-medium hover:bg-sunk disabled:pointer-events-none disabled:opacity-50';
+const BTN = 'h-8 max-md:h-10 rounded-md border border-line px-3 text-sm font-medium hover:bg-sunk disabled:pointer-events-none disabled:opacity-50';
 const COLUMNS = 'grid grid-cols-[minmax(0,1fr)_repeat(3,2.75rem)] items-start gap-x-1';
 const LEVEL_NAME: Record<Level, string> = { high: 'High', medium: 'Med', low: 'Low' };
 

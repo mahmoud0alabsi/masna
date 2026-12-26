@@ -22,7 +22,7 @@ import { SaveLabel } from '../Saving';
 import { Specialists } from './Specialists';
 
 const INPUT = 'h-9 rounded-md border border-line bg-sunk px-2.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-masna/40 disabled:opacity-50';
-const BTN = 'h-9 rounded-md border border-line px-3 text-sm font-medium hover:bg-sunk disabled:pointer-events-none disabled:opacity-50';
+const BTN = 'h-9 max-md:h-10 rounded-md border border-line px-3 text-sm font-medium hover:bg-sunk disabled:pointer-events-none disabled:opacity-50';
 const PRIMARY = 'h-9 rounded-md bg-masna px-4 text-sm font-semibold text-on-accent hover:opacity-90 disabled:pointer-events-none disabled:opacity-40';
 
 export const LABEL: Record<SettingKey, string> = {
@@ -47,7 +47,7 @@ function Switch({ id, on, set, disabled, label }: { id: string; on: boolean; set
       aria-label={label}
       disabled={disabled}
       onClick={() => set(!on)}
-      className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50 ${on ? 'bg-ok' : 'bg-line'}`}
+      className={`sf-tap relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50 ${on ? 'bg-ok' : 'bg-line'}`}
     >
       <span aria-hidden className={`absolute top-0.5 size-4 rounded-full bg-panel shadow-sm transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
     </button>

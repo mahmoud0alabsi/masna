@@ -45,7 +45,7 @@ function usePref(key: string, initial: string): [string, (v: string) => void] {
 
 function Switch({ on, label, onToggle }: { on: boolean; label: string; onToggle: () => void }) {
   return (
-    <button type="button" role="switch" aria-checked={on} onClick={onToggle} className={`inline-flex items-center gap-1.5 rounded text-xs text-dim hover:text-ink ${FOCUS}`}>
+    <button type="button" role="switch" aria-checked={on} onClick={onToggle} className={`sf-tap inline-flex items-center gap-1.5 rounded text-xs text-dim hover:text-ink ${FOCUS}`}>
       {label}
       <span aria-hidden className={`relative h-[15px] w-[26px] rounded-full ${on ? 'bg-masna' : 'bg-faint'}`}>
         <span className={`absolute top-0.5 size-[11px] rounded-full bg-white ${on ? 'right-0.5' : 'left-0.5'}`} />
@@ -223,7 +223,7 @@ export function WatchPanel({ d, runId, full, backTo, onClose, onFull, onRun }: {
 
   const controls = panelControls(full, backTo);
   const Back = (
-    <button type="button" onClick={onClose} title={controls.back.label} aria-label={controls.back.label} className={`inline-flex items-center gap-1.5 rounded text-[13px] text-dim hover:text-ink ${FOCUS}`}>
+    <button type="button" onClick={onClose} title={controls.back.label} aria-label={controls.back.label} className={`sf-tap inline-flex items-center gap-1.5 rounded text-[13px] text-dim hover:text-ink ${FOCUS}`}>
       <ArrowLeft aria-hidden className="size-3.5" />
       {controls.back.text}
     </button>
@@ -250,7 +250,7 @@ export function WatchPanel({ d, runId, full, backTo, onClose, onFull, onRun }: {
 
   const todo = run.todo.length > 0 && (
     <section aria-label="Agent's to-do list" className="shrink-0 rounded-lg border border-line px-3 py-2">
-      <button type="button" aria-expanded={full || todoOpen === 'open'} onClick={() => setTodoOpen(todoOpen === 'open' ? 'closed' : 'open')} className={`flex w-full items-center gap-1.5 rounded text-[13px] font-semibold ${FOCUS}`}>
+      <button type="button" aria-expanded={full || todoOpen === 'open'} onClick={() => setTodoOpen(todoOpen === 'open' ? 'closed' : 'open')} className={`sf-tap flex w-full items-center gap-1.5 rounded text-[13px] font-semibold ${FOCUS}`}>
         {full || todoOpen === 'open' ? <ChevronDown aria-hidden className="size-3.5" /> : <ChevronRight aria-hidden className="size-3.5" />}
         Agent’s to-do list
         <span className="ml-auto text-xs font-normal text-dim">{run.todo.filter((t) => t.status === 'done').length} of {run.todo.length}</span>
@@ -300,7 +300,7 @@ export function WatchPanel({ d, runId, full, backTo, onClose, onFull, onRun }: {
       {chips.length > 1 && (
         <nav aria-label="Agent runs of this task" className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-line pb-2.5">
           {chips.map(({ r, n }) => (
-            <button key={r.id} type="button" aria-current={r.id === runId ? 'true' : undefined} onClick={() => onRun(r.id)} className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border border-line-2 px-2.5 py-1 text-xs hover:bg-sunk ${r.id === runId ? 'bg-sunk font-semibold' : ''} ${FOCUS}`}>
+            <button key={r.id} type="button" aria-current={r.id === runId ? 'true' : undefined} onClick={() => onRun(r.id)} className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border border-line-2 px-2.5 py-1 text-xs max-md:min-h-10 hover:bg-sunk ${r.id === runId ? 'bg-sunk font-semibold' : ''} ${FOCUS}`}>
               {!r.endedAt ? <span aria-hidden className="size-2 rounded-full bg-masna motion-safe:animate-pulse" /> : r.ok ? <Check aria-hidden className="size-3 text-ok" /> : <X aria-hidden className="size-3 text-bad" />}
               {ROLES[r.role] ?? r.role}{n > 1 ? ` ${n}` : ''}
             </button>

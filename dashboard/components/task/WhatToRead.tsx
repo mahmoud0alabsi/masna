@@ -88,7 +88,7 @@ export function WhatToRead({ diff, onOpen }: { diff: DiffView; /** Opens a file 
         <p className="border-t border-line py-[11px] text-[13px] text-dim">Nothing in this change needs a line-by-line read.</p>
       )}
       {rest > 0 && (
-        <button type="button" onClick={() => onOpen()} className="mt-2 text-[13px] text-dim underline underline-offset-2 hover:text-ink">
+        <button type="button" onClick={() => onOpen()} className="sf-tap mt-2 text-[13px] text-dim underline underline-offset-2 hover:text-ink">
           {toRead.length > listed.length
             ? `${rest} more file${rest === 1 ? '' : 's'}, ${toRead.length - listed.length} of them to read`
             : `${skim} more file${skim === 1 ? '' : 's'} you can skim or skip`}

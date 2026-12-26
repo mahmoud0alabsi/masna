@@ -124,10 +124,13 @@ describe('the action bar', () => {
     assert.equal(barLine(detail({ state: 'test_review' }))!.tone, 'you');
   });
 
-  it('says how the checks went and what happens to the branch', () => {
-    assert.deepEqual(barLine(open('needs_you'), pr()), { tone: 'ok', text: 'Checks passed. Merging keeps the branch.' });
-    assert.equal(barLine(open('needs_you'), pr({ ci: null, branch: { name: 'x', fromFork: false, willDelete: true } }))!.text, 'No checks reported yet. Merging deletes the branch.');
-    assert.equal(barLine(open('needs_you'), pr({ ci: 'running', branch: { name: 'x', fromFork: true, willDelete: false } }))!.text, 'Checks are still running.');
+  it('says how the checks went, in a sentence and in a few words', () => {
+    assert.deepEqual(barLine(open('needs_you'), pr()), { tone: 'ok', text: 'Checks passed.', short: 'Checks passed' });
+    // What happens to the branch is the pull request panel's to say, so the line stays one sentence.
+    assert.deepEqual(barLine(open('needs_you'), pr({ ci: null, branch: { name: 'x', fromFork: false, willDelete: true } })), { tone: 'you', text: 'No checks reported yet.', short: 'No checks yet' });
+    assert.deepEqual(barLine(open('needs_you'), pr({ ci: 'running' })), { tone: 'you', text: 'Checks are still running.', short: 'Checks running' });
+    assert.deepEqual(barLine(open('needs_you'), pr({ ci: 'failing' })), { tone: 'bad', text: 'CI is failing.', short: 'CI is failing' });
+    assert.equal(barLine(open('needs_you'))!.short, 'Waits for your review', 'before the pull request is read');
     assert.equal(barLine(open('ci_failing'), pr())!.tone, 'bad');
   });
 
@@ -135,6 +138,8 @@ describe('the action bar', () => {
     assert.equal(barLine(detail({ state: 'stuck', resumeState: 'building' }))!.text, 'Nothing was pushed to GitHub. Retry picks it up where it stopped.');
     assert.equal(barLine(detail({ state: 'stuck', resumeState: 'building', prNumber: 4 }))!.text, 'Retry picks it up where it stopped.', 'a task with a pull request did push');
     assert.equal(barLine(detail({ state: 'stuck', resumeState: 'fixing', fixRounds: 3 }))!.text, 'Nothing was pushed to GitHub. The fix rounds are used up.');
+    assert.equal(barLine(detail({ state: 'stuck', resumeState: 'fixing', fixRounds: 3 }))!.short, 'Fix rounds used up');
+    assert.equal(barLine(detail({ state: 'stuck', resumeState: 'building' }))!.short, 'Stuck, retry resumes it');
     assert.equal(retryLabel(task({ state: 'stuck', resumeState: 'fixing', fixRounds: 3 }) as never), 'Allow more fix rounds');
     assert.equal(retryLabel(task({ state: 'stuck', resumeState: 'fixing', fixRounds: 1 }) as never), 'Retry');
     assert.equal(retryLabel(task({ state: 'stuck', resumeState: 'building' }) as never), 'Retry');

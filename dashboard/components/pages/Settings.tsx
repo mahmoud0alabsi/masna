@@ -23,7 +23,7 @@ import { useNow } from '../useNow';
 import { useRoute } from '../useRoute';
 
 const PAD = 'flex flex-col gap-3 px-4 py-3.5 text-[13px]';
-const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-[13px] font-medium hover:bg-line disabled:opacity-50';
+const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-[13px] max-md:py-[11px] font-medium hover:bg-line disabled:opacity-50';
 const TIER_NAME = { low: 'Low risk', medium: 'Medium risk' } as const;
 const MODE_TEXT: Record<string, string> = {
   observe: 'Observe: the gate decides in shadow and posts nothing.',
@@ -330,7 +330,7 @@ export function Settings() {
                 <button
                   type="button"
                   disabled={busy}
-                  className="rounded-md border border-bad px-3 py-1.5 text-[13px] font-medium text-bad hover:bg-bad-bg disabled:opacity-50"
+                  className="rounded-md border border-bad px-3 py-1.5 text-[13px] font-medium text-bad max-md:py-[11px] hover:bg-bad-bg disabled:opacity-50"
                   onClick={() =>
                     setPending({
                       title: `Stop auto-merging in ${data.project}?`,

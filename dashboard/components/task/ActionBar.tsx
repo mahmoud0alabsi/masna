@@ -52,33 +52,46 @@ export function ActionBar({ detail, pr, prError = null, onPrChanged, className =
       : null;
   const risk = d ? (RISK_LABEL[d.finalTier as keyof typeof RISK_LABEL] ?? d.finalTier) : '';
 
+  const hint = offer?.hint ? ` ${offer.hint.replace(/\.?$/, '.')}` : '';
+  const off = note?.blocked ? ` ${note.label} is off: ${note.blocked}` : '';
+  // A wide bar says it in a sentence; a narrower one (beside the list on a laptop, beside an agent
+  // run, on a phone) in a few words, with the rest one press away in the pull request's panel. The
+  // narrowest stacks: the line, then the buttons in a row of their own. Which it is goes by the
+  // bar's own width, not the window's.
+  const words = (
+    <>
+      <span aria-hidden className={`size-2 shrink-0 rounded-full ${DOT[line.tone]}`} />
+      <span className="min-w-0 flex-1 truncate @3xl:hidden">{line.short}</span>
+      <span className="hidden min-w-0 @3xl:line-clamp-2">
+        {line.text}
+        {(hint || off) && (
+          <span className="text-faint">
+            {hint}
+            {off}
+          </span>
+        )}
+      </span>
+    </>
+  );
+  const said = `${line.text}${hint}${off}`;
+
   return (
     <div
       role="group"
       aria-label="What to do next"
-      className={`sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-line py-2.5 ${className}`}
+      className={`@container border-t border-line pt-1.5 pb-[max(6px,env(safe-area-inset-bottom))] md:pt-2.5 md:pb-[max(10px,env(safe-area-inset-bottom))] ${className}`}
       style={{ background: 'color-mix(in srgb, var(--panel) 80%, var(--sunk))' }}
     >
-      {(() => {
-        const words = (
-          <>
-            <span aria-hidden className={`size-2 shrink-0 rounded-full ${DOT[line.tone]}`} />
-            <span className="min-w-0">
-              {line.text}
-              {offer?.hint && <span className="text-faint"> {offer.hint.replace(/\.?$/, '.')}</span>}
-              {note?.blocked && <span className="text-faint"> {note.label} is off: {note.blocked}</span>}
-            </span>
-          </>
-        );
-        // With a pull request the line is the way to its own facts: what it waits for, its branch.
-        return detail.pr ? (
-          <div className="flex min-w-[180px] flex-1">
+      <div className="flex flex-col gap-x-2 gap-y-1 @[540px]:flex-row @[540px]:flex-wrap @[540px]:items-center @[540px]:gap-y-2">
+        {/* With a pull request the line is the way to its own facts: what it waits for, its branch. */}
+        {detail.pr ? (
+          <div className="flex min-w-0 @[540px]:min-w-[180px] @[540px]:flex-1">
             <button
               type="button"
               aria-haspopup="dialog"
               onClick={() => setShowingPr(true)}
-              title={`Pull request #${detail.pr.number}: what has to be true before it merges, and its branch`}
-              className="group -my-1 -ml-2 flex min-w-0 items-center gap-2 rounded-md py-1 pr-1.5 pl-2 text-left text-[13px] text-dim hover:bg-sunk hover:text-ink"
+              title={`${said} Pull request #${detail.pr.number}: what has to be true before it merges, and its branch.`}
+              className="group -ml-2 flex min-h-7 w-[calc(100%+0.5rem)] min-w-0 items-center gap-2 rounded-md py-1 pr-1.5 pl-2 text-left text-[13px] text-dim hover:bg-sunk hover:text-ink max-md:min-h-10 @[540px]:-my-1 @[540px]:w-auto"
             >
               {words}
               <span className="inline-flex shrink-0 items-center gap-0.5 text-xs whitespace-nowrap text-faint group-hover:text-ink">
@@ -88,38 +101,44 @@ export function ActionBar({ detail, pr, prError = null, onPrChanged, className =
             </button>
           </div>
         ) : (
-          <p className="flex min-w-[180px] flex-1 items-center gap-2 text-[13px] text-dim">{words}</p>
-        );
-      })()}
-      {t.state === 'pr_open' && gh && offer?.kind !== 'github' && (
-        <Button asChild variant="ghost">
-          <a href={gh} target="_blank" rel="noreferrer">
-            Open on GitHub
-            <ArrowUpRight aria-hidden className="size-3.5" />
-          </a>
-        </Button>
-      )}
-      {/* Stopping the task is always possible, and only a stuck task offers it as a button of its own. */}
-      <TaskActions detail={detail} menu={t.state === 'stuck' ? undefined : ['cancel']} quietRetry={note?.kind === 'hint'}>
-        {note && (
-          <Button ref={noteButton} type="button" variant={note.kind === 'hint' ? 'default' : 'outline'} onClick={() => setWriting(true)} disabled={note.blocked !== null}>
-            {note.label}
-          </Button>
+          <p title={said} className="flex min-h-7 min-w-0 items-center gap-2 text-[13px] text-dim @[540px]:min-w-[180px] @[540px]:flex-1">
+            {words}
+          </p>
         )}
-        {offer?.kind === 'here' && (
-          <Button type="button" onClick={() => setConfirming(true)} disabled={offer.blocked !== null} title={offer.blocked ?? undefined}>
-            Approve and merge
-          </Button>
-        )}
-        {offer?.kind === 'github' && gh && (
-          <Button asChild>
-            <a href={`${gh}/files`} target="_blank" rel="noreferrer">
-              Review on GitHub
-              <ArrowUpRight aria-hidden className="size-3.5" />
-            </a>
-          </Button>
-        )}
-      </TaskActions>
+        {/* In a narrow bar the buttons are a row of their own and the main one takes what is left of it. */}
+        <div className="flex flex-wrap items-center justify-end gap-2 @max-[540px]:[&>[data-slot=button]:last-of-type]:flex-1 @[540px]:contents">
+          {t.state === 'pr_open' && gh && offer?.kind !== 'github' && (
+            <Button asChild variant="ghost" className="hidden @3xl:inline-flex">
+              <a href={gh} target="_blank" rel="noreferrer">
+                Open on GitHub
+                <ArrowUpRight aria-hidden className="size-3.5" />
+              </a>
+            </Button>
+          )}
+          {/* Stopping the task is always possible, and only a stuck task offers it as a button of its own, where there is room for one. */}
+          <TaskActions detail={detail} {...(t.state === 'stuck' ? { narrowMenu: ['cancel'] } : { menu: ['cancel'] })} quietRetry={note?.kind === 'hint'}>
+            {note && (
+              <Button ref={noteButton} type="button" variant={note.kind === 'hint' ? 'default' : 'outline'} onClick={() => setWriting(true)} disabled={note.blocked !== null} aria-label={note.label}>
+                <span className="@[540px]:hidden">{note.short}</span>
+                <span className="hidden @[540px]:inline">{note.label}</span>
+              </Button>
+            )}
+            {offer?.kind === 'here' && (
+              <Button type="button" onClick={() => setConfirming(true)} disabled={offer.blocked !== null} title={offer.blocked ?? undefined}>
+                Approve and merge
+              </Button>
+            )}
+            {offer?.kind === 'github' && gh && (
+              <Button asChild>
+                <a href={`${gh}/files`} target="_blank" rel="noreferrer">
+                  Review on GitHub
+                  <ArrowUpRight aria-hidden className="size-3.5" />
+                </a>
+              </Button>
+            )}
+          </TaskActions>
+        </div>
+      </div>
       {note && <NoteDialog task={t.id} kind={note.kind} pr={t.prNumber} moreRounds={detail.asks?.moreRounds} open={writing} onOpenChange={setWriting} returnFocus={noteButton} />}
       <PullRequestDialog d={detail} pr={pr} prError={prError} onPrChanged={() => onPrChanged?.()} open={showingPr} onOpenChange={setShowingPr} />
       {pr && d && t.prNumber && (

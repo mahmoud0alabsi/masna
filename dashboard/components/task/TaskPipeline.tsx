@@ -2,13 +2,14 @@
 
 // Where one task is, as steps in three lanes: you, the agents, Masna. Which steps there are, what
 // each says and where each box and line goes is decided in lib/taskLanes.ts; this only draws it.
-// Wider than its box it scrolls sideways; phones get the same steps as a list.
+// Wider than its box, as it is on a phone, it scrolls sideways inside that box, with a hint on
+// each edge that hides more, and starts with the step the task is on in view.
 
 import { Check, Minus, X } from 'lucide-react';
+import { ScrollHints, useScrollEdges } from '../ScrollHints';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type React from 'react';
-import type { StepState } from '../../lib/runRounds';
-import { estimateText, factText, LANE_NAMES, LANE_WORDS, LANES, placeLanes, stepLabel, type Lane, type LaneStep, type Measure, type Point, type TaskLanes } from '../../lib/taskLanes';
+import { estimateText, factText, LANE_NAMES, LANES, placeLanes, stepLabel, type Lane, type LaneStep, type Measure, type Point, type TaskLanes } from '../../lib/taskLanes';
 
 const COLOUR: Record<Lane, string> = { you: 'var(--you)', agent: 'var(--agent)', masna: 'var(--masna)' };
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-main';
@@ -133,6 +134,7 @@ function LaneMap({ lanes, open }: { lanes: TaskLanes; open: (s: LaneStep) => (()
   }, []);
   const g = placeLanes(lanes, room || 900, measure);
   const at = lanes.steps.find(filled)?.key;
+  const edges = useScrollEdges(scroller);
   useEffect(() => {
     // Wider than its box: bring the step the task is on into view.
     const el = scroller.current;
@@ -142,7 +144,9 @@ function LaneMap({ lanes, open }: { lanes: TaskLanes; open: (s: LaneStep) => (()
   }, [room, at]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div ref={scroller} className="hidden overflow-x-auto pb-1 sm:block">
+    <div className="relative">
+    <ScrollHints edges={edges} />
+    <div ref={scroller} className="overflow-x-auto overscroll-x-contain pb-1">
       <div className="relative" style={{ width: g.width, height: g.height }}>
         <span aria-hidden className="invisible absolute">
           <span ref={titleSample} className="text-[12.5px] font-medium" />
@@ -150,7 +154,8 @@ function LaneMap({ lanes, open }: { lanes: TaskLanes; open: (s: LaneStep) => (()
         </span>
         {LANES.map((l, i) => (
           <div key={l} aria-hidden className={`absolute left-0 ${i ? 'border-t border-dashed border-line' : ''}`} style={{ top: i * g.laneHeight, height: g.laneHeight, width: g.width }}>
-            <span className="absolute top-px left-1.5 font-mono text-[10.5px] leading-[14px]" style={{ color: COLOUR[l] }}>
+            {/* The lane's name stays at the box's left edge while the map scrolls under it. */}
+            <span className="sticky left-1.5 z-20 mt-px inline-block align-top font-mono text-[10.5px] leading-[14px]" style={{ color: COLOUR[l] }}>
               {LANE_NAMES[l]}
             </span>
           </div>
@@ -184,7 +189,7 @@ function LaneMap({ lanes, open }: { lanes: TaskLanes; open: (s: LaneStep) => (()
             return (
               <li key={s.key} className="contents">
                 {go ? (
-                  <button type="button" onClick={go} title={stepLabel(s)} aria-label={stepLabel(s)} className={`${cls} hover:brightness-110 ${FOCUS}`} style={style}>
+                  <button type="button" onClick={go} title={stepLabel(s)} aria-label={stepLabel(s)} className={`${cls} sf-tap hover:brightness-110 ${FOCUS}`} style={style}>
                     {inner}
                   </button>
                 ) : (
@@ -199,47 +204,7 @@ function LaneMap({ lanes, open }: { lanes: TaskLanes; open: (s: LaneStep) => (()
         </ol>
       </div>
     </div>
-  );
-}
-
-const WORD_INK: Partial<Record<StepState, string>> = { needs: 'text-you', stuck: 'text-bad', bad: 'text-bad' };
-
-/** The same steps, one per row, for a screen too narrow for the map. */
-function List({ lanes, open }: { lanes: TaskLanes; open: (s: LaneStep) => (() => void) | null }) {
-  return (
-    <ol aria-label="Steps" className="flex flex-col overflow-hidden rounded-[10px] ring-1 ring-line ring-inset sm:hidden">
-      {lanes.steps.map((s, i) => {
-        const go = open(s);
-        const live = filled(s);
-        const row = (
-          <>
-            <span className="grid w-4 shrink-0 place-items-center">{quiet(s) ? <span aria-hidden className="size-2.5 rounded-full border border-dashed border-faint" /> : <Mark s={s} className="ring-0" />}</span>
-            <span className={`min-w-0 flex-1 truncate text-[13px] ${live ? 'font-medium' : ''} ${quiet(s) ? 'text-faint' : 'text-ink'}`}>
-              {s.title}
-              <span className="ml-2 font-mono text-[10.5px]" style={{ color: quiet(s) ? undefined : COLOUR[s.lane] }}>
-                {LANE_NAMES[s.lane]}
-              </span>
-            </span>
-            <span className={`shrink-0 font-mono text-[11px] ${WORD_INK[s.state] ?? (s.state === 'now' ? 'text-ink' : 'text-dim')}`}>
-              {s.fact || (s.state === 'done' ? '' : LANE_WORDS[s.state])}
-            </span>
-            <span className="sr-only">, {LANE_WORDS[s.state]}</span>
-          </>
-        );
-        const cls = `flex h-9 w-full items-center gap-2.5 px-3 text-left ${i ? 'border-t border-line' : ''} ${live ? 'bg-sunk' : ''}`;
-        return (
-          <li key={s.key}>
-            {go ? (
-              <button type="button" onClick={go} className={`${cls} hover:bg-sunk ${FOCUS} focus-visible:-outline-offset-2`}>
-                {row}
-              </button>
-            ) : (
-              <div className={cls}>{row}</div>
-            )}
-          </li>
-        );
-      })}
-    </ol>
+    </div>
   );
 }
 
@@ -254,7 +219,6 @@ export function TaskPipeline({ lanes, onOpen, onWatch }: {
   return (
     <section aria-label="Where this task is">
       <LaneMap lanes={lanes} open={open} />
-      <List lanes={lanes} open={open} />
     </section>
   );
 }

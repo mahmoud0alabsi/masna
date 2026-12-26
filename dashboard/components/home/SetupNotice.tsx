@@ -37,11 +37,11 @@ export function SetupNotice() {
   return (
     <p className="flex items-start gap-2 px-2.5 pt-2 text-xs text-dim">
       <ListChecks aria-hidden className={`mt-px size-[15px] shrink-0 ${notice.kind === 'required' ? 'text-you' : 'text-faint'}`} strokeWidth={1.75} />
-      <Link href={GET_STARTED} className="min-w-0 underline decoration-line-2 underline-offset-2 hover:text-ink">
+      <Link href={GET_STARTED} className="sf-tap min-w-0 underline decoration-line-2 underline-offset-2 hover:text-ink">
         {notice.text}
       </Link>
       {notice.kind === 'optional' && (
-        <button type="button" onClick={close} aria-label="Dismiss" className="-my-0.5 ml-auto grid size-5 shrink-0 place-items-center rounded-sm text-faint hover:bg-sunk hover:text-ink">
+        <button type="button" onClick={close} aria-label="Dismiss" className="sf-tap -my-0.5 ml-auto grid size-5 shrink-0 place-items-center rounded-sm text-faint hover:bg-sunk hover:text-ink">
           <X aria-hidden className="size-3.5" />
         </button>
       )}

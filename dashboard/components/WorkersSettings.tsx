@@ -13,7 +13,7 @@ import { useApi } from './useApi';
 import { Row } from './ProjectConfig';
 
 const CARD = 'px-4 py-3.5';
-const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-[13px] font-medium hover:bg-line disabled:opacity-50';
+const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-[13px] max-md:py-[11px] font-medium hover:bg-line disabled:opacity-50';
 const INPUT = 'h-8 w-24 rounded-md border border-line-2 bg-panel px-2.5 text-[13px]';
 
 const FIELDS: { key: keyof WorkerSettingsView; label: string; hint: string; step: number; min: number; max: number; unit?: string; suggest?: 'jobs' | 'agents' }[] = [

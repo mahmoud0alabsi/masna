@@ -6,8 +6,9 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type MouseEvent } from 'react';
 import { inboxOf, inboxOpens } from '../../lib/inbox';
+import { PLACE_KEY, placeToRestore, writePlace } from '../../lib/inboxPlace';
 import { needsYouTotal } from '../../lib/nav';
 import { inboxHref, taskHref, tasksHref } from '../../lib/route';
 import { InboxList } from '../home/InboxList';
@@ -22,6 +23,27 @@ const asked = (): number | null => {
   const v = new URLSearchParams(location.search).get('task');
   return v && /^[1-9]\d{0,9}$/.test(v) ? Number(v) : null;
 };
+
+// When Back was last pressed, for the list to know it is being come back to. The listener is the
+// module's, not the page's: the Inbox is not on screen at the moment Back is pressed.
+let backAt: number | null = null;
+if (typeof window !== 'undefined') {
+  window.addEventListener('popstate', () => {
+    backAt = Date.now();
+  });
+}
+/** The work panel, which is what scrolls from tablet width up. */
+const panel = (): HTMLElement | null => document.querySelector('main');
+
+/** Opening a row from the list that is the whole page: remember how far the list was scrolled. */
+function rememberPlace(project: string, e: MouseEvent) {
+  if (!(e.target instanceof Element) || !e.target.closest('a[href]')) return;
+  try {
+    sessionStorage.setItem(PLACE_KEY, writePlace(project, window.scrollY, panel()?.scrollTop ?? 0));
+  } catch {
+    /* storage blocked: the list opens at its top */
+  }
+}
 
 export function Inbox() {
   const route = useRoute();
@@ -58,6 +80,26 @@ export function Inbox() {
   useEffect(() => {
     if (wide === false && named && project) router.replace(taskHref(project, named));
   }, [wide, named, project, router]);
+
+  // Back from a task to the list that is the whole page: once the list is drawn again, go to
+  // where it was. Before the paint, so the top of the list never flashes.
+  const listed = Boolean(inbox) && wide === false;
+  useLayoutEffect(() => {
+    if (!listed || !project) return;
+    let raw: string | null = null;
+    try {
+      raw = sessionStorage.getItem(PLACE_KEY);
+      sessionStorage.removeItem(PLACE_KEY);
+    } catch {
+      /* storage blocked */
+    }
+    const place = placeToRestore(raw, project, backAt, Date.now());
+    backAt = null;
+    if (!place) return;
+    window.scrollTo(0, place.window);
+    const el = panel();
+    if (el) el.scrollTop = place.panel;
+  }, [listed, project]);
 
   if (!project || wide === null) return <State kind="loading" layout="rows" className="xl:p-6" />;
   const open = named ?? (first?.project === project ? first.task : null);
@@ -100,7 +142,7 @@ export function Inbox() {
       </div>
     );
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-1">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-1" onClickCapture={(e) => rememberPlace(project, e)}>
       <h1 className="sr-only">Inbox for {project}</h1>
       {error && <State kind="error" text={error} />}
       {list}

@@ -141,7 +141,7 @@ export function QueueIndicator({ projects }: { projects: ProjectSummary[] | null
         <Link
           href={`${COMPUTER_SETTINGS}#${QUEUE_SECTION}`}
           aria-label={`${st.label}${st.sub ? `. ${st.sub}` : ''}. Open the Queue`}
-          className={`flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-panel px-3.5 text-[13px] leading-[1.45] tracking-normal shadow-card hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-masna sm:px-3 md:h-[33px] ${
+          className={`flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-panel px-3.5 text-[13px] leading-[1.45] tracking-normal shadow-card hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-masna sm:px-3 md:h-[33px] ${
             st.tone === 'bad' ? 'text-bad' : st.tone === 'idle' ? 'text-dim' : 'text-ink'
           }`}
         >

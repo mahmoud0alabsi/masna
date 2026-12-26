@@ -358,3 +358,60 @@ select option {
     padding-right: 0;
   }
 }
+
+/* Phone layout pass. Below the tablet breakpoint the app is used with a finger and read at arm's
+   length, so two floors hold on every page whatever a component asks for: nothing is set smaller
+   than 12px, and nothing you press is lower than 40px. They are here, unlayered, so they win over
+   the utilities and no component has to remember them. */
+@media (max-width: 767px) {
+  .text-\[10px\],
+  .text-\[10\.5px\],
+  .text-\[11px\],
+  .text-\[11\.5px\],
+  .text-\[0\.6rem\],
+  .text-\[0\.7rem\] {
+    font-size: 12px;
+  }
+  /* Names set a little smaller than the words around them stop shrinking at the same floor. */
+  .text-\[0\.85em\],
+  .text-\[0\.86em\],
+  .text-\[0\.9em\] {
+    font-size: max(12px, 0.86em);
+  }
+  [data-slot='button'],
+  [data-slot='tabs-trigger'],
+  [aria-pressed],
+  [role='radio'],
+  summary,
+  select,
+  textarea,
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='file']) {
+    min-height: 40px;
+  }
+  /* iOS zooms the page into any field whose text is under 16px, and does not zoom back. */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  [data-slot='button'][data-size^='icon'],
+  [data-slot='dropdown-menu-trigger'] {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  /* A small control that keeps its size (a link standing on its own, a tick box with its word, a
+     pill in a row of facts) still takes a finger: `sf-tap` gives it a 40px band to press, centred
+     on it, and draws nothing. */
+  .sf-tap:not(.absolute, .fixed, .sticky) {
+    position: relative;
+  }
+  .sf-tap::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    top: 50%;
+    height: 40px;
+    min-height: 100%;
+    transform: translateY(-50%);
+  }
+}

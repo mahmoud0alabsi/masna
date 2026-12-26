@@ -85,7 +85,7 @@ function Ci({ r }: { r: PrRow }) {
 }
 
 const COLS = 'md:grid-cols-[1.25rem_minmax(0,1.3fr)_minmax(0,1fr)_4rem_6rem_4.5rem_10rem]';
-const BTN = 'relative z-10 inline-flex h-8 items-center rounded-md border border-line-2 bg-panel px-3 text-sm font-medium hover:bg-sunk';
+const BTN = 'relative z-10 inline-flex h-8 max-md:h-10 items-center rounded-md border border-line-2 bg-panel px-3 text-sm font-medium hover:bg-sunk';
 
 const isOpenRow = (r: PrRow) => !r.outcome || r.outcome.state === 'open';
 const blockedOf = (r: PrRow) => approveBlocked({ open: isOpenRow(r), verdict: r.decision.verdict, ci: r.ci });

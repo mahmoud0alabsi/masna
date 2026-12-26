@@ -63,7 +63,7 @@ describe('what one finding offers', () => {
 
 describe('the note button on the action bar', () => {
   it('is Send back with a note on a pull request that waits for the person', () => {
-    assert.deepEqual(noteOffer(detail(), true), { kind: 'send-back', label: 'Send back with a note', blocked: null });
+    assert.deepEqual(noteOffer(detail(), true), { kind: 'send-back', label: 'Send back with a note', short: 'Send back', blocked: null });
   });
 
   it('is not there when the pull request does not wait for them, has an agent at work, or is not Masna’s', () => {
@@ -82,7 +82,7 @@ describe('the note button on the action bar', () => {
 
   it('is Give the agents a hint on a task stuck where an agent builds or fixes', () => {
     const stuck = (resumeState: string, asks: object = {}) => detail({ state: 'stuck', resumeState, fixRounds: 2 }, { pr: null, asks: { ...ASKS, hint: null, moreRounds: 2, ...asks } });
-    assert.deepEqual(noteOffer(stuck('fixing'), true), { kind: 'hint', label: 'Give the agents a hint', blocked: null });
+    assert.deepEqual(noteOffer(stuck('fixing'), true), { kind: 'hint', label: 'Give the agents a hint', short: 'Give a hint', blocked: null });
     assert.equal(noteOffer(stuck('building'), true)!.kind, 'hint');
     assert.equal(noteOffer(stuck('planning'), true), null, 'no agent that would read it');
     assert.equal(noteOffer(stuck('fixing', { hint: 'Set MASNA_USER to your email to ask here.' }), false)!.blocked, 'Set MASNA_USER to your email to ask here.');

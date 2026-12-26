@@ -22,7 +22,7 @@ const PANEL = 'flex flex-col';
 const HEAD = 'flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 pt-3 pb-2';
 const H3 = 'text-[13px] font-medium';
 const STAT = 'flex min-w-0 flex-col';
-const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-[13px] font-medium hover:bg-line disabled:opacity-50';
+const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-[13px] max-md:py-[11px] font-medium hover:bg-line disabled:opacity-50';
 const LINK = 'underline decoration-line underline-offset-2 hover:decoration-ink';
 
 export const KIND_LABEL: Record<string, string> = {

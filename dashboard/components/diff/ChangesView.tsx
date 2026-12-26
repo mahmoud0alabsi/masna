@@ -23,7 +23,7 @@ const STATUS_WORD: Record<DiffFile['status'], string | null> = { added: 'New fil
 
 function GitHubLink({ href }: { href: string }) {
   return (
-    <a href={href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-masna underline underline-offset-2">
+    <a href={href} target="_blank" rel="noreferrer" className="sf-tap inline-flex items-center gap-1 text-masna underline underline-offset-2">
       See the diff on GitHub
       <ArrowUpRight aria-hidden className="size-3.5" />
     </a>
@@ -242,7 +242,7 @@ export function ChangesView({ diff, error, findings, selected, onSelect, gh, not
       </nav>
       <section aria-label={`Changes in ${file.path}`} className="min-w-0 border-line md:min-h-[320px] md:border-l">
         <div ref={top} />
-        <header className="@container sticky top-0 z-[1] flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel px-4 py-[9px] text-[12.5px]">
+        <header className="@container sticky top-14 z-[1] flex md:top-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel px-4 py-[9px] text-[12.5px]">
           <h3 className="min-w-0 font-mono font-normal break-all">
             {file.previousPath && <span className="text-dim">{file.previousPath} → </span>}
             {file.path}
@@ -254,7 +254,7 @@ export function ChangesView({ diff, error, findings, selected, onSelect, gh, not
           <span className="hidden min-w-0 flex-1 truncate text-faint @[720px]:block" title={file.reason}>
             {file.reason}
           </span>
-          <label className="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-dim">
+          <label className="sf-tap ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-dim">
             <input type="checkbox" checked={seen} onChange={(e) => tick(file.path, e.target.checked)} className="size-3.5 accent-(--main)" />
             Viewed
           </label>

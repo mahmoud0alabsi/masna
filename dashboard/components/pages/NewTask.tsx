@@ -120,11 +120,11 @@ export function NewTaskForm({ fixedProject, onCancel }: { fixedProject?: string;
       )}
       <div className="flex justify-end gap-2 border-t border-line pt-4">
         {onCancel && (
-          <button type="button" onClick={onCancel} className="rounded-md border border-line-2 px-4 py-2 text-sm hover:bg-sunk">
+          <button type="button" onClick={onCancel} className="rounded-md border border-line-2 px-4 py-2 text-sm hover:bg-sunk max-md:py-2.5">
             Cancel
           </button>
         )}
-        <button type="submit" disabled={busy || !title.trim()} className="rounded-md bg-main px-4 py-2 text-sm font-medium text-on-main hover:opacity-90 disabled:opacity-50">
+        <button type="submit" disabled={busy || !title.trim()} className="rounded-md bg-main px-4 py-2 text-sm font-medium text-on-main hover:opacity-90 disabled:opacity-50 max-md:py-2.5">
           {busy ? 'Creating…' : 'Create task'}
         </button>
       </div>

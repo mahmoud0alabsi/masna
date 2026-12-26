@@ -43,7 +43,7 @@ export function FileList({ files, flagged, gh, empty = 'No file list was recorde
           </span>
         )}
         {gh && files.length > 0 && (
-          <a href={`${gh}/files`} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 text-xs text-masna underline-offset-2 hover:underline">
+          <a href={`${gh}/files`} target="_blank" rel="noreferrer" className="sf-tap ml-auto inline-flex items-center gap-1 text-xs text-masna underline-offset-2 hover:underline">
             See the diff on GitHub
             <ArrowUpRight aria-hidden className="size-3" />
           </a>

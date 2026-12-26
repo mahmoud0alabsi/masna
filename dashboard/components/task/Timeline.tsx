@@ -13,7 +13,7 @@ import { STAGE_TITLES } from '../../lib/pipeline';
 import { useNow } from '../useNow';
 import { lastDuration, stepDuration, timelineGroups, timer, waitText, type TimelineGroup, type TimelineRow, type TimelineWait } from '../../lib/timeline';
 
-const LINK = 'text-xs text-masna underline underline-offset-2';
+const LINK = 'sf-tap text-xs text-masna underline underline-offset-2';
 const ORDER_KEY = 'sf-timeline-order';
 const DETAIL_KEY = 'sf-timeline-detail';
 
@@ -78,7 +78,7 @@ function WatchButton({ label, onClick }: { label: string; onClick: () => void })
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex h-5 items-center gap-1 rounded border border-line-2 px-1.5 text-[11px] text-dim hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-main"
+      className="sf-tap inline-flex h-5 items-center gap-1 rounded border border-line-2 px-1.5 text-[11px] text-dim hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-main"
     >
       <Eye aria-hidden className="size-3" />
       {label}
@@ -105,7 +105,8 @@ function Row({ row, now, history, onWatch }: { row: TimelineRow; now: number; hi
         <Icon className={`${l.big ? 'size-[21px]' : 'size-3'} ${running ? 'animate-spin motion-reduce:animate-none' : ''}`} strokeWidth={l.big ? 1.8 : 2.4} />
       </span>
       <div className="min-w-0">
-        <p className="flex items-start justify-between gap-2 text-sm leading-5">
+        {/* On a phone a long line keeps the width and its time and step drop under it. */}
+        <p className="flex items-start justify-between gap-x-2 gap-y-0.5 text-sm leading-5 max-sm:flex-wrap">
           <span className={`min-w-0 ${l.text ?? ''}`}>
             <span className="sr-only">{KIND_WORD[s.kind]}: </span>
             {s.text}
@@ -401,7 +402,7 @@ export function Timeline({ history, now: pageNow, head, upNext = [], live, onWat
         <button
           type="button"
           onClick={() => setOrder(newestFirst ? 'oldest' : 'newest')}
-          className="inline-flex items-center gap-1.5 rounded px-1.5 py-1 text-xs text-dim hover:text-ink focus-visible:outline-2 focus-visible:outline-main"
+          className="sf-tap inline-flex items-center gap-1.5 rounded px-1.5 py-1 text-xs text-dim hover:text-ink focus-visible:outline-2 focus-visible:outline-main"
         >
           <ArrowUpDown aria-hidden className="size-3" />
           {newestFirst ? 'Newest first' : 'Oldest first'}

@@ -70,7 +70,7 @@ export function WhyBox({ why, ruleHref, problems = [], onProof }: {
               <CircleAlert aria-hidden className={`mt-0.5 size-4 shrink-0 ${bad ? 'text-bad' : 'text-you'}`} strokeWidth={1.75} />
               <span className={`min-w-0 [overflow-wrap:anywhere] ${bad ? 'text-bad' : 'text-ink'}`}>{text}</span>
               {onProof && i === problems.length - 1 && (
-                <button type="button" onClick={onProof} className="text-masna underline underline-offset-2 hover:opacity-80">
+                <button type="button" onClick={onProof} className="sf-tap text-masna underline underline-offset-2 hover:opacity-80">
                   See the proof
                 </button>
               )}

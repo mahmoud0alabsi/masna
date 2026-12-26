@@ -95,7 +95,7 @@ function useActive(ids: string[]): [string | null, (id: string) => void] {
 }
 
 const ITEM = 'block rounded-[7px] px-2.5 py-1.5 text-[13px] font-medium';
-const PILL = 'block rounded-[7px] px-[11px] py-1.5 text-[13px] font-medium whitespace-nowrap';
+const PILL = 'block rounded-[7px] px-[11px] py-2.5 text-[13px] font-medium whitespace-nowrap';
 
 export function SettingsNav({ groups }: { groups: NavGroup[] }) {
   const here = groups.flatMap((g) => g.sections.filter((s) => !s.href));

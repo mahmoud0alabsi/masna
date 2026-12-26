@@ -39,7 +39,7 @@ function Item({ item, active, collapsed, onNavigate }: { item: NavItem; active: 
       onClick={onNavigate}
       aria-current={active ? 'page' : undefined}
       aria-label={collapsed ? `${item.label}${item.note ? `, ${item.note}` : ''}${item.badge ? `, ${item.badge} need${item.badge === 1 ? 's' : ''} you` : ''}` : undefined}
-      className={`relative flex items-center rounded-[7px] text-[13px] font-[450] ${RING} ${collapsed ? 'h-8 w-[34px] justify-center' : 'gap-[9px] px-[9px] py-1.5'} ${
+      className={`relative flex items-center rounded-[7px] text-[13px] font-[450] ${RING} ${collapsed ? 'h-8 w-[34px] justify-center' : 'gap-[9px] px-[9px] py-1.5 max-md:py-2.5'} ${
         active ? 'bg-sunk text-ink' : 'text-dim hover:bg-sunk hover:text-ink'
       }`}
     >
@@ -84,7 +84,7 @@ function NewTask({ href, collapsed, onNavigate }: { href: string; collapsed: boo
       onClick={onNavigate}
       aria-label={collapsed ? 'New task' : undefined}
       aria-keyshortcuts="N"
-      className={`flex shrink-0 items-center rounded-lg bg-sunk text-[13px] font-medium text-ink ring-1 ring-line ring-inset hover:ring-line-2 ${RING} ${collapsed ? 'h-8 w-[34px] justify-center' : 'gap-2 px-2.5 py-1.5'}`}
+      className={`flex shrink-0 items-center rounded-lg bg-sunk text-[13px] font-medium text-ink ring-1 ring-line ring-inset hover:ring-line-2 ${RING} ${collapsed ? 'h-8 w-[34px] justify-center' : 'gap-2 px-2.5 py-1.5 max-md:py-2.5'}`}
     >
       <Plus aria-hidden className={collapsed ? 'size-4' : 'size-[15px]'} />
       {!collapsed && (
@@ -137,7 +137,7 @@ function Person({ collapsed }: { collapsed: boolean }) {
       <DropdownMenuTrigger
         aria-label={`${name ?? 'You'}. Theme${signedIn ? ' and sign out' : ''}`}
         title={collapsed ? (name ?? 'Theme') : undefined}
-        className={`flex items-center rounded-lg text-left text-[13px] text-dim hover:bg-sunk hover:text-ink ${RING} ${collapsed ? 'p-1' : 'w-full gap-[9px] px-2.5 py-1.5'}`}
+        className={`flex items-center rounded-lg text-left text-[13px] text-dim hover:bg-sunk hover:text-ink ${RING} ${collapsed ? 'p-1' : 'w-full gap-[9px] px-2.5 py-1.5 max-md:py-2.5'}`}
       >
         <span aria-hidden className={`grid shrink-0 place-items-center rounded-full bg-sunk font-semibold text-ink shadow-[inset_0_0_0_1px_var(--line-2)] ${collapsed ? 'size-[26px] text-xs' : 'size-5 text-[10.5px]'}`}>
           {name ? name.slice(0, 1).toUpperCase() : <Icon className="size-3" />}
@@ -213,7 +213,7 @@ export function Sidebar({
     <div className={`flex h-full flex-col gap-2 overflow-y-auto ${collapsed ? 'items-center px-0 pt-3.5 pb-3' : 'pt-3.5 pr-2 pb-2.5 pl-2.5'}`}>
       {/* The logo goes home; the button beside it (under it when folded) folds the sidebar. */}
       <div className={`flex shrink-0 items-center ${collapsed ? 'flex-col gap-2.5' : 'h-7 justify-between pl-2'}`}>
-        <Link href="/" onClick={onNavigate} aria-label="Masna, all projects" title="All projects" className={`rounded-md ${RING}`}>
+        <Link href="/" onClick={onNavigate} aria-label="Masna, all projects" title="All projects" className={`sf-tap rounded-md ${RING}`}>
           {collapsed ? <MasnaSymbol className="h-5 w-auto" /> : <MasnaLogo className="h-auto w-[84px]" />}
         </Link>
         {onToggle && (

@@ -30,7 +30,8 @@ import { doing } from '../../lib/watch';
 import { externalLabel, plural, prUrl, safeHttp } from '../../lib/words';
 import { Chip } from '../Chip';
 import { ChangesView } from '../diff/ChangesView';
-import { FindingActions, FixPicks } from '../task/Findings';
+import { FindingActions, FixPicks, FixPicksBar } from '../task/Findings';
+import { ScrollHints, useKeepInView, useScrollEdges } from '../ScrollHints';
 import { State } from '../State';
 import { ActionBar } from '../task/ActionBar';
 import { NowTab } from '../task/NowTab';
@@ -252,6 +253,10 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
   const asked = taskTabFrom(tab);
   const activeTab: TaskTab = asked && tabs.includes(asked) ? asked : home;
   const ruleHref = `/p/${p}/settings#gate`;
+  // The tabs scroll sideways inside their own row when they do not fit; the open one stays in view.
+  const tabRow = useRef<HTMLDivElement>(null);
+  const tabEdges = useScrollEdges(tabRow);
+  useKeepInView(tabRow, '[data-state=active]', activeTab);
 
   const watching = /^\d+$/.test(watchParam) ? Number(watchParam) : null;
   const full = watching !== null && fullParam === '1';
@@ -309,7 +314,7 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
               <header className={`border-b border-line xl:pt-4 ${PAD}`}>
                 <nav aria-label="Where this task is from" className="flex flex-wrap items-center gap-[5px] text-xs text-dim">
                   {crumb.map((c, i) => {
-                    const cls = c.aside ? 'ml-2 text-masna underline underline-offset-2' : c.href ? 'underline-offset-2 hover:text-ink hover:underline' : '';
+                    const cls = c.aside ? 'sf-tap ml-2 text-masna underline underline-offset-2' : c.href ? 'sf-tap underline-offset-2 hover:text-ink hover:underline' : '';
                     return (
                       <span key={c.label} className="contents">
                         {i > 0 && !c.aside && <ChevronRight aria-hidden className="size-3 text-faint" />}
@@ -383,19 +388,22 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
                   </div>
                 )}
 
-                <TabsList aria-label="Task sections" className="mx-0 mt-2.5 mb-0 px-0 pt-0 pb-2">
-                  {tabs.map((k) => (
-                    <TabsTrigger key={k} value={k}>
-                      {TASK_TAB_LABELS[k]}
-                      {k === 'changes' && files.length > 0 && <span className="font-normal text-faint">{files.length}</span>}
-                      {k === 'proof' && mark && (
-                        <span className={`font-normal ${mark.tone === 'bad' ? 'text-bad' : mark.tone === 'you' ? 'text-you' : 'text-faint'}`}>
-                          {mark.text}
-                        </span>
-                      )}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
+                <div className="relative mt-2.5">
+                  <ScrollHints edges={tabEdges} className="top-0 bottom-2" />
+                  <TabsList ref={tabRow} aria-label="Task sections" className="m-0 px-0 pt-0 pb-2">
+                    {tabs.map((k) => (
+                      <TabsTrigger key={k} value={k}>
+                        {TASK_TAB_LABELS[k]}
+                        {k === 'changes' && files.length > 0 && <span className="font-normal text-faint">{files.length}</span>}
+                        {k === 'proof' && mark && (
+                          <span className={`font-normal ${mark.tone === 'bad' ? 'text-bad' : mark.tone === 'you' ? 'text-you' : 'text-faint'}`}>
+                            {mark.text}
+                          </span>
+                        )}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                </div>
               </header>
 
               {tabs.includes('now') && (
@@ -423,7 +431,7 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
                 </TabsContent>
               )}
               {tabs.includes('changes') && (
-                <TabsContent value="changes" className="flex flex-col">
+                <TabsContent value="changes" className="flex flex-col max-md:-mx-4">
                   <ChangesView
                     diff={diff && diff.taskId === t.id ? diff : null}
                     error={diffApi.error}
@@ -473,8 +481,14 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
                 <PlanAndRequest d={data} now={now} workflow={data.workflow ? { name: data.workflow.name, href: workflowHref(t.project) } : undefined} />
               </TabsContent>
             </Tabs>
+            {/* The bottom dock: what is ticked to fix, then the action bar. One sticky block, so the
+                first always sits on the second and neither is ever under the other. Only its own
+                parts take a tap: the page beside the ticked findings stays usable. */}
+            <div className="pointer-events-none sticky bottom-0 z-20 -mx-4 -mb-6 flex flex-col md:-mx-8 xl:mx-0 xl:mb-0 [&>*]:pointer-events-auto">
+              <FixPicksBar className="mx-auto mt-4 mb-2" />
+              <ActionBar detail={data} pr={pr} prError={prApi.error} onPrChanged={() => void prApi.reload()} className="px-4 md:px-8 xl:px-[26px]" />
+            </div>
             </FixPicks>
-            <ActionBar detail={data} pr={pr} prError={prApi.error} onPrChanged={() => void prApi.reload()} className="-mx-4 -mb-6 px-4 md:-mx-8 md:px-8 xl:mx-0 xl:mb-0 xl:px-[26px]" />
           </div>
           {watching !== null && (
             <RightPanel id="watch" label="Agent run" defaultWidth={600} fold={false} className="flex min-w-0 flex-col xl:border-l xl:border-line">

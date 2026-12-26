@@ -38,7 +38,7 @@ export function RunsTab({ d, now, onWatch }: { d: TaskDetail; now: number; onWat
                     {r.endedAt && !r.ok && !r.stopped && <p className="text-[11.5px] break-words text-bad">{r.summary.slice(0, 140)}</p>}
                   </div>
                   {isAgentStep(r) && isAgentRun(r) && r.runner !== 'opencode' && (
-                    <button type="button" onClick={() => onWatch(r.id)} className="inline-flex h-5 shrink-0 items-center gap-1 rounded border border-line-2 px-1.5 text-[11px] text-dim hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-main">
+                    <button type="button" onClick={() => onWatch(r.id)} className="sf-tap inline-flex h-5 shrink-0 items-center gap-1 rounded border border-line-2 px-1.5 text-[11px] text-dim hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-main">
                       <Eye aria-hidden className="size-3" />
                       {r.endedAt ? 'Replay' : 'Watch'}
                     </button>

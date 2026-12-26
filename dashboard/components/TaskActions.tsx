@@ -17,11 +17,13 @@ const MAIN = new Set<TaskAction>(['approve', 'tests-approve', 'retry']);
 
 /**
  * The buttons a task offers, as a row for the action bar: cancel as plain text, sending back as an
- * outline, the next step as the main button. Actions named in `menu` sit in a small menu instead. Revise notes open above the row, cancel asks first,
+ * outline, the next step as the main button. Actions named in `menu` sit in a small menu instead;
+ * those in `narrowMenu` do so only where the row is narrow (it goes by the width of the container
+ * around it, which the action bar is). Revise notes open above the row, cancel asks first,
  * and the server's answer shows inline. It sits in a wrapping flex row; `children` come last, for
  * a main button that is not the task's own (approving the pull request).
  */
-export function TaskActions({ detail, only, size, menu, quietRetry, children }: { detail: TaskDetail; /** Show just these (the Now tab shows Cancel alone). */ only?: TaskAction[]; size?: 'sm'; /** These go in a "More" menu before the buttons, out of the way of the main one. */ menu?: TaskAction[]; /** Retry is not the main button: one of `children` is (a hint for the agents). */ quietRetry?: boolean; children?: ReactNode }) {
+export function TaskActions({ detail, only, size, menu, narrowMenu, quietRetry, children }: { detail: TaskDetail; /** Show just these (the Now tab shows Cancel alone). */ only?: TaskAction[]; size?: 'sm'; /** These go in a "More" menu before the buttons, out of the way of the main one. */ menu?: TaskAction[]; /** These are buttons where there is room and go in the menu where there is not. Not together with `menu`. */ narrowMenu?: TaskAction[]; /** Retry is not the main button: one of `children` is (a hint for the agents). */ quietRetry?: boolean; children?: ReactNode }) {
   const { session } = useSession();
   const [notes, setNotes] = useState('');
   const [revising, setRevising] = useState(false);
@@ -40,6 +42,8 @@ export function TaskActions({ detail, only, size, menu, quietRetry, children }: 
   // The notes box serves both kinds of "send it back": the plan's and the tests'.
   const asksNotes = (a: TaskAction) => a === 'revise' || a === 'tests-revise';
   const sendBack: TaskAction = t.state === 'test_review' ? 'tests-revise' : 'revise';
+
+  const inMenu = menu ?? narrowMenu ?? [];
 
   const run = async (a: TaskAction) => {
     setBusy(true);
@@ -77,16 +81,16 @@ export function TaskActions({ detail, only, size, menu, quietRetry, children }: 
           {result.text}
         </p>
       )}
-      {actions.some((a) => menu?.includes(a)) && (
+      {actions.some((a) => inMenu.includes(a)) && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button type="button" variant="ghost" size="icon" aria-label="More actions" title="More actions" disabled={busy}>
+            <Button type="button" variant="ghost" size="icon" aria-label="More actions" title="More actions" disabled={busy} className={narrowMenu && !menu ? '@[540px]:hidden' : undefined}>
               <Ellipsis aria-hidden />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" side="top">
             {actions
-              .filter((a) => menu?.includes(a))
+              .filter((a) => inMenu.includes(a))
               .map((a) => (
                 <DropdownMenuItem key={a} onSelect={() => (a === 'cancel' ? setConfirmCancel(true) : void run(a))} className={a === 'cancel' ? 'text-bad focus:text-bad' : undefined}>
                   {ACTION_LABELS[a]}
@@ -104,7 +108,7 @@ export function TaskActions({ detail, only, size, menu, quietRetry, children }: 
           disabled={busy}
           onClick={() => (asksNotes(a) ? setRevising((v) => !v) : a === 'cancel' ? setConfirmCancel(true) : run(a))}
           aria-expanded={asksNotes(a) ? revising : undefined}
-          className={a === 'cancel' ? 'text-bad hover:bg-bad-bg hover:text-bad' : undefined}
+          className={`${a === 'cancel' ? 'text-bad hover:bg-bad-bg hover:text-bad' : ''} ${narrowMenu?.includes(a) ? 'hidden @[540px]:inline-flex' : ''}`}
         >
           {a === 'retry' ? retryLabel(t, detail.asks?.moreRounds) : ACTION_LABELS[a]}
         </Button>

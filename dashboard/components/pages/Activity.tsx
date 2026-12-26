@@ -34,7 +34,7 @@ function Row({ item, showProject }: { item: HistoryItem; showProject: boolean })
       </span>
       <p className="min-w-0 break-words max-sm:order-last max-sm:col-span-3 max-sm:pl-[3.875rem]">{item.text}</p>
       {item.ref ? (
-        <Link href={item.ref.href} className="text-right whitespace-nowrap text-dim tabular-nums hover:text-ink hover:underline">
+        <Link href={item.ref.href} className="sf-tap text-right whitespace-nowrap text-dim tabular-nums hover:text-ink hover:underline">
           {showProject ? `${item.project} ` : ''}
           {item.ref.label}
         </Link>
@@ -124,7 +124,7 @@ export function History({ project }: { project: string | null }) {
       )}
       <p className={`${FINE} flex max-w-[80ch] flex-wrap items-center gap-x-3 gap-y-1 pt-2`}>
         {all.length > FIRST && !open && (
-          <button type="button" onClick={() => setOpen(true)} className="font-medium text-ink underline decoration-line-2 underline-offset-2 hover:decoration-ink">
+          <button type="button" onClick={() => setOpen(true)} className="sf-tap font-medium text-ink underline decoration-line-2 underline-offset-2 hover:decoration-ink">
             Show all {all.length} lines
           </button>
         )}

@@ -32,7 +32,7 @@ export function TopBar({ route, projects, onMenu }: { route: Route | null; proje
     // with the page's own colour. From tablet width up it is 43px of bar, 10px from the window's
     // top and 8px above the work panel, as drawn.
     <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 bg-bg px-3 md:static md:h-[61px] md:bg-transparent md:pt-4 md:pr-4 md:pb-3 md:pl-1.5">
-      <button type="button" onClick={onMenu} aria-label="Open menu" className="grid size-9 shrink-0 place-items-center rounded-md text-dim hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-masna md:hidden">
+      <button type="button" onClick={onMenu} aria-label="Open menu" className="grid size-10 shrink-0 place-items-center rounded-md text-dim hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-masna md:hidden">
         <Menu aria-hidden className="size-5" />
       </button>
       {/* Each page has its own heading for screen readers; this is the same name for the eye. */}
@@ -45,7 +45,7 @@ export function TopBar({ route, projects, onMenu }: { route: Route | null; proje
         type="button"
         onClick={openPalette}
         aria-label="Search or run a command"
-        className="flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-panel pr-2.5 pl-3 text-[13px] leading-[1.45] tracking-normal text-dim shadow-card hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-masna md:h-[33px]"
+        className="flex h-10 min-w-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] bg-panel pr-2.5 pl-3 text-[13px] leading-[1.45] tracking-normal text-dim shadow-card hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-masna md:h-[33px]"
       >
         <Search aria-hidden strokeWidth={1.75} className="size-4" />
         <span className="hidden lg:inline">Search or run a command</span>

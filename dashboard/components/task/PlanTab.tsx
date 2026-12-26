@@ -101,7 +101,7 @@ function Steps({ steps, all }: { steps: { step: number; text: string; status?: R
           <span aria-hidden className={NUM}>
             …
           </span>
-          <button type="button" onClick={() => setMore(true)} className="rounded-sm text-dim underline underline-offset-2 hover:text-ink">
+          <button type="button" onClick={() => setMore(true)} className="sf-tap rounded-sm text-dim underline underline-offset-2 hover:text-ink">
             {steps.length - shown.length} more steps, all done
           </button>
         </li>
@@ -218,7 +218,7 @@ export function PlanTab({ t, checklist, overlaps, history, now }: {
     {glance.length > 1 && (
         <nav aria-label="Plan at a glance" className="flex flex-wrap gap-x-5 gap-y-1 text-[12.5px] text-dim">
           {glance.map((g) => (
-            <button key={g.id} type="button" onClick={() => go(g.id)} className="group/g flex items-center gap-1.5 rounded-sm hover:text-ink">
+            <button key={g.id} type="button" onClick={() => go(g.id)} className="sf-tap group/g flex items-center gap-1.5 rounded-sm hover:text-ink">
               {g.mark && <CircleAlert aria-hidden className={`size-3.5 ${reading ? 'text-you' : 'text-dim'}`} strokeWidth={1.9} />}
               <span className="mono text-ink">{g.n}</span>
               <span className="underline-offset-2 group-hover/g:underline">{g.word}</span>

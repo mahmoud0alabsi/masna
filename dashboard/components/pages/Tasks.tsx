@@ -80,7 +80,7 @@ function Row({ t, where, risk, first, now }: { t: TaskRow; where: ReturnType<typ
           <span className="mono mr-2.5 shrink-0 text-xs text-faint">#{t.id}</span>
           <span className="flex min-w-0 flex-col gap-0.5">
             {/* Where the task came from (its Linear issue or board card) is in the tooltip and on its page. */}
-            <Link href={href} title={[t.title, externalLabel(t)].filter(Boolean).join(' · ')} className="truncate text-ink hover:underline max-md:whitespace-normal">
+            <Link href={href} title={[t.title, externalLabel(t)].filter(Boolean).join(' · ')} className="truncate text-ink hover:underline max-md:-my-2.5 max-md:py-2.5 max-md:whitespace-normal">
               {t.title}
             </Link>
             <span className="text-[12.5px] md:hidden">
@@ -222,7 +222,7 @@ export function Tasks() {
         {view === 'open' && found.length > rows.length && (
           <>
             Tasks that finished more than a week ago are under{' '}
-            <button type="button" onClick={() => setShow('done')} className="underline underline-offset-2 hover:text-ink">
+            <button type="button" onClick={() => setShow('done')} className="sf-tap underline underline-offset-2 hover:text-ink">
               Done
             </button>
             .{' '}

@@ -75,7 +75,7 @@ export function Switch({ id, on, onChange, label }: { id?: string; on: boolean; 
       aria-checked={on}
       aria-label={label}
       onClick={() => onChange(!on)}
-      className={`relative h-6 w-11 shrink-0 rounded-full p-0 transition-colors focus-visible:outline-2 focus-visible:outline-main ${on ? 'bg-ok' : 'bg-faint'}`}
+      className={`sf-tap relative h-6 w-11 shrink-0 rounded-full p-0 transition-colors focus-visible:outline-2 focus-visible:outline-main ${on ? 'bg-ok' : 'bg-faint'}`}
     >
       <span className={`absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-5' : 'translate-x-0'}`} />
     </button>

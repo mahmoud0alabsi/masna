@@ -25,8 +25,8 @@ import { CLAUDE_TOKEN } from '../../lib/setup';
 import { ApproverForm, ClaudeSignIn, KeyForm, useSetupWork } from '../home/SetupActions';
 
 const PAD = 'flex flex-col gap-3 px-4 py-3.5 text-[13px]';
-const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-[13px] font-medium hover:bg-line disabled:opacity-50';
-const PRIMARY = 'rounded-md bg-main px-3 py-1.5 text-[13px] font-medium text-on-main hover:opacity-90 disabled:opacity-50';
+const BTN = 'rounded-md border border-line-2 px-3 py-1.5 text-[13px] max-md:py-[11px] font-medium hover:bg-line disabled:opacity-50';
+const PRIMARY = 'rounded-md bg-main px-3 py-1.5 text-[13px] max-md:py-[11px] font-medium text-on-main hover:opacity-90 disabled:opacity-50';
 const INPUT = 'rounded-md border border-line-2 bg-panel px-2.5 py-1.5 text-[13px]';
 const short = (m: string) => m.replace(/:\s*\{[\s\S]*$/, '').slice(0, 200);
 

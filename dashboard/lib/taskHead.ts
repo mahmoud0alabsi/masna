@@ -140,26 +140,39 @@ export function reviewWhy(d: Detail, pr?: PrDetail | null): Why {
 
 export type BarTone = 'you' | 'bad' | 'ok' | 'masna' | 'idle';
 
+export interface BarLine {
+  tone: BarTone;
+  /** The sentence a wide bar shows. */
+  text: string;
+  /** The same in a few words, for a bar with no room for a sentence: a phone, the Inbox's split view. */
+  short: string;
+}
+
 /**
  * The action bar's one line, for a task that waits for the person or is stuck; null when nothing is
- * asked of them, and then there is no bar.
+ * asked of them, and then there is no bar. What happens to the branch is not said here: the pull
+ * request's panel, which the line opens, and the question before merging both say it.
  */
-export function barLine(d: Detail, pr?: PrDetail | null): { tone: BarTone; text: string } | null {
+export function barLine(d: Detail, pr?: PrDetail | null): BarLine | null {
   const t = d.task;
-  if (t.state === 'plan_review') return { tone: 'you', text: d.canApproveHere ? 'The plan waits for your approval.' : d.approveNote || 'The plan waits for approval.' };
-  if (t.state === 'test_review') return { tone: 'you', text: 'The tests wait for you. Nothing is built yet.' };
+  if (t.state === 'plan_review') {
+    return d.canApproveHere
+      ? { tone: 'you', text: 'The plan waits for your approval.', short: 'Plan waits for you' }
+      : { tone: 'you', text: d.approveNote || 'The plan waits for approval.', short: 'Plan waits for approval' };
+  }
+  if (t.state === 'test_review') return { tone: 'you', text: 'The tests wait for you. Nothing is built yet.', short: 'Tests wait for you' };
   if (t.state === 'stuck') {
     const out = t.resumeState === 'fixing' && t.fixRounds >= t.fixGrant;
     const pushed = t.prNumber ? '' : 'Nothing was pushed to GitHub. ';
-    return { tone: 'bad', text: `${pushed}${out ? 'The fix rounds are used up.' : 'Retry picks it up where it stopped.'}` };
+    return { tone: 'bad', text: `${pushed}${out ? 'The fix rounds are used up.' : 'Retry picks it up where it stopped.'}`, short: out ? 'Fix rounds used up' : 'Stuck, retry resumes it' };
   }
   const head = prHeading(d as TaskDetail);
   if (!head?.you) return null;
-  if (d.pr?.waiting === 'ci_failing') return { tone: 'bad', text: 'CI is failing. It cannot merge until CI passes.' };
-  if (!pr) return { tone: 'you', text: head.text };
-  const checks = pr.ci === 'passing' ? 'Checks passed.' : pr.ci === 'running' ? 'Checks are still running.' : pr.ci === 'failing' ? 'CI is failing.' : 'No checks reported yet.';
-  const branch = pr.branch.fromFork || !pr.branch.name ? '' : ` Merging ${pr.branch.willDelete ? 'deletes' : 'keeps'} the branch.`;
-  return { tone: pr.ci === 'passing' ? 'ok' : pr.ci === 'failing' ? 'bad' : 'you', text: `${checks}${branch}` };
+  if (d.pr?.waiting === 'ci_failing') return { tone: 'bad', text: 'CI is failing. It cannot merge until CI passes.', short: 'CI is failing' };
+  if (!pr) return { tone: 'you', text: head.text, short: 'Waits for your review' };
+  if (pr.ci === 'passing') return { tone: 'ok', text: 'Checks passed.', short: 'Checks passed' };
+  if (pr.ci === 'failing') return { tone: 'bad', text: 'CI is failing.', short: 'CI is failing' };
+  return pr.ci === 'running' ? { tone: 'you', text: 'Checks are still running.', short: 'Checks running' } : { tone: 'you', text: 'No checks reported yet.', short: 'No checks yet' };
 }
 
 /**
@@ -176,6 +189,8 @@ export interface NoteOffer {
   kind: 'send-back' | 'hint';
   /** The button's words, which are also the dialog's title. */
   label: string;
+  /** The button's words where the bar has no room for them all. */
+  short: string;
   /** Why the button cannot be used right now; null when it can. */
   blocked: string | null;
 }
@@ -191,11 +206,11 @@ export function noteOffer(d: Detail, mayAsk: boolean): NoteOffer | null {
   const who = mayAsk ? null : 'Asking the agents here needs you to be the one who approves plans.';
   if (t.state === 'stuck') {
     if (t.resumeState !== 'building' && t.resumeState !== 'fixing') return null;
-    return { kind: 'hint', label: 'Give the agents a hint', blocked: d.asks ? d.asks.hint : who };
+    return { kind: 'hint', label: 'Give the agents a hint', short: 'Give a hint', blocked: d.asks ? d.asks.hint : who };
   }
   if (t.state !== 'pr_open' || t.source === 'pr' || !t.prNumber) return null;
   if (!prHeading(d as TaskDetail)?.you) return null;
-  return { kind: 'send-back', label: 'Send back with a note', blocked: d.asks ? d.asks.fix : who };
+  return { kind: 'send-back', label: 'Send back with a note', short: 'Send back', blocked: d.asks ? d.asks.fix : who };
 }
 
 export interface CrumbPart {

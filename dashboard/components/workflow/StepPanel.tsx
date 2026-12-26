@@ -12,7 +12,7 @@ import { TONE } from './StepNodeCard';
 
 const LINK = 'underline decoration-line underline-offset-2 hover:decoration-ink';
 const H3 = 'text-sm font-semibold';
-const BTN = 'inline-flex h-7 items-center rounded-md border border-line bg-panel px-2.5 text-xs font-medium hover:bg-sunk';
+const BTN = 'inline-flex h-7 max-md:h-10 items-center rounded-md border border-line bg-panel px-2.5 text-xs font-medium hover:bg-sunk';
 
 function href(project: string, kind: 'task' | 'pr', ref: number) {
   return `/p/${encodeURIComponent(project)}/${kind === 'task' ? 'tasks' : 'prs'}/${ref}`;
