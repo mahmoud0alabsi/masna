@@ -95,7 +95,7 @@ The model picks the agent: names with a `/` (`provider/model`) run on OpenCode, 
 Codex. An agent's name (`claude-code`, `codex`, `opencode`) picks it with its own default model. Steps
 left unset follow `default`, except a `reviewer` that `masna.yml` names apart from the builder, and the
 challenger, which stays a different agent from the reviewer. With neither, the project's `agent:`
-settings decide. Each run records the model it used, and Spend shows cost by step and by model.
+settings decide. Each run records the model it used, and Insights shows cost by step and by model.
 
 The models offered for Claude Code and Codex come from the tools in the project's agent image, which are
 asked when the image or the sign-in changes, and once a day: which models they have, and which model and

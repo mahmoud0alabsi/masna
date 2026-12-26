@@ -11,7 +11,7 @@
 
 Each step, in order:
 
-1. **Request.** A task comes from the dashboard (Tasks, New task), `masna task new`, a card on a
+1. **Request.** A task comes from the dashboard (New task), `masna task new`, a card on a
    [GitHub Projects board](setup.md#github-projects-board-optional), or a Linear
    issue with the `masna` label. Dashboard tasks get a Linear issue too, and the issue's status
    follows the task.
@@ -147,7 +147,7 @@ task and who approved the plan. Masna writes the whole description again after e
 ## Proof of work
 
 Every PR Masna opens carries a **Proof of work** section, so you can decide without reading all the
-code. The task's dashboard page shows the same section. Proof never changes the gate's verdict.
+code. The task’s **Proof** tab on the dashboard shows the same. Proof never changes the gate's verdict.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/pr-proof-dark.png">

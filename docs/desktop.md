@@ -137,8 +137,8 @@ elsewhere is the policy file in your repo, which says how to install and test it
 
 - An engine the app started never asks for the dashboard password, even when `.env` sets one. One the
   app joined still does.
-- The window, its title bar and its menus are dark or light as you pick with the theme button at the
-  top right of the dashboard; **Match system** follows the computer. On Linux the menus that **Alt**
+- The window, its title bar and its menus are dark or light as you pick in the menu on your name at the
+  bottom of the sidebar; **Match system** follows the computer. On Linux the menus that **Alt**
   shows keep the colours of your desktop's theme.
 - On a Mac the window has no title bar: its close, minimise and zoom buttons are at the top of the
   sidebar, with **Back**, **Forward** and the button that folds the sidebar beside them. Drag the

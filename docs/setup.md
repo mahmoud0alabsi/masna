@@ -21,7 +21,7 @@ and a folder that already has a `.masna/` (an older clone setup) keeps using tha
 
 The secrets a solo setup uses in `.masna/.env`:
 
-Each can also be saved on the dashboard, under **Get started** on Home or **Credentials** in Settings.
+Each can also be saved on the dashboard, on the **Get started** page or under **Settings > Sign-in and keys**.
 The keys for Codex and OpenCode can be saved in the workflow editor (**Edit workflow**) before any
 project uses them.
 
@@ -40,7 +40,7 @@ set and still needed. A key saved on the dashboard works at once; restart `masna
 
 ## Setting up from the dashboard
 
-**Get started** on the Home page lists what is missing, with a button or a small form for each step, so
+The **Get started** page, first in the sidebar until setup is done, lists what is missing, with a button or a small form for each step, so
 no terminal is needed. The first `masna serve` creates `masna.yml`.
 
 - **Sign in to Claude** runs `claude setup-token` in the agents' image (built first when it is not there).
@@ -92,7 +92,7 @@ Add a project from the dashboard (Settings, Add project) or the CLI:
 ```bash
 masna project add web --repo you/web
 masna project set web --pipeline on --stack node
-masna agent build-image        # one image per stack in use (or the button on Home)
+masna agent build-image        # one image per stack in use (or the button on Get started)
 masna doctor                   # names exactly what is missing
 ```
 
@@ -100,7 +100,7 @@ A project's **Settings** page edits the same `masna.yml` entry: mode, pipeline, 
 and reviewer agents, time limit, enforcement and Linear. Each section saves on its own and says when
 a restart or an image rebuild is needed. Every change is recorded in the ledger.
 
-The repo itself needs a `.masna/policy.yml`. **Get started** on Home opens a pull request that adds it. To
+The repo itself needs a `.masna/policy.yml`. **Get started** opens a pull request that adds it. To
 write it by hand, `masna policy suggest <project>` prints a starter: the
 [example policy](../examples/policy.yml) with install and test commands guessed from the repo's root
 files (lockfile, `package.json` scripts, `pyproject.toml`, `go.mod`, ...). Check them against your CI

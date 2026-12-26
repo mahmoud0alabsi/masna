@@ -25,10 +25,10 @@ file, serves its dashboard on `localhost`, and acts on GitHub as its own bot, ne
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/showcase-dark.png">
-  <img src="docs/screenshots/showcase-light.png" alt="Masna's dashboard: the Workflow graph in front, with a task page and the Pull requests page behind it">
+  <img src="docs/screenshots/showcase-light.png" alt="Masna's dashboard: a task waiting for your review in front, with the Inbox and the Workflow page behind it">
 </picture>
 
-<p align="center"><sub><b>Workflow</b> every step and who acts &nbsp;·&nbsp; <b>Tasks</b> each run, its time and cost &nbsp;·&nbsp; <b>Pull requests</b> risk and where each one stands</sub></p>
+<p align="center"><sub><b>Inbox</b> only what waits for you &nbsp;·&nbsp; <b>A task</b> why it needs you, what to read, the proof &nbsp;·&nbsp; <b>Workflow</b> every step and who acts</sub></p>
 
 > **Agents propose, deterministic code decides.** The merge rules live in your repo, are read from
 > the default branch only, and can only be loosened by a reviewed change. An AI can raise a PR's risk,
@@ -42,7 +42,10 @@ file, serves its dashboard on `localhost`, and acts on GitHub as its own bot, ne
 | **Keeps PRs moving** | Failing CI gets fix rounds, review comments on its PRs get fixed, and merge conflicts with main get resolved, each with a cap before it hands the PR back to you. |
 | **Earned auto-merge** | Starts in observe mode. When a tier has enough clean history, you switch it on and Masna merges that tier itself. High risk always needs you. |
 | **Watches main** | After a merge it watches CI on the default branch and opens (or merges) a revert if the merge broke it. |
-| **Shows its work** | A live dashboard of every task, step, agent run, PR, verdict and dollar spent. |
+| **Tests first** | An agent can write the tests before the code, and Masna locks them so the builder cannot weaken them. |
+| **Learns your repo** | Agents follow the rules in your repo's `MASNA.md`, and Masna keeps notes from finished tasks for the next ones. |
+| **Cuts your review** | An Inbox of only what waits for you. Each task says why it needs you, which lines to read and which are proven by tests, and lets you send findings back to be fixed. |
+| **Shows its work** | Every step, agent run, verdict and dollar spent, a watchable agent run, and Insights on what merged without you and how long your reviews take. |
 
 ## Quick start
 
@@ -55,7 +58,7 @@ subscription or API key. No terminal and no Node.
    open it and drag Masna onto Applications.
 2. Open Masna. It is not signed with Apple yet, so macOS stops it once: click **Done**, then
    **Open Anyway** in **System Settings > Privacy & Security**.
-3. Follow **Get started** on the Home page: it signs in to Claude, connects GitHub, adds your repo and
+3. Follow **Get started**, the first page it opens: it signs in to Claude, connects GitHub, adds your repo and
    builds the agents' image, each with a button.
 
 Closing the window leaves Masna working in the menu bar. More: [the desktop app](docs/desktop.md).
@@ -135,11 +138,11 @@ safe to run again: it skips what is done.
 Then:
 
 1. Add a `.masna/policy.yml` to your repo, so tasks know how to install and test it:
-   **Get started** on Home opens a pull request for it, or `masna policy suggest <project>` prints a
+   **Get started** on the dashboard opens a pull request for it, or `masna policy suggest <project>` prints a
    starter guessed from the repo (see [Projects](docs/setup.md#projects)).
-2. Run `masna doctor` until it says **Ready**. The dashboard's Home page shows the same list under
-   **Get started**, with a button for each step.
-3. Go to **Tasks, New task**, describe the change, and approve the plan when it is ready.
+2. Run `masna doctor` until it says **Ready**. The dashboard shows the same list on its **Get started**
+   page, with a button for each step.
+3. Press **New task**, describe the change, and approve the plan when it reaches your **Inbox**.
 
 **With a coding agent.** Masna ships a setup skill for Claude Code, Codex, Cursor and other agents
 that read [Agent Skills](https://agentskills.io). It drives `masna setup` and `masna doctor --json`,
@@ -198,7 +201,7 @@ comment needs `advisory` [mode](docs/merge-gate.md#modes-per-project).</sub>
 | Component | What it does | Where |
 |---|---|---|
 | **Engine and CLI** | The `masna` command, the job worker, the API and the task pipeline | `src/` |
-| **Dashboard** | Tasks, pull requests, workflow, spend and settings, on `localhost` | `dashboard/` |
+| **Dashboard** | The Inbox, tasks with their diff and proof, workflow, insights and settings, on `localhost` | `dashboard/` |
 | **Agents** | Claude Code, Codex or OpenCode, one Docker container per run, with no GitHub or Linear token inside | `src/agents/` |
 | **Merge gate** | Judges each PR against the policy in your repo, without an AI making the decision | `src/gate.ts`, `src/policy.ts` |
 | **Ledger** | One SQLite file with every decision, run and cost, in a tamper-evident log | `src/ledger.ts` |
@@ -213,7 +216,7 @@ Each project picks a preset, and you can change any setting on top of it. **Stan
   <img src="docs/figures/workflow-presets-light.svg" alt="Which steps each preset runs. Standard: plan, approval, build, one review, 2 fix rounds, PR, 2 CI fix rounds. Careful: every step, with 3 rounds. Fast: approval only when a plan is not low risk, 1 round. Review only: two reviewers on the PRs you open">
 </picture>
 
-All settings, and a model for each step: [docs/workflows.md](docs/workflows.md).
+All settings, tests written first, and a model and effort for each step: [docs/workflows.md](docs/workflows.md).
 
 ## Safety
 
@@ -229,13 +232,13 @@ The full list: [safety properties](docs/how-it-works.md#safety-properties).
 
 | Page | What is in it |
 |---|---|
-| [How it works](docs/how-it-works.md) | Every step of a task, proof of work, safety properties |
+| [How it works](docs/how-it-works.md) | Every step of a task, `MASNA.md` and shared memory, proof of work, safety properties |
 | [The desktop app](docs/desktop.md) | Installing it on a Mac, Linux or Windows, the menu bar, new versions, building it from a clone |
 | [Setup](docs/setup.md) | Tokens, projects, language stacks, Linear, GitHub boards, running it for a team |
 | [Run with Docker](docs/docker.md) | The image, what it mounts and why, setup, updates |
 | [Releasing](docs/releasing.md) | One tag publishes the npm package and the image; the one-time npm setup |
 | [Using Masna](docs/usage.md) | Daily use, the dashboard, all commands and environment variables |
-| [Workflows](docs/workflows.md) | Presets, every setting, models per step |
+| [Workflows](docs/workflows.md) | Presets, every setting, test first, models and effort per step |
 | [The merge gate](docs/merge-gate.md) | The policy file, modes, auto-merge, the post-merge watch |
 | [GitHub App](docs/github-app.md) | Permissions, manual setup, branch rules |
 

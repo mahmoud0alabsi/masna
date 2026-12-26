@@ -14,7 +14,7 @@ So on GitHub it all shows as the bot, never as you, and no personal token is nee
 
 ## Set it up (once, about a minute)
 
-From the dashboard: open **Settings** in the header (Masna's own settings), choose the bot's
+From the dashboard: open **Settings** under **All projects** (Masna's own settings) and its **GitHub** section, choose the bot's
 name (and an organisation, if one should own it), and press **Connect GitHub**. If you or your
 organisation already made an App, open **Use an App that already exists** and give its App ID and the
 path of its key file; Masna checks the key with GitHub before saving. Or from a terminal:
@@ -153,7 +153,7 @@ masna kill on web      # one project
 masna kill off         # resume
 ```
 
-The dashboard has the same controls ("Stop all auto-merging" on the overview). Setting
+The dashboard has the same controls (**Stop auto-merging** in Settings, for one project or for all of them). Setting
 `MASNA_KILL_SWITCH=1` in Masna's environment stops it too, and wins over everything else.
 A running Masna notices a stop within about 30 seconds, even with polling off: queued PRs that
 passed without a person are taken out of the merge queue or have GitHub auto-merge turned off. If
