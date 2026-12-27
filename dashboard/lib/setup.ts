@@ -139,7 +139,7 @@ const stepsText = (n: number, kind = '') => `${n} ${kind}step${n === 1 ? '' : 's
 export function setupSummary(p: SetupProgress, first: FirstTask): string {
   const optional = p.optional ? ` ${stepsText(p.optional, 'optional ')} ${p.optional === 1 ? 'is' : 'are'} left.` : '';
   if (p.required) return `${stepsText(p.required)} left before ${first.state === 'done' ? 'Masna can run a task again' : 'your first task'}.`;
-  if (first.state === 'needs-you') return `Everything a task needs is in place. Start your first one.${optional}`;
+  if (first.state === 'needs-you') return `You can start your first task.${optional}`;
   if (first.state === 'later') return `Nothing is broken. Masna judges pull requests; tasks are off.${optional}`;
   return p.optional ? `Masna is ready.${optional}` : 'Everything is set up.';
 }

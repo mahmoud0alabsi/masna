@@ -739,7 +739,7 @@ describe('review fixes', () => {
     await s.runUntilIdle(t.id);
     const cur = (await s.store.get(t.id))!;
     assert.equal(cur.state, 'stuck');
-    assert.match(cur.stuckReason!, /not protected/);
+    assert.match(cur.stuckReason!, /not protected.*Push to an unprotected branch/);
     assert.equal(s.pushes.length, 0);
   });
 

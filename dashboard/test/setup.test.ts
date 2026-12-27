@@ -156,7 +156,7 @@ describe('Get started: the first task, the open step and the count', () => {
     const first = firstTask(steps, tasks);
     assert.equal(first.state, 'needs-you');
     assert.equal(openStep(steps, first), FIRST_TASK);
-    assert.equal(setupSummary(setupProgress(steps, first), first), 'Everything a task needs is in place. Start your first one. 2 optional steps are left.');
+    assert.equal(setupSummary(setupProgress(steps, first), first), 'You can start your first task. 2 optional steps are left.');
   });
 
   it('opens an optional step when tasks have been started already', () => {
@@ -257,7 +257,7 @@ describe('The Inbox line about setup', () => {
     assert.deepEqual(setupLeft(r), { required: 0, optional: 2, sig: 'project:web project:api' });
     const first = firstTask(steps, { hasTask: false, takesTasks: true });
     assert.equal(first.state, 'needs-you');
-    assert.equal(setupSummary(setupProgress(steps, first), first), 'Everything a task needs is in place. Start your first one. 2 optional steps are left.');
+    assert.equal(setupSummary(setupProgress(steps, first), first), 'You can start your first task. 2 optional steps are left.');
     assert.deepEqual(homeShows({ projects: ['web', 'api'], ok: r.ok, hasWork: null }), 'inbox');
   });
 });

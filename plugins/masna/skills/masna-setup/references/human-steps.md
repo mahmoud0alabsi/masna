@@ -39,7 +39,8 @@ The App acts as `masna-<login>[bot]`; no personal token is needed. If a repo sho
 > Protect the default branch so changes need a pull request: on GitHub, Settings, Branches (or
 > Rules), add a rule for the default branch that requires a pull request.
 
-You may offer the `gh` command for it, but run it only if they ask. A private repo on GitHub's free
+It is a warning, so setup can finish without it, but a task stops at its pull request until the branch
+is protected or the push is allowed. You may offer the `gh` command for it, but run it only if they ask. A private repo on GitHub's free
 plan cannot be protected; then `masna project set <id> --allow-unprotected-branch on` lets Masna work
 anyway, and doctor keeps warning.
 

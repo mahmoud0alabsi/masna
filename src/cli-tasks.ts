@@ -270,7 +270,11 @@ export async function pipelineDoctor(
       else if (prot) add(p.id, true, `The default branch of ${p.repo} is protected.`, 'branch-protection');
       else if (p.allowUnprotectedBranch) {
         add(p.id, true, `WARNING: the default branch of ${p.repo} is not protected, allowed for testing only. Masna could push there. Protect it, then run masna project set ${p.id} --allow-unprotected-branch off.`, 'branch-protection');
-      } else add(p.id, false, `The default branch of ${p.repo} is not protected. Protect it (require a PR) before turning the pipeline on: Masna could otherwise push there. For a test repo that cannot be protected: masna project set ${p.id} --allow-unprotected-branch on.`, 'branch-protection', you(), { brief: `The default branch of ${p.repo} is not protected. Protect it on GitHub (require a PR): Masna could otherwise push there. For a test repo that cannot be protected, switch on Unprotected branch in the project's settings.` });
+      } else {
+        // Advice, not a fault: setup can finish without it. The push itself still refuses (tasks/pipeline.ts).
+        const why = `The default branch of ${p.repo} is not protected, so a task cannot open its pull request yet.`;
+        out.push({ project: p.id, ok: true, warn: true, id: 'branch-protection', fix: you(), line: `${why} Protect it on GitHub (require a PR), or allow the push with masna project set ${p.id} --allow-unprotected-branch on.`, brief: `${why} Protect it on GitHub (require a PR), or turn on “Push to an unprotected branch” in the project's settings.` });
+      }
     }
     const tc = await safe(() => probe.testCommand(p));
     const untested = { brief: `Masna does not know how to install and test ${p.repo}. It reads that from the file ${p.policyPath} in the repo.` };

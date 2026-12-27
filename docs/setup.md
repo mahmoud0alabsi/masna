@@ -115,8 +115,9 @@ pipeline:
 Every task starts from a fresh checkout, so without `install_command` tests fail with "not found", and
 without `test_command` the reviewer has nothing to go on. `masna doctor` flags either one missing.
 
-**Branch protection.** Masna only pushes `masna/*` branches, and `masna doctor` wants the default
-branch protected. On a private repo on GitHub's free plan, which cannot be protected,
+**Branch protection.** Setup finishes without it, but Masna only pushes and opens a pull request when
+the default branch is protected: until then `masna doctor` warns, and a task stops at its pull request.
+On a private repo on GitHub's free plan, which cannot be protected,
 `masna project set <id> --allow-unprotected-branch on` lets it work anyway; doctor warns and every
 such push is recorded.
 

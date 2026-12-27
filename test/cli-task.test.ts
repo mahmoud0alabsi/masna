@@ -105,8 +105,12 @@ describe('masna doctor', () => {
     const linear = r.find((c) => c.id === 'linear-key')!;
     assert.deepEqual([linear.ok, linear.warn, linear.env, linear.fix?.command], [true, true, 'LIN', 'masna env set LIN']);
     assert.equal(linear.line, 'LIN is not set, so tasks are not picked up from Linear for web and its issues are not updated. Tasks you start here still run.');
-    assert.match(bad, /not protected/);
     assert.match(bad, /MASNA_USER/);
+    // An unprotected branch is advice: setup can finish, and it says what will stop without either fix.
+    const branch = r.find((c) => c.id === 'branch-protection')!;
+    assert.deepEqual([branch.ok, branch.warn], [true, true]);
+    assert.match(branch.line, /cannot open its pull request yet.*Protect it.*--allow-unprotected-branch on/);
+    assert.match(branch.brief!, /Push to an unprotected branch/);
     assert.ok(!r.map((c) => c.line).join('\n').includes('secret-value'));
   });
 

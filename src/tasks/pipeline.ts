@@ -1342,7 +1342,7 @@ ${debateSummary(name, r.counts, note)}` };
     // The push token could push anywhere it is allowed to; a protected default branch is what stops that.
     if (!(await writer.branchProtected(defaultBranch))) {
       if (!p.allowUnprotectedBranch) {
-        throw new StuckError(`the default branch ${defaultBranch} of ${p.repo} is not protected. Protect it (require a pull request), then press Retry.`);
+        throw new StuckError(`the default branch ${defaultBranch} of ${p.repo} is not protected. Protect it (require a pull request) or turn on “Push to an unprotected branch” in the project's settings, then press Retry.`);
       }
       // Testing allowance: go on, but keep a record that this push had no branch protection behind it.
       this.d.log(`[${p.id}] task ${task.id}: ${defaultBranch} is not protected; pushing anyway (allow-unprotected-branch is on)`);
