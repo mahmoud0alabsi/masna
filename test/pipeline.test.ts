@@ -1916,6 +1916,22 @@ describe('task pipeline: the Plan setting', () => {
     s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body, workflow: wf(mode) });
   const roles = (s: Awaited<ReturnType<typeof setup>>) => s.runner.calls.map((c) => c.role);
 
+  for (const mode of ['task', 'off'] as const) {
+    it(`${mode}: a Linear issue a teammate wrote and assigned to you waits for your approval`, async () => {
+      const s = await setup({ linear: true });
+      if (mode === 'task') s.runner.scripts.plan = [read(['src/export.ts'])];
+      const issue = s.api.addIssue({ creatorId: 'u-omar', description: SPEC });
+      (s.pipe as any).d.cfg.projects[0].workflow = { preset: 'standard', overrides: { planMode: mode } };
+      await s.sync!.pull();
+      const [t] = await s.store.list('web');
+      assert.equal((await s.store.workflow(t.id)).settings.planMode, mode);
+      await s.runUntilIdle(t.id);
+      assert.equal((await s.store.get(t.id))!.state, 'plan_review');
+      assert.ok(!roles(s).includes('build'));
+      assert.ok(s.api.factoryComments(issue.id).some((c) => /Plan for approval/.test(c.body)));
+    });
+  }
+
   it('a written plan is told to keep the details the task gives', async () => {
     const s = await setup();
     const t = await task(s, 'write');

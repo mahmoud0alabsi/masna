@@ -52,8 +52,8 @@ passes merges, high-risk paths and paths with approvers need a person, and merge
 | Value | What happens |
 |---|---|
 | `write` | An agent reads the task and the repo and writes a plan, keeping any design or details your task gives. You approve it. |
-| `task` | Your task is the plan, for tasks that are already a full spec. It is built as written. A quick read-only run lists its files, steps and tests for the later checks. It does not wait for you, unless an approver rule covers those files, the task and the code disagree, or it is a GitHub issue someone else wrote. |
-| `off` | Straight to the build, with no agent run before it. Best for tiny changes. A GitHub issue someone else wrote still waits for you. |
+| `task` | Your task is the plan, for tasks that are already a full spec. It is built as written. A quick read-only run lists its files, steps and tests for the later checks. It does not wait for you, unless an approver rule covers those files, the task and the code disagree, or it is a GitHub or Linear issue someone else wrote. |
+| `off` | Straight to the build, with no agent run before it. Best for tiny changes. A GitHub or Linear issue someone else wrote still waits for you. |
 
 With `off` there is no list of files or steps, so the reviewer has no step checklist, nothing is
 flagged as outside the plan, and overlapping tasks are not warned about. Paths with approvers still

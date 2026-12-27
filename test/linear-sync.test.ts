@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { DEFAULT_LINEAR_STATES } from '../src/config.ts';
 import { SqliteDb } from '../src/db.ts';
 import { Ledger } from '../src/ledger.ts';
+import { needsPersonKey } from '../src/board/sync.ts';
 import { LinearSync, linkErrorKey, skippedKey, TASK_MARKER } from '../src/linear/sync.ts';
 import { parsePolicy } from '../src/policy.ts';
 import { TaskStore } from '../src/tasks/store.ts';
@@ -496,5 +497,46 @@ describe('Linear sync: updating to the owner rule', () => {
     api.listIssues = async (team, label, from, project) => (since.push(from), real(team, label, from, project));
     await sync.pull();
     assert.ok(since[0]);
+  });
+});
+
+describe('Linear sync: an issue someone else wrote', () => {
+  it('waits for a person, whether it was opened by a teammate or by nobody Linear names', async () => {
+    const { store, api, sync } = await setup();
+    api.addIssue({ title: 'Mine' });
+    api.addIssue({ title: 'Teammate', creatorId: 'u-omar' });
+    api.addIssue({ title: 'Integration', creatorId: null });
+    await sync.pull();
+    const tasks = await store.list('web');
+    const marked = async (title: string) => Boolean(await store.getCursor(needsPersonKey(tasks.find((t) => t.title === title)!.id)));
+    assert.equal(await marked('Mine'), false);
+    assert.equal(await marked('Teammate'), true);
+    assert.equal(await marked('Integration'), true);
+  });
+
+  it('is also held when every issue on the team is taken', async () => {
+    const { store, api, sync, p } = await setup();
+    p.linear!.issues = 'all';
+    api.addIssue({ creatorId: 'u-omar', assigneeId: 'u-omar' });
+    await sync.pull();
+    const [t] = await store.list('web');
+    assert.ok(await store.getCursor(needsPersonKey(t.id)));
+  });
+
+  it('takes an edit until the build starts, then keeps the text you approved', async () => {
+    const { store, api, sync } = await setup();
+    const issue = api.addIssue({ creatorId: 'u-omar', description: 'First' });
+    await sync.pull();
+    const [t] = await store.list('web');
+    api.edit(issue.id, { description: 'Second' });
+    await sync.pull();
+    assert.equal((await store.get(t.id))!.body, 'Second');
+    await inReview(store, sync, t.id, ['src/x.ts']);
+    await store.transition(t.id, ['plan_review'], 'approved', {}, { type: 'task.approved' });
+    await store.transition(t.id, ['approved'], 'building', {}, { type: 'task.building' });
+    api.edit(issue.id, { title: 'Changed', description: 'Do something else' });
+    await sync.pull();
+    const cur = (await store.get(t.id))!;
+    assert.deepEqual([cur.body, cur.title], ['Second', 'Issue 1']);
   });
 });

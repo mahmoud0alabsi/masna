@@ -160,6 +160,8 @@ their own Masna on the same team:
 - `/approve`, `/revise` and a move to Approved count from you, or from an approver your policy names
   for the files the plan touches.
 - Giving an issue to someone else stops its task. Assigning it back does not restart it.
+- A plan for an issue someone else opened always waits for approval, whatever the Plan settings say, and
+  once the build starts, later edits to that issue do not change what is built.
 
 Tasks already running when you update carry on. To take every labelled issue whoever it belongs to,
 use `--linear-issues all`, or "Whose issues" in the project's settings.

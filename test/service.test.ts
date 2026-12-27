@@ -388,3 +388,23 @@ describe('http server', () => {
   });
 
 });
+
+describe('factory service: the pull requests Masna opens for its own setup', () => {
+  it('gives the Rules page ones no agent review and no CI fix, unless they change more than that file', async () => {
+    const host = hostWithPolicy();
+    const prs: [number, string, string[]][] = [
+      [1, 'masna/edit-policy', ['.masna/policy.yml']],
+      [2, 'masna/edit-rules', ['MASNA.md']],
+      [3, 'masna/edit-rules', ['MASNA.md', 'src/a.ts']],
+      [4, 'masna/edit-policy', ['MASNA.md']],
+    ];
+    for (const [n, headRef, paths] of prs) host.prs.set(n, pr(paths.map((p) => file(p)), { number: n, headRef }));
+    const p = project('web');
+    const service = new FactoryService({ home: '/tmp', deployment: 'individual', projects: [p] }, await memLedger(), { hostFor: () => host, classifier: () => null, log: () => {} });
+    const reviewed: number[] = [];
+    const ciFixed: number[] = [];
+    service.tasks = { pipeline: { reviewOwnPr: async (_p: unknown, x: { number: number }) => void reviewed.push(x.number), onCi: async (_p: unknown, x: { number: number }) => void ciFixed.push(x.number) } } as any;
+    for (const [n] of prs) await service.judge(p, n);
+    assert.deepEqual([reviewed, ciFixed], [[3, 4], [3, 4]]);
+  });
+});

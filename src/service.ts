@@ -23,7 +23,7 @@ import { SpendStore } from './cost/spend.ts';
 import { GitHubHost } from './hosts/github.ts';
 import type { FailingCheck, GitHost, PullRequestSummary } from './hosts/host.ts';
 import type { Job, Ledger, Outcome } from './ledger.ts';
-import { MEMORY_BRANCH, MEMORY_FILE, POLICY_BRANCH } from './names.ts';
+import { MEMORY_BRANCH, MEMORY_FILE, POLICY_BRANCH, POLICY_EDIT_BRANCH, RULES_EDIT_BRANCH, RULES_FILE } from './names.ts';
 import { BUILTIN_CONTENT_TRIPWIRES, BUILTIN_TRIPWIRES, type Policy } from './policy.ts';
 import { syncOne } from './outcomes.ts';
 import { GitHubReporter, reportDecision } from './reporter.ts';
@@ -217,7 +217,9 @@ export class FactoryService {
     // The PR that adds the policy file is a person's to read and merge: no agent reviews it or fixes its CI.
     const policyPr = d.facts.headRef === POLICY_BRANCH && d.facts.files.every((f) => f.path === project.policyPath);
     const memoryPr = d.facts.headRef === MEMORY_BRANCH && d.facts.files.every((f) => f.path === MEMORY_FILE);
-    if (this.tasks && !policyPr && !memoryPr) {
+    // The Rules page's, the same: one of its two branches, changing only that branch's file.
+    const rulesPagePr = [[POLICY_EDIT_BRANCH, project.policyPath], [RULES_EDIT_BRANCH, RULES_FILE]].some(([branch, path]) => d.facts.headRef === branch && d.facts.files.every((f) => f.path === path));
+    if (this.tasks && !policyPr && !memoryPr && !rulesPagePr) {
       try {
         const f = d.facts;
         const t = await this.tasks.pipeline.reviewOwnPr(project, { number: pr, headSha: d.headSha, title: f.title, url: f.url, isDraft: f.isDraft });

@@ -10,6 +10,7 @@
 // move the factory cannot accept is moved back with a comment saying why, so
 // the two sides never disagree silently.
 
+import { needsPersonKey } from '../board/sync.ts';
 import { workflowOf, type ProjectConfig } from '../config.ts';
 import type { Policy } from '../policy.ts';
 import { approveTask, cancelTask, closeTaskDone, reviseTask } from '../tasks/actions.ts';
@@ -150,6 +151,7 @@ export class LinearSync {
             continue;
           }
         }
+        const writtenByYou = issue.creatorId === (await this.me()).id;
         task = await this.store.create({
           project: this.p.id, source: 'linear', title: issue.title, body: issue.description,
           linearId: issue.id, linearKey: issue.identifier, linearUrl: issue.url, workflow,
@@ -157,6 +159,8 @@ export class LinearSync {
         await this.store.setCursor(this.stateKey(task.id), issue.state);
         await this.store.setCursor(this.labelKey(task.id), this.cfg.label);
         if (me) await this.store.setCursor(ownerKey(task.id), me.id);
+        // Someone else's words: a person reads them before anything is built, whatever the workflow.
+        if (!writtenByYou) await this.store.setCursor(needsPersonKey(task.id), 'the issue was written by someone else');
         out.created++;
         touch(task.id);
         continue;
@@ -192,6 +196,8 @@ export class LinearSync {
 
   private async syncContent(task: Task, issue: LinearIssue, touch: (id: number) => void, out: PullResult): Promise<Task> {
     if (task.title === issue.title && task.body === issue.description) return task;
+    // Someone else's issue, edited after you approved its plan: the build keeps the text you approved it with.
+    if (!['new', 'planning', 'plan_review', 'approved'].includes(task.state) && (await this.store.getCursor(needsPersonKey(task.id)))) return task;
     const bodyHash = hashText(issue.description);
     let t = (await this.store.update(task.id, { title: issue.title, body: issue.description, bodyHash }, { type: 'task.synced', payload: { from: 'linear' } })) ?? task;
     out.updated++;
