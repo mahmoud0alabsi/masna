@@ -17,9 +17,11 @@ import type { FactoryService } from '../service.ts';
 import { agentCredentials, challengerCredentials } from '../setup/checks.ts';
 import { envNames, isKeyName, setEnvVar } from '../setup/env-file-edit.ts';
 import { PolicyPr } from '../setup/policy-pr.ts';
+import { RepoFiles } from '../setup/repo-files.ts';
 import { credentialRows } from './factory-settings.ts';
 import { forgetSetup } from './setup.ts';
-import type { ImageBuildView, PolicyFileView, SetupWorkView } from './types.ts';
+import type { ImageBuildView, PolicyFileView, RepoFileId, RepoFileView, SetupWorkView } from './types.ts';
+import { RULES_FILE } from '../names.ts';
 
 type Env = Record<string, string | undefined>;
 export type Refusal = { status: number; error: string };
@@ -29,6 +31,7 @@ export class SetupWork {
   onChange: () => void = () => {};
   readonly signIn: ClaudeSignIn;
   private readonly policy: PolicyPr;
+  private readonly files: RepoFiles;
   private readonly service: FactoryService;
   private readonly exec: Exec;
   private readonly env: Env;
@@ -41,6 +44,7 @@ export class SetupWork {
     this.exec = o.exec ?? realExec;
     this.env = o.env ?? process.env;
     this.policy = new PolicyPr({ env: this.env, fetch: o.fetch });
+    this.files = new RepoFiles({ env: this.env, fetch: o.fetch });
     this.signIn = new ClaudeSignIn({
       exec: this.exec,
       image: () => loginImage(service.cfg),
@@ -132,6 +136,25 @@ export class SetupWork {
     forgetSetup();
     this.onChange();
     return { pr: r.pr };
+  }
+
+  /** The policy or MASNA.md as the Rules page shows it. */
+  async repoFile(project: string, file: RepoFileId): Promise<RepoFileView | Refusal> {
+    const p = this.service.project(project);
+    if (!p) return { status: 404, error: 'No such project.' };
+    return this.files.view(p, file);
+  }
+
+  /** Saves a changed file as a pull request. */
+  async saveRepoFile(project: string, file: RepoFileId, text: unknown, blob: unknown, title: unknown, by = 'dashboard'): Promise<Refusal | { pr: number; url: string; opened: boolean }> {
+    const p = this.service.project(project);
+    if (!p) return { status: 404, error: 'No such project.' };
+    const r = await this.files.save(p, file, text, blob, title);
+    if ('error' in r) return r;
+    await this.service.ledger.recordEvent(p.id, 'config.file_pr_saved', { pr: r.pr, path: file === 'policy' ? p.policyPath : RULES_FILE, opened: r.opened, by });
+    this.service.forgetRules(p);
+    this.onChange();
+    return r;
   }
 
   /** The names a key can be stored for: every agent's, and the ones the setup checks and the credentials list ask for. */

@@ -1,3 +1,4 @@
+import type { Policy, Tripwire } from '../policy.ts';
 import type { AgentDefaults } from '../agents/kinds.ts';
 import type { ReviewLensRules } from '../policy.ts';
 import type { Overlap } from '../tasks/overlap.ts';
@@ -861,4 +862,43 @@ export interface DiffView {
    * `too_large`: GitHub will not give a diff this big.
    */
   error?: 'unreachable' | 'too_large';
+}
+
+/** The files the Rules page shows: the merge policy, and MASNA.md. */
+export type RepoFileId = 'policy' | 'rules';
+
+export interface RepoFileView {
+  file: RepoFileId;
+  repo: string;
+  path: string;
+  /** The default branch; null when GitHub could not be asked. */
+  branch: string | null;
+  state: 'present' | 'missing' | 'blocked';
+  /** The file on the default branch, which is the one in force. */
+  text: string | null;
+  /** The version in Masna's open pull request, when there is one. */
+  pending: string | null;
+  /** Identifies the version a save replaces. */
+  blob: string | null;
+  pr: { number: number; url: string } | null;
+  url: string | null;
+  policy: Policy | null;
+  pendingPolicy: Policy | null;
+  /** What to start from when there is no file yet. */
+  starter: string;
+  /** Why the file on the default branch cannot be read as a policy. */
+  problem: string | null;
+  /** The tripwires that apply whatever the policy says. */
+  builtin: Tripwire[];
+  /** Agents read at most this many characters (MASNA.md). */
+  maxLength: number | null;
+  error: string | null;
+}
+
+/** A text being edited, read as the engine would read it. */
+export interface RepoFileCheck {
+  text: string;
+  error: string | null;
+  line: number | null;
+  policy: Policy | null;
 }

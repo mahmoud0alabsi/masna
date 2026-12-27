@@ -5,6 +5,7 @@
 // that act at once (the auto-merge levels, the stop button) and the parts that only report.
 
 import Link from 'next/link';
+import { rulesPageHref } from '../../lib/route';
 import { useState } from 'react';
 import type { PolicyFileView, SettingsView, SetupReport } from '@api/types.ts';
 import { postAction } from '../../lib/api';
@@ -285,7 +286,13 @@ export function Settings() {
         label="Rules in the repository"
         hint={
           <>
-            What counts as low, medium or high risk, and who must approve, is in <span className="code text-xs">{p?.path ?? 'the policy file'}</span> on the default branch. It is changed there, with a pull request.
+            What counts as low, medium or high risk, and who must approve, is in <span className="code text-xs">{p?.path ?? 'the policy file'}</span> on the default branch.{' '}
+            {project && (
+              <Link href={rulesPageHref(project)} className={TEXT_LINK}>
+                Read or change it
+              </Link>
+            )}
+            .
             {missed > 0 ? ` ${plural(missed, 'pull request')} went to a person and merged untouched: candidates for a looser rule.` : ''}
           </>
         }

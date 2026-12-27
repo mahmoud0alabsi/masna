@@ -16,6 +16,9 @@ export const POLICY_PATH = '.masna/policy.yml';
 export const RULES_FILE = 'MASNA.md';
 /** The branch of the pull request that adds the policy file (setup/policy-pr.ts). */
 export const POLICY_BRANCH = 'masna/policy-file';
+/** The branches of the pull requests the Rules page saves to (setup/repo-files.ts). */
+export const POLICY_EDIT_BRANCH = 'masna/edit-policy';
+export const RULES_EDIT_BRANCH = 'masna/edit-rules';
 /** The notes agents share between tasks (memory.ts), and the branch of the only pull request that writes them. */
 export const MEMORY_FILE = '.masna/memory.md';
 export const MEMORY_BRANCH = 'masna/memory';

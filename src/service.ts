@@ -668,6 +668,10 @@ export class FactoryService {
 
   private rulesCache = new Map<string, { at: number; found: ReturnType<typeof readRules> }>();
 
+  forgetRules(p: ProjectConfig): void {
+    this.rulesCache.delete(p.id);
+  }
+
   /** The repo's MASNA.md for the dashboard, kept for 30 s. Agent runs read it fresh (tasks/wiring.ts). */
   rulesOf(p: ProjectConfig): ReturnType<typeof readRules> {
     const hit = this.rulesCache.get(p.id);

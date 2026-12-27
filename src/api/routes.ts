@@ -3,6 +3,7 @@
 // the server before this runs.
 
 import { rulesView } from './rules-view.ts';
+import { checkFile, isRepoFile } from '../setup/repo-files.ts';
 import { memoryView } from './memory-view.ts';
 import { setupView } from './setup.ts';
 import type http from 'node:http';
@@ -91,7 +92,16 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     if (path === '/api/setup/policy') return answer(await actions.openPolicyPr(body.project, body.install, body.test));
     if (path === '/api/setup/approver') return answer(await actions.setApprover(body.email));
     if (path === '/api/tasks') return answer(await actions.createTask(str(body.project), str(body.title), str(body.body), str(body.testFirst), str(body.plan)));
-    let m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)\/recheck$/.exec(path);
+    let m = /^\/api\/projects\/([^/]+)\/files$/.exec(path);
+    if (m) return answer(await actions.saveRepoFile(m[1], body.file, body.text, body.blob, body.title));
+    // Reads nothing and writes nothing: the engine's own reading of a text being edited.
+    m = /^\/api\/projects\/([^/]+)\/files\/check$/.exec(path);
+    if (m) {
+      if (!isRepoFile(body.file) || typeof body.text !== 'string') return json(400, { error: 'send file and text' }), true;
+      const r = checkFile(body.file, body.text, body.op);
+      return 'status' in r ? (json(r.status, { error: r.error }), true) : (json(200, r), true);
+    }
+    m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)\/recheck$/.exec(path);
     if (m) return answer(await actions.recheck(m[1], Number(m[2])));
     m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)\/merge$/.exec(path);
     if (m) return answer(await actions.approveAndMerge(m[1], Number(m[2]), str(body.headSha)));
@@ -156,7 +166,12 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     send(await ledgerView(deps, url.searchParams.get('project') || undefined, { task: num('task'), pr: num('pr'), limit: num('limit') }));
     return true;
   }
-  let m = /^\/api\/tasks\/(\d+)$/.exec(path);
+  let m = /^\/api\/projects\/([^/]+)\/files\/(policy|rules)$/.exec(path);
+  if (m) {
+    const v = await actions.repoFile(m[1], m[2] as 'policy' | 'rules');
+    return 'ok' in v ? json(v.status, { error: v.error }) : json(200, v), true;
+  }
+  m = /^\/api\/tasks\/(\d+)$/.exec(path);
   if (m) return send(await taskDetail(deps, Number(m[1]), c.session.actor)), true;
   m = /^\/api\/tasks\/(\d+)\/diff$/.exec(path);
   if (m) return send(await taskDiff(deps, Number(m[1]))), true;

@@ -9,6 +9,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { RulesView } from '@api/types.ts';
 import { postAction } from '../../lib/api';
+import { rulesPageHref } from '../../lib/route';
 import { useSession } from '../LiveProvider';
 import { Button } from '../ui/button';
 import { useApi } from '../useApi';
@@ -39,13 +40,9 @@ export function ProjectRules({ project }: { project: string }) {
         <h2 id="wf-rules-h" className="text-[13px] font-[550]">
           Rules agents follow
         </h2>
-        {data.state === 'present' && data.url ? (
-          <a href={data.url} target="_blank" rel="noreferrer" className={`${LINK} text-[13px]`}>
-            {data.path}
-          </a>
-        ) : (
-          <span className="mono text-xs text-dim">{data.path}</span>
-        )}
+        <Link href={rulesPageHref(project, 'rules')} className={`${LINK} text-[13px]`}>
+          {data.state === 'present' ? `Open ${data.path}` : data.state === 'none' ? `Write ${data.path}` : data.path}
+        </Link>
       </div>
       <p className="text-[13px]">
         {data.state === 'present' ? (

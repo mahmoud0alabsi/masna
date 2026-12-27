@@ -5,7 +5,7 @@
 // the theme and sign-out behind your name. What Masna is doing is the pill in the header. It sits straight on the page
 // background, with no panel of its own. Folds to a strip of icons; the choice is remembered.
 
-import { ChartLine, CircleDashed, Inbox, ListChecks, LogOut, Monitor, Moon, Plus, SlidersHorizontal, Sun, Workflow, type LucideIcon } from 'lucide-react';
+import { ChartLine, CircleDashed, Inbox, ListChecks, LogOut, Monitor, Moon, Plus, SlidersHorizontal, Sun, Workflow, type LucideIcon, ScrollText } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { ProjectSummary } from '@api/types.ts';
@@ -28,6 +28,7 @@ export const NAV_ICONS: Record<NavKey, LucideIcon> = {
   inbox: Inbox,
   tasks: ListChecks,
   workflow: Workflow,
+  rules: ScrollText,
   insights: ChartLine,
   settings: SlidersHorizontal,
   getStarted: CircleDashed,

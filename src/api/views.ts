@@ -216,6 +216,7 @@ export function eventText(e: LedgerEvent): string {
     'config.key_saved': () => `Key ${pl.name ?? ''} saved`.replace('  ', ' '),
     'config.approver_set': () => 'Approver set',
     'config.policy_pr_opened': () => `PR #${pl.pr} opened with the policy file`,
+    'config.file_pr_saved': () => `PR #${pl.pr} ${pl.opened === false ? 'updated' : 'opened'} with ${pl.path}`,
     'github_app.created': () => 'GitHub bot created',
     'github_app.connected': () => 'GitHub bot connected',
     'github_app.disconnected': () => 'GitHub bot disconnected',

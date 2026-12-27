@@ -112,6 +112,7 @@ const LABELS: Record<string, string> = {
   'config.key_saved': 'Key saved',
   'config.approver_set': 'Approver set',
   'config.policy_pr_opened': 'Policy file pull request opened',
+  'config.file_pr_saved': 'Rules pull request saved',
   'github_app.created': 'GitHub bot created',
   'github_app.connected': 'GitHub bot connected',
   'github_app.disconnected': 'GitHub bot disconnected',
@@ -396,6 +397,8 @@ export function describeEvent(type: string, payload: unknown, me: string | null 
       return you('Set who approves plans from this dashboard', 'settings');
     case 'config.policy_pr_opened':
       return you(`Opened ${PR} with the policy file`, 'settings');
+    case 'config.file_pr_saved':
+      return you(`Saved a change to ${p.path === 'MASNA.md' ? 'the agent rules' : 'the policy'} in ${PR}`, 'settings');
     case 'github_app.created':
     case 'github_app.connected':
       return you(`Connected the GitHub bot${p.app ? ` ${p.app}` : ''}`, 'settings');

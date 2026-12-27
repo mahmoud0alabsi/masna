@@ -1,7 +1,7 @@
 // Every page of the app, parsed from the browser path. Pages read their ids from
 // here, never from Next's params: dynamic routes are exported once with a `_` placeholder.
 
-export type ProjectTab = 'inbox' | 'workflow' | 'prs' | 'tasks' | 'activity' | 'settings' | 'spend' | 'ledger';
+export type ProjectTab = 'inbox' | 'workflow' | 'prs' | 'tasks' | 'activity' | 'settings' | 'spend' | 'ledger' | 'rules';
 
 export type Route =
   | { kind: 'home' }
@@ -20,7 +20,7 @@ export type Route =
   | { kind: 'task'; project: string; task: number }
   | { kind: 'notFound' };
 
-const TABS: ProjectTab[] = ['inbox', 'workflow', 'prs', 'tasks', 'activity', 'settings', 'spend', 'ledger'];
+const TABS: ProjectTab[] = ['inbox', 'workflow', 'prs', 'tasks', 'activity', 'settings', 'spend', 'ledger', 'rules'];
 const NOT_FOUND: Route = { kind: 'notFound' };
 
 const id = (s: string): number | null => (/^[1-9]\d{0,9}$/.test(s) ? Number(s) : null);
@@ -104,6 +104,11 @@ const base = (project: string) => `/p/${encodeURIComponent(project)}`;
 /** The Inbox: one project's, or every project's (the home page) when none is named. */
 export function inboxHref(project?: string | null): string {
   return project ? `${base(project)}/inbox` : '/';
+}
+
+/** A project's Rules page, open on the policy or on MASNA.md. */
+export function rulesPageHref(project: string, file?: 'rules'): string {
+  return `/p/${encodeURIComponent(project)}/rules${file ? `?file=${file}` : ''}`;
 }
 
 export function workflowHref(project: string): string {

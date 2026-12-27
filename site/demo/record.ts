@@ -38,6 +38,8 @@ const paths = [
   "ledger",
   "spend",
   `setup/policy?project=budget-app`,
+  `projects/budget-app/files/policy`,
+  `projects/budget-app/files/rules`,
   ...["orchestration", "tasks", "pipeline", "rules", "memory", "settings", "prs"].map((name) => `${project}/${name}`),
   ...["open", "merged", "closed", "all"].map((filter) => `${project}/prs?filter=${filter}`),
   ...periods.flatMap((period) => [`insights?period=${period}`, `insights?period=${period}&project=budget-app`]),

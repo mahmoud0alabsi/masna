@@ -10,7 +10,8 @@ import { applyConfigPatch } from './config-edit.ts';
 import { FactorySettings } from './factory-settings.ts';
 import { TOKEN_NAME } from '../agents/login.ts';
 import { SetupWork } from './setup-work.ts';
-import type { PolicyFileView, SetupWorkView } from './types.ts';
+import type { PolicyFileView, RepoFileId, RepoFileView, SetupWorkView } from './types.ts';
+import { isRepoFile } from '../setup/repo-files.ts';
 import { saveConfig, workflowOf } from '../config.ts';
 import { withTestFirst, withPlanMode } from '../workflow/workflow.ts';
 import { envFilePath } from '../env-file.ts';
@@ -336,6 +337,22 @@ export class Actions {
   }
 
   /** Opens a pull request that tells Masna how to install and test the project. A person merges it on GitHub. */
+  async repoFile(project: string, file: RepoFileId): Promise<ActionResult | RepoFileView> {
+    const no = this.individualOnly();
+    if (no) return no;
+    const v = await this.setup.repoFile(project, file);
+    return 'state' in v ? v : fail(v.status, 'Could not look', v.error);
+  }
+
+  async saveRepoFile(project: string, file: unknown, text: unknown, blob: unknown, title: unknown): Promise<ActionResult & { pr?: number; url?: string }> {
+    const no = this.individualOnly();
+    if (no) return no;
+    if (!isRepoFile(file)) return fail(400, 'Bad request', 'No such file.');
+    const r = await this.setup.saveRepoFile(project, file, text, blob, title, this.d.actor ?? 'dashboard');
+    if ('error' in r) return fail(r.status, 'Not saved', r.error);
+    return { ...this.done(ok({ note: r.opened ? `Opened #${r.pr}. Merge it on GitHub.` : `Added to #${r.pr}.` })), pr: r.pr, url: r.url };
+  }
+
   async openPolicyPr(project: unknown, install: unknown, test: unknown): Promise<ActionResult> {
     const no = this.individualOnly();
     if (no) return no;

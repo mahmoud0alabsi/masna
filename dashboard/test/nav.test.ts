@@ -7,7 +7,7 @@ import { setupLeft } from '../lib/setup.ts';
 import { parseRoute } from '../lib/route.ts';
 
 describe('sidebar', () => {
-  it('a project has five pages in order, with addresses that encode its id', () => {
+  it('a project has six pages in order, with addresses that encode its id', () => {
     const items = projectNav('my app', 0);
     assert.deepEqual(
       items.map((i) => [i.key, i.label, i.href]),
@@ -15,6 +15,7 @@ describe('sidebar', () => {
         ['inbox', 'Inbox', '/p/my%20app/inbox'],
         ['tasks', 'Tasks', '/p/my%20app/tasks'],
         ['workflow', 'Workflow', '/p/my%20app/workflow'],
+        ['rules', 'Rules', '/p/my%20app/rules'],
         ['insights', 'Insights', '/p/my%20app/insights'],
         ['settings', 'Settings', '/p/my%20app/settings'],
       ],

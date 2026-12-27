@@ -98,6 +98,8 @@ export function pageHead(route: Route | null, projectCount = 0, picked?: string)
           return tasks;
         case 'prs':
           return prs;
+        case 'rules':
+          return { title: 'Rules', sub: 'What agents follow and what needs you' };
         case 'workflow':
           return { title: 'Workflow', sub: 'The steps each task takes and the rules that decide what needs you' };
         case 'settings':

@@ -57,6 +57,9 @@ in the switcher for the pages that cover every project.
   Timeline and Plan and request tabs. An agent run can be watched while it works and replayed after.
 - **Workflow:** the project's steps as a graph in three views (Short, Detailed, All steps) that you
   can drag and zoom, the preset and its settings, with an editor.
+- **Rules:** the merge policy in plain words, and `MASNA.md`, read from the default branch. Change
+  the policy in a form or in the file itself, and `MASNA.md` as text. Masna checks the policy as you
+  edit, shows what changed, and saves it as a pull request that you merge on GitHub.
 - **Insights:** pull requests judged and merged without you, what the agents cost by step and by
   model, how long your reviews take, and the hash-chained history. For one project, or for all.
 - **Settings:** a project's settings, and under All projects Masna's own: this computer, sign-in and

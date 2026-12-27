@@ -3,10 +3,10 @@
 
 import type { ProjectSummary } from '@api/types.ts';
 
-import { ALL_INSIGHTS, COMPUTER_SETTINGS, GET_STARTED, inboxHref, insightsHref, tasksHref, workflowHref, type Route } from './route.ts';
+import { ALL_INSIGHTS, COMPUTER_SETTINGS, GET_STARTED, inboxHref, insightsHref, tasksHref, rulesPageHref, workflowHref, type Route } from './route.ts';
 import type { SetupLeft } from './setup.ts';
 
-export type NavKey = 'inbox' | 'tasks' | 'workflow' | 'insights' | 'settings' | 'getStarted';
+export type NavKey = 'inbox' | 'tasks' | 'workflow' | 'rules' | 'insights' | 'settings' | 'getStarted';
 export interface NavItem {
   key: NavKey;
   label: string;
@@ -47,12 +47,13 @@ export function runningTasks(p: Pick<ProjectSummary, 'now'> | null | undefined):
 
 const badge = (n: number): Pick<NavItem, 'badge'> => (n > 0 ? { badge: n } : {});
 
-/** The five pages of one project, in sidebar order. */
+/** The six pages of one project, in sidebar order. */
 export function projectNav(project: string, needsYou = 0, running = 0): NavItem[] {
   return [
     { key: 'inbox', label: 'Inbox', href: inboxHref(project), ...badge(needsYou) },
     { key: 'tasks', label: 'Tasks', href: tasksHref(project), ...(running > 0 ? { note: `${running} running` } : {}) },
     { key: 'workflow', label: 'Workflow', href: workflowHref(project) },
+    { key: 'rules', label: 'Rules', href: rulesPageHref(project) },
     { key: 'insights', label: 'Insights', href: insightsHref(project) },
     { key: 'settings', label: 'Settings', href: `/p/${encodeURIComponent(project)}/settings` },
   ];
