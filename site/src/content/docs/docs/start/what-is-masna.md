@@ -35,4 +35,5 @@ file, serves its dashboard on `localhost`, and acts on GitHub as its own bot, ne
 ## Next
 
 - [Install Masna](../../start/install/)
+- [Your first task](../../start/first-task/)
 - [How a task runs](../../concepts/how-a-task-runs/)

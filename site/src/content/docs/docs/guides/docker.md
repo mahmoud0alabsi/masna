@@ -48,7 +48,7 @@ read like a local install.
 
 **Your Docker's socket** (`/var/run/docker.sock`). Masna runs every agent step, the visual check and
 local CI in containers. In the image it starts them through your Docker, next to its own container,
-with the same limits as from a clone: one task's files, no network for read-only steps, CPU and
+with the same limits as from a clone: one task's files, CPU and
 memory caps, your user rather than root. Access to the socket is control of your Docker, the same
 trust Masna has when it runs on your machine. The agents never get the socket.
 

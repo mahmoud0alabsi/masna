@@ -4,7 +4,7 @@ const page = (label: string, slug: string) => ({ label, slug: `docs/${slug}` });
 export const sidebar = [
   {
     label: "Start",
-    items: [{ label: "Overview", slug: "docs" }, page("What is Masna", "start/what-is-masna"), page("Install", "start/install")],
+    items: [{ label: "Overview", slug: "docs" }, page("What is Masna", "start/what-is-masna"), page("Install", "start/install"), page("Your first task", "start/first-task")],
   },
   {
     label: "Concepts",
@@ -25,14 +25,31 @@ export const sidebar = [
       page("Your rules and memory", "guides/rules"),
       page("Auto-merge", "guides/auto-merge"),
       page("Agents and models", "guides/agents"),
+      page("Costs and usage", "guides/costs"),
       page("The desktop app", "guides/desktop"),
       page("Run with Docker", "guides/docker"),
       page("The GitHub App by hand", "guides/github-app-by-hand"),
       page("Running it for a team", "guides/team"),
     ],
   },
-  { label: "Reference", items: [page("Commands", "reference/cli"), page("Home folder and secrets", "reference/secrets")] },
-  { label: "Help", items: [page("New versions", "help/update")] },
+  {
+    label: "Reference",
+    items: [
+      page("Commands", "reference/cli"),
+      page("masna.yml", "reference/masna-yml"),
+      page("policy.yml", "reference/policy-yml"),
+      page("Home folder and secrets", "reference/secrets"),
+    ],
+  },
+  {
+    label: "Help",
+    items: [
+      page("Troubleshooting", "help/troubleshooting"),
+      page("Privacy and data", "help/privacy"),
+      page("New versions", "help/update"),
+      page("Uninstall", "help/uninstall"),
+    ],
+  },
 ];
 
 /** The line a task moves along. `pages` are the docs that show the step lit at their top. */

@@ -40,7 +40,8 @@ keeps it, `CODEOWNERS`, `.github/workflows/**`,
 you add); and **prompt injection** (text addressed to AI reviewers). Custom content tripwires match
 added lines: `content_tripwires: [{ name, added: '<regex>', paths }]`. The policy can also name
 approvers for paths (`people:` and `approvals:`) and set up the visual check (`proof.screenshots`). See
-[examples/policy.yml](https://github.com/mahmoud0alabsi/masna/blob/main/examples/policy.yml), and check a file with `masna policy check <file>`.
+[examples/policy.yml](https://github.com/mahmoud0alabsi/masna/blob/main/examples/policy.yml), and check a file with `masna policy check <file>`. Every key
+is in the [policy.yml reference](../../reference/policy-yml/).
 
 ### Modes per project
 
