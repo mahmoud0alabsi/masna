@@ -35,6 +35,8 @@ On a public repository, pull requests, their descriptions and the screenshots ar
 Agents run only in Docker containers.
 
 - A container sees **one task's working copy**, not your home folder or your other projects.
+- Without a password, the dashboard needs a sign-in made from a key in Masna's folder, on `localhost`
+  too. No agent, test or local CI container is given that key.
 - It gets **one credential**, the key of the agent it runs. GitHub and Linear tokens never enter it.
 - Agent containers **have network access**, because the agent has to reach its provider. An agent that
   was tricked, for example by text planted in a repository, could send away the code it sees or its own

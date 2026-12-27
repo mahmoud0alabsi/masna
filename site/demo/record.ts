@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { readDashboardKey, signInLink } from "../../src/dashboard-key.ts";
 import { suggestWorkers, workerWarnings } from "../../src/machine.ts";
 import { startGitHub } from "./github.ts";
 
@@ -58,7 +59,7 @@ const freePort = () =>
 /** Leaves out what belongs to the computer that recorded it, and shows a setup that is done. */
 function tidy(path: string, text: string, home: string): string {
   const body = JSON.parse(text.replaceAll(home, "~/.masna"));
-  if (path === "session") body.csrf = "example";
+  if (path === "session") Object.assign(body, { csrf: "example", authed: false });
   if (path === "factory") body.serve.pollSeconds = 60;
   if (path === "queue") {
     body.machine = { cpus: 12, memoryGb: 32, docker: { cpus: 12, memoryGb: 28 } };
@@ -118,11 +119,15 @@ async function record(state: string[], now: number): Promise<Record<string, stri
       stdio: "ignore",
     });
     try {
-      const get = (path: string) => fetch(`http://127.0.0.1:${port}/api/${path}`);
-      for (let tries = 0; !(await get("session").catch(() => null))?.ok; tries++) {
+      const origin = `http://127.0.0.1:${port}`;
+      for (let tries = 0; !(await fetch(`${origin}/healthz`).catch(() => null))?.ok; tries++) {
         if (tries > 100) throw new Error("The engine did not start.");
         await new Promise((resolve) => setTimeout(resolve, 200));
       }
+      // The engine asks for a sign-in: the same link `masna open` prints.
+      const signedIn = await fetch(signInLink(origin, readDashboardKey(home)!), { redirect: "manual" });
+      const cookie = signedIn.headers.get("set-cookie")!.split(";")[0]!;
+      const get = (path: string) => fetch(`${origin}/api/${path}`, { headers: { cookie } });
       const answers: Record<string, string> = {};
       const keep = async (path: string) => {
         const answer = await get(path);

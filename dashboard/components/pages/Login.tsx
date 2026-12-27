@@ -6,9 +6,9 @@ import type { SessionView } from '@api/types.ts';
 import { loginStart, safeNext } from '../../lib/route';
 import { MasnaLogo } from '../MasnaMark';
 
-/** Sign-in for a factory with a password. Posts to the engine, which sets the session cookie. */
+/** Sign-in. With a password, a form that posts to the engine; without one, how to get the sign-in link. */
 export function Login() {
-  const [state, setState] = useState<'checking' | 'form' | 'open'>('checking');
+  const [state, setState] = useState<'checking' | 'form' | 'open' | 'link'>('checking');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLInputElement>(null);
@@ -17,7 +17,8 @@ export function Login() {
     // Not getJson: a 401 here is the normal case, not a reason to redirect.
     fetch('/api/session', { credentials: 'same-origin' })
       .then(async (r) => {
-        const start = loginStart(r.ok, r.ok ? ((await r.json()) as SessionView) : null);
+        const body: unknown = await r.json().catch(() => null);
+        const start = loginStart(r.ok, r.ok ? (body as SessionView) : null, (body as { signIn?: string } | null)?.signIn);
         if (start === 'signedIn') location.replace(safeNext(new URLSearchParams(location.search).get('next')));
         else setState(start);
       })
@@ -67,6 +68,15 @@ export function Login() {
             Go home
           </Link>
         </p>
+      )}
+      {state === 'link' && (
+        <div className="flex flex-col gap-2 text-sm">
+          <p>Sign in with a link from the computer Masna runs on. In a terminal there:</p>
+          <code className="rounded-md border border-line bg-sunk px-3 py-2">masna open</code>
+          <p className="text-dim">
+            With Docker: <code>docker exec masna masna open</code>. The desktop app signs in by itself.
+          </p>
+        </div>
       )}
       {state === 'form' && (
         <form onSubmit={submit} className="flex flex-col gap-3">

@@ -75,5 +75,7 @@ in the switcher for the pages that cover every project.
 With `MASNA_DASHBOARD_PASSWORD` set, `/login` asks for it and **Sign out** sits in the menu on your name.
 Old links from earlier PR comments and bookmarks redirect to the matching page.
 
-Without a password the dashboard answers only on localhost. Actions are CSRF-protected JSON POSTs, and
-pages run under a strict CSP.
+Without a password the dashboard answers only on localhost, and asks for a sign-in: `masna open` prints
+a link and opens it in your browser. The link works for an hour and signs that browser in for 30 days.
+The desktop app signs in by itself. Actions are CSRF-protected JSON POSTs, and pages run under a strict
+CSP.

@@ -158,9 +158,12 @@ describe('safeNext', () => {
 
   it('the sign-in page sends someone already signed in on, and opens straight in with no password', () => {
     assert.equal(loginStart(true, { passwordSet: true, authed: true }), 'signedIn');
-    assert.equal(loginStart(true, { passwordSet: false, authed: true }), 'open');
+    assert.equal(loginStart(true, { passwordSet: false, authed: true }), 'signedIn');
+    assert.equal(loginStart(true, { passwordSet: false, authed: false }), 'open');
     assert.equal(loginStart(true, { passwordSet: true, authed: false }), 'form');
     assert.equal(loginStart(false, null), 'form');
+    // Without a password a refused visitor has nothing to type: the sign-in comes by link.
+    assert.equal(loginStart(false, null, 'link'), 'link');
   });
 
   it('knows the sign-in page before the browser URL is read, so the header never flashes there', () => {

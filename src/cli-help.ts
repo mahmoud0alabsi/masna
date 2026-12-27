@@ -67,6 +67,7 @@ Setup:
 Run:
   masna serve [--port 4600] [--host 127.0.0.1] [--poll 60]
         Dashboard + webhook endpoint (/webhook/github) + job worker + poller.
+  masna open [--port 4600]            Sign your browser in to the dashboard: prints a link and opens it
   masna gate <project> <pr> [<pr>...]  Evaluate PRs now and record decisions
   masna scan <project> [--state open|merged] [--limit N]
   masna sync <project>                 Record what actually happened to judged PRs
@@ -109,6 +110,7 @@ export const OVERVIEW: [string, [string, string][]][] = [
     ['setup', 'Set Masna up from scratch (safe to run again)'],
     ['doctor', 'Check everything and say what to fix'],
     ['serve', 'Start the dashboard and the worker'],
+    ['open', 'Sign your browser in to the dashboard'],
   ]],
   ['Work', [
     ['task', 'New, list, show, approve, revise, retry or cancel tasks'],
@@ -134,7 +136,7 @@ export const OVERVIEW: [string, [string, string][]][] = [
 
 /** Every command name the CLI knows, for "did you mean". */
 export const COMMANDS = [
-  'setup', 'doctor', 'serve', 'task', 'check', 'gate', 'scan', 'sync', 'project', 'env', 'github-app', 'agent',
+  'setup', 'doctor', 'serve', 'open', 'task', 'check', 'gate', 'scan', 'sync', 'project', 'env', 'github-app', 'agent',
   'policy', 'enforce', 'kill', 'init', 'report', 'cost', 'reverts', 'ledger', 'help', 'version',
 ] as const;
 

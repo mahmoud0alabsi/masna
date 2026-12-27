@@ -163,8 +163,8 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   stages.push({
     id: 'plan', title: 'Plan', path: 'task', actor: 'agent', on: planOn, off: planOff,
     does: planMode === 'task'
-      ? 'Your task is the plan. An agent reads it and the repository (read-only, no network) and lists its files, steps and tests for the later checks.'
-      : 'An agent reads the repository (read-only, no network) and writes a plan: what it will change, which files, how it will test.',
+      ? 'Your task is the plan. An agent reads it and the repository (read-only) and lists its files, steps and tests for the later checks.'
+      : 'An agent reads the repository (read-only) and writes a plan: what it will change, which files, how it will test.',
     config: [
       { label: 'Plan', value: planMode === 'write' ? 'an agent writes it' : planMode === 'task' ? 'your task is the plan' : 'off', edit: edit('cfg-workflow') },
       { label: 'Agent', value: runnerName(stepSetup(p, wf.settings, 'plan').kind), edit: null },

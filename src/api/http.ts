@@ -20,6 +20,14 @@ export function sameOrigin(req: http.IncomingMessage): boolean {
   }
 }
 
+/** Where to go after signing in: a page of this dashboard, never another site or the API. */
+export function safeNext(next: string | null): string {
+  // Spaces and control characters are refused outright: a URL parser strips some of them.
+  if (!next || /[\u0000-\u0020\u007f]/.test(next)) return '/';
+  if (!next.startsWith('/') || next.includes('//') || next.includes('\\') || next === '/api' || next.startsWith('/api/')) return '/';
+  return next;
+}
+
 export function readBody(req: http.IncomingMessage, limit = MAX_BODY): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];

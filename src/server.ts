@@ -1,9 +1,10 @@
 // HTTP front door: GitHub webhook intake, the dashboard, and a small JSON API.
 // Security model:
 //  - Webhooks are accepted only with a valid HMAC signature (MASNA_WEBHOOK_SECRET).
-//  - Dashboard: no password is allowed only on loopback (individual mode); the
-//    Host header is then pinned to localhost to stop DNS-rebinding. With a
-//    password, sessions are signed cookies (HttpOnly, SameSite=Strict).
+//  - Dashboard: sessions are signed cookies (HttpOnly, SameSite=Strict). They
+//    come from the password, or without one from a link signed with the key in
+//    the Masna home (dashboard-key.ts). No password is allowed only on loopback,
+//    where the Host header is also pinned to localhost to stop DNS-rebinding.
 //  - Every state-changing request is a JSON POST to /api with a CSRF header and a same-origin check.
 //  - Everything else under / is the dashboard app (a static Next.js export), GET and HEAD only.
 
@@ -22,7 +23,7 @@ import type { FactoryService } from './service.ts';
 import { handleWebhook, verifySignature } from './webhook.ts';
 import { Actions } from './api/actions.ts';
 import type { SetupWork } from './api/setup-work.ts';
-import { header, readBody, sameOrigin } from './api/http.ts';
+import { header, readBody, safeNext, sameOrigin } from './api/http.ts';
 import { handleApi } from './api/routes.ts';
 import { ChangeWatcher, serveEvents } from './api/events.ts';
 import { legacyRedirect } from './api/legacy.ts';
@@ -30,6 +31,7 @@ import { appRoutes } from './api/app-routes.ts';
 import { VERSION } from './version.ts';
 import { homeId } from './names.ts';
 import { inContainer, inDesktopApp } from './container.ts';
+import { signInTokenOk } from './dashboard-key.ts';
 import type { ManifestFlow } from './hosts/app-setup.ts';
 import { appOutDir, serveApp, serveProof } from './api/static.ts';
 import { TaskStore } from './tasks/store.ts';
@@ -37,6 +39,8 @@ import type { SessionView } from './api/types.ts';
 import type { ApiDeps } from './api/views.ts';
 
 const SESSION_TTL_MS = 12 * 3600_000;
+/** A sign-in by link lasts longer: it costs a command to get another. */
+const LOCAL_SESSION_TTL_MS = 30 * 24 * 3600_000;
 const LOGOUT_COOKIE = 'fs_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0';
 /** Answer to a non-GET outside /api: most likely a form in a tab left open from the old dashboard. */
 const MOVED = 'This page has moved, so nothing was changed. Reload to open the new dashboard.';
@@ -54,6 +58,8 @@ export interface ServerOptions extends ServeSettings {
   appFlow?: ManifestFlow;
   /** Tests: the Get started card's work, without Docker. */
   setupWork?: SetupWork;
+  /** Without a password: the key in the Masna home that signs people in (`masna serve` always gives it). */
+  localKey?: string;
 }
 
 /**
@@ -79,8 +85,15 @@ export function createServer(opts: ServerOptions): http.Server {
   actions.setup.onChange = () => watcher.tell({ type: 'setup', project: null });
   const githubApp = appRoutes({ service, flow: opts.appFlow, secure: opts.secureCookies, onChange: () => void watcher.nudge() });
   // Session/CSRF key: derived from the password so every replica of a team deployment agrees;
-  // random per process when there is no password (single local instance).
-  const key = opts.dashboardPassword ? crypto.scryptSync(opts.dashboardPassword, SESSION_SALT, 32, SCRYPT) : crypto.randomBytes(32);
+  // from the local key otherwise, so a sign-in survives a restart.
+  const localKey = opts.dashboardPassword ? undefined : opts.localKey;
+  const key = opts.dashboardPassword
+    ? crypto.scryptSync(opts.dashboardPassword, SESSION_SALT, 32, SCRYPT)
+    : localKey
+      ? crypto.createHmac('sha256', localKey).update(SESSION_SALT).digest()
+      : crypto.randomBytes(32);
+  const signInNeeded = Boolean(opts.dashboardPassword || localKey);
+  const sessionMs = localKey ? LOCAL_SESSION_TTL_MS : SESSION_TTL_MS;
   const sign = (s: string) => crypto.createHmac('sha256', key).update(s).digest('base64url');
 
   const sessionOf = (req: http.IncomingMessage): string | null => {
@@ -104,8 +117,8 @@ export function createServer(opts: ServerOptions): http.Server {
     return false;
   };
   const newSessionCookie = (): string => {
-    const exp = String(Date.now() + SESSION_TTL_MS);
-    return `fs_session=${exp}.${sign(`s:${exp}`)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_TTL_MS / 1000}${opts.secureCookies ? '; Secure' : ''}`;
+    const exp = String(Date.now() + sessionMs);
+    return `fs_session=${exp}.${sign(`s:${exp}`)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${sessionMs / 1000}${opts.secureCookies ? '; Secure' : ''}`;
   };
 
   const server = http.createServer(async (req, res) => {
@@ -162,21 +175,28 @@ export function createServer(opts: ServerOptions): http.Server {
 
       if (path === '/api/login') {
         if (method !== 'POST' || !sameOrigin(req)) return json(403, { error: 'forbidden' });
-        if (!opts.dashboardPassword) return json(200, { ok: true });
+        if (!signInNeeded) return json(200, { ok: true });
         let password = '';
+        let token = '';
         try {
           const v = JSON.parse((await readBody(req, 4096)).toString('utf8'));
           password = typeof v?.password === 'string' ? v.password : '';
+          token = typeof v?.token === 'string' ? v.token : '';
         } catch {
           return json(400, { error: 'invalid JSON' });
         }
-        if (!(await passwordOk(password))) return json(401, { error: 'wrong password' });
+        if (localKey) {
+          if (!signInTokenOk(localKey, token)) return json(401, { error: 'this sign-in link no longer works' });
+        } else if (!(await passwordOk(password))) return json(401, { error: 'wrong password' });
         return send(200, JSON.stringify({ ok: true }), 'application/json', { 'Set-Cookie': newSessionCookie() });
       }
 
       // --- Sign-in gate ----------------------------------------------------------------
-      if (opts.dashboardPassword && !session) {
-        if (isApi) return json(401, { error: 'sign in required' });
+      if (localKey && path === '/login' && getOrHead && signInTokenOk(localKey, url.searchParams.get('token') ?? '')) {
+        return redirect(safeNext(url.searchParams.get('next')), { 'Set-Cookie': newSessionCookie(), 'Referrer-Policy': 'no-referrer' });
+      }
+      if (signInNeeded && !session) {
+        if (isApi) return json(401, { error: 'sign in required', ...(localKey ? { signIn: 'link' } : {}) });
         if (!getOrHead) return send(405, MOVED, 'text/plain; charset=utf-8');
         // The sign-in page and the app's static assets hold no data.
         if (path === '/login' || path.startsWith('/_next/static/') || path.startsWith('/brand/') || path === '/favicon.ico') {

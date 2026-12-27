@@ -15,6 +15,7 @@ turns it on.
 |---|---|
 | `init [--deployment individual\|team]` | Set up the Masna home |
 | `serve [--port 4600] [--host 127.0.0.1] [--poll 60]` | Dashboard, job worker, poller and webhook endpoint |
+| `open [--port 4600]` | Sign your browser in to the dashboard: prints a link and opens it |
 | `setup [--yes] [--repo owner/name] [--stack S]` | Walk through setup; `--yes` asks nothing and prints what is left |
 | `doctor` | Check everything from scratch: Node, Docker, credentials, the GitHub App, projects, the pipeline and enforce. `--json` gives each check an `id`, a `status` and its `fix` (who does it, and the command) |
 | `env set\|unset\|list` | Edit `.masna/.env` without showing values |

@@ -61,7 +61,8 @@ import { checkForUpdate, updateCheckWanted } from './update-check.ts';
 import { COMMANDS, commandHelp, FULL_HELP, shortHelp } from './cli-help.ts';
 import { didYouMean, errorText, out, warningText } from './ui.ts';
 import { inContainer, inDesktopApp, SETUP_PORT } from './container.ts';
-import { acquireServeLock } from './serve-lock.ts';
+import { dashboardKey, signInLink } from './dashboard-key.ts';
+import { acquireServeLock, readServeInfo, STALE_MS } from './serve-lock.ts';
 import { stopContainers } from './agents/running.ts';
 import { VERSION } from './version.ts';
 import { findToken, loginImage, runLogin, TOKEN_NAME } from './agents/login.ts';
@@ -76,6 +77,12 @@ function hostFor(p: ProjectConfig): GitHubHost {
   const access = githubAccess(p);
   if (access.via === 'tokens' && !process.env[p.tokenEnv]) console.error(warningText(`${p.tokenEnv} is not set; using unauthenticated GitHub API (public repos, low rate limit)`));
   return new GitHubHost({ apiUrl: p.apiUrl, repo: p.repo, token: () => access.token('read') });
+}
+
+/** Opens a page in the person's browser; when that fails, the printed address is still there. */
+async function openInBrowser(url: string): Promise<void> {
+  const program = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open';
+  await realExec(program, [url], { timeoutMs: 10_000 }).catch(() => undefined);
 }
 
 async function openLedger(home: string): Promise<Ledger> {
@@ -365,14 +372,20 @@ async function main(): Promise<void> {
         }
       }
       const actor = cfg.deployment === 'individual' ? localActor() : undefined;
-      const server = createServer({ ...settings, service, dbKind: db.kind, secureCookies: publicUrl?.startsWith('https://'), actor });
+      const localKey = settings.dashboardPassword ? undefined : dashboardKey(cfg.home);
+      const server = createServer({ ...settings, service, dbKind: db.kind, secureCookies: publicUrl?.startsWith('https://'), actor, localKey });
       server.listen(settings.port, settings.host, () => {
         const shown = settings.host === '0.0.0.0' ? 'localhost' : settings.host;
         const row = (label: string, value: string) => console.log(`  ${out.dim(label.padEnd(10))}${value}`);
         console.log(`${out.bold(`Masna ${VERSION}`)}  ${out.cyan(`http://${shown}:${settings.port}`)}  ${out.dim(`(${cfg.deployment}, ${db.kind})`)}`);
         row('projects', cfg.projects.map((p) => `${p.id} (${p.mode})`).join(', ') || 'none yet: masna setup, or Settings on the dashboard');
         row('polling', `${settings.pollSeconds ? `every ${settings.pollSeconds}s` : 'off'}   webhooks: ${settings.webhookSecret ? 'POST /webhook/github' : 'off (no MASNA_WEBHOOK_SECRET)'}`);
-        row('login', settings.dashboardPassword ? 'password' : 'none (localhost only)');
+        row('login', settings.dashboardPassword ? 'password' : 'by link, on this computer only');
+        // A link signs in whoever opens it: it goes to a person at a terminal, never into a log.
+        if (localKey && !inDesktopApp()) {
+          if (process.stdout.isTTY) row('sign in', out.cyan(signInLink(publicUrl ?? `http://${shown}:${settings.port}`, localKey)));
+          else row('sign in', `run ${CLI} open for a link`);
+        }
         if (service.tasks) row('tasks', `on for ${cfg.projects.filter((p) => p.pipeline).map((p) => p.id).join(', ')}; approving as ${actor ?? '(nobody: set MASNA_USER)'}`);
         if (updateCheckWanted({ tty: Boolean(process.stdout.isTTY) })) void checkForUpdate(cfg.home).then((m) => m && console.log(warningText(m, out)));
       });
@@ -393,6 +406,20 @@ async function main(): Promise<void> {
       (process as { parentPort?: NodeJS.EventEmitter }).parentPort?.on('message', (e: { data?: unknown }) => {
         if (e.data === 'stop') shutdown();
       });
+      return;
+    }
+
+    case 'open': {
+      const info = readServeInfo(cfg.home);
+      const running = info !== null && Math.abs(Date.now() - info.beat) <= STALE_MS;
+      const port = Number(values.port ?? (running ? info.port : (process.env.PORT ?? 4600)));
+      const base = process.env.MASNA_PUBLIC_URL?.replace(/\/+$/, '') ?? `http://127.0.0.1:${port}`;
+      const link = process.env.MASNA_DASHBOARD_PASSWORD ? base : signInLink(base, dashboardKey(cfg.home));
+      if (values.json) return void console.log(JSON.stringify({ url: link, running }));
+      if (!running) console.error(warningText(`Masna does not seem to be running on ${cfg.home}: start it with ${CLI} serve, or open the app.`));
+      console.log(link);
+      // At a terminal on this computer, the browser opens too. In the Docker image there is none to open.
+      if (process.stdout.isTTY && !inContainer()) await openInBrowser(link);
       return;
     }
 
@@ -669,7 +696,7 @@ async function main(): Promise<void> {
         if (inContainer()) console.log(`Open ${flow.url} in your browser (the container publishes port ${SETUP_PORT} on 127.0.0.1).`);
         else console.log(`Opening ${flow.url} in your browser. If nothing opens, open it yourself.`);
         console.log(`GitHub will ask you to confirm the App ${name}${values.org ? ` for ${values.org}` : ''}, then send you back here.`);
-        if (!inContainer()) await realExec(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open', [flow.url], { timeoutMs: 10_000 }).catch(() => undefined);
+        if (!inContainer()) await openInBrowser(flow.url);
         try {
           const { app, installUrl } = await terminalProgress().track('Waiting for you to confirm the App on GitHub (Ctrl-C to stop)', flow.done);
           cfg.githubApp = app;

@@ -10,6 +10,7 @@ import { linkTarget } from './links.ts';
 import { AT_LOGIN, autostartFile, setStartAtLogin, startsAtLogin } from './login.ts';
 import { countLabel, menuRows, NewsDesk, type Click, type News } from './menu-bar.ts';
 import { KEPT_THEME, masnaFolderIn, pageBackground, readSettings, themeChoice, writeSettings, type AppSettings } from './settings.ts';
+import { readKey, signedFetch, signInAgain, signInUrl } from './sign-in.ts';
 import { setAutoMerge, STARTING, StatusWatcher, type Fetch, type Status } from './status.ts';
 import { engineEnv } from './tool-path.ts';
 import { isDashboard, menuStrip, switchChange, SWITCHES, type Switches } from './switches.ts';
@@ -170,6 +171,11 @@ function showWindow(at?: string): void {
   w.on('enter-full-screen', tellTop);
   w.on('leave-full-screen', tellTop);
   w.webContents.on('did-navigate', tellTop);
+  // A Masna without a password sends a window that is not signed in to its sign-in page: sign it in.
+  w.webContents.on('did-navigate', (_e, url) => {
+    const to = signInAgain(url, origin, readKey(masnaHome().home));
+    if (to) void w.loadURL(to).catch(() => {});
+  });
   w.webContents.on('did-navigate-in-page', tellTop);
 
   const go = (url: string): boolean => {
@@ -200,7 +206,14 @@ const windowTop = (w: BrowserWindow): WindowTop => {
 };
 
 // The window's own session, so a Masna that asks for a password knows the person once they signed in there.
-const ask: Fetch = (url, init) => session.defaultSession.fetch(url, init);
+const send: Fetch = (url, init) => session.defaultSession.fetch(url, { credentials: 'include', ...init });
+const ask: Fetch = (url, init) => signedFetch(send, origin, () => readKey(masnaHome().home))(url, init);
+
+/** The dashboard in the person's own browser, signed in. */
+function openInBrowser(): void {
+  const key = readKey(masnaHome().home);
+  if (origin) void shell.openExternal(key ? signInUrl(origin, key) : origin);
+}
 
 function watch(): void {
   watcher?.stop();
@@ -474,7 +487,7 @@ function menu(): Menu {
     {
       label: 'View',
       submenu: [
-        { label: 'Open in Browser', click: () => void (origin && shell.openExternal(origin)) },
+        { label: 'Open in Browser', click: openInBrowser },
         { type: 'separator' },
         { role: 'reload' },
         { role: 'resetZoom' },

@@ -55,6 +55,7 @@ subscription or API key.
 npm i -g @masna-dev/cli         # installs the `masna` command
 masna setup                     # walks you through the rest, asking only what it needs
 masna serve                     # dashboard at http://127.0.0.1:4600
+masna open                      # in a second terminal: signs your browser in
 ```
 
 Your config, secrets and workspaces live in `~/.masna`. Update with `npm update -g @masna-dev/cli`;
@@ -70,6 +71,7 @@ curl -fsSLO https://raw.githubusercontent.com/mahmoud0alabsi/masna/main/compose.
 export MASNA_USER=you@example.com          # the email you approve plans as
 docker compose run --rm --service-ports masna setup   # once: asks only what it needs
 docker compose up -d                        # dashboard at http://127.0.0.1:4600
+docker exec masna masna open                # prints the link that signs your browser in
 ```
 
 Masna's commands run in the container: `docker exec -it masna masna doctor` (or

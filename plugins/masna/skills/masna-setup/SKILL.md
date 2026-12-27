@@ -90,7 +90,8 @@ fails, `fix.who` and maybe `fix.command`:
 
 ## 5. Start Masna
 
-`masna serve` runs in the foreground (dashboard on http://127.0.0.1:4600). Start it in the
+`masna serve` runs in the foreground (dashboard on http://127.0.0.1:4600; the person signs their
+browser in by running `masna open` themself, so do not run it for them or print its link). Start it in the
 background only if the person agrees, and tell them how to stop it:
 
 ```bash

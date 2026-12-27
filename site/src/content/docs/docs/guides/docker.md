@@ -15,6 +15,7 @@ curl -fsSLO https://raw.githubusercontent.com/mahmoud0alabsi/masna/main/compose.
 export MASNA_USER=you@example.com                      # the email you approve plans as
 docker compose run --rm --service-ports masna setup    # once, interactive
 docker compose up -d                                   # http://127.0.0.1:4600
+docker exec masna masna open                           # the link that signs your browser in
 ```
 
 `setup` is the same walk-through as from a clone: it creates `~/.masna`, Masna's GitHub App (open
@@ -74,7 +75,8 @@ writes are yours. That goes for the server and for `docker exec masna masna ...`
 - Rootless Docker (and userns-remap) is not supported yet: install Masna with npm instead.
 
 **Ports, on 127.0.0.1 only.** 4600 is the dashboard, 4601 the GitHub App page during setup. Without
-a password the dashboard answers only to `localhost`. To reach it from elsewhere, set
+a password the dashboard answers only to `localhost`, to a browser signed in with the link from
+`docker exec masna masna open`. To reach it from elsewhere, set
 `MASNA_DASHBOARD_PASSWORD`.
 
 ## Updating

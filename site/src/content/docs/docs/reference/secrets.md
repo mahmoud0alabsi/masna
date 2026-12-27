@@ -12,6 +12,7 @@ and a folder that already has a `.masna/` (an older clone setup) keeps using tha
 | `masna.yml` | Projects, workflows and settings. Plain YAML with **names** of env vars, never secrets. |
 | `.env` | Your secrets, one `NAME=value` per line. Read at start; variables already exported in your shell win. Masna makes it private to you (`chmod 600`) if it is not. Write it with `masna env set NAME` (typed with echo off, never shown), list names with `masna env list`. |
 | `ledger.db` | The SQLite database: decisions, tasks, agent runs, spend and the hash-chained event log. |
+| `dashboard.key` | The key that signs you in to a dashboard without a password, readable only by you. Delete it and restart Masna to sign every browser out. |
 | `github-app/` | The GitHub App's private key, readable only by you. |
 | `workspaces/<project>/` | Each project's working copies. Projects never share state. |
 

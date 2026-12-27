@@ -21,6 +21,9 @@ started**, and **Help > Show Log** for the engine's log.
 | Node is too old | Masna from npm or a clone needs Node 24 or newer. |
 | `Masna is already running on …` | One Masna folder runs one engine. Open the address it prints, or stop that one first. |
 | Port 4600 is taken | `masna serve --port 4700`. The desktop app picks a free port by itself. |
+| The page asks for a sign-in link | Run `masna open` (Docker: `docker exec masna masna open`) in a terminal on the computer Masna runs on. |
+| `this sign-in link no longer works` | Links last an hour. Run `masna open` for a new one. |
+| The desktop app shows the sign-in page | It joined a Masna that uses another folder. Pick that folder with **Choose Masna Folder**, or run `masna open` for it. |
 | `Dashboard without a password only answers on localhost` | Open it as `http://localhost:4600`. To reach it from another machine, set `MASNA_DASHBOARD_PASSWORD`. |
 | The agents cannot sign in | Press **Sign in to Claude**, or run `masna agent login`. Check that the line in `.env` is not commented out. A variable exported in your shell wins over `.env`. |
 | The agent image is missing | `masna agent build-image`, or **Build the image** on **Get started**. |

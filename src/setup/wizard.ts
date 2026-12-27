@@ -164,8 +164,8 @@ export async function runWizard(io: WizardIO, deps: WizardDeps, opts: WizardOpti
     io.say(`\nYour repo needs a .masna/policy.yml that says how to install and test it. A starter, guessed from the repo:\n    ${CLI} policy suggest ${p} > .masna/policy.yml   (run inside your repo, check it, then commit it)`);
   }
   const start = inContainer()
-    ? 'Start Masna with docker compose up -d (or the docker run command in the README) and open http://127.0.0.1:4600.'
-    : `Start Masna with ${CLI} serve and open http://127.0.0.1:4600.`;
+    ? 'Start Masna with docker compose up -d (or the docker run command in the README) then run docker exec masna masna open to sign in.'
+    : `Start Masna with ${CLI} serve, then run ${CLI} open to sign in.`;
   const again = `${CLI} doctor shows this list again at any time.`;
   if (io.outro) {
     io.say(again);

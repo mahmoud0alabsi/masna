@@ -129,6 +129,8 @@ elsewhere is the policy file in your repo, which says how to install and test it
 
 ## Good to know
 
+- The app signs itself in with the key in the Masna folder, so it asks you for nothing. **Open in
+  Browser** signs the browser in too.
 - An engine the app started never asks for the dashboard password, even when `.env` sets one. One the
   app joined still does.
 - The window, its title bar and its menus are dark or light as you pick in the menu on your name at the
