@@ -60,11 +60,10 @@ describe('docs links', () => {
     const overview = read('site/src/components/docs/Overview.astro');
     const addresses = [
       ...stations.map((s) => s.href),
-      ...stations.flatMap((s) => s.pages.map((p) => `${p}/`)),
       ...[...overview.matchAll(/(?:href: |^ {2}\[)"([^"]+)"/gm)].map((m) => m[1]!),
       ...[...read('src/cli-enforce.ts').matchAll(/masna\/docs\/([\w/#-]+)/g)].map((m) => m[1]!),
     ];
-    assert.ok(addresses.length > 20);
+    assert.ok(addresses.length > 10);
     assert.deepEqual(addresses.filter((a) => !onSite(a)), []);
   });
 });

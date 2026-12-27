@@ -31,8 +31,7 @@ npm run build     # static files in site/dist, the example dashboard included
 `/docs` is built with [Starlight](https://starlight.astro.build). These pages are the only copy of the
 user docs; `docs/` in the repo's root keeps the maintainers' notes and the pictures.
 
-- A page is a Markdown file in `src/content/docs/docs/`. List it in the sidebar in `src/data/docs.ts`,
-  which also says which pages light a step of the line at their top.
+- A page is a Markdown file in `src/content/docs/docs/`. List it in the sidebar in `src/data/docs.ts`.
 - Link between pages with relative links (`../../guides/linear/`), so a different `SITE_BASE` still
   works. Diagrams and screenshots go in `docs/figures/` and `docs/screenshots/`, and are linked as
   `../../../media/figures/...`.

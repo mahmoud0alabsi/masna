@@ -1,4 +1,4 @@
-// The docs: what the sidebar lists, and the steps of a task that pages belong to.
+// The docs: what the sidebar lists, and the steps of a task the overview shows.
 const page = (label: string, slug: string) => ({ label, slug: `docs/${slug}` });
 
 export const sidebar = [
@@ -52,12 +52,12 @@ export const sidebar = [
   },
 ];
 
-/** The line a task moves along. `pages` are the docs that show the step lit at their top. */
+/** The line a task moves along, drawn on the overview. */
 export const stations = [
-  { id: "request", name: "Request", who: "you", by: "You", text: "Write what you want.", href: "concepts/how-a-task-runs/", pages: ["guides/linear", "guides/boards"] },
-  { id: "plan", name: "Plan", who: "you", by: "You approve", text: "Agree before any code.", href: "concepts/workflows/#plan", pages: ["concepts/workflows", "guides/rules"] },
-  { id: "build", name: "Build", who: "agent", by: "Agent", text: "In its own container.", href: "guides/agents/", pages: ["guides/agents"] },
-  { id: "review", name: "Review", who: "agent", by: "Agents", text: "Findings get fixed.", href: "concepts/review/", pages: ["concepts/review"] },
-  { id: "gate", name: "Gate", who: "masna", by: "Masna", text: "Your rules decide.", href: "concepts/merge-gate/", pages: ["concepts/merge-gate"] },
-  { id: "main", name: "Merge", who: "masna", by: "You or Masna", text: "Then main is watched.", href: "guides/auto-merge/", pages: ["guides/auto-merge"] },
+  { id: "request", name: "Request", who: "you", by: "You", text: "Write what you want.", href: "concepts/how-a-task-runs/" },
+  { id: "plan", name: "Plan", who: "you", by: "You approve", text: "Agree before any code.", href: "concepts/workflows/#plan" },
+  { id: "build", name: "Build", who: "agent", by: "Agent", text: "In its own container.", href: "guides/agents/" },
+  { id: "review", name: "Review", who: "agent", by: "Agents", text: "Findings get fixed.", href: "concepts/review/" },
+  { id: "gate", name: "Gate", who: "masna", by: "Masna", text: "Your rules decide.", href: "concepts/merge-gate/" },
+  { id: "main", name: "Merge", who: "masna", by: "You or Masna", text: "Then main is watched.", href: "guides/auto-merge/" },
 ];

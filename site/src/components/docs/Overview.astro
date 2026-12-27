@@ -4,7 +4,7 @@ import Line from "./Line.astro";
 const docs = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/docs/`;
 const paths = [
   { href: "start/install/", title: "Install Masna", text: "Mac, Linux, Windows, npm or Docker.", code: "npm i -g @masna-dev/cli" },
-  { href: "start/install/#after-you-install", title: "Run your first task", text: "Set up a repo, then describe a change.", code: 'masna task new web "…"' },
+  { href: "start/first-task/", title: "Run your first task", text: "Set up a repo, then describe a change.", code: 'masna task new web "…"' },
   { href: "concepts/merge-gate/", title: "Write your rules", text: "One file says what needs you.", code: ".masna/policy.yml" },
 ];
 const questions = [
@@ -17,7 +17,7 @@ const questions = [
 ---
 <div class="not-content overview">
   <p class="lede">Masna turns a written request into a reviewed pull request, on your own machine. Follow the line, or jump to what you need.</p>
-  <Line big />
+  <Line />
   <div class="paths">
     {paths.map((p) => <a href={docs + p.href}><b>{p.title}</b><span>{p.text}</span><code>{p.code}</code></a>)}
   </div>
