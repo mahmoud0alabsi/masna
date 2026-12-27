@@ -327,10 +327,17 @@ jobs:
           for ($i = 0; $i -lt 60 -and -not (Test-Path "$env:MASNA_HOME\serve.json"); $i++) { Start-Sleep 1 }
           Start-Sleep 5
           if ($app.HasExited) { throw 'the app did not stay open' }
-          $update = Start-Process desktop\out\Masna-windows-x64.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          # As the app's own update runs it: silently, and opening the new one afterwards.
+          $update = Start-Process desktop\out\Masna-windows-x64.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1' -PassThru
+          if (-not $update.WaitForExit(180000)) { throw 'the update did not end' }
           if ($update.ExitCode -ne 0) { throw 'the update failed' }
           if (-not $app.HasExited) { throw 'the update left the old app running' }
-          if (Test-Path "$env:MASNA_HOME\serve.json") { throw 'the update cut the engine off' }
+          for ($i = 0; $i -lt 60 -and -not (Test-Path "$env:MASNA_HOME\serve.json"); $i++) { Start-Sleep 1 }
+          if (-not (Test-Path "$env:MASNA_HOME\serve.json")) { throw 'the update did not open the new app' }
+          Start-Sleep 5
+          Start-Process "$dir\Masna.exe" '--quit' -Wait
+          for ($i = 0; $i -lt 30 -and (Test-Path "$env:MASNA_HOME\serve.json"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$env:MASNA_HOME\serve.json") { throw 'the new app did not stop its engine' }
           Start-Process "$dir\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
           for ($i = 0; $i -lt 30 -and (Test-Path "$dir\Masna.exe"); $i++) { Start-Sleep 1 }
           if (Test-Path "$dir\Masna.exe") { throw 'the app is still there' }

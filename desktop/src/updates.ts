@@ -1,5 +1,5 @@
-// "A new Masna is out". macOS only lets a signed app replace itself, on Linux the package manager does
-// it and on Windows the installer, so this one says so and opens the download. Asks GitHub once a day for the newest release.
+// "A new Masna is out": asks GitHub once a day for the newest release. self-update.ts installs it, and
+// where it cannot, main.ts opens the download.
 
 const REPO = 'mahmoud0alabsi/masna';
 export const DMG = 'Masna-mac-arm64.dmg';
@@ -14,6 +14,8 @@ export interface Release {
   download: string;
   /** Its page, with what changed. */
   page: string;
+  /** The file's SHA-256 as GitHub worked it out on upload. Without it the app does not install it itself. */
+  sha256?: string;
 }
 
 const numbers = (v: string): number[] | null => {
@@ -35,12 +37,15 @@ export async function newestRelease(fetchFn: (url: string, init?: RequestInit) =
     signal: AbortSignal.timeout(10_000),
   });
   if (!r.ok) throw new Error(`GitHub answered ${r.status}.`);
-  const v = (await r.json()) as { tag_name?: unknown; assets?: { name?: unknown }[] };
-  if (typeof v.tag_name !== 'string' || !numbers(v.tag_name) || !v.assets?.some((a) => a.name === file)) return null;
+  const v = (await r.json()) as { tag_name?: unknown; assets?: { name?: unknown; digest?: unknown }[] };
+  const asset = v.assets?.find((a) => a.name === file);
+  if (typeof v.tag_name !== 'string' || !numbers(v.tag_name) || !asset) return null;
+  const sha256 = typeof asset.digest === 'string' ? /^sha256:([0-9a-f]{64})$/.exec(asset.digest)?.[1] : undefined;
   // Addresses made here, not taken from the answer: only ever this repo's own.
   return {
     version: v.tag_name.replace(/^v/, ''),
     download: `https://github.com/${REPO}/releases/download/${v.tag_name}/${file}`,
     page: `https://github.com/${REPO}/releases/tag/${v.tag_name}`,
+    ...(sha256 ? { sha256 } : {}),
   };
 }

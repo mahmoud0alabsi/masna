@@ -36,7 +36,8 @@ const list = (items: { text: string; path: string }[]): Row[] => [
   ...(items.length > SHOWN ? [{ label: `${items.length - SHOWN} more…`, click: { do: 'open' } } as Row] : []),
 ];
 
-export function menuRows(s: Status, o: { notify: boolean; login: boolean; update?: string }): Row[] {
+/** `ready`: the new version is downloaded and checked, so one click installs it. */
+export function menuRows(s: Status, o: { notify: boolean; login: boolean; update?: string; ready?: boolean }): Row[] {
   const merge: Row[] = {
     on: [{ label: 'Stop Auto-Merging', click: { do: 'auto-merge', on: false } } as Row],
     stopped: [{ label: 'Auto-merging is stopped' }, { label: 'Resume Auto-Merging…', click: { do: 'auto-merge', on: true } } as Row],
@@ -48,7 +49,7 @@ export function menuRows(s: Status, o: { notify: boolean; login: boolean; update
     ...list(s.agents),
     LINE,
     ...(s.needs.length ? [{ label: 'Needs you' }, ...list(s.needs), LINE] : []),
-    ...(o.update ? [{ label: `Get Masna ${o.update}…`, click: { do: 'update' } } as Row] : []),
+    ...(o.update ? [{ label: o.ready ? `Restart to Update to ${o.update}` : `Get Masna ${o.update}…`, click: { do: 'update' } } as Row] : []),
     { label: 'Open Masna', click: { do: 'open' } },
     ...merge,
     LINE,

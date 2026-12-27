@@ -48,6 +48,8 @@ Name: "{autodesktop}\Masna"; Filename: "{app}\Masna.exe"; AppUserModelID: "{#Id}
 
 [Run]
 Filename: "{app}\Masna.exe"; Description: "Open Masna"; Flags: nowait postinstall skipifsilent
+; The app's own update runs this silently with /RELAUNCH=1 and wants to be opened again.
+Filename: "{app}\Masna.exe"; Flags: nowait; Check: Relaunch
 
 [Registry]
 ; Start at Login, which the app turns on and off itself, goes with the app.
@@ -55,6 +57,11 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueType: none; ValueName: "{#Id}"; Flags: dontcreatekey uninsdeletevalue
 
 [Code]
+function Relaunch(): Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1');
+end;
+
 { Windows lets nobody write to a program that runs. }
 function Runs(const Exe: String): Boolean;
 var
@@ -89,6 +96,33 @@ begin
     end;
     if SuppressibleMsgBox('Masna is still running. Quit it from its icon near the clock, then click Retry.', mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY then Exit;
   end;
+end;
+
+var
+  Installed: Boolean;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssDone then Installed := True;
+end;
+
+{ The app's own update closed Masna and then could not install: open it again, or say what to do. }
+procedure DeinitializeSetup();
+var
+  Dir: String;
+  Code: Integer;
+begin
+  if Installed or not Relaunch() then Exit;
+  try
+    Dir := ExpandConstant('{app}');
+  except
+    Exit;
+  end;
+  if Runs(Dir + '\Masna.exe') then Exit;
+  if FileExists(Dir + '\Masna.exe') and FileExists(Dir + '\resources\app.asar') then
+    Exec(Dir + '\Masna.exe', '', '', SW_SHOWNORMAL, ewNoWait, Code)
+  else
+    MsgBox('Masna was not updated. Download it again from {#Site} and run it.', mbError, MB_OK);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

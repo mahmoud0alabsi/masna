@@ -1,5 +1,6 @@
 // Masna's desktop app: a window on the dashboard, and the engine behind it when none runs yet.
 // The engine and the dashboard are the npm package's, unchanged, in Resources/engine.
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,6 +10,7 @@ import { DEFAULT_PORT, findEngine, freePort } from './find-engine.ts';
 import { linkTarget } from './links.ts';
 import { AT_LOGIN, autostartFile, setStartAtLogin, startsAtLogin } from './login.ts';
 import { countLabel, menuRows, NewsDesk, type Click, type News } from './menu-bar.ts';
+import { detach, download, installDeb, LINUX_WAITER, MAC_WAITER, matches, newApp, oldApp, ROLL_BACK, rollBackMac, stageMac, swapMac, updateWay, WINDOWS_ARGS } from './self-update.ts';
 import { KEPT_THEME, masnaFolderIn, pageBackground, readSettings, themeChoice, writeSettings, type AppSettings } from './settings.ts';
 import { readKey, signedFetch, signInAgain, signInUrl } from './sign-in.ts';
 import { setAutoMerge, STARTING, StatusWatcher, type Fetch, type Status } from './status.ts';
@@ -28,6 +30,12 @@ const asset = (file: string): string => path.join(app.getAppPath(), 'assets', fi
 const engineDir = app.isPackaged ? path.join(process.resourcesPath, 'engine') : path.join(app.getAppPath(), '..', 'engine');
 const settingsFile = path.join(app.getPath('userData'), 'settings.json');
 const logFile = path.join(app.getPath('logs'), 'engine.log');
+const updates = path.join(app.getPath('userData'), 'updates');
+/** Written once a start got as far as the menu bar: what tells a new version's watcher that it works. */
+const startedMark = path.join(updates, 'started');
+/** The version being installed, and one whose install did not work. */
+const installingNote = path.join(updates, 'installing');
+const failedNote = path.join(updates, 'failed');
 
 let settings: AppSettings = readSettings(settingsFile);
 let win: BrowserWindow | null = null;
@@ -48,6 +56,16 @@ let drawn = '';
 let news = new NewsDesk();
 /** A newer Masna than this one, once found. */
 let update: Release | null = null;
+/** How this copy installs a new one itself; null where the person has to. */
+const way = updateWay({ platform: process.platform, execPath: process.execPath, packaged: app.isPackaged });
+/** The new version's file, downloaded and checked. */
+let ready: string | null = null;
+let downloading: Promise<void> | null = null;
+/** Asked for while an agent was working: install once it has finished. */
+let afterAgents = false;
+let installing = false;
+/** The new Mac app, unpacked and waiting for this one to quit. */
+let staged: string | null = null;
 /** Holds the computer awake while an agent works. */
 let awake: number | null = null;
 /** Kept until closed: a collected notification loses its click. */
@@ -105,6 +123,8 @@ async function problem(message: string, detail: string): Promise<void> {
 /** Joins the running Masna or starts one, then shows its dashboard (or stays in the menu bar). */
 function connect(at: string | null = '/'): Promise<void> {
   wanted = at ?? wanted;
+  // Linux replaces the app's files now: no engine starts until that is over.
+  if (installing && way?.kind === 'linux') return Promise.resolve();
   connecting ??= (async () => {
     const { home, chosen } = masnaHome();
     try {
@@ -228,6 +248,10 @@ function onStatus(s: Status): void {
     awake = null;
   }
   drawTray();
+  if (afterAgents && s.state === 'up' && !s.working) {
+    afterAgents = false;
+    void applyUpdate();
+  }
   // The window already shows it to someone who is looking at it.
   const items = news.next(s);
   if (settings.notify !== false && !win?.isFocused()) items.forEach(announce);
@@ -259,7 +283,7 @@ function drawTray(): void {
   if (mac) tray.setTitle(countLabel(status));
   else tray.setImage(trayIcon(status.needs.length > 0)); // only macOS has text beside an icon
   tray.setToolTip(status.needs.length ? `Masna: ${status.needs.length} waiting for you` : 'Masna');
-  const rows = menuRows(status, { notify: settings.notify !== false, login: opensAtLogin(), update: update?.version });
+  const rows = menuRows(status, { notify: settings.notify !== false, login: opensAtLogin(), update: update?.version, ready: Boolean(ready) });
   if (JSON.stringify(rows) === drawn) return;
   drawn = JSON.stringify(rows);
   tray.setContextMenu(
@@ -370,17 +394,73 @@ function followTheme(stored: unknown): void {
 
 const DAY = 24 * 60 * 60 * 1000;
 
+const note = (file: string): string => {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return '';
+  }
+};
+const dropNote = (file: string): void => {
+  try {
+    fs.rmSync(file, { force: true });
+  } catch (e) {
+    console.error(e);
+  }
+};
+const keepNote = (file: string, text: string): void => {
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  } catch (e) {
+    console.error(e);
+  }
+};
+
 async function lookForUpdate(): Promise<void> {
   const r = await newestRelease((url, init) => net.fetch(url, init), downloadFor(process.platform, process.arch));
-  update = r && isNewer(r.version, app.getVersion()) ? r : null;
+  const newer = r && isNewer(r.version, app.getVersion()) ? r : null;
+  if (newer?.version !== update?.version) ready = null;
+  update = newer;
   drawTray();
 }
 
-/** Once a day, quietly: a line in the menu, and one notification for each new version. */
+/** True when this app installs the version found itself. One that failed once is left to the person. */
+const installsItself = (): boolean => Boolean(way && update?.sha256 && note(failedNote) !== update.version);
+
+/** Fetches the new version's file while the person works, then says it is ready. */
+function prepare(): Promise<void> {
+  if (!installsItself() || ready) return Promise.resolve();
+  const r = update!;
+  downloading ??= (async () => {
+    try {
+      ready = await download((url, init) => net.fetch(url, init), { download: r.download, sha256: r.sha256! }, path.join(updates, 'download'));
+    } catch (e) {
+      console.error(`update: ${(e as Error).message}`); // the menu still offers it, and tomorrow tries again
+      return;
+    } finally {
+      downloading = null;
+    }
+    // A newer one came out meanwhile: that is the one to have.
+    if (update?.version !== r.version) {
+      ready = null;
+      return prepare();
+    }
+    drawTray();
+    if (settings.toldVersion === r.version) return;
+    save({ toldVersion: r.version });
+    if (win?.isVisible()) void offerUpdate();
+    else if (settings.notify !== false) announce({ title: `Masna ${r.version} is ready`, body: 'Click to restart on it.', click: { do: 'update' } });
+  })();
+  return downloading;
+}
+
+/** Once a day, quietly: the download where the app can install it, else a line in the menu and one notification. */
 async function dailyUpdateCheck(): Promise<void> {
   if (process.env.MASNA_NO_UPDATE_CHECK === '1') return;
   await lookForUpdate().catch(() => {}); // offline: tomorrow is fine
   setTimeout(() => void dailyUpdateCheck(), DAY);
+  if (installsItself()) return void prepare();
   if (!update || settings.toldVersion === update.version) return;
   save({ toldVersion: update.version });
   if (settings.notify !== false) announce({ title: `Masna ${update.version} is out`, body: `You have ${app.getVersion()}. Click to get the new one.`, click: { do: 'update' } });
@@ -394,11 +474,42 @@ async function checkForUpdates(): Promise<void> {
     await dialog.showMessageBox({ type: 'error', message: 'Could not look for a new version', detail: `${(e as Error).message}\nCheck your internet connection, then try again.` });
     return;
   }
+  void prepare();
   if (update) return offerUpdate();
   await dialog.showMessageBox({ message: 'You have the newest Masna', detail: `Version ${app.getVersion()}.` });
 }
 
 async function offerUpdate(): Promise<void> {
+  if (!update) return;
+  const { version, page } = update;
+  if (ready) {
+    const { response } = await dialog.showMessageBox({
+      message: `Masna ${version} is ready`,
+      detail: `You have ${app.getVersion()}. Masna restarts on the new one; your projects and settings stay.${way?.kind === 'linux' ? ' Linux asks for your password.' : ''}`,
+      buttons: ['Restart to Update', 'What Is New', 'Later'],
+      defaultId: 0,
+      cancelId: 2,
+    });
+    if (response === 0) await installUpdate();
+    else if (response === 1) await shell.openExternal(page);
+    return;
+  }
+  if (downloading) {
+    const { response } = await dialog.showMessageBox({
+      message: `Masna ${version} is downloading`,
+      detail: 'Masna will tell you when it is ready.',
+      buttons: ['OK', 'What Is New'],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (response === 1) await shell.openExternal(page);
+    return;
+  }
+  await offerDownload();
+}
+
+/** Where the app cannot install the new one: the person downloads it. */
+async function offerDownload(): Promise<void> {
   if (!update) return;
   const { version, download, page } = update;
   const { response } = await dialog.showMessageBox({
@@ -415,6 +526,140 @@ async function offerUpdate(): Promise<void> {
     cancelId: 2,
   });
   if (response !== 2) await shell.openExternal(response === 0 ? download : page);
+}
+
+/** "Restart to Update": at once, or when the agent at work has finished. */
+async function installUpdate(): Promise<void> {
+  if (!engine || !status.working) return applyUpdate();
+  const { response } = await dialog.showMessageBox({
+    message: 'An agent is still working',
+    detail: 'Masna can update by itself once the agent has finished.',
+    buttons: ['Update When It Finishes', 'Cancel'],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (response !== 0) return;
+  if (status.working) afterAgents = true;
+  else await applyUpdate();
+}
+
+/** An agent started while the update was being prepared: it waits for that one too. */
+function putOff(): void {
+  installing = false;
+  staged = null;
+  afterAgents = true;
+  dropNote(installingNote);
+}
+const agentAtWork = (): boolean => Boolean(engine && status.working && !shuttingDown);
+
+async function applyUpdate(): Promise<void> {
+  if (installing || !way || !ready || !update?.sha256) return;
+  installing = true;
+  const { version, sha256 } = update;
+  try {
+    // Checked again right before it runs: the file sat on disk since the download.
+    if (!(await matches(ready, sha256))) {
+      ready = null;
+      throw new Error('The downloaded file changed. Check for updates again.');
+    }
+    keepNote(installingNote, version);
+    if (way.kind === 'mac') {
+      staged = await stageMac({ dmg: ready, app: way.app, version, mount: path.join(updates, 'disk') });
+      if (agentAtWork()) return putOff();
+      app.quit(); // swapped in `will-quit`, once the engine has stopped
+    } else if (agentAtWork()) {
+      return putOff();
+    } else if (way.kind === 'windows') {
+      // The installer asks this app to quit, installs, and opens the new one.
+      const installer = spawn(ready, WINDOWS_ARGS, { detached: true, stdio: 'ignore' });
+      await new Promise((resolve, reject) => installer.once('spawn', resolve).once('error', reject));
+      installer.once('exit', () => (installing = false)); // still here: it did not replace us
+      installer.unref();
+    } else {
+      watcher?.stop();
+      await engine?.stop();
+      engine = null;
+      if (await installDeb(ready)) {
+        detach(LINUX_WAITER, [String(process.pid), process.execPath]);
+        app.quit();
+      } else {
+        installing = false; // the password box was closed
+        dropNote(installingNote);
+        await restart();
+      }
+    }
+  } catch (e) {
+    installing = false;
+    dropNote(installingNote);
+    // A Mac app that could not be unpacked would fail the same way again. apt may only have been busy.
+    if (way.kind === 'mac' && ready) {
+      keepNote(failedNote, version);
+      ready = null;
+      drawTray();
+    }
+    const { response } = await dialog.showMessageBox({
+      type: 'error',
+      message: 'Masna was not updated',
+      detail: (e as Error).message.slice(-900),
+      buttons: ['Download It Yourself', 'OK'],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (way.kind === 'linux') await restart();
+    if (response === 0) await offerDownload();
+  }
+}
+
+/** The last moment of this app on a Mac: the new one takes its place, and is watched as it starts. */
+function swapAsItQuits(): void {
+  if (way?.kind !== 'mac' || !staged) return;
+  try {
+    fs.rmSync(startedMark, { force: true });
+    swapMac(way.app, staged);
+  } catch (e) {
+    console.error(`update: ${(e as Error).message}`);
+    keepNote(failedNote, note(installingNote));
+  }
+  staged = null;
+  // Opens whatever is in place now: the new one, or this one again when the swap did not work.
+  detach(MAC_WAITER, [String(process.pid), way.app, startedMark, oldApp(way.app)]);
+}
+
+/** The new version did not start and opened this old copy: put it back where it was, and open it. */
+function rollBack(): void {
+  const running = process.execPath.split('/Contents/')[0]!;
+  const back = rollBackMac(running);
+  if (!back) return;
+  keepNote(failedNote, note(installingNote));
+  fs.rmSync(startedMark, { force: true });
+  detach(MAC_WAITER, [String(process.pid), back, startedMark, oldApp(back)]);
+}
+
+/** This start works: say so, and clear away what the update left. */
+function markStarted(): void {
+  keepNote(startedMark, app.getVersion());
+  const tried = note(installingNote);
+  if (tried) {
+    // Another version than the one being installed runs: it did not work.
+    if (tried !== app.getVersion()) keepNote(failedNote, tried);
+    else {
+      try {
+        // Windows may still hold the installer that just ran.
+        fs.rmSync(path.join(updates, 'download'), { recursive: true, force: true, maxRetries: 3 });
+      } catch (e) {
+        console.error(`update: ${(e as Error).message}`);
+      }
+    }
+    dropNote(installingNote);
+  }
+  if (way?.kind !== 'mac') return;
+  for (const left of [oldApp(way.app), newApp(way.app)]) {
+    try {
+      fs.rmSync(left, { recursive: true, force: true });
+    } catch (e) {
+      console.error(`update: ${(e as Error).message}`);
+    }
+  }
 }
 
 async function restart(): Promise<void> {
@@ -512,7 +757,10 @@ function menu(): Menu {
 
 if (windows) app.setAppUserModelId(APP_ID);
 if (!app.requestSingleInstanceLock() || process.argv.includes(QUIT)) app.quit();
-else {
+else if (mac && process.argv.includes(ROLL_BACK)) {
+  rollBack();
+  app.quit();
+} else {
   app.on('second-instance', (_e, argv) => (argv.includes(QUIT) ? app.quit() : showWindow()));
   app.on('activate', () => {
     // macOS also says this at launch, which must not open the window at login.
@@ -533,12 +781,17 @@ else {
       return;
     }
     e.preventDefault();
+    // Quit by the update itself, with an agent that just started: no question, the update waits.
+    if (installing && agentAtWork()) return putOff();
     if (quitting || asking) return;
     const mine = engine;
     asking = true;
     void okToStop('Quit').then(async (ok) => {
       asking = false;
       if (!ok) {
+        staged = null; // an update waited for this quit: it stays ready
+        installing = false;
+        dropNote(installingNote);
         if (!mac && !win && !(await hasTray())) showWindow(); // it was closed, and nothing else shows Masna
         return;
       }
@@ -549,6 +802,7 @@ else {
       app.quit();
     });
   });
+  app.on('will-quit', swapAsItQuits);
   void app.whenReady().then(() => {
     // Copying is all the dashboard needs; no camera, location or notifications for a web page.
     const allowed = (permission: string) => permission === 'clipboard-sanitized-write';
@@ -602,6 +856,7 @@ else {
     tray = new Tray(trayIcon(false));
     if (!mac) tray.on('click', () => showWindow()); // some desktops open the menu instead, which works too
     drawTray();
+    markStarted();
     void dailyUpdateCheck();
     // Opened by the login item: stay in the menu bar until the person wants the window.
     if (!atLogin()) return connect('/');

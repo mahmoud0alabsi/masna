@@ -1,6 +1,7 @@
 // npm run desktop:check: opens the app from the .dmg (on Windows and Linux: the installed one) on an empty
 // Masna folder, waits until its engine answers, quits it, and checks that nothing keeps running. Touches
 // neither your Masna nor its settings.
+// From the .dmg it also updates the copy from that .dmg, as the app updates itself, and opens the result.
 // MASNA_CHECK_PICTURE=file.png keeps a picture of the screen with the app on it (Windows).
 //   node desktop/scripts/check.ts [Masna-mac-arm64.dmg | the app's program] [arguments for the app]
 import { spawn, spawnSync } from 'node:child_process';
@@ -8,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { askHealth, homeId } from '../src/find-engine.ts';
+import { stageMac, swapMac } from '../src/self-update.ts';
 
 const [given, ...args] = process.argv.slice(2);
 const windows = process.platform === 'win32';
@@ -72,6 +74,12 @@ let output = '';
 let child: ReturnType<typeof spawn> | undefined;
 try {
   const program = target.endsWith('.dmg') ? install(target) : target;
+  if (target.endsWith('.dmg')) {
+    const app = path.join(tmp, 'Masna.app');
+    const { version } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'package.json'), 'utf8')) as { version: string };
+    swapMac(app, await stageMac({ dmg: target, app, version, mount: path.join(tmp, 'update-disk') }));
+    console.log('Updated the copy from the .dmg.');
+  }
   const all = [`--user-data-dir=${path.join(tmp, 'app')}`, ...args];
   // What Finder gives an app, not this terminal's PATH.
   const env = { ...process.env, ...(windows ? {} : { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' }), MASNA_HOME: home, MASNA_NO_UPDATE_CHECK: '1' };
