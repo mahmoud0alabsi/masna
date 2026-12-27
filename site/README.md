@@ -26,6 +26,20 @@ npm run build     # static files in site/dist, the example dashboard included
   [LeadDev AI Code Review Report 2026](https://leaddev.com/wp-content/uploads/2026/11/FINALL-AI-Code-Review-Report-2026.pdf).
   The comparison table is dated December 2026: check it against each vendor's pages before changing it.
 
+## The docs
+
+`/docs` is built with [Starlight](https://starlight.astro.build). These pages are the only copy of the
+user docs; `docs/` in the repo's root keeps the maintainers' notes and the pictures.
+
+- A page is a Markdown file in `src/content/docs/docs/`. List it in the sidebar in `src/data/docs.ts`,
+  which also says which pages light a step of the line at their top.
+- Link between pages with relative links (`../../guides/linear/`), so a different `SITE_BASE` still
+  works. Diagrams and screenshots go in `docs/figures/` and `docs/screenshots/`, and are linked as
+  `../../../media/figures/...`.
+- `npm test` in the repo's root checks every link and heading.
+- The colours are `src/styles/tokens.css`, shared with the landing page; the rest is `docs.css` and
+  `src/components/docs/`.
+
 ## The dashboard on the page
 
 After the first screen, visitors see a film of the dashboard. On a computer, a click opens the

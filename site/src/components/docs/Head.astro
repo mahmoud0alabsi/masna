@@ -1,0 +1,9 @@
+---
+import Default from "@astrojs/starlight/components/Head.astro";
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const fonts = ["Inter", "Geist", "Geist Mono"].map((name) => `
+  @font-face { font-family: "${name}"; font-weight: 100 900; font-display: swap; src: url("${base}/media/fonts/${name.replace(" ", "")}-latin.woff2") format("woff2"); }`).join("");
+---
+<Default />
+<style is:inline set:html={fonts}></style>

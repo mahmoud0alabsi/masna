@@ -8,6 +8,8 @@ on:
     paths:
       - "site/**"
       - "docs/brand/**"
+      - "docs/figures/**"
+      - "docs/screenshots/**"
       # The page runs the real dashboard with an example recorded from the engine.
       - "dashboard/**"
       - "src/**"

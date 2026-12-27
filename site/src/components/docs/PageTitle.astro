@@ -1,0 +1,12 @@
+---
+import Default from "@astrojs/starlight/components/PageTitle.astro";
+import { stations } from "../../data/docs";
+import Line from "./Line.astro";
+
+const { id, entry } = Astro.locals.starlightRoute;
+const page = id.replace(/^docs\/?/, "");
+const station = stations.find((s) => s.pages.includes(page));
+---
+{station && <Line active={station.id} />}
+<Default><slot /></Default>
+{page && entry.data.description && id !== "404" && <p class="lede">{entry.data.description}</p>}

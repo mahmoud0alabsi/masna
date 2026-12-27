@@ -61,7 +61,7 @@ subscription or API key. No terminal and no Node.
 3. Follow **Get started**, the first page it opens: it signs in to Claude, connects GitHub, adds your repo and
    builds the agents' image, each with a button.
 
-Closing the window leaves Masna working in the menu bar. More: [the desktop app](docs/desktop.md).
+Closing the window leaves Masna working in the menu bar. More: [the desktop app](https://mahmoud0alabsi.github.io/masna/docs/guides/desktop/).
 
 ### On Linux: the app
 
@@ -81,7 +81,7 @@ You need Windows 10 or 11, **[Docker Desktop](https://www.docker.com/products/do
    and open it. It is not signed yet, so Windows stops it once: click **More info**, then **Run anyway**.
 2. Open Masna from the Start menu and follow **Get started**.
 
-It is new and little used: [what to know](docs/desktop.md#windows-is-a-beta), and
+It is new and little used: [what to know](https://mahmoud0alabsi.github.io/masna/docs/guides/desktop/#windows-is-a-beta), and
 [tell us what breaks](https://github.com/mahmoud0alabsi/masna/issues).
 
 ### With npm (Mac or Linux)
@@ -112,7 +112,7 @@ docker compose up -d                        # dashboard at http://127.0.0.1:4600
 Masna's commands run in the container: `docker exec -it masna masna doctor` (or
 `alias masna='docker exec -it masna masna'`). Update with `docker compose pull && docker compose up -d`.
 Your config, secrets and workspaces stay in `~/.masna`. How it works, and the one rule that matters
-(the folder is mounted at the same path on both sides): [Run with Docker](docs/docker.md).
+(the folder is mounted at the same path on both sides): [Run with Docker](https://mahmoud0alabsi.github.io/masna/docs/guides/docker/).
 
 ### From a clone (to work on Masna)
 
@@ -139,7 +139,7 @@ Then:
 
 1. Add a `.masna/policy.yml` to your repo, so tasks know how to install and test it:
    **Get started** on the dashboard opens a pull request for it, or `masna policy suggest <project>` prints a
-   starter guessed from the repo (see [Projects](docs/setup.md#projects)).
+   starter guessed from the repo (see [Projects](https://mahmoud0alabsi.github.io/masna/docs/guides/projects/#projects)).
 2. Run `masna doctor` until it says **Ready**. The dashboard shows the same list on its **Get started**
    page, with a button for each step.
 3. Press **New task**, describe the change, and approve the plan when it reaches your **Inbox**.
@@ -166,17 +166,17 @@ working in this repository read [AGENTS.md](AGENTS.md).
 
 1. **Plan.** An agent reads your repo and writes a plan. You approve it, or ask for a new one.
 2. **Build.** An agent makes the change in its own Docker container, then Masna runs your tests.
-3. **Review.** Another agent reviews the change, plus any [specialists](docs/merge-gate.md#specialist-reviewers)
+3. **Review.** Another agent reviews the change, plus any [specialists](https://mahmoud0alabsi.github.io/masna/docs/concepts/merge-gate/#specialist-reviewers)
    your policy names for its risk. Blocking findings go back to be fixed, up to a limit.
-4. **Pull request.** Masna's bot opens it with [a short description](docs/how-it-works.md#the-pr-description)
-   (verdict, what it's for, what needs you) and a [proof of work](docs/how-it-works.md#proof-of-work):
+4. **Pull request.** Masna's bot opens it with [a short description](https://mahmoud0alabsi.github.io/masna/docs/concepts/how-a-task-runs/#the-pr-description)
+   (verdict, what it's for, what needs you) and a [proof of work](https://mahmoud0alabsi.github.io/masna/docs/concepts/how-a-task-runs/#proof-of-work):
    the test receipt and the plan checked against the diff.
 5. **Keep it moving.** Failing CI and merge conflicts get fix rounds. Your review comments do too, in
    the Careful workflow, and Masna replies to each with the commit that fixed it.
-6. **Merge and watch.** The [merge gate](docs/merge-gate.md) judges the risk. You merge, or Masna does
+6. **Merge and watch.** The [merge gate](https://mahmoud0alabsi.github.io/masna/docs/concepts/merge-gate/) judges the risk. You merge, or Masna does
    for tiers you switched on, and then it watches main and reverts a merge that broke it.
 
-Every step in detail: [docs/how-it-works.md](docs/how-it-works.md).
+Every step in detail: [How a task runs](https://mahmoud0alabsi.github.io/masna/docs/concepts/how-a-task-runs/).
 
 ### On your pull requests
 
@@ -189,7 +189,7 @@ the gate's verdict with the reasons for it:
 </picture>
 
 <sub>Example with made-up data. The review needs the Review only workflow or `review_own_prs`; the gate's
-comment needs `advisory` [mode](docs/merge-gate.md#modes-per-project).</sub>
+comment needs `advisory` [mode](https://mahmoud0alabsi.github.io/masna/docs/concepts/merge-gate/#modes-per-project).</sub>
 
 ## Main components
 
@@ -205,7 +205,7 @@ comment needs `advisory` [mode](docs/merge-gate.md#modes-per-project).</sub>
 | **Agents** | Claude Code, Codex or OpenCode, one Docker container per run, with no GitHub or Linear token inside | `src/agents/` |
 | **Merge gate** | Judges each PR against the policy in your repo, without an AI making the decision | `src/gate.ts`, `src/policy.ts` |
 | **Ledger** | One SQLite file with every decision, run and cost, in a tamper-evident log | `src/ledger.ts` |
-| **GitHub App** | Masna's own bot identity, so nothing is done in your name | [docs/github-app.md](docs/github-app.md) |
+| **GitHub App** | Masna's own bot identity, so nothing is done in your name | [Connect GitHub](https://mahmoud0alabsi.github.io/masna/docs/guides/github/) |
 
 ## Workflows
 
@@ -216,7 +216,7 @@ Each project picks a preset, and you can change any setting on top of it. **Stan
   <img src="docs/figures/workflow-presets-light.svg" alt="Which steps each preset runs. Standard: plan, approval, build, one review, 2 fix rounds, PR, 2 CI fix rounds. Careful: every step, with 3 rounds. Fast: approval only when a plan is not low risk, 1 round. Review only: two reviewers on the PRs you open">
 </picture>
 
-All settings, tests written first, and a model and effort for each step: [docs/workflows.md](docs/workflows.md).
+All settings, tests written first, and a model and effort for each step: [Workflows](https://mahmoud0alabsi.github.io/masna/docs/concepts/workflows/).
 
 ## Safety
 
@@ -226,21 +226,25 @@ All settings, tests written first, and a model and effort for each step: [docs/w
 - **High risk always needs you.** Masna merges only tiers you switched on, and only the commit it judged.
 - **You can stop it at once** with `masna kill on` or the kill switch on the dashboard.
 
-The full list: [safety properties](docs/how-it-works.md#safety-properties).
+The full list: [safety properties](https://mahmoud0alabsi.github.io/masna/docs/concepts/how-a-task-runs/#safety-properties).
 
 ## Documentation
 
+The docs are at **[mahmoud0alabsi.github.io/masna/docs](https://mahmoud0alabsi.github.io/masna/docs/)**, with search. Start with:
+
 | Page | What is in it |
 |---|---|
-| [How it works](docs/how-it-works.md) | Every step of a task, `MASNA.md` and shared memory, proof of work, safety properties |
-| [The desktop app](docs/desktop.md) | Installing it on a Mac, Linux or Windows, the menu bar, new versions, building it from a clone |
-| [Setup](docs/setup.md) | Tokens, projects, language stacks, Linear, GitHub boards, running it for a team |
-| [Run with Docker](docs/docker.md) | The image, what it mounts and why, setup, updates |
-| [Releasing](docs/releasing.md) | One tag publishes the npm package and the image; the one-time npm setup |
-| [Using Masna](docs/usage.md) | Daily use, the dashboard, all commands and environment variables |
-| [Workflows](docs/workflows.md) | Presets, every setting, test first, models and effort per step |
-| [The merge gate](docs/merge-gate.md) | The policy file, modes, auto-merge, the post-merge watch |
-| [GitHub App](docs/github-app.md) | Permissions, manual setup, branch rules |
+| [How a task runs](https://mahmoud0alabsi.github.io/masna/docs/concepts/how-a-task-runs/) | Every step, proof of work, safety properties |
+| [Install](https://mahmoud0alabsi.github.io/masna/docs/start/install/) | Mac, Linux, Windows, npm, Docker or a clone |
+| [Workflows](https://mahmoud0alabsi.github.io/masna/docs/concepts/workflows/) | Presets, every setting, the Plan stage, test first |
+| [The merge gate](https://mahmoud0alabsi.github.io/masna/docs/concepts/merge-gate/) | The policy file, modes, specialist reviewers |
+| [Projects and stacks](https://mahmoud0alabsi.github.io/masna/docs/guides/projects/) | Setting up from the dashboard, adding repos, toolchains |
+| [Connect GitHub](https://mahmoud0alabsi.github.io/masna/docs/guides/github/) | Masna's own bot and GitHub App |
+| [The desktop app](https://mahmoud0alabsi.github.io/masna/docs/guides/desktop/) | The app on a Mac, Linux or Windows |
+| [Commands](https://mahmoud0alabsi.github.io/masna/docs/reference/cli/) | Every command and environment variable |
+
+Their source is in [site/src/content/docs/docs/](site/src/content/docs/docs). For maintainers: [Releasing](docs/releasing.md) and
+[Security scanning](docs/security-scanning.md).
 
 ## Contributing
 

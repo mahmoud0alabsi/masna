@@ -1,0 +1,17 @@
+---
+import Search from "virtual:starlight/components/Search";
+import { repo } from "../../data/links";
+import Logo from "../Logo.astro";
+import ThemeButton from "./ThemeButton.astro";
+
+const home = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
+---
+<div class="bar">
+  <a class="brand" href={home} aria-label="Masna home"><Logo alt="masna" /></a>
+  <nav aria-label="Site">
+    <a href={`${home}#follow`}>How it works</a><a href={`${home}#rules`}>Your rules</a><a href={`${home}#compare`}>Compare</a><a href={`${home}docs/`} aria-current="true">Docs</a><a href={repo}>GitHub</a>
+  </nav>
+  <div class="find"><Search /></div>
+  <ThemeButton />
+  <a class="get" href={`${home}#start`}>Get Masna</a>
+</div>

@@ -1,0 +1,10 @@
+---
+import { repo } from "../../data/links";
+import ThemeButton from "./ThemeButton.astro";
+
+const home = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
+---
+<div class="menu-foot">
+  <a href={home}>Home</a><a href={`${home}#start`}>Get Masna</a><a href={repo}>GitHub</a>
+  <ThemeButton />
+</div>

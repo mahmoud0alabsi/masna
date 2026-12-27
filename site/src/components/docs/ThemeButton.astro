@@ -1,0 +1,15 @@
+<button class="theme-btn" type="button" aria-label="Switch between dark and light">
+  <svg class="on-dark" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.6 6.6 0 0 0 9.7 9.7z"></path></svg>
+  <svg class="on-light" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
+</button>
+
+<script>
+  // The choice is the landing page's too ("masna-theme"), so it carries between the two.
+  for (const button of document.querySelectorAll(".theme-btn")) {
+    button.addEventListener("click", () => {
+      const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = next;
+      try { localStorage.setItem("masna-theme", next); } catch {}
+    });
+  }
+</script>

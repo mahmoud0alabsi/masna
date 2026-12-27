@@ -34,7 +34,7 @@ export function applyEnforceFlags(p: ProjectConfig, f: EnforceFlags, env: Record
   if (f.mode) out.mode = f.mode as GateMode;
   if (out.mode === 'enforce' && (f.mode === 'enforce' || p.mode === 'enforce')) {
     const missing = enforceEnvMissing(out, env);
-    if (missing.length) throw new Error(`enforce mode needs these env vars set first: ${missing.join(', ')} (see docs/github-app.md)`);
+    if (missing.length) throw new Error(`enforce mode needs these env vars set first: ${missing.join(', ')} (see https://mahmoud0alabsi.github.io/masna/docs/guides/github-app-by-hand/)`);
     if (!enforceSettings(out).ciChecks.length) throw new Error(`enforce mode needs the CI that must pass: add --ci-check NAME (one per check)`);
   }
   return out;
@@ -121,7 +121,7 @@ export function enforceDoctor(p: ProjectConfig, env: Record<string, string | und
   const warn: string[] = [];
   const missing = enforceEnvMissing(p, env);
   if (missing.length) {
-    fix.push(`set ${missing.join(', ')} (${s.identity === 'app' ? 'the GitHub App id and private key; see docs/github-app.md' : 'the enforce token'})`);
+    fix.push(`set ${missing.join(', ')} (${s.identity === 'app' ? 'the GitHub App id and private key; see https://mahmoud0alabsi.github.io/masna/docs/guides/github-app-by-hand/' : 'the enforce token'})`);
     return { ok, fix, warn };
   }
   if (probe.login instanceof Error) fix.push(`cannot sign in to GitHub: ${probe.login.message}`);

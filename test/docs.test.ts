@@ -5,20 +5,47 @@ import { parse } from 'yaml';
 
 const read = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
-const PAGES = ['README.md', 'CONTRIBUTING.md', ...fs.readdirSync(new URL('../docs/', import.meta.url)).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`)];
+const SITE = 'site/src/content/docs/docs';
+const SITE_URL = 'https://mahmoud0alabsi.github.io/masna/docs/';
+const sitePages = (fs.readdirSync(new URL(`../${SITE}`, import.meta.url), { recursive: true }) as string[])
+  .map((f) => f.replaceAll('\\', '/'))
+  .filter((f) => /\.mdx?$/.test(f));
+/** The file of each docs page, by its address under /docs/ (`guides/linear/`; the overview is ``). */
+const byAddress = new Map(sitePages.map((f) => [f.replace(/\.mdx?$/, '').replace(/^index$/, '').replace(/(.)$/, '$1/'), `${SITE}/${f}`]));
+const PAGES = ['README.md', 'CONTRIBUTING.md', ...fs.readdirSync(new URL('../docs/', import.meta.url)).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`), ...byAddress.values()];
 
-/** The anchor GitHub gives a heading. */
+/** The anchor GitHub and the docs site give a heading. */
 const slug = (h: string) => h.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ /g, '-');
 const anchors = (text: string) => new Set([...text.replace(/```[\s\S]*?```/g, '').matchAll(/^#+ (.+)$/gm)].map((m) => slug(m[1]!)));
+const linksIn = (text: string) => [...text.matchAll(/\]\(([^)\s]+)\)|(?:href|src|srcset)="([^"]+)"/g)].map((m) => (m[1] ?? m[2])!);
+
+/** Whether an address under /docs/ (with or without #heading) is a page, and has that heading. */
+const onSite = (address: string) => {
+  const [page, anchor] = address.split('#') as [string, string | undefined];
+  const file = byAddress.get(page);
+  return !!file && (!anchor || anchors(read(file)).has(anchor));
+};
 
 describe('docs links', () => {
-  it('every relative link in the README and docs points to a real file and heading', () => {
+  it('every link in the README, docs/ and the docs site points to a real file or page, and heading', () => {
     const broken: string[] = [];
+    const inSite = new Map([...byAddress].map(([address, file]) => [file, address]));
     for (const page of PAGES) {
-      const text = read(page);
-      const links = [...text.matchAll(/\]\(([^)\s]+)\)|(?:href|src|srcset)="([^"]+)"/g)].map((m) => (m[1] ?? m[2])!);
-      for (const link of links) {
+      for (const link of linksIn(read(page))) {
+        if (link.startsWith(SITE_URL)) {
+          if (!onSite(link.slice(SITE_URL.length))) broken.push(`${page}: ${link}`);
+          continue;
+        }
         if (/^[a-z]+:/i.test(link)) continue;
+        const address = inSite.get(page);
+        if (address !== undefined) {
+          // A link on the site is relative to the page's address. /media/ holds the pictures from docs/.
+          const to = new URL(link, `https://site/docs/${address}`);
+          const picture = to.pathname.match(/^\/media\/((?:figures|screenshots)\/.+)$/)?.[1];
+          const fine = picture ? fs.existsSync(new URL(`../docs/${picture}`, import.meta.url)) : to.pathname.startsWith('/docs/') && onSite(to.pathname.slice(6) + to.hash);
+          if (!fine) broken.push(`${page}: ${link}`);
+          continue;
+        }
         const [file, anchor] = link.split('#') as [string, string | undefined];
         const url = file ? new URL(file, new URL(`../${page}`, import.meta.url)) : new URL(`../${page}`, import.meta.url);
         if (!fs.existsSync(url)) broken.push(`${page}: ${link}`);
@@ -26,6 +53,19 @@ describe('docs links', () => {
       }
     }
     assert.deepEqual(broken, []);
+  });
+
+  it('the line, the overview and the engine link to pages that exist', async () => {
+    const { stations } = await import('../site/src/data/docs.ts');
+    const overview = read('site/src/components/docs/Overview.astro');
+    const addresses = [
+      ...stations.map((s) => s.href),
+      ...stations.flatMap((s) => s.pages.map((p) => `${p}/`)),
+      ...[...overview.matchAll(/(?:href: |^ {2}\[)"([^"]+)"/gm)].map((m) => m[1]!),
+      ...[...read('src/cli-enforce.ts').matchAll(/masna\/docs\/([\w/#-]+)/g)].map((m) => m[1]!),
+    ];
+    assert.ok(addresses.length > 20);
+    assert.deepEqual(addresses.filter((a) => !onSite(a)), []);
   });
 });
 
@@ -47,7 +87,7 @@ describe('setup docs', () => {
   });
 
   it('the setup doc covers the emergency bypass and never shows a key', () => {
-    const doc = read('docs/github-app.md');
+    const doc = read(`${SITE}/guides/github-app-by-hand.md`);
     assert.match(doc, /bypass/i);
     assert.match(doc, /MASNA_APP_PRIVATE_KEY/);
     assert.match(doc, /masna kill on/);
@@ -61,8 +101,8 @@ describe('setup docs', () => {
     assert.doesNotMatch(text, /gh[ps]_[A-Za-z0-9]{20,}|-----BEGIN/);
   });
 
-  it('the merge gate page explains the post-merge watch and its settings', () => {
-    const doc = read('docs/merge-gate.md');
+  it('the auto-merge page explains the post-merge watch and its settings', () => {
+    const doc = read(`${SITE}/guides/auto-merge.md`);
     assert.match(doc, /## Post-merge watch/);
     assert.match(doc, /revert_watch_hours/);
     assert.match(doc, /masna reverts/);
@@ -80,7 +120,7 @@ describe('setup docs', () => {
     const on = text.replace(/^# (proof:|  )/gm, '$1');
     const shots = parsePolicy(on).proof.screenshots;
     assert.ok(shots && shots.uiPaths.length && shots.port > 0);
-    assert.match(read('docs/how-it-works.md'), /## Proof of work/);
+    assert.match(read(`${SITE}/concepts/how-a-task-runs.md`), /## Proof of work/);
   });
 });
 
@@ -91,7 +131,7 @@ describe('dashboard docs and boundaries', () => {
   });
 
   it('the docs describe the dashboard at the root, with no old pages', () => {
-    const usage = read('docs/usage.md');
+    const usage = read(`${SITE}/concepts/review.md`);
     assert.match(usage, /`\/login`/);
     assert.match(usage, /old[^\n]*links?[^\n]*redirect/i);
     for (const page of PAGES) {
@@ -133,7 +173,7 @@ describe('dashboard docs and boundaries', () => {
   });
 
   it('the usage page describes the new dashboard pages and the palette', () => {
-    const r = read('docs/usage.md');
+    const r = read(`${SITE}/concepts/review.md`);
     assert.match(r, /⌘K|Ctrl\+K/);
     assert.match(r, /Dark, Light or System/i);
   });

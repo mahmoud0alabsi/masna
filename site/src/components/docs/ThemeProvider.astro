@@ -1,0 +1,9 @@
+<script is:inline>
+  // As on the landing page: ?theme=, then the saved choice, then dark. Before the page paints.
+  (() => {
+    const asked = new URLSearchParams(location.search).get("theme");
+    let saved = null;
+    try { saved = localStorage.getItem("masna-theme"); } catch {}
+    document.documentElement.dataset.theme = [asked, saved].find((name) => name === "dark" || name === "light") ?? "dark";
+  })();
+</script>

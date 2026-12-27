@@ -1,5 +1,5 @@
-// Copies the logos and fonts the page uses from the rest of the repo into public/media, so the
-// dashboard and the site share one copy of each file. public/media is not committed.
+// Copies the logos and fonts the page uses, and the docs' diagrams and screenshots, from the rest of
+// the repo into public/media, so the README, the dashboard and the site share one copy of each file. public/media is not committed.
 import { cpSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,4 +23,5 @@ for (const [from, to] of Object.entries(files)) {
   mkdirSync(dirname(join(out, to)), { recursive: true });
   cpSync(join(repo, from), join(out, to));
 }
-console.log(`Copied ${Object.keys(files).length} files into public/media`);
+for (const dir of ["figures", "screenshots"]) cpSync(join(repo, "docs", dir), join(out, dir), { recursive: true });
+console.log(`Copied ${Object.keys(files).length} files and the docs' pictures into public/media`);

@@ -1,0 +1,20 @@
+---
+import { stations } from "../../data/docs";
+
+interface Props {
+  active?: string;
+  big?: boolean;
+}
+const { active, big = false } = Astro.props;
+const docs = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/docs/`;
+---
+<nav class:list={["line", "not-content", { big }]} aria-label="The steps of a task">
+  {stations.map((s) => (
+    <a href={docs + s.href} class:list={[s.who, { on: s.id === active }]} aria-current={s.id === active ? "step" : undefined}>
+      {big && <svg viewBox="0 0 100 56" preserveAspectRatio="none" aria-hidden="true"><path d="M2 55V22L32 38V22L64 38V8L98 26V55" /></svg>}
+      <span class="belt"></span>
+      <b>{s.name}</b>
+      {big && <><small>{s.by}</small><span class="t">{s.text}</span></>}
+    </a>
+  ))}
+</nav>

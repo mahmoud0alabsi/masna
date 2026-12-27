@@ -1,0 +1,125 @@
+---
+title: Install
+description: "Mac, Linux, Windows, npm or Docker."
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Pick how you want to run Masna. All of them open the same dashboard.
+
+<Tabs>
+<TabItem label="Mac">
+
+You need an Apple silicon Mac (M1 or newer), **Docker** (the agents run in containers), **git**, and a Claude
+subscription or API key. No terminal and no Node.
+
+1. **[Download Masna for Mac](https://github.com/mahmoud0alabsi/masna/releases/latest/download/Masna-mac-arm64.dmg)**,
+   open it and drag Masna onto Applications.
+2. Open Masna. It is not signed with Apple yet, so macOS stops it once: click **Done**, then
+   **Open Anyway** in **System Settings > Privacy & Security**.
+3. Follow **Get started**, the first page it opens: it signs in to Claude, connects GitHub, adds your repo and
+   builds the agents' image, each with a button.
+
+Closing the window leaves Masna working in the menu bar. More: [the desktop app](../../guides/desktop/).
+
+</TabItem>
+<TabItem label="Linux">
+
+For Ubuntu, Debian, Linux Mint and others that use `.deb` files. You need the same as on a Mac.
+
+1. Download **[Masna for Linux](https://github.com/mahmoud0alabsi/masna/releases/latest/download/Masna-linux-x64.deb)**
+   ([for ARM](https://github.com/mahmoud0alabsi/masna/releases/latest/download/Masna-linux-arm64.deb)),
+   open it and click **Install**.
+2. Open Masna from your applications and follow **Get started**.
+
+</TabItem>
+<TabItem label="Windows">
+
+You need Windows 10 or 11, **[Docker Desktop](https://www.docker.com/products/docker-desktop/)**,
+**[Git](https://git-scm.com/download/win)**, and a Claude subscription or API key.
+
+1. Download **[Masna for Windows](https://github.com/mahmoud0alabsi/masna/releases/latest/download/Masna-windows-x64.exe)**
+   and open it. It is not signed yet, so Windows stops it once: click **More info**, then **Run anyway**.
+2. Open Masna from the Start menu and follow **Get started**.
+
+It is new and little used: [what to know](../../guides/desktop/#windows-is-a-beta), and
+[tell us what breaks](https://github.com/mahmoud0alabsi/masna/issues).
+
+</TabItem>
+<TabItem label="npm">
+
+You need **Node 24 or newer**, **Docker** (the agents run in containers), **git**, and a Claude
+subscription or API key.
+
+```bash
+npm i -g @masna-dev/cli         # installs the `masna` command
+masna setup                     # walks you through the rest, asking only what it needs
+masna serve                     # dashboard at http://127.0.0.1:4600
+```
+
+Your config, secrets and workspaces live in `~/.masna`. Update with `npm update -g @masna-dev/cli`;
+`masna doctor` tells you when a new version is out. Next: [after you install](#after-you-install).
+
+</TabItem>
+<TabItem label="Docker">
+
+You need **Docker** and a Claude subscription or API key. In any empty folder:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/mahmoud0alabsi/masna/main/compose.yaml
+export MASNA_USER=you@example.com          # the email you approve plans as
+docker compose run --rm --service-ports masna setup   # once: asks only what it needs
+docker compose up -d                        # dashboard at http://127.0.0.1:4600
+```
+
+Masna's commands run in the container: `docker exec -it masna masna doctor` (or
+`alias masna='docker exec -it masna masna'`). Update with `docker compose pull && docker compose up -d`.
+Your config, secrets and workspaces stay in `~/.masna`. How it works, and the one rule that matters
+(the folder is mounted at the same path on both sides): [Run with Docker](../../guides/docker/).
+
+</TabItem>
+<TabItem label="From a clone">
+
+You need **Node 24 or newer**, **Docker** (for the agents' sandboxes), **git**, and a Claude
+subscription or API key.
+
+```bash
+git clone https://github.com/mahmoud0alabsi/masna.git && cd masna
+npm install
+npm run dashboard:build         # builds the dashboard (once, and after pulling dashboard changes)
+npm link                        # puts the `masna` command on your PATH
+```
+
+Then run `masna setup` and `masna serve` as above. Without `npm link`, use `npm run masna -- setup`.
+
+</TabItem>
+</Tabs>
+
+## After you install
+
+`masna setup` checks your machine, creates Masna's folder, creates Masna's GitHub App in your
+browser, adds your repo with the task pipeline on, builds the agents' image and signs the agents in
+to Claude (`masna agent login`, or a token from `claude setup-token`; kept in `~/.masna/.env`). It is
+safe to run again: it skips what is done.
+
+Then:
+
+1. Add a `.masna/policy.yml` to your repo, so tasks know how to install and test it:
+   **Get started** on the dashboard opens a pull request for it, or `masna policy suggest <project>` prints a
+   starter guessed from the repo (see [Projects](../../guides/projects/#projects)).
+2. Run `masna doctor` until it says **Ready**. The dashboard shows the same list on its **Get started**
+   page, with a button for each step.
+3. Press **New task**, describe the change, and approve the plan when it reaches your **Inbox**.
+
+**With a coding agent.** Masna ships a setup skill for Claude Code, Codex, Cursor and other agents
+that read [Agent Skills](https://agentskills.io). It drives `masna setup` and `masna doctor --json`,
+reads your repo to write its policy file, and hands you only the steps that need you (a sign-in, a
+browser); it never sees your tokens. In Claude Code:
+
+```bash
+/plugin marketplace add mahmoud0alabsi/masna
+/plugin install masna@masna
+```
+
+Other agents: `npx skills add mahmoud0alabsi/masna`. Then ask the agent to "set up Masna". Agents
+working in this repository read [AGENTS.md](https://github.com/mahmoud0alabsi/masna/blob/main/AGENTS.md).

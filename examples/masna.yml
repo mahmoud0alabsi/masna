@@ -11,7 +11,7 @@ projects:
     # delete_branch: on                  # delete a PR's branch after it merges (any mode); each PR can override it
     enforce:
       style: gate                        # gate: the factory merges | reviews: GitHub auto-merge does
-      identity: app                      # app (recommended; see docs/github-app.md) | token
+      identity: app                      # app (recommended; see https://mahmoud0alabsi.github.io/masna/docs/guides/github-app-by-hand/) | token
       app_id_env: MASNA_APP_ID
       app_key_env: MASNA_APP_PRIVATE_KEY
       # token_env: MASNA_ENFORCE_TOKEN # only with identity: token

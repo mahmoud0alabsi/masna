@@ -1,0 +1,9 @@
+---
+import Default from "@astrojs/starlight/components/Footer.astro";
+import Skyline from "../Skyline.astro";
+---
+<Default><slot /></Default>
+<div class="skyline">
+  <Skyline />
+  <p>Masna (<span lang="ar" dir="rtl">مصنع</span>) is Arabic for factory. Free and open source under the AGPL v3.</p>
+</div>

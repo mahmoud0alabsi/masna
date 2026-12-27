@@ -1,0 +1,28 @@
+---
+import Line from "./Line.astro";
+
+const docs = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/docs/`;
+const paths = [
+  { href: "start/install/", title: "Install Masna", text: "Mac, Linux, Windows, npm or Docker.", code: "npm i -g @masna-dev/cli" },
+  { href: "start/install/#after-you-install", title: "Run your first task", text: "Set up a repo, then describe a change.", code: 'masna task new web "…"' },
+  { href: "concepts/merge-gate/", title: "Write your rules", text: "One file says what needs you.", code: ".masna/policy.yml" },
+];
+const questions = [
+  ["concepts/how-a-task-runs/", "What happens after I press New task?"],
+  ["guides/auto-merge/", "When will it merge without me?"],
+  ["guides/github/", "Why does it need a GitHub App?"],
+  ["concepts/how-a-task-runs/#safety-properties", "What can an agent never do?"],
+  ["guides/agents/", "Can I pick the model for each step?"],
+];
+---
+<div class="not-content overview">
+  <p class="lede">Masna turns a written request into a reviewed pull request, on your own machine. Follow the line, or jump to what you need.</p>
+  <Line big />
+  <div class="paths">
+    {paths.map((p) => <a href={docs + p.href}><b>{p.title}</b><span>{p.text}</span><code>{p.code}</code></a>)}
+  </div>
+  <h2>Common questions</h2>
+  <ul class="questions">
+    {questions.map(([href, q]) => <li><a href={docs + href}>{q}</a></li>)}
+  </ul>
+</div>

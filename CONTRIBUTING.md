@@ -16,9 +16,10 @@ npm run dashboard:test
 
 Layout: `src/` the engine (CLI, gate, ledger, task pipeline, agents, GitHub and Linear clients, API),
 `dashboard/` the Next.js dashboard (its icons and the bot's picture are in `dashboard/public/brand/`),
-`desktop/` the Mac app ([docs/desktop.md](docs/desktop.md)),
+`desktop/` the Mac app ([the desktop app](https://mahmoud0alabsi.github.io/masna/docs/guides/desktop/)),
+`site/` the website and the user docs (`site/src/content/docs/docs/`),
 `test/` the engine's and the app's tests, `examples/` sample `masna.yml`, `policy.yml` and App manifest, `docs/`
-longer guides, `docs/brand/` the Masna logo and README banner, `docs/figures/` the diagrams (SVG, one light and one
+notes for maintainers, `docs/brand/` the Masna logo and README banner, `docs/figures/` the diagrams (SVG, one light and one
 dark file each), and `docs/screenshots/` the screenshots.
 
 The engine runs TypeScript directly on Node 24 (type stripping), so there is no build step. GitHub is
@@ -50,7 +51,7 @@ the only git host supported.
 
 ## Conventions
 
-- **Safety first.** Changes must keep the [safety properties](docs/how-it-works.md#safety-properties): the policy is read
+- **Safety first.** Changes must keep the [safety properties](https://mahmoud0alabsi.github.io/masna/docs/concepts/how-a-task-runs/#safety-properties): the policy is read
   from the default branch, an AI can only raise risk, agents never see GitHub or Linear tokens, and
   nothing merges without a judged head SHA. A change that weakens one needs a test that shows why it
   is still safe.

@@ -1,4 +1,5 @@
 ---
+const docs = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/docs/`;
 import { downloads, repo } from "../data/links";
 import Icon from "./Icon.astro";
 ---
@@ -49,7 +50,7 @@ import Icon from "./Icon.astro";
           <li><span><b>Open Masna</b>It is in the Start menu, and stays near the clock when you close its window.</span></li>
           <li><span><b>Follow Get started</b>Sign in to Claude, connect GitHub and add your repo. Every step has a button.</span></li>
         </ol>
-        <p class="way-note">The Windows app is new, with <a class="link" href={`${repo}/blob/main/docs/desktop.md#windows-is-a-beta`}>a few known limits</a>. <a class="link" href={`${repo}/issues`}>Tell us what breaks</a>.</p>
+        <p class="way-note">The Windows app is new, with <a class="link" href={`${docs}guides/desktop/#windows-is-a-beta`}>a few known limits</a>. <a class="link" href={`${repo}/issues`}>Tell us what breaks</a>.</p>
       </div>
       <div class="way panel" id="way-terminal" role="tabpanel" aria-labelledby="tab-terminal" hidden>
         <div class="way-head"><div><h3 class="h3">Masna in the terminal</h3><p>Installs with npm, on a Mac or Linux. Needs Node 24 or newer, and git.</p></div></div>
@@ -67,7 +68,7 @@ import Icon from "./Icon.astro";
 <span class="p">$ </span>curl -fsSLO https://raw.githubusercontent.com/mahmoud0alabsi/masna/main/compose.yaml
 <span class="p">$ </span>docker compose run --rm --service-ports masna setup
 <span class="p">$ </span>docker compose up -d     <span class="c"># dashboard at 127.0.0.1:4600</span></pre></div>
-        <p class="way-note">What it mounts, and how to update it: <a class="link" href={`${repo}/blob/main/docs/docker.md`}>Run with Docker</a>.</p>
+        <p class="way-note">What it mounts, and how to update it: <a class="link" href={`${docs}guides/docker/`}>Run with Docker</a>.</p>
       </div>
     </div>
   </div>
