@@ -30,8 +30,14 @@ const BTN = 'h-9 max-md:h-10 rounded-md border border-line px-3 text-sm font-med
 const PRIMARY = 'h-9 rounded-md bg-masna px-4 text-sm font-semibold text-on-accent hover:opacity-90 disabled:pointer-events-none disabled:opacity-40';
 
 export const LABEL: Record<SettingKey, string> = {
-  buildTasks: 'Build tasks', planApproval: 'Plan approval', review: 'Review', challenger: 'Challenger', fixRounds: 'Fix rounds',
+  buildTasks: 'Build tasks', planMode: 'Plan', planApproval: 'Plan approval', review: 'Review', challenger: 'Challenger', fixRounds: 'Fix rounds',
   blockAt: 'Blocks at', screenshots: 'Visual check', testFirst: 'Test first', testApproval: 'Approve the tests', guardTests: 'Guard existing tests', localCi: 'Local CI', memory: 'Shared memory', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review', models: 'Models', efforts: 'Effort', specialists: 'Specialist reviewers',
+};
+
+const PLAN_HINT: Record<Settings['planMode'], string> = {
+  write: 'An agent reads your task and the repository and writes a plan, keeping the details you gave.',
+  task: 'For tasks that are a full spec. It is built as written after a quick read of its files and steps, and waits for you only if an approver rule covers them or the task and the code disagree.',
+  off: 'No agent run before the build. No step checklist for the reviewer and no flag for files outside a plan. Paths with approvers still need them before the merge.',
 };
 
 const TEST_FIRST_HINT: Record<Settings['testFirst'], string> = {
@@ -430,7 +436,20 @@ export function WorkflowEditor({
           <Group title="Building tasks" aside={<Switch id="wf-buildTasks" label="Build tasks" on={s.buildTasks} set={(v) => set('buildTasks', v)} disabled={off} />}>
             {s.buildTasks ? (
               <>
-                <Setting k="planApproval" reset={back('planApproval')} hint="Plans touching files with named approvers always wait for them." changed={ch('planApproval')} from={presetName}>
+                <Setting k="planMode" reset={back('planMode')} hint={PLAN_HINT[s.planMode]} changed={ch('planMode')} from={presetName}>
+                  <Select
+                    id="wf-planMode"
+                    className={SELECT}
+                    value={s.planMode}
+                    onChange={(v) => set('planMode', v)}
+                    options={[
+                      { value: 'write', label: 'An agent writes a plan' },
+                      { value: 'task', label: 'My task is the plan' },
+                      { value: 'off', label: 'Off: straight to the build' },
+                    ]}
+                  />
+                </Setting>
+                {s.planMode === 'write' && <Setting k="planApproval" reset={back('planApproval')} hint="Plans touching files with named approvers always wait for them." changed={ch('planApproval')} from={presetName}>
                   <Select
                     id="wf-planApproval"
                     className={SELECT}
@@ -441,7 +460,7 @@ export function WorkflowEditor({
                       { value: 'skip-low-risk', label: 'Low-risk plans start on their own' },
                     ]}
                   />
-                </Setting>
+                </Setting>}
                 <Setting k="testFirst" reset={back('testFirst')} hint={TEST_FIRST_HINT[s.testFirst]} changed={ch('testFirst')} from={presetName}>
                   <Select
                     id="wf-testFirst"

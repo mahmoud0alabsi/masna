@@ -60,6 +60,7 @@ const LABELS: Record<string, string> = {
   'task.synced': 'Task synced',
   'task.planning': 'Planning started',
   'task.planned': 'Plan written',
+  'task.plan_skipped': 'Planning skipped',
   'task.plan_stale': 'Plan out of date',
   'task.revise_requested': 'Changes to the plan requested',
   'task.approved': 'Plan approved',
@@ -275,7 +276,10 @@ export function describeEvent(type: string, payload: unknown, me: string | null 
     case 'task.planning':
       return masna('Started planning', 'tasks', { quiet: true });
     case 'task.planned':
-      return agent('plan', `Wrote the plan${files(p.files)}`);
+      if (p.mode === 'off') return masna('Waiting for you: no plan was written', 'tasks');
+      return agent('plan', p.mode === 'task' ? `Read your task as the plan${files(p.files)}` : `Wrote the plan${files(p.files)}`);
+    case 'task.plan_skipped':
+      return masna('Skipped planning: straight to the build', 'tasks', { quiet: true });
     case 'task.plan_stale':
       return masna(`Set the plan aside${why(p.reason)}`, 'tasks');
     case 'task.revise_requested':

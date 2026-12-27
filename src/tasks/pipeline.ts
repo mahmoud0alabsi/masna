@@ -19,7 +19,7 @@ import { githubAccess, type GitHubAccess, type TokenKind } from '../hosts/identi
 import fs from 'node:fs';
 import path from 'node:path';
 import { IMAGES_DIR, type AgentRunner, type ExecResult, type SandboxRun } from '../agents/runner.ts';
-import { buildPrompt, parseDisputes, parsePlanTests, parseTestCases, parseTestCheck, testCheckPrompt, testsPrompt, type TestRules, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseDeviations, parseFinalCall, lensPrompt, learnPrompt, parseLessons, parsePlan, parseReview, parseViews, planPrompt, reviewPrompt, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
+import { buildPrompt, parseDisputes, parsePlanTests, parseTestCases, parseTestCheck, testCheckPrompt, testsPrompt, type TestRules, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseDeviations, parseFinalCall, lensPrompt, learnPrompt, parseLessons, parsePlan, parseReview, parseTaskRead, parseViews, planPrompt, readTaskPrompt, reviewPrompt, taskPlan, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
 import { debateSummary, mergeDebate } from './debate.ts';
 import { AGENT_NAME, isFreeOpenCodeModel } from '../agents/kinds.ts';
 import { agentSettings, enforceSettings, projectWorkspace, stepSetup, workflowOf, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
@@ -452,6 +452,9 @@ export class Pipeline {
     await this.d.workspace.clone({ apiUrl: p.apiUrl, repo: p.repo, branch: defaultBranch, token: (await this.tokenOrNull(p, 'read')) ?? undefined, dir: repo });
     // The proof diffs against this, so later rounds (adopted commits, a committed draft) still show the whole change.
     await this.proofStep(p, task, 'base commit', async () => this.d.store.setCursor(`proof_base:${task.id}`, await this.d.workspace.head(repo)), undefined);
+    const { settings } = await this.d.store.workflow(task.id);
+    if (settings.planMode === 'off') return this.skipPlan(p, task);
+    if (settings.planMode === 'task') return this.readTask(p, task, repo);
     const output = await this.agent(p, task, 'plan', planPrompt(task, task.reviseNotes), true);
     if (task.reviseNotes) await this.signal(task.id, 'plan', [task.reviseNotes]);
     await this.d.workspace.reset(repo);
@@ -461,20 +464,89 @@ export class Pipeline {
     } catch (e) {
       throw new StepError(`the plan agent's answer had ${(e as Error).message}`);
     }
+    const t = await this.savePlan(task, plan, parsePlanTests(output));
+    await this.moved(p, t, { plan: true });
+    if (t) await this.maybeStartWithoutApproval(p, t);
+  }
+
+  /** Stores a task's plan and what the later steps check it by, and puts it up for approval. */
+  private async savePlan(
+    task: Task,
+    plan: { markdown: string; files: string[]; steps: string[]; pages: string[] },
+    tests: ReturnType<typeof parsePlanTests>,
+    payload: Record<string, unknown> = {},
+  ): Promise<Task | null> {
     await this.d.store.setExtras(task.id, { planSteps: plan.steps, planPages: plan.pages, deviations: [] });
     // A new plan starts its tests over.
-    await this.d.store.setCursor(`plan_tests:${task.id}`, JSON.stringify(parsePlanTests(output)));
+    await this.d.store.setCursor(`plan_tests:${task.id}`, JSON.stringify(tests));
     await this.setTestState(task.id, emptyTestState());
     const t = await this.d.store.transition(
       task.id,
       ['planning'],
       'plan_review',
       { plan: plan.markdown, planHash: hashText(plan.markdown), planFiles: plan.files, planBodyHash: task.bodyHash, attempts: 0, fixRounds: 0, findings: [] },
-      { type: 'task.planned', payload: { files: plan.files.length, plan_hash: hashText(plan.markdown) } },
+      { type: 'task.planned', payload: { files: plan.files.length, plan_hash: hashText(plan.markdown), ...payload } },
     );
     if (t) await this.keepEarlierPlan(task, t);
-    await this.moved(p, t, { plan: true });
-    if (t) await this.maybeStartWithoutApproval(p, t);
+    return t;
+  }
+
+  /**
+   * The task is the plan (workflow plan: task): a quick read lists the files, steps and tests the later
+   * checks need. It starts building on its own unless an approver rule covers those files, the task and
+   * the code disagree, or someone else wrote the task.
+   */
+  private async readTask(p: ProjectConfig, task: Task, repo: string): Promise<void> {
+    const output = await this.agent(p, task, 'plan', readTaskPrompt(task, task.reviseNotes), true);
+    if (task.reviseNotes) await this.signal(task.id, 'plan', [task.reviseNotes]);
+    await this.d.workspace.reset(repo);
+    let read: ReturnType<typeof parseTaskRead>;
+    try {
+      read = parseTaskRead(output);
+    } catch (e) {
+      throw new StepError(`the plan agent's answer had ${(e as Error).message}`);
+    }
+    const tests = parsePlanTests(output);
+    const { policy } = await this.d.loadPolicy(p);
+    const person = await this.d.store.getCursor(needsPersonKey(task.id));
+    const approvers = requiredApprovers(policy, read.files);
+    const wait = person ?? (read.conflicts.length ? 'the task and the code disagree' : approvers ? 'the task touches files with named approvers' : null);
+    const t = await this.savePlan(task, { markdown: taskPlan(read, tests, task.reviseNotes), files: read.files, steps: read.steps, pages: read.pages }, tests, { mode: 'task' });
+    if (!t) return;
+    if (wait) {
+      this.d.log(`[${p.id}] task ${task.id}: waits for approval (${wait})`);
+      await this.moved(p, t, { plan: true });
+      return;
+    }
+    await this.startWithoutApproval(p, t, 'the task is the plan');
+  }
+
+  /**
+   * No plan (workflow plan: off): straight to the build, with no agent run before it. A task someone
+   * else wrote still waits for a person, who reads the task itself.
+   */
+  private async skipPlan(p: ProjectConfig, task: Task): Promise<void> {
+    const person = await this.d.store.getCursor(needsPersonKey(task.id));
+    if (person) {
+      const plan = [
+        `No plan was written: this workflow has planning off. It waits for you because ${person}. Read the task before you approve it.`,
+        ...(task.reviseNotes ? [`### Your notes since\n\n${task.reviseNotes}`] : []),
+      ].join('\n\n');
+      await this.moved(p, await this.savePlan(task, { markdown: plan, files: [], steps: [], pages: [] }, { cases: [], changes: [] }, { mode: 'off' }), { plan: true });
+      return;
+    }
+    await this.d.store.setExtras(task.id, { planSteps: [], planPages: [], deviations: [] });
+    await this.d.store.setCursor(`plan_tests:${task.id}`, JSON.stringify({ cases: [], changes: [] }));
+    await this.setTestState(task.id, emptyTestState());
+    const t = await this.d.store.transition(
+      task.id,
+      ['planning'],
+      'approved',
+      { plan: null, planHash: null, planFiles: [], planBodyHash: task.bodyHash, approvedBy: null, approvedVia: null, attempts: 0, fixRounds: 0, findings: [] },
+      { type: 'task.plan_skipped' },
+    );
+    if (t) await this.keepEarlierPlan(task, t);
+    await this.moved(p, t);
   }
 
   /** The plan this one replaced stays readable: its text, its files, when it was written and why it went. */
@@ -507,9 +579,14 @@ export class Pipeline {
       this.d.log(`[${p.id}] task ${task.id}: the plan waits for approval (${risk.why})`);
       return;
     }
+    await this.startWithoutApproval(p, task, risk.why);
+  }
+
+  private async startWithoutApproval(p: ProjectConfig, task: Task, why: string): Promise<void> {
+    const wf = await this.d.store.workflow(task.id);
     const t = await this.d.store.transition(task.id, ['plan_review'], 'approved', { approvedBy: 'the factory', approvedVia: 'workflow', attempts: 0 }, {
       type: 'task.approved',
-      payload: { by: 'the factory', via: 'workflow', plan_hash: task.planHash, why: risk.why, workflow: wf.preset, workflow_hash: wf.hash },
+      payload: { by: 'the factory', via: 'workflow', plan_hash: task.planHash, why, workflow: wf.preset, workflow_hash: wf.hash },
     });
     await this.moved(p, t);
   }
@@ -1295,7 +1372,13 @@ ${debateSummary(name, r.counts, note)}` };
    * is said once on the Linear issue.
    */
   private async drift(p: ProjectConfig, task: Task, policy: Policy, files: string[]): Promise<Finding[]> {
-    if (!task.planFiles.length) return [];
+    if (!task.planFiles.length) {
+      // No plan named any files (planning is off), so nothing was signed off before the build.
+      const guarded = files.filter((f) => requiredApprovers(policy, [f]) !== null);
+      if (!guarded.length) return [];
+      const who = requiredApprovers(policy, guarded) ?? [];
+      return [{ severity: 'minor', priority: 2, message: `The change touches guarded files and no plan was approved first: ${guarded.join(', ')}. Their approvers (${who.join(', ')}) should look at this PR.` }];
+    }
     const key = `drift:${task.id}`;
     const seen: string[] = JSON.parse((await this.d.store.getCursor(key)) || '[]');
     const state = await this.testState(task.id);

@@ -31,10 +31,12 @@ export const STAGE_TITLES: Record<StageId, string> = {
  * graph, so the two always agree. Review off drops Review; debate adds Challenge after it; fixing PR
  * comments adds Fix PR comments after the PR.
  */
-export function stageOrder(s?: Pick<Settings, 'review' | 'fixPrComments' | 'buildTasks'> & Partial<Pick<Settings, 'localCi' | 'ciFixRounds'>>): StageId[] {
+export function stageOrder(s?: Pick<Settings, 'review' | 'fixPrComments' | 'buildTasks'> & Partial<Pick<Settings, 'localCi' | 'ciFixRounds' | 'planMode'>>): StageId[] {
   const review = s?.review ?? 'single';
   return [
-    'request', 'plan', 'approve', 'build',
+    'request',
+    ...(s?.planMode === 'off' ? [] : (['plan', 'approve'] as const)),
+    'build',
     ...(s?.localCi ? (['local-ci'] as const) : []),
     ...(review !== 'off' ? (['review'] as const) : []),
     ...(review === 'debate' ? (['challenge'] as const) : []),
@@ -67,9 +69,10 @@ function factOf(id: StageId, t: StageInput, state: StageState): string {
       return t.linearKey ?? (t.source === 'github' ? 'board card' : 'dashboard');
     case 'approve':
       if (state === 'needs') return 'you';
-      if (state === 'done' && t.approvedVia === 'workflow') return 'low risk, started alone';
+      if (state === 'done' && t.approvedVia === 'workflow') return wf?.planMode === 'task' ? 'started alone' : 'low risk, started alone';
       // Masna is for one developer: an email (their GitHub noreply one too) is you.
       if (state === 'done' && t.approvedBy) return t.approvedBy.includes('@') ? 'you' : t.approvedBy;
+      if (state === 'todo' && wf?.planMode === 'task') return 'only if needed';
       return state === 'todo' && wf?.planApproval === 'skip-low-risk' ? 'low risk starts alone' : '';
     case 'review':
       if (t.state === 'fixing' && state === 'now') return `fix ${t.fixRounds + 1}/${t.fixGrant}`;
@@ -119,7 +122,11 @@ function liveStage(t: StageInput, live: StageId, order: StageId[]): StageId {
 
 /** The stages of a task's workflow, in order, each with where the task stands on it. */
 export function stagesFor(t: StageInput): Stage[] {
-  const order = stageOrder(t.workflow?.settings);
+  let order = stageOrder(t.workflow?.settings);
+  // With planning off, a task someone else wrote still waits for your approval: show that stage then.
+  if (!order.includes('approve') && (t.state === 'plan_review' || t.history?.some((s) => s.stage === 'approve'))) {
+    order = ['request', 'approve', ...order.slice(1)];
+  }
   const make = (states: StageState[]) =>
     order.map((id, i) => ({ id, title: STAGE_TITLES[id], state: states[i], fact: id === 'watch' && t.watch ? WATCH[t.watch.status][1] : factOf(id, t, states[i]) }));
   const upTo = (at: StageId, here: StageState) => order.map((id, i): StageState => (i < order.indexOf(at) ? 'done' : id === at ? here : 'todo'));

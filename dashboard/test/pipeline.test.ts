@@ -71,7 +71,7 @@ describe('pipeline stages', () => {
 });
 
 describe('stages follow the task\'s workflow', () => {
-  const STD = { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, testFirst: 'off', testApproval: false, guardTests: true, localCi: false, memory: true, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, models: {}, efforts: {}, specialists: {} } as const;
+  const STD = { buildTasks: true, planMode: 'write', planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, testFirst: 'off', testApproval: false, guardTests: true, localCi: false, memory: true, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, models: {}, efforts: {}, specialists: {} } as const;
   const careful = { settings: { ...STD, review: 'debate', fixRounds: 3, fixPrComments: true, ciFixRounds: 3, localCi: true } } as const;
   const fast = { settings: { ...STD, planApproval: 'skip-low-risk', fixRounds: 1, blockAt: 5, screenshots: false, ciFixRounds: 1 } } as const;
   const ids = (o: Partial<StageInput>) => stagesFor({ ...base, ...o }).map((s) => s.id);
@@ -149,5 +149,15 @@ describe('task outcome', () => {
     assert.equal(taskOutcome(row({ state: 'plan_review' })), 'Waiting for approval');
     assert.equal(taskOutcome(row({ state: 'pr_open' })), 'PR open');
     assert.equal(taskOutcome(row({ state: 'building' })), 'Building');
+  });
+});
+
+describe('a task with planning off', () => {
+  it('has no Plan or Approve stage, unless it waited for you', () => {
+    const settings = { planMode: 'off', review: 'single', buildTasks: true, fixPrComments: false, ciFixRounds: 0 };
+    assert.deepEqual(stageOrder(settings as never), ['request', 'build', 'review', 'pr', 'merge', 'watch']);
+    const t = { state: 'plan_review', resumeState: null, fixRounds: 0, fixGrant: 2, prNumber: null, linearKey: null, approvedBy: null, workflow: { settings } };
+    const stages = stagesFor(t as never);
+    assert.deepEqual(stages.slice(0, 3).map((s) => [s.id, s.state]), [['request', 'done'], ['approve', 'needs'], ['build', 'todo']]);
   });
 });

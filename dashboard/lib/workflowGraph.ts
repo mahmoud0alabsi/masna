@@ -7,6 +7,8 @@ type Settings = WorkflowView['settings'];
 
 /** Steps only some workflows have; the others are always drawn, on or off. */
 const OPTIONAL: Partial<Record<PipelineStageId, (s: Settings) => boolean>> = {
+  plan: (s) => s.planMode !== 'off',
+  approve: (s) => s.planMode !== 'off',
   'write-tests': (s) => s.buildTasks && (s.testFirst === 'separate' || s.testFirst === 'hidden'),
   visual: (s) => s.buildTasks && s.screenshots,
   challenge: (s) => s.buildTasks && s.review === 'debate',
@@ -34,10 +36,12 @@ export function applyWorkflow(view: PipelineView, s: Settings): PipelineView {
     .filter((st) => st.path !== 'task' || s.buildTasks || !pipelineOn || (st.id === 'ci-fixes' && s.fixOwnPrCi))
     .map((st): PipelineStage => {
       switch (st.id) {
-        case 'request': case 'plan': case 'build': case 'pr':
+        case 'plan':
+          return { ...st, on: tasksOn, off: tasksOn ? null : taskOff, ...(s.planMode === 'task' ? { short: 'from your task' } : {}) };
+        case 'request': case 'build': case 'pr':
           return { ...st, on: tasksOn, off: tasksOn ? null : taskOff };
         case 'approve':
-          return { ...st, on: tasksOn, off: tasksOn ? null : taskOff, short: s.planApproval === 'skip-low-risk' ? 'low risk starts alone' : 'you sign off' };
+          return { ...st, on: tasksOn, off: tasksOn ? null : taskOff, short: s.planMode === 'task' ? 'only if needed' : s.planApproval === 'skip-low-risk' ? 'low risk starts alone' : 'you sign off' };
         case 'review': {
           const on = tasksOn && s.review !== 'off';
           return {

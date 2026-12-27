@@ -96,8 +96,10 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
         kind: 'info', icon: 'edit', note: `${why ? `${why[0].toUpperCase()}${why.slice(1)}. ` : ''}The plan was set aside and a new one is written.`,
       });
     }
+    case 'task.plan_skipped':
+      return step('plan', 'Planning is off: straight to the build', { kind: 'info' });
     case 'task.planned':
-      return step('plan', `Plan written, touching ${plural(Number(pl.files ?? 0), 'file')}`, { links: [{ label: 'Show plan', href: '#plan' }], part: 'plan', fact: plural(Number(pl.files ?? 0), 'file') });
+      return step('plan', `${pl.mode === 'task' ? 'Your task is the plan' : pl.mode === 'off' ? 'No plan written' : 'Plan written'}, touching ${plural(Number(pl.files ?? 0), 'file')}`, { links: [{ label: 'Show plan', href: '#plan' }], part: 'plan', fact: plural(Number(pl.files ?? 0), 'file') });
     case 'task.revise_requested':
       return step('approve', 'Changes asked for on the plan', { kind: 'info', actor: person(pl.by, viewer), icon: 'person' });
     case 'task.approved':

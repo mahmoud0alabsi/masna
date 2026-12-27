@@ -200,3 +200,16 @@ describe('the Tasks table: Open, Done, All', () => {
     assert.equal(doneSummary([row({ state: 'building' })]), null);
   });
 });
+
+describe("a task's own Plan choice in New task", () => {
+  const st = (id: string, on: boolean) => ({ id, title: id, on, actor: 'agent' }) as unknown as Parameters<typeof workflowChips>[0][number];
+  const stages = [st('plan', true), st('approve', true), st('build', true)];
+  const ids = (mode: string, list = stages) => workflowChips(list, '', mode).map((c) => c.id);
+
+  it('adds or drops planning and approval', () => {
+    assert.deepEqual(ids(''), ['plan', 'approve', 'build']);
+    assert.deepEqual(ids('task'), ['plan', 'build']);
+    assert.deepEqual(ids('off'), ['build']);
+    assert.deepEqual(ids('write', [st('plan', false), st('approve', false), st('build', true)]), ['plan', 'approve', 'build']);
+  });
+});

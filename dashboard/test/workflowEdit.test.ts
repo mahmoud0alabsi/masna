@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { WorkflowView } from '@api/types.ts';
 import { activeSteps, customized, dirty, draftOf, pickPreset, problems, setModel, setSetting, stepAgent, stepModel, summaryLine, summarySteps, workflowPatch, modelAgent, listedProviders, missingKeys, modelGroups, pickProvider, typedModelProblem, addSpecialist, pathSpecialists, removeSpecialist, specialistNameProblem, specialistRows, toggleSpecialist, effortLevels, usualEffort } from '../lib/workflowEdit.ts';
 
-const STD = { buildTasks: true, planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, testFirst: 'off', testApproval: false, guardTests: true, localCi: false, memory: true, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, models: {}, efforts: {}, specialists: {} } as const;
+const STD = { buildTasks: true, planMode: 'write', planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, testFirst: 'off', testApproval: false, guardTests: true, localCi: false, memory: true, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, models: {}, efforts: {}, specialists: {} } as const;
 const view: WorkflowView = {
   preset: 'standard', name: 'Standard', summary: '', customized: [], hash: 'h', settings: { ...STD },
   stages: [], lockedBy: [], lockReason: null, editable: true,
@@ -192,4 +192,13 @@ it('with nothing picked, the default model and effort are the ones its tool repo
   assert.equal(usualEffort(v, 'claude-code', 'claude-opus-5-5'), 'high');
   assert.equal(usualEffort(v, 'opencode', null), null);
   assert.equal(usualEffort(view, 'claude-code', null), null);
+});
+
+describe('workflow editor: the Plan setting', () => {
+  it('words the path for each choice, and plans no model when planning is off', () => {
+    assert.deepEqual(summarySteps({ ...STD, planMode: 'write' }).slice(0, 2), ['plan', 'you approve']);
+    assert.match(summarySteps({ ...STD, planMode: 'task' })[0], /your task is the plan/);
+    assert.equal(summarySteps({ ...STD, planMode: 'off' })[0], 'build');
+    assert.ok(!activeSteps({ ...STD, planMode: 'off' }).includes('plan'));
+  });
 });

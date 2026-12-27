@@ -38,7 +38,7 @@ export type TaskCommand =
   | { kind: 'tests-revise'; id: number; notes: string }
   | { kind: 'revise'; id: number; notes: string };
 
-export const TASK_USAGE = `usage: masna task new <project> <title> [--body TEXT] [--test-first off|same-agent|separate|hidden]
+export const TASK_USAGE = `usage: masna task new <project> <title> [--body TEXT] [--test-first off|same-agent|separate|hidden] [--plan write|task|off]
        masna task list [project]
        masna task show|approve|retry|cancel <id>
        masna task revise <id> <notes>
@@ -329,6 +329,7 @@ export async function pipelineDoctor(
 /** `masna project set` flags for the workflow, by flag name → workflow setting. */
 export const WORKFLOW_FLAGS: Record<string, keyof WorkflowSettings> = {
   'build-tasks': 'buildTasks',
+  plan: 'planMode',
   'plan-approval': 'planApproval',
   review: 'review',
   challenger: 'challenger',

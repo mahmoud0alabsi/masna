@@ -17,10 +17,10 @@ const FIELD = 'rounded-md border border-line-2 bg-sunk px-3 py-2 text-sm';
 const MENU = 'h-[38px] w-full bg-sunk px-3 text-sm font-normal';
 
 /** The steps a task in this project will go through, coloured by who does each one. */
-function WorkflowPath({ project, testFirst }: { project: string; testFirst: string }) {
+function WorkflowPath({ project, testFirst, plan }: { project: string; testFirst: string; plan: string }) {
   const { data } = useApi<PipelineView>(`/api/projects/${encodeURIComponent(project)}/pipeline`, { project });
   if (!data) return null;
-  const chips = workflowChips(data.stages, testFirst);
+  const chips = workflowChips(data.stages, testFirst, plan || data.workflow?.settings.planMode);
   return (
     <div className="flex flex-col gap-1.5">
       <p className="text-sm text-dim">It will run this workflow</p>
@@ -46,6 +46,7 @@ export function NewTaskForm({ fixedProject, onCancel }: { fixedProject?: string;
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [testFirst, setTestFirst] = useState('');
+  const [plan, setPlan] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const project = fixedProject ?? picked;
@@ -77,7 +78,7 @@ export function NewTaskForm({ fixedProject, onCancel }: { fixedProject?: string;
     if (!title.trim()) return;
     setBusy(true);
     setErr(null);
-    const r = await postAction('/api/tasks', { project, title, body, testFirst }, session.csrf);
+    const r = await postAction('/api/tasks', { project, title, body, testFirst, plan }, session.csrf);
     setBusy(false);
     if (r.ok && r.id) router.push(`/p/${encodeURIComponent(project)}/tasks/${r.id}`);
     else setErr(r.error ?? 'Masna refused.');
@@ -100,6 +101,20 @@ export function NewTaskForm({ fixedProject, onCancel }: { fixedProject?: string;
         <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={20000} rows={6} className={FIELD} />
       </label>
       <label className="flex flex-col gap-1 text-sm font-medium">
+        Plan <span className="font-normal text-dim">For this task only. If the details above are a full spec, your task can be the plan.</span>
+        <Select
+          value={plan}
+          onChange={setPlan}
+          className={MENU}
+          options={[
+            { value: '', label: 'As the project’s workflow says' },
+            { value: 'write', label: 'An agent writes a plan' },
+            { value: 'task', label: 'My task is the plan' },
+            { value: 'off', label: 'Off: straight to the build' },
+          ]}
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-sm font-medium">
         Test first <span className="font-normal text-dim">For this task only.</span>
         <Select
           value={testFirst}
@@ -114,7 +129,7 @@ export function NewTaskForm({ fixedProject, onCancel }: { fixedProject?: string;
           ]}
         />
       </label>
-      {project && <WorkflowPath project={project} testFirst={testFirst} />}
+      {project && <WorkflowPath project={project} testFirst={testFirst} plan={plan} />}
       {err && (
         <p role="alert" className="text-sm text-bad">
           {err}

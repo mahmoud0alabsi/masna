@@ -13,7 +13,7 @@ export interface Draft {
   settings: Settings;
 }
 
-const KEYS: SettingKey[] = ['buildTasks', 'planApproval', 'review', 'challenger', 'fixRounds', 'blockAt', 'screenshots', 'testFirst', 'testApproval', 'guardTests', 'localCi', 'fixPrComments', 'ciFixRounds', 'fixOwnPrCi', 'reviewOwnPrs', 'maxReviewLines', 'models', 'specialists'];
+const KEYS: SettingKey[] = ['buildTasks', 'planMode', 'planApproval', 'review', 'challenger', 'fixRounds', 'blockAt', 'screenshots', 'testFirst', 'testApproval', 'guardTests', 'localCi', 'fixPrComments', 'ciFixRounds', 'fixOwnPrCi', 'reviewOwnPrs', 'maxReviewLines', 'models', 'specialists'];
 
 export type Agent = 'claude-code' | 'codex' | 'opencode';
 export type Models = Settings['models'];
@@ -102,7 +102,8 @@ export function activeSteps(s: Settings): ModelStep[] {
   const task = s.buildTasks;
   const review = s.review !== 'off';
   return MODEL_STEPS.map((x) => x.id).filter((id) => {
-    if (id === 'plan' || id === 'build' || id === 'conflict') return task;
+    if (id === 'plan') return task && s.planMode !== 'off';
+    if (id === 'build' || id === 'conflict') return task;
     if (id === 'tests') return task && writesFirst(s);
     if (id === 'review') return review && (task || s.reviewOwnPrs);
     if (id === 'challenge') return s.review === 'debate' && (task || s.reviewOwnPrs);
@@ -240,7 +241,9 @@ const rounds = (n: number) => `${n} fix round${n === 1 ? '' : 's'}`;
 /** What a task goes through under these settings, step by step; empty when no tasks are built. */
 export function summarySteps(s: Settings): string[] {
   if (!s.buildTasks) return [];
-  const steps = ['plan', s.planApproval === 'always' ? 'you approve' : 'you approve (low-risk plans start on their own)'];
+  const steps = s.planMode === 'off' ? []
+    : s.planMode === 'task' ? ['your task is the plan (waits for you only if needed)']
+      : ['plan', s.planApproval === 'always' ? 'you approve' : 'you approve (low-risk plans start on their own)'];
   if (writesFirst(s)) steps.push(s.testFirst === 'hidden' ? 'tests written first, some hidden' : 'tests written first');
   if (s.testApproval && writesFirst(s)) steps.push('you approve the tests');
   steps.push(s.testFirst === 'same-agent' ? 'build, tests first' : 'build');

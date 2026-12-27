@@ -113,7 +113,7 @@ export function pageHead(route: Route | null, projectCount = 0, picked?: string)
     case 'pr':
       return prs;
     case 'newTask':
-      return { title: 'New task', sub: 'Agents plan it first, before anything is built' };
+      return { title: 'New task', sub: 'Write what should change; Masna takes it to a pull request' };
     case 'ledger':
       return { title: 'Ledger', sub: 'Everything Masna recorded, on every project' };
     case 'queue':

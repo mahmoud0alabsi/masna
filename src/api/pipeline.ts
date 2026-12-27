@@ -157,10 +157,16 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   });
 
   const plan = runStats(['plan']);
+  const { planMode } = wf.settings;
+  const planOn = taskOn && planMode !== 'off';
+  const planOff = !taskOn ? taskOff : planMode === 'off' ? 'Off in this workflow.' : null;
   stages.push({
-    id: 'plan', title: 'Plan', path: 'task', actor: 'agent', on: taskOn, off: taskOff,
-    does: 'An agent reads the repository (read-only, no network) and writes a plan: what it will change, which files, how it will test.',
+    id: 'plan', title: 'Plan', path: 'task', actor: 'agent', on: planOn, off: planOff,
+    does: planMode === 'task'
+      ? 'Your task is the plan. An agent reads it and the repository (read-only, no network) and lists its files, steps and tests for the later checks.'
+      : 'An agent reads the repository (read-only, no network) and writes a plan: what it will change, which files, how it will test.',
     config: [
+      { label: 'Plan', value: planMode === 'write' ? 'an agent writes it' : planMode === 'task' ? 'your task is the plan' : 'off', edit: edit('cfg-workflow') },
       { label: 'Agent', value: runnerName(stepSetup(p, wf.settings, 'plan').kind), edit: null },
       modelRow('plan'),
       { label: 'Toolchain image', value: a.baseImage ?? a.stack ?? a.image, edit: edit('cfg-stack') },
@@ -179,12 +185,14 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const waits = approvals.map((e) => Date.parse(e.ts) - Date.parse(planned.get(Number(payload(e).task)) ?? e.ts)).filter((x) => x > 0);
   const approvers = policy?.approvals ?? [];
   stages.push({
-    id: 'approve', title: 'Approve', path: 'task', actor: 'you', on: taskOn, off: taskOff,
-    does: wf.settings.planApproval === 'always'
+    id: 'approve', title: 'Approve', path: 'task', actor: 'you', on: planOn, off: planOff,
+    does: planMode === 'task'
+      ? 'You are asked only when an approver rule covers the task\'s files, the task and the code disagree, or someone else wrote it. Otherwise it starts on its own.'
+      : wf.settings.planApproval === 'always'
       ? 'You read the plan and approve it, ask for changes, or cancel. Nothing is built before a person approves.'
       : 'You read the plan and approve it, ask for changes, or cancel. A plan whose files are all low risk, with no named approvers, starts without waiting.',
     config: [
-      { label: 'Plan approval', value: wf.settings.planApproval === 'always' ? 'always wait for a person' : 'low-risk plans start on their own', edit: edit('cfg-workflow') },
+      { label: 'Plan approval', value: planMode === 'task' ? 'only when needed' : wf.settings.planApproval === 'always' ? 'always wait for a person' : 'low-risk plans start on their own', edit: edit('cfg-workflow') },
       { label: 'Who approves', value: approvers.length ? approvers.map((r) => `${r.approvers.join(', ')} for ${r.paths.join(', ')}`).join('; ') + '; anyone for the rest' : 'anyone with dashboard access, or in Linear', edit: POLICY },
       { label: 'Approve in Linear', value: p.linear ? 'yes, by moving the issue' : 'off (no Linear)', edit: edit('cfg-lin-on') },
     ],

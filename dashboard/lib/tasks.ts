@@ -229,11 +229,19 @@ export function whereItIs(
 const NOT_CHIPS = new Set<PipelineStageId>(['request', 'watch', 'own-pr-review', 'tests', 'visual', 'fix', 'conflicts']);
 
 /** The steps a new task will go through in this project, for the New task dialog. */
-export function workflowChips(stages: PipelineStage[], testFirst = ''): { id: PipelineStageId; label: string; actor: PipelineStage['actor'] }[] {
-  // A task's own "Test first" choice adds or drops the test writer, whatever the project runs.
+export function workflowChips(stages: PipelineStage[], testFirst = '', planMode = ''): { id: PipelineStageId; label: string; actor: PipelineStage['actor'] }[] {
+  // A task's own "Test first" and "Plan" choices add or drop steps, whatever the project runs.
   const writes = testFirst === 'separate' || testFirst === 'hidden';
-  const on = (s: PipelineStage) => (s.id === 'write-tests' && testFirst ? writes : s.on);
+  const builds = stages.some((s) => s.id === 'build' && s.on);
+  const on = (s: PipelineStage) => {
+    if (s.id === 'write-tests' && testFirst) return writes;
+    // The task's own plan is read, not written, and usually needs no approval.
+    if (s.id === 'plan' && planMode) return builds && planMode !== 'off';
+    if (s.id === 'approve' && planMode) return builds && planMode === 'write';
+    return s.on;
+  };
+  const label = (s: PipelineStage) => (s.id === 'approve' ? 'You approve' : s.id === 'plan' && planMode === 'task' ? 'Your task is the plan' : s.title);
   return stages
     .filter((s) => on(s) && !NOT_CHIPS.has(s.id))
-    .map((s) => ({ id: s.id, label: s.id === 'approve' ? 'You approve' : s.title, actor: s.actor }));
+    .map((s) => ({ id: s.id, label: label(s), actor: s.actor }));
 }

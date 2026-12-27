@@ -176,7 +176,8 @@ export function runRounds(d: RunInput): Round[] {
     else if (!there) put({ part: current.part, state: 'now', fact: 'starting', at: current.at });
   }
   // What this round still has to run. A round that is only a plan so far shows the build too.
-  const ahead: RunPart[] = [...(at.kind === 'first' ? (['plan', 'approve', 'build'] as RunPart[]) : []), ...expected(cuts, d.settings)];
+  const planning: RunPart[] = d.settings?.planMode === 'off' ? [] : ['plan', 'approve'];
+  const ahead: RunPart[] = [...(at.kind === 'first' ? [...planning, 'build' as const] : []), ...expected(cuts, d.settings)];
   for (const part of ahead) if (!has(part)) put({ part, state: 'todo', fact: '' });
   return rounds;
 }

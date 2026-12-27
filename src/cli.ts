@@ -48,7 +48,7 @@ import { applyEnforceFlags, enforceDoctor, enforceSummary, parseEnforceCommand, 
 import { EnforceState, graduationReport } from './enforce/state.ts';
 import { enforceClientFor } from './hosts/github-enforce.ts';
 import { applyPipelineFlags, applyWorkflowFlags, localActor, parseTaskCommand, stateLabel } from './cli-tasks.ts';
-import { withTestFirst } from './workflow/workflow.ts';
+import { withTestFirst, withPlanMode } from './workflow/workflow.ts';
 import { agentSettings, enforceSettings, pricesOf, workflowOf } from './config.ts';
 import { TaskStore } from './tasks/store.ts';
 import { workflowLockReason } from './workflow/workflow.ts';
@@ -139,6 +139,7 @@ async function main(): Promise<void> {
       'local-ci': { type: 'string' },
       'fix-own-pr-ci': { type: 'string' },
       'test-first': { type: 'string' },
+      plan: { type: 'string' },
       'test-approval': { type: 'string' },
       'guard-tests': { type: 'string' },
       'block-at': { type: 'string' },
@@ -537,7 +538,7 @@ async function main(): Promise<void> {
           if (!wf.settings.buildTasks) die(`${p.id} runs the ${wf.preset} workflow, which does not build tasks`);
           let own = wf;
           try {
-            own = withTestFirst(wf, values['test-first']);
+            own = withPlanMode(withTestFirst(wf, values['test-first']), values.plan);
           } catch (e) {
             die((e as Error).message);
           }

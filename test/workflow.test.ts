@@ -12,7 +12,7 @@ import { FactoryService } from '../src/service.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import { applyWorkflowFlags } from '../src/cli-tasks.ts';
 import {
-  parseWorkflow, PRESET_SETTINGS, PRESETS, resolveWorkflow, serializeWorkflow, severityLabel, stagesOf, validateWorkflow, workflowHash, WorkflowError, workflowProblems,
+  parseWorkflow, PRESET_SETTINGS, PRESETS, resolveWorkflow, withPlanMode, serializeWorkflow, severityLabel, stagesOf, validateWorkflow, workflowHash, WorkflowError, workflowProblems,
 } from '../src/workflow/workflow.ts';
 import { FakeHost, project } from './helpers.ts';
 
@@ -24,7 +24,7 @@ describe('workflows', () => {
     assert.equal(w.preset, 'standard');
     assert.deepEqual(w.customized, []);
     assert.deepEqual(w.settings, {
-      buildTasks: true, planApproval: 'always', review: 'single', challenger: null, testFirst: 'off', testApproval: false, guardTests: true, fixRounds: 2, blockAt: 4,
+      buildTasks: true, planMode: 'write', planApproval: 'always', review: 'single', challenger: null, testFirst: 'off', testApproval: false, guardTests: true, fixRounds: 2, blockAt: 4,
       screenshots: true, localCi: false, memory: true, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, models: {}, efforts: {},
       specialists: {},
     });
@@ -249,5 +249,25 @@ describe('workflow specialists', () => {
     const cleared = applyConfigPatch(set.next, { workflow: { settings: { specialists: {} } } });
     assert.ok(!('error' in cleared));
     assert.equal(cleared.next.workflow, undefined);
+  });
+});
+
+describe('the Plan setting', () => {
+  it('defaults to writing a plan, reads a bare YAML off, and keeps old hashes', () => {
+    const std = resolveWorkflow(undefined);
+    assert.equal(std.settings.planMode, 'write');
+    assert.equal(withPlanMode(std, 'write').hash, std.hash);
+    assert.equal(parseWorkflow({ plan: false })!.overrides.planMode, 'off');
+    assert.equal(parseWorkflow({ plan: 'task' })!.overrides.planMode, 'task');
+    assert.deepEqual(serializeWorkflow({ preset: 'standard', overrides: { planMode: 'task' } }), { preset: 'standard', plan: 'task' });
+    assert.throws(() => parseWorkflow({ plan: 'none' }), /plan must be write, task, off/);
+  });
+
+  it("takes one task's own choice on top of the project's", () => {
+    const own = withPlanMode(resolveWorkflow(undefined), 'off');
+    assert.deepEqual([own.settings.planMode, own.customized], ['off', ['planMode']]);
+    assert.notEqual(own.hash, resolveWorkflow(undefined).hash);
+    const stages = new Map(stagesOf(own.settings).map((x) => [x.id, x.on]));
+    assert.deepEqual([stages.get('plan'), stages.get('approve'), stages.get('build')], [false, false, true]);
   });
 });

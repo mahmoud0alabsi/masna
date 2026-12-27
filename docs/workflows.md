@@ -22,7 +22,8 @@ The settings, as written in `masna.yml` under a project's `workflow:`:
 | Setting | Values | What it does |
 |---|---|---|
 | `build_tasks` | on/off | Run the task path at all (off in Review only). |
-| `plan_approval` | `always`, `skip-low-risk` | Whether low-risk plans wait for you. |
+| `plan` | `write` (default), `task`, `off` | Whether an agent writes a plan, your task is the plan, or there is none: see [Plan](#plan). |
+| `plan_approval` | `always`, `skip-low-risk` | With `plan: write`, whether low-risk plans wait for you. |
 | `test_first` | `off`, `same-agent`, `separate`, `hidden` | Whether tests are written before the code, and by whom: see [Test first](#test-first). |
 | `test_approval` | on/off | Wait for you to read the tests before the build. Needs `separate` or `hidden`. |
 | `guard_tests` | on/off (on by default) | Block a change that deletes, skips or weakens a test that was already there, unless the plan lists it. |
@@ -44,6 +45,25 @@ Each task keeps the workflow it started with, and a project's workflow cannot ch
 still on its way to a PR. Some things no workflow changes: every PR goes through the gate, only what
 passes merges, high-risk paths and paths with approvers need a person, and merges are watched.
 
+## Plan
+
+`plan` decides what happens before the build.
+
+| Value | What happens |
+|---|---|
+| `write` | An agent reads the task and the repo and writes a plan, keeping any design or details your task gives. You approve it. |
+| `task` | Your task is the plan, for tasks that are already a full spec. It is built as written. A quick read-only run lists its files, steps and tests for the later checks. It does not wait for you, unless an approver rule covers those files, the task and the code disagree, or it is a GitHub issue someone else wrote. |
+| `off` | Straight to the build, with no agent run before it. Best for tiny changes. A GitHub issue someone else wrote still waits for you. |
+
+With `off` there is no list of files or steps, so the reviewer has no step checklist, nothing is
+flagged as outside the plan, and overlapping tasks are not warned about. Paths with approvers still
+need them before the pull request merges, and Masna notes on the pull request that they were not
+signed off before the build. `guard_tests` still blocks changes to existing tests, since no plan can
+allow them: turn it off for a task that has to change one.
+
+Set it for the whole project here (`--plan task`), or for one task: "Plan" in New task, or
+`masna task new <project> "..." --plan task`.
+
 ## Test first
 
 `test_first` decides who writes a change's tests, and whether the agent writing the code can touch
@@ -53,7 +73,7 @@ them.
 |---|---|
 | `off` | Tests are written along with the code, or not at all. |
 | `same-agent` | The builder is told to write failing tests first. Nothing enforces it. |
-| `separate` | Before the build, another agent writes the tests from your request and the approved plan. They must fail on the old code, and are then locked. |
+| `separate` | Before the build, another agent writes the tests from your request and the approved plan, if there is one. They must fail on the old code, and are then locked. |
 | `hidden` | As `separate`, and some tests are kept out of the builder's copy and run only on the result. They join the pull request at the end. |
 
 A locked test is mounted read-only in the agents' containers, put back if anything changes it, and

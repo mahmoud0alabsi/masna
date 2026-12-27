@@ -12,7 +12,7 @@ import { TOKEN_NAME } from '../agents/login.ts';
 import { SetupWork } from './setup-work.ts';
 import type { PolicyFileView, SetupWorkView } from './types.ts';
 import { saveConfig, workflowOf } from '../config.ts';
-import { withTestFirst } from '../workflow/workflow.ts';
+import { withTestFirst, withPlanMode } from '../workflow/workflow.ts';
 import { envFilePath } from '../env-file.ts';
 import { PRESET_INFO, workflowLockReason } from '../workflow/workflow.ts';
 import { parseWorkerPatch } from './queue.ts';
@@ -383,7 +383,7 @@ export class Actions {
     for (const p of this.d.service.cfg.projects) await this.d.service.ledger.recordEvent(p.id, type, { ...(payload as object), by: this.d.actor ?? 'dashboard' });
   }
 
-  async createTask(project: string, title: string, body: string, testFirst = ''): Promise<ActionResult> {
+  async createTask(project: string, title: string, body: string, testFirst = '', planMode = ''): Promise<ActionResult> {
     const { service } = this.d;
     const tasks = service.tasks;
     const p = service.cfg.projects.filter((x) => x.pipeline).find((x) => x.id === project);
@@ -394,7 +394,7 @@ export class Actions {
     if (!wf.settings.buildTasks) return fail(409, 'Not created', `${p.id} runs the ${PRESET_INFO[wf.preset].name} workflow, which does not build tasks.`);
     let own: typeof wf;
     try {
-      own = withTestFirst(wf, testFirst);
+      own = withPlanMode(withTestFirst(wf, testFirst), planMode);
     } catch (e) {
       return fail(400, 'Not created', (e as Error).message);
     }

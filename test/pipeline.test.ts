@@ -1907,3 +1907,108 @@ describe('what a person asks on an open pull request', () => {
     assert.deepEqual(await s.pipe.asksFor(t), { fix: null, dismiss: null, hint: 'Only a stuck task takes a hint.', moreRounds: null });
   });
 });
+
+describe('task pipeline: the Plan setting', () => {
+  const wf = (planMode: 'write' | 'task' | 'off', overrides = {}) => resolveWorkflow({ preset: 'standard', overrides: { planMode, ...overrides } });
+  const SPEC = 'Add `toCsv(rows)` in src/export.ts. Quote every field that has a comma.';
+  const read = (files: string[], conflicts: string[] = []) => fence({ files, steps: ['Add toCsv', 'Quote fields with commas'], tests: ['a comma stays in one column'], conflicts });
+  const task = (s: Awaited<ReturnType<typeof setup>>, mode: 'write' | 'task' | 'off', body = SPEC) =>
+    s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body, workflow: wf(mode) });
+  const roles = (s: Awaited<ReturnType<typeof setup>>) => s.runner.calls.map((c) => c.role);
+
+  it('a written plan is told to keep the details the task gives', async () => {
+    const s = await setup();
+    const t = await task(s, 'write');
+    await s.runUntilIdle(t.id);
+    assert.match(s.runner.calls[0].prompt, /keep it as written/);
+    assert.equal((await s.store.get(t.id))!.state, 'plan_review');
+  });
+
+  it('task: reads files and steps out of the task, then builds it without waiting', async () => {
+    const s = await setup();
+    s.runner.scripts.plan = [read(['src/export.ts'])];
+    const t = await task(s, 'task');
+    await s.runUntilIdle(t.id);
+    const cur = (await s.store.get(t.id))!;
+    assert.equal(cur.state, 'pr_open', cur.stuckReason ?? '');
+    assert.deepEqual([cur.approvedBy, cur.approvedVia], ['the factory', 'workflow']);
+    assert.deepEqual(cur.planFiles, ['src/export.ts']);
+    assert.deepEqual((await s.store.extras(t.id)).planSteps, ['Add toCsv', 'Quote fields with commas']);
+    assert.match(s.runner.calls[0].prompt, /already the plan/);
+    assert.equal(s.runner.calls[0].readOnly, true);
+    const build = s.runner.calls.find((c) => c.role === 'build')!;
+    assert.ok(build.prompt.includes(SPEC), 'the task text reaches the builder unchanged');
+    assert.match(build.prompt, /the task wins/);
+  });
+
+  it('task: waits when the task and the code disagree, or a named approver owns a file', async () => {
+    const clash = await setup();
+    clash.runner.scripts.plan = [read(['src/export.ts'], ['There is no rows type to export.'])];
+    const t1 = await task(clash, 'task');
+    await clash.runUntilIdle(t1.id);
+    const waiting = (await clash.store.get(t1.id))!;
+    assert.equal(waiting.state, 'plan_review');
+    assert.match(waiting.plan!, /There is no rows type to export/);
+
+    const owned = await setup();
+    owned.runner.scripts.plan = [read(['src/billing/total.ts'])];
+    const t2 = await task(owned, 'task');
+    await owned.runUntilIdle(t2.id);
+    assert.equal((await owned.store.get(t2.id))!.state, 'plan_review');
+    assert.deepEqual(roles(owned), ['plan']);
+  });
+
+  it('task: waits for a person when someone else wrote it', async () => {
+    const s = await setup();
+    s.runner.scripts.plan = [read(['src/export.ts'])];
+    const t = await task(s, 'task');
+    await s.store.setCursor(needsPersonKey(t.id), 'the issue was written by someone else');
+    await s.runUntilIdle(t.id);
+    assert.equal((await s.store.get(t.id))!.state, 'plan_review');
+  });
+
+  it('task: an answer that names no files is never taken as touching nothing', async () => {
+    const s = await setup();
+    s.runner.scripts.plan = [read([])];
+    const t = await task(s, 'task');
+    await s.pipe.advance(t.id);
+    await s.pipe.advance(t.id);
+    const cur = (await s.store.get(t.id))!;
+    assert.deepEqual([cur.state, cur.attempts, cur.planFiles], ['planning', 1, []]);
+    assert.ok(!roles(s).includes('build'));
+  });
+
+  it('off: builds the task with no agent run before it and no approval', async () => {
+    const s = await setup();
+    const t = await task(s, 'off');
+    await s.runUntilIdle(t.id);
+    const cur = (await s.store.get(t.id))!;
+    assert.equal(cur.state, 'pr_open', cur.stuckReason ?? '');
+    assert.deepEqual(roles(s), ['build', 'review']);
+    assert.deepEqual([cur.plan, cur.planFiles, cur.approvedBy], [null, [], null]);
+    assert.ok(s.runner.calls[0].prompt.includes(SPEC));
+    assert.doesNotMatch(s.runner.calls[0].prompt, /Approved plan|an approved plan/);
+    assert.doesNotMatch(s.runner.calls[1].prompt, /Approved plan|checklist/);
+    assert.doesNotMatch(s.prs[0].body, /<b>Plan<\/b>/);
+  });
+
+  it('off: says on the PR when guarded files changed with no plan approved first', async () => {
+    const s = await setup({ diffFiles: ['src/billing/total.ts'] });
+    const t = await task(s, 'off');
+    await s.runUntilIdle(t.id);
+    const found = (await s.store.get(t.id))!.findings.find((f) => /no plan was approved first/.test(f.message));
+    assert.match(found!.message, /src\/billing\/total\.ts.*sara/);
+  });
+
+  it('off: still waits for a person when someone else wrote the task, then builds', async () => {
+    const s = await setup();
+    const t = await task(s, 'off');
+    await s.store.setCursor(needsPersonKey(t.id), 'the issue was written by someone else');
+    await s.runUntilIdle(t.id);
+    assert.equal((await s.store.get(t.id))!.state, 'plan_review');
+    assert.deepEqual(roles(s), []);
+    assert.equal((await s.pipe.approve(t.id, { email: 'dev@example.com' })).ok, true);
+    await s.runUntilIdle(t.id);
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+  });
+});

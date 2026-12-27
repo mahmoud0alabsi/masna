@@ -33,6 +33,7 @@ Setup:
         [--base-image IMAGE:TAG]   or your own pinned Debian/Ubuntu image; Masna adds its layer on top
   Workflow flags for project set (a preset plus your changes; refused while tasks are on their way to a PR):
         [--workflow standard|careful|fast|review-only] [--workflow-reset]
+        [--plan write|task|off]   an agent writes a plan you approve, your task is the plan, or no plan
         [--plan-approval always|skip-low-risk] [--review off|single|debate] [--challenger claude-code|codex|opencode|none]
         [--fix-rounds 0-5] [--block-at P3|P4|P5] [--screenshots on|off] [--local-ci on|off] [--fix-pr-comments on|off] [--ci-fix-rounds 0-5] [--fix-own-pr-ci on|off]
         [--test-first off|same-agent|separate|hidden] [--test-approval on|off] [--guard-tests on|off]
@@ -73,8 +74,8 @@ Run:
   masna reverts [<project>]            Merges watched after landing: clean, re-run, reverted or reported
   masna ledger verify                  Check the event log hash chain
 
-Tasks (phase 2: a person approves each plan before code is written):
-  masna task new <project> <title> [--body TEXT] [--test-first MODE]
+Tasks (a written task becomes a reviewed pull request):
+  masna task new <project> <title> [--body TEXT] [--test-first MODE] [--plan MODE]
   masna task list [project]
   masna task show|approve|retry|cancel <id>
   masna task revise <id> <notes>

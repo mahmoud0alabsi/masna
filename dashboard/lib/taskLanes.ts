@@ -50,6 +50,8 @@ export interface LanesInput {
   pr?: Pick<TaskPr, 'state' | 'waiting' | 'mergedBy'> | null;
   /** Tests written before the build, when the task has them. */
   tests?: Pick<TaskTests, 'phase' | 'cases' | 'files'> | null;
+  /** The workflow has planning off: Plan and Approve show only if they happened. */
+  planOff?: boolean;
   /** The workflow asks the person to approve the tests written first. */
   testApproval?: boolean;
   /** An agent or a check is at work on the open PR, so for now it waits on nobody. */
@@ -115,13 +117,14 @@ export function taskLanes(d: LanesInput): TaskLanes {
   const run = (s: RunStep) => ({ state: s.state, fact: s.state === 'skipped' ? '' : s.fact, ...(s.at ? { at: s.at } : {}) });
 
   add({ key: 'request', title: 'Request', lane: 'you', ...run(main('request')) });
-  add({ key: 'plan', title: 'Plan', lane: 'agent', under: true, ...run(main('plan')) });
+  const happened = (s: RunStep) => s.state !== 'todo' && s.state !== 'skipped';
+  if (!d.planOff || happened(main('plan'))) add({ key: 'plan', title: 'Plan', lane: 'agent', under: true, ...run(main('plan')) });
   const approve = main('approve');
   // "By you" says nothing in your own lane: how long the plan waited does.
   const waited = /^(by )?you$/.test(approve.fact) && approve.durationMs !== undefined ? waitedText(approve.durationMs) : approve.fact;
   // A plan Masna started on its own (low risk, by the workflow) never waited for you.
   const alone = approve.state === 'done' && /started alone|factory/i.test(approve.fact);
-  add({ key: 'approve', title: 'Approve', lane: 'you', ...run(approve), ...(alone ? { state: 'skipped' as const } : {}), fact: alone ? 'not needed' : approve.state === 'needs' ? 'the plan' : approve.state === 'skipped' ? '' : waited });
+  if (!d.planOff || happened(approve)) add({ key: 'approve', title: 'Approve', lane: 'you', ...run(approve), ...(alone ? { state: 'skipped' as const } : {}), fact: alone ? 'not needed' : approve.state === 'needs' ? 'the plan' : approve.state === 'skipped' ? '' : waited });
 
   const t = d.tests;
   if (t && t.phase !== 'none') {

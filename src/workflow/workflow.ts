@@ -23,6 +23,13 @@ export const SEVERITY_NAMES: Record<Severity, string> = { 1: 'nitpick', 2: 'mino
 export const severityLabel = (s: Severity): string => `P${s} ${SEVERITY_NAMES[s]}`;
 
 export type PlanApproval = 'always' | 'skip-low-risk';
+/**
+ * How a task gets its plan. write: an agent writes one and it is approved. task: the task's own text is
+ * the plan; a quick read lists its files, steps and tests, and it waits only when an approver rule covers
+ * those files or the task and the code disagree. off: straight to the build, with no agent run before it.
+ */
+export const PLAN_MODES = ['write', 'task', 'off'] as const;
+export type PlanMode = (typeof PLAN_MODES)[number];
 export type ReviewMode = 'off' | 'single' | 'debate';
 /**
  * Tests written before the code. same-agent: the builder is asked to write them first (nothing enforces
@@ -40,7 +47,9 @@ export type Specialists = Partial<Record<Tier, string[]>> & { custom?: Record<st
 export interface WorkflowSettings {
   /** The task path: plan, approve, build, review and fix, then a PR. Off in Review only. */
   buildTasks: boolean;
-  /** When a person approves the plan. Paths with approvers in the repo policy always wait for them. */
+  /** Whether a plan is written, read from the task, or skipped. */
+  planMode: PlanMode;
+  /** When a person approves a written plan. Paths with approvers in the repo policy always wait for them. */
   planApproval: PlanApproval;
   /** One reviewer, or a reviewer and a challenger from the other vendor that argue before anything counts. */
   review: ReviewMode;
@@ -141,7 +150,8 @@ export function modelAgent(model: string): AgentKind {
 export function stepRuns(s: WorkflowSettings, step: ModelStep): boolean {
   const task = s.buildTasks;
   const review = s.review !== 'off';
-  if (step === 'plan' || step === 'build' || step === 'conflict') return task;
+  if (step === 'plan') return task && s.planMode !== 'off';
+  if (step === 'build' || step === 'conflict') return task;
   if (step === 'tests') return task && locksTests(s.testFirst);
   if (step === 'review') return review && (task || s.reviewOwnPrs);
   if (step === 'challenge') return s.review === 'debate' && (task || s.reviewOwnPrs);
@@ -252,6 +262,7 @@ export const REVIEW_LINES_MAX = 100_000;
 
 const STANDARD: WorkflowSettings = {
   buildTasks: true,
+  planMode: 'write',
   planApproval: 'always',
   review: 'single',
   challenger: null,
@@ -307,6 +318,7 @@ export const SETTING_KEYS = Object.keys(STANDARD) as (keyof WorkflowSettings)[];
 /** masna.yml spelling of each setting. */
 export const YAML_KEYS: Record<keyof WorkflowSettings, string> = {
   buildTasks: 'build_tasks',
+  planMode: 'plan',
   planApproval: 'plan_approval',
   review: 'review',
   challenger: 'challenger',
@@ -355,6 +367,11 @@ export function checkSetting<K extends keyof WorkflowSettings>(key: K, v: unknow
       // YAML reads a bare `off` as false in some versions.
       if (v === false) return 'off' as WorkflowSettings[K];
       if (!(TEST_FIRST_MODES as readonly unknown[]).includes(v)) bad(TEST_FIRST_MODES.join(', '));
+      return v as WorkflowSettings[K];
+    case 'planMode':
+      // YAML reads a bare `off` as false in some versions.
+      if (v === false) return 'off' as WorkflowSettings[K];
+      if (!(PLAN_MODES as readonly unknown[]).includes(v)) bad(PLAN_MODES.join(', '));
       return v as WorkflowSettings[K];
     case 'planApproval':
       if (v !== 'always' && v !== 'skip-low-risk') bad('always or skip-low-risk');
@@ -420,7 +437,7 @@ export function workflowHash(preset: PresetName, s: WorkflowSettings): string {
   // Settings at their empty value are left out, so a workflow's hash stays the same when a new setting arrives.
   const empty = (v: object | undefined) => !Object.keys(v ?? {}).length;
   const unset = (k: keyof WorkflowSettings) =>
-    ((k === 'models' || k === 'efforts' || k === 'specialists') && empty(s[k])) || (k === 'testFirst' && s[k] === 'off') || (k === 'testApproval' && !s[k]) || (k === 'guardTests' && s[k]);
+    ((k === 'models' || k === 'efforts' || k === 'specialists') && empty(s[k])) || (k === 'testFirst' && s[k] === 'off') || (k === 'planMode' && s[k] === 'write') || (k === 'testApproval' && !s[k]) || (k === 'guardTests' && s[k]);
   const keys = SETTING_KEYS.filter((k) => !unset(k));
   const canonical = JSON.stringify([preset, ...keys.map((k) => [k, k === 'models' || k === 'efforts' ? Object.fromEntries(Object.entries(s[k]).sort()) : k === 'specialists' ? checkSpecialists(s.specialists) : s[k]])]);
   return crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 12);
@@ -430,7 +447,17 @@ export function workflowHash(preset: PresetName, s: WorkflowSettings): string {
 export function withTestFirst(w: ResolvedWorkflow, mode: unknown): ResolvedWorkflow {
   if (mode === undefined || mode === null || mode === '') return w;
   const testFirst = checkSetting('testFirst', mode);
-  const settings = { ...w.settings, testFirst, testApproval: w.settings.testApproval && locksTests(testFirst) };
+  return forTask(w, { testFirst, testApproval: w.settings.testApproval && locksTests(testFirst) });
+}
+
+/** One task's own choice of how it gets its plan, on top of the project's workflow. */
+export function withPlanMode(w: ResolvedWorkflow, mode: unknown): ResolvedWorkflow {
+  if (mode === undefined || mode === null || mode === '') return w;
+  return forTask(w, { planMode: checkSetting('planMode', mode) });
+}
+
+function forTask(w: ResolvedWorkflow, own: Partial<WorkflowSettings>): ResolvedWorkflow {
+  const settings = { ...w.settings, ...own };
   const base = PRESET_SETTINGS[w.preset];
   return { preset: w.preset, settings, customized: SETTING_KEYS.filter((k) => !sameSetting(settings[k], base[k])), hash: workflowHash(w.preset, settings) };
 }
@@ -533,9 +560,13 @@ export interface StageState extends StageInfo {
 /** The catalogue with each stage on or off under these settings. */
 export function stagesOf(s: WorkflowSettings): StageState[] {
   const task = s.buildTasks;
+  const planned = task && s.planMode !== 'off';
+  const approveNote = !task ? undefined : s.planMode === 'off' ? 'No plan to approve. The merge check still asks the approvers your policy names.'
+    : s.planMode === 'task' ? 'Waits only when an approver rule covers its files, or the task and the code disagree.'
+      : s.planApproval === 'skip-low-risk' ? 'Low-risk plans start without waiting; owned paths still wait for their approvers.' : undefined;
   const on: Record<StageId, [boolean, string?]> = {
-    plan: [task],
-    approve: [task, task && s.planApproval === 'skip-low-risk' ? 'Low-risk plans start without waiting; owned paths still wait for their approvers.' : undefined],
+    plan: [planned, !task ? undefined : s.planMode === 'task' ? 'Your task is the plan: a quick read lists its files, steps and tests.' : s.planMode === 'off' ? 'Off: the task goes straight to the build.' : undefined],
+    approve: [planned, approveNote],
     tests: [task && locksTests(s.testFirst), !task ? undefined : s.testFirst === 'hidden' ? 'Some tests stay hidden from the builder.' : s.testFirst === 'same-agent' ? 'The builder is asked to write its tests first; nothing is locked.' : undefined],
     build: [task],
     review: [task && s.review !== 'off'],

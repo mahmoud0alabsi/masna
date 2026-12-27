@@ -34,6 +34,8 @@ In plain words, one bullet per behaviour a test will check, and the names the co
 A numbered list of 1 to 12 short steps (one line each) that together make the change. The reviewer will check each one.
 
 Keep it concrete: name real files and functions you found in the repository.
+Where the task already says how to do something (a design, names, an interface, steps, cases to handle), keep it as written:
+plan around it, do not redesign or shorten it. If it cannot work as written, say so under Risks and open questions.
 End your answer with a fenced JSON block listing every file you expect to create or change, the same steps word for word,
 and (only if the change is visible in the app's UI) up to 6 app paths a person would open to see it. "tests" lists the behaviours to test, one short line each;
 when the change needs no new test (docs, styling, config, a pure refactor), leave it empty and say why in "no_tests". "changes_tests" lists existing
@@ -43,6 +45,69 @@ test files or test settings whose current assertions must change because the beh
 {"files": ["src/example.ts", "test/example.test.ts"], "steps": ["Add the export button", "Escape commas in notes"], "pages": ["/history"], "tests": ["a note with a comma stays in one column"], "changes_tests": []}
 \`\`\``;
 }
+
+/** What a task's plan says when the task itself is the plan. */
+export interface TaskRead {
+  files: string[];
+  steps: string[];
+  pages: string[];
+  /** Where the task's text and the code disagree. Any of these waits for the person. */
+  conflicts: string[];
+}
+
+/** For a task that is its own plan: reads out what Masna's checks need, without planning anything. */
+export function readTaskPrompt(t: Task, notes: string | null): string {
+  return `The task below is already the plan: it will be built as written. Do not redesign it, improve it or add to it.
+Read the repository in the current directory (do not edit any files: read and search only) and list what Masna's checks need.
+
+${taskBlock(t)}
+${notes ? `## What the person asked for after reading this (oldest first; newer than the task, so where they differ these win)\n\n${notes}\n\n` : ''}Report:
+- "files": every file that building the task as written creates or changes.
+- "steps": 1 to 12 short steps, in the task's own words and order, that together are the whole task. The reviewer checks each one.
+- "tests": the behaviours to test, one short line each. When the change needs no new test (docs, styling, config, a pure refactor), leave it empty and say why in "no_tests".
+- "changes_tests": existing test files or test settings whose current assertions must change because the behaviour changes on purpose.
+- "pages": only if the change is visible in the app's UI, up to 6 app paths a person would open to see it.
+- "conflicts": places where the task cannot be built as written because the code says otherwise (it names something that does not
+  exist, or relies on behaviour the code does not have, or two of its own details contradict each other). One or two plain sentences each.
+  Not style, not a better idea, not something the task left open: usually this list is empty.
+
+End your answer with a fenced JSON block:
+
+\`\`\`json
+{"files": ["src/example.ts", "test/example.test.ts"], "steps": ["Add the export button", "Escape commas in notes"], "pages": ["/history"], "tests": ["a note with a comma stays in one column"], "changes_tests": [], "conflicts": []}
+\`\`\``;
+}
+
+export function parseTaskRead(output: string): TaskRead {
+  const v = lastJson(output)?.value;
+  const list = (x: unknown): string[] => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string' && Boolean(s.trim())).map((s) => s.trim()) : []);
+  const files = list(v?.files);
+  // As with a written plan: the file list decides who must approve, so an empty one is never taken as "touches nothing".
+  if (!files.length) throw new Error('no JSON with a "files" list');
+  const steps = list(v.steps).map((s) => s.replace(/\s+/g, ' '));
+  if (steps.length < 1 || steps.length > 12) throw new Error('no "steps" list of 1 to 12 steps');
+  return {
+    files: [...new Set(files)].map((f) => f.replace(/^\.\//, '')), steps,
+    pages: list(v.pages).filter((x) => x.startsWith('/')).slice(0, 6),
+    conflicts: list(v.conflicts).slice(0, 10).map((s) => s.slice(0, 600)),
+  };
+}
+
+/** The stored plan of a task that is its own plan: the task stays the spec, this is what was read out of it. */
+export function taskPlan(read: TaskRead, tests: { cases: string[]; noTests?: string }, notes: string | null): string {
+  const bullets = (items: string[]) => items.map((x) => `- ${x}`).join('\n');
+  return [
+    'Your task is the plan, and it is built as written. Masna only read out what its checks need: where anything below differs from the task, the task wins.',
+    ...(read.conflicts.length ? [`### Risks and open questions\nThe task and the code disagree here:\n\n${bullets(read.conflicts)}`] : []),
+    ...(notes ? [`### Your notes since\nNewer than the task: where they differ, they win.\n\n${notes}`] : []),
+    `### Files\n${bullets(read.files.map((f) => `\`${f}\``))}`,
+    `### Tests\n${tests.cases.length ? bullets(tests.cases) : tests.noTests ? `No new tests: ${tests.noTests}` : 'None listed.'}`,
+    `## Steps\n${read.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`,
+  ].join('\n\n');
+}
+
+/** The approved plan as a part of a prompt; nothing when the workflow skips planning. */
+const planBlock = (t: Task) => (t.plan ? `## Approved plan\n\n${t.plan}\n` : '');
 
 const stepList = (steps: string[]) => (steps.length ? `\n## Plan steps\n\n${steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\n` : '');
 
@@ -86,7 +151,7 @@ export interface TestRules {
 
 const testRules = (r?: TestRules) => {
   if (!r) return '';
-  if (r.writeFirst) return `\nWork test-first: write the tests for the behaviour the plan describes, run them and see them fail, then write the code. Do not weaken those tests to make them pass.\n`;
+  if (r.writeFirst) return `\nWork test-first: write the tests for the behaviour asked for, run them and see them fail, then write the code. Do not weaken those tests to make them pass.\n`;
   if (!r.locked.length) return '';
   return `\n## Locked tests
 
@@ -100,15 +165,12 @@ ${r.kept ? `\nThe person reviewed an earlier dispute and kept the tests as they 
 };
 
 export function buildPrompt(t: Task, steps: string[] = [], visual = false, tests?: TestRules, asks = ''): string {
-  return `You are implementing an approved plan in the repository in the current directory.
+  return `You are implementing ${t.plan ? 'an approved plan' : 'a task'} in the repository in the current directory.
 
 ${taskBlock(t)}
-## Approved plan
-
-${t.plan ?? ''}
-${stepList(steps)}${notesBlock(t)}${asks}
+${planBlock(t)}${stepList(steps)}${notesBlock(t)}${asks}
 Rules:
-- Follow the plan. If something in it turns out to be wrong, make the smallest sensible change and say so in your final message.
+- ${t.plan ? 'Follow the plan' : 'Build what the task says, keeping every detail it gives'}. If something in it turns out to be wrong, make the smallest sensible change and say so in your final message.
 - Add or update tests for what you change.${tests?.locked.length ? ' Tests for the planned behaviour already exist (below); add more only for what they miss.' : ''}
 - Do not commit, push, or change git configuration; the factory handles git.
 - Do not touch CI configuration, the factory policy file, or secrets.
@@ -139,10 +201,7 @@ export function reviewPrompt(t: Task, diff: string, tests: { ok: boolean; output
   return `You are reviewing a change before it becomes a pull request. Do not edit any files.
 
 ${taskBlock(t)}
-## Approved plan
-
-${t.plan ?? ''}
-${stepList(steps)}${deviations.length ? `\n## Steps the builder changed or skipped on purpose\n\n${deviations.map((d) => `- Step ${d.step}: ${d.reason}`).join('\n')}\n` : ''}
+${planBlock(t)}${stepList(steps)}${deviations.length ? `\n## Steps the builder changed or skipped on purpose\n\n${deviations.map((d) => `- Step ${d.step}: ${d.reason}`).join('\n')}\n` : ''}
 ${notesBlock(t)}${t.reviseNotes ? 'Report as a finding anything they asked for that the change does not do.\n\n' : ''}${asks ? `${asks.trimStart()}\n` : ''}## Test run (${tests.ok ? 'passed' : 'FAILED'})
 
 \`\`\`
@@ -155,10 +214,10 @@ ${tests.output.slice(-6000)}
 ${d}
 \`\`\`
 ${screens?.shots.length ? screensBlock(screens) : ''}
-Check that the change does what the task and plan say, is correct, has tests, and does nothing unrelated or unsafe.
+Check that the change does what the task ${t.plan ? 'and plan say' : 'says'}, is correct, has tests, and does nothing unrelated or unsafe.
 Give every finding a severity from P1 to P5:
 - P5 critical: data loss, a security hole, a crash on a main path, or the change does the opposite of the task.
-- P4 major: a real bug or a missing part of the plan that a user or the next developer would hit.
+- P4 major: a real bug or a missing part of the ${t.plan ? 'plan' : 'task'} that a user or the next developer would hit.
 - P3 normal: a bug in an edge case, or a missing test for something that matters.
 - P2 minor: clarity, naming, small duplication.
 - P1 nitpick: style and taste.
@@ -181,7 +240,7 @@ export function lensPrompt(t: Task, diff: string, tests: { ok: boolean; output: 
   const d = diff.length > MAX_DIFF ? `${diff.slice(0, MAX_DIFF)}\n[diff truncated]` : diff;
   return `You are a specialist reviewer of a change, named "${lens.name}". Look only for ${lens.focus}. Leave every other kind of problem to the other reviewers. Do not edit any files.
 
-${taskBlock(t)}${t.plan ? `## Approved plan\n\n${t.plan}\n` : ''}${notesBlock(t)}${asks}
+${taskBlock(t)}${planBlock(t)}${notesBlock(t)}${asks}
 ## Test run (${tests.ok ? 'passed' : 'FAILED'})
 
 \`\`\`
@@ -221,10 +280,7 @@ export function fixPrompt(t: Task, findings: Finding[], steps: string[] = [], vi
   return `You are fixing review findings on a change in the repository in the current directory.
 
 ${taskBlock(t)}
-## Approved plan
-
-${t.plan ?? ''}
-${stepList(steps)}${notesBlock(t)}${asks}
+${planBlock(t)}${stepList(steps)}${notesBlock(t)}${asks}
 ## Findings to fix (all blocking ones must be fixed)
 
 ${list}
@@ -547,17 +603,14 @@ export function testsPrompt(t: Task, ask: TestsAsk): string {
   return `You write the tests for a change before anyone builds it, in the repository in the current directory. Another agent builds it later and cannot change your tests.
 
 ${taskBlock(t)}
-## Approved plan
-
-${t.plan ?? ''}
-${notesBlock(t)}${ask.cases.length ? `\n## Behaviours to test\n\n${ask.cases.map((c) => `- ${c}`).join('\n')}\n` : ''}${ask.feedback ? `\n## Fix this in your tests\n\n${ask.feedback}\n` : ''}
+${planBlock(t)}${notesBlock(t)}${ask.cases.length ? `\n## Behaviours to test\n\n${ask.cases.map((c) => `- ${c}`).join('\n')}\n` : ''}${ask.feedback ? `\n## Fix this in your tests\n\n${ask.feedback}\n` : ''}
 Rules:
 - Change test files and test fixtures only. Do not implement the change; anything else you touch is thrown away.
 - Follow the repository's test layout and style. The tests run with \`${ask.command}\`.
-- Test behaviour a user or caller can observe, using the names the plan gives. Assert exact results, not only that something exists.
-- The new tests must fail on the code as it is now, and pass once the plan is done correctly. Run them to check.
+- Test behaviour a user or caller can observe, using the names the ${t.plan ? 'plan' : 'task'} gives. Assert exact results, not only that something exists.
+- The new tests must fail on the code as it is now, and pass once the ${t.plan ? 'plan' : 'task'} is done correctly. Run them to check.
 - Do not edit or delete existing tests; add to them or write new files. Do not add dependencies, and do not commit.
-${ask.hidden ? `- Also write hidden tests in separate new files with "holdout" in the name: further inputs and edge cases of the same behaviours, so code written only for the visible tests fails. The builder never sees these files, so they must follow from the task and plan alone.
+${ask.hidden ? `- Also write hidden tests in separate new files with "holdout" in the name: further inputs and edge cases of the same behaviours, so code written only for the visible tests fails. The builder never sees these files, so they must follow from the task ${t.plan ? 'and plan ' : ''}alone.
 ` : ''}
 End your answer with a fenced JSON block listing what you wrote, one entry per behaviour, in words a person can approve without reading the code:
 
@@ -581,17 +634,14 @@ export function testCheckPrompt(t: Task, diff: string, earlier: string[] = []): 
   return `You are checking tests written before a change is built. They will be locked, so a weak or wrong test matters. Do not edit any files.
 
 ${taskBlock(t)}
-## Approved plan
-
-${t.plan ?? ''}
-
+${planBlock(t)}
 ## The new tests
 
 \`\`\`diff
 ${d}
 \`\`\`
 
-${earlier.length ? `These tests were rewritten after a first check found the problems below. Report the ones that are still there, and any new ones.\n\n${earlier.map((p) => `- ${p}`).join('\n')}\n\n` : ''}Report only real problems: a test that would pass for wrong code (it only checks that something exists, or nothing at all), a test that contradicts the task or plan, or a planned behaviour with no test. An empty list is a good answer.
+${earlier.length ? `These tests were rewritten after a first check found the problems below. Report the ones that are still there, and any new ones.\n\n${earlier.map((p) => `- ${p}`).join('\n')}\n\n` : ''}Report only real problems: a test that would pass for wrong code (it only checks that something exists, or nothing at all), a test that contradicts the task${t.plan ? ' or plan' : ''}, or a ${t.plan ? 'planned' : 'requested'} behaviour with no test. An empty list is a good answer.
 
 End your answer with a fenced JSON block exactly like this:
 

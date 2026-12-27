@@ -239,6 +239,7 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
   const running = data.runs.some((r) => !r.endedAt);
   const lastRun = data.runs.filter((r) => !r.endedAt).at(-1) ?? null;
   const lanes = taskLanes({
+    planOff: data.workflow?.settings.planMode === 'off',
     summary: summaryOf(rounds, t),
     stages,
     taskState: t.state,

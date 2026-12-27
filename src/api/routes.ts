@@ -90,7 +90,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     if (path === '/api/setup/key') return answer(await actions.saveKey(body.name, body.value));
     if (path === '/api/setup/policy') return answer(await actions.openPolicyPr(body.project, body.install, body.test));
     if (path === '/api/setup/approver') return answer(await actions.setApprover(body.email));
-    if (path === '/api/tasks') return answer(await actions.createTask(str(body.project), str(body.title), str(body.body), str(body.testFirst)));
+    if (path === '/api/tasks') return answer(await actions.createTask(str(body.project), str(body.title), str(body.body), str(body.testFirst), str(body.plan)));
     let m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)\/recheck$/.exec(path);
     if (m) return answer(await actions.recheck(m[1], Number(m[2])));
     m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)\/merge$/.exec(path);
