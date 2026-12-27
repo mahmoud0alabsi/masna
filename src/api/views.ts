@@ -28,7 +28,7 @@ import { branchChoice, branchResult, deletesAfterMerge } from '../enforce/branch
 import type { PullRequestFacts } from '../types.ts';
 import type { FactoryService } from '../service.ts';
 import { boardErrorKey } from '../board/sync.ts';
-import { linkErrorKey } from '../linear/sync.ts';
+import { linkErrorKey, skippedKey, type SkippedIssue } from '../linear/sync.ts';
 import { TaskStore } from '../tasks/store.ts';
 import { PRESET_INFO, type PresetName, type WorkflowSettings } from '../workflow/workflow.ts';
 import { buildHistory } from './history.ts';
@@ -42,6 +42,7 @@ import type {
   NowKind, CiState, PrFilter, PrRow, BranchView,
   AgentNow, CanvasEdge, CanvasItem, EnforceViewJson, FeedEntry, LedgerView, OrchestrationView, PrDetail, PrListView,
   ProjectHealthView, ProjectSummary, SettingsView, GitHubIdentityView, Signal, SpendView, Stage, TaskDetail, TaskPr, TaskRow, TaskWorkflowView,
+  SkippedView,
 } from './types.ts';
 
 /** Everything the Settings page shows about enforcement for one project. */
@@ -711,6 +712,21 @@ async function taskPr(d: ApiDeps, task: Task, decision: StoredDecision | null): 
     waiting,
     files: (facts?.files ?? []).map((f) => ({ path: f.path, additions: f.additions, deletions: f.deletions })),
   };
+}
+
+/** The labelled Linear issues a project leaves alone because they are not yours, or null for no such project. */
+export async function skippedView(d: ApiDeps, id: string): Promise<SkippedView | null> {
+  const p = d.service.project(id);
+  if (!p) return null;
+  const store = d.service.tasks?.store;
+  if (!store || !p.pipeline || !p.linear || p.linear.issues === 'all') return { issues: [] };
+  let found: SkippedIssue[] = [];
+  try {
+    found = JSON.parse((await store.getCursor(skippedKey(id))) || '[]');
+  } catch {
+    // written again on the next poll
+  }
+  return { issues: found.map(({ key, title, url }) => ({ key, title, url })) };
 }
 
 /** Tasks as the tasks list shows them, for one project or all. */

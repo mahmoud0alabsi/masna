@@ -1,5 +1,9 @@
 // Two-way sync between factory tasks and Linear issues.
 //
+// Unless the project says `issues: all`, Masna works only on the issues of whoever owns the API
+// key: those assigned to them, and their own that nobody is assigned to (which it assigns to them),
+// so two people can use Masna on one Linear team without building the same issue.
+//
 // Linear owns the title and description; the factory owns the pipeline state.
 // pull() brings issues, commands (/approve, /revise) and hand-made status moves
 // in; push() writes the task's state, plan, progress and PR link out. A status
@@ -9,15 +13,34 @@
 import { workflowOf, type ProjectConfig } from '../config.ts';
 import type { Policy } from '../policy.ts';
 import { approveTask, cancelTask, closeTaskDone, reviseTask } from '../tasks/actions.ts';
-import { publicName, requiredApprovers } from '../tasks/approvals.ts';
+import { publicName, requiredApprovers, resolveActor, type Actor } from '../tasks/approvals.ts';
 import { hashText, type TaskStore } from '../tasks/store.ts';
 import { isBoardCard, type Task, type TaskState } from '../tasks/types.ts';
-import type { LinearApi, LinearIssue } from './client.ts';
+import type { LinearApi, LinearIssue, LinearUser } from './client.ts';
 
 export const TASK_MARKER = '<!-- masna:task -->';
 
 /** Where the last failure to create a dashboard task's Linear issue is kept, for the task page. */
 export const linkErrorKey = (taskId: number) => `linear:link_error:${taskId}`;
+
+/** The labelled issues left alone because they are not yours, for the Tasks page. */
+export const skippedKey = (projectId: string) => `linear:skipped:${projectId}`;
+export interface SkippedIssue {
+  id: string;
+  key: string;
+  title: string;
+  url: string;
+}
+const SKIPPED_KEPT = 100;
+
+/** Set once a task was handed to someone else: Masna says and changes nothing more on its issue. */
+const handedKey = (taskId: number) => `linear:handed:${taskId}`;
+/** Who the task's issue belongs to, once Masna has seen it assigned to them. */
+const ownerKey = (taskId: number) => `linear:owner:${taskId}`;
+
+/** 'claim': yours, but still to be assigned to you. */
+const ownership = (issue: LinearIssue, me: LinearUser): 'mine' | 'claim' | 'theirs' =>
+  issue.assigneeId === me.id ? 'mine' : !issue.assigneeId && issue.creatorId === me.id ? 'claim' : 'theirs';
 
 const CLOSED: TaskState[] = ['done', 'cancelled'];
 const STATE_WORDS: Record<TaskState, string> = {
@@ -41,6 +64,7 @@ export class LinearSync {
   private loadPolicy: () => Promise<Policy>;
   private log: (m: string) => void;
   private statesCache: { id: string; name: string }[] | null = null;
+  private meCache: LinearUser | null = null;
 
   constructor(p: ProjectConfig, store: TaskStore, api: LinearApi, loadPolicy: () => Promise<Policy>, log: (m: string) => void) {
     if (!p.linear) throw new Error(`project ${p.id} has no linear settings`);
@@ -55,6 +79,21 @@ export class LinearSync {
     return this.p.linear!;
   }
 
+  /** The owner of the API key. A new key makes a new sync (tasks/wiring.ts), so it is asked once. */
+  private async me(): Promise<LinearUser> {
+    this.meCache ??= await this.api.viewer();
+    return this.meCache;
+  }
+
+  private get onlyMine() {
+    return this.cfg.issues !== 'all';
+  }
+
+  private async myName(): Promise<string> {
+    const me = await this.me();
+    return publicName(me.name || me.email);
+  }
+
   private async teamStates() {
     this.statesCache ??= await this.api.teamStates(this.cfg.team);
     return this.statesCache;
@@ -64,28 +103,52 @@ export class LinearSync {
     const out: PullResult = { created: 0, updated: 0, commands: 0, touched: [] };
     const touch = (id: number) => out.touched.includes(id) || out.touched.push(id);
     const cursorKey = `linear:issues:${this.p.id}`;
-    // A new team, label or project is a different set of issues: read it from the start.
+    // A new team, label, project or owner is a different set of issues: read it from the start.
+    const me = this.onlyMine ? await this.me() : null;
     const scopeKey = `linear:scope:${this.p.id}`;
-    const scope = JSON.stringify([this.cfg.team, this.cfg.label, this.cfg.project ?? null]);
-    if ((await this.store.getCursor(scopeKey)) !== scope) {
-      await this.store.setCursor(cursorKey, '');
+    const scope = JSON.stringify([this.cfg.team, this.cfg.label, this.cfg.project ?? null, me?.id ?? 'all']);
+    const before = await this.store.getCursor(scopeKey);
+    if (before !== scope) {
+      // A scope saved before owners were part of it, for the same team, label and project: nothing was skipped then.
+      if (before !== JSON.stringify([this.cfg.team, this.cfg.label, this.cfg.project ?? null])) {
+        await this.store.setCursor(cursorKey, '');
+        await this.store.setCursor(skippedKey(this.p.id), '');
+        this.statesCache = null;
+      }
       await this.store.setCursor(scopeKey, scope);
-      this.statesCache = null;
     }
     await this.linkUnlinked();
     const issues = await this.api.listIssues(this.cfg.team, this.cfg.label, (await this.store.getCursor(cursorKey)) || null, this.cfg.project);
     issues.sort((a, b) => (a.updatedAt < b.updatedAt ? -1 : 1));
     // An issue the factory cannot take yet must be read again on a later poll, so the cursor stops before it.
     let holdAt: string | null = null;
+    const skipped = new Map(this.parseSkipped(await this.store.getCursor(skippedKey(this.p.id))).map((i) => [i.id, i]));
+    const closedNames = [this.cfg.states.done, this.cfg.states.cancelled];
 
     for (const issue of issues) {
       let task = await this.store.byLinearId(issue.id);
       if (!task) {
-        if (issue.state === this.cfg.states.done || issue.state === this.cfg.states.cancelled) continue;
+        if (closedNames.includes(issue.state)) continue;
+        const own = me ? ownership(issue, me) : 'mine';
+        if (own === 'theirs') {
+          skipped.set(issue.id, { id: issue.id, key: issue.identifier, title: issue.title, url: issue.url });
+          continue;
+        }
+        skipped.delete(issue.id);
         const workflow = workflowOf(this.p);
         if (!workflow.settings.buildTasks) {
           holdAt ??= issue.updatedAt; // this workflow does not build tasks: keep the issue for when one does
           continue;
+        }
+        if (me && own === 'claim') {
+          try {
+            await this.api.assign(issue.id, me.id);
+          } catch (e) {
+            // Not yours until it says so: tried again on the next poll.
+            this.log(`[${this.p.id}] ${issue.identifier}: could not assign it to you: ${(e as Error).message}`);
+            holdAt ??= issue.updatedAt;
+            continue;
+          }
         }
         task = await this.store.create({
           project: this.p.id, source: 'linear', title: issue.title, body: issue.description,
@@ -93,20 +156,30 @@ export class LinearSync {
         });
         await this.store.setCursor(this.stateKey(task.id), issue.state);
         await this.store.setCursor(this.labelKey(task.id), this.cfg.label);
+        if (me) await this.store.setCursor(ownerKey(task.id), me.id);
         out.created++;
         touch(task.id);
+        continue;
+      }
+      if (await this.store.getCursor(handedKey(task.id))) {
+        if (me && ownership(issue, me) !== 'theirs' && !closedNames.includes(issue.state)) {
+          await this.noteOnce(task, 'assigned back', `This task stopped when the issue was given to someone else, so assigning it back does not restart it. To build it, open a new issue with the \`${this.cfg.label}\` label.`);
+        }
         continue;
       }
       if (CLOSED.includes(task.state)) {
         await this.closedIssueMoved(task, issue);
         continue;
       }
+      // Given to someone else: checkOpen stops the task, and nothing they do meanwhile steers it.
+      if (me && !closedNames.includes(issue.state) && (await this.takenFromYou(task, issue, me))) continue;
       task = await this.syncContent(task, issue, touch, out);
       task = await this.syncStatus(task, issue, touch);
     }
     if (holdAt) await this.store.setCursor(cursorKey, new Date(Date.parse(holdAt) - 1).toISOString());
     else if (issues.length) await this.store.setCursor(cursorKey, issues[issues.length - 1].updatedAt);
-    await this.checkLabels(touch);
+    await this.checkSkipped(skipped, me);
+    await this.checkOpen(touch, me);
 
     // Commands are read for every task waiting on a person, even if its issue did not show as updated.
     for (const task of (await this.store.list(this.p.id)).filter((t) => t.state === 'plan_review' && t.linearId && !isBoardCard(t.linearId))) {
@@ -167,7 +240,10 @@ export class LinearSync {
         await this.push(task, { force: true, comment: `Moved back to ${expected}: ${why}.` });
         return task;
       }
-      const r = await approveTask(this.store, await this.loadPolicy(), task, { linearEmail: move?.actorEmail ?? undefined }, 'linear');
+      const policy = await this.loadPolicy();
+      const actor = { linearEmail: move.actorEmail };
+      const refused = await this.notYours(policy, task, actor);
+      const r = refused ? { ok: false as const, reason: refused } : await approveTask(this.store, policy, task, actor, 'linear');
       if (r.ok) {
         await this.store.setCursor(this.stateKey(task.id), issue.state);
         return r.task;
@@ -219,17 +295,62 @@ export class LinearSync {
     );
   }
 
+  private parseSkipped(raw: string | null): SkippedIssue[] {
+    try {
+      return raw ? (JSON.parse(raw) as SkippedIssue[]) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** Drops from the skipped list what is no longer waiting: unlabelled, closed, moved away, gone, or now yours. */
+  private async checkSkipped(skipped: Map<string, SkippedIssue>, me: LinearUser | null): Promise<void> {
+    if (skipped.size) {
+      const found = new Map((await this.api.issuesById([...skipped.keys()])).map((i) => [i.id, i]));
+      for (const id of skipped.keys()) {
+        const i = found.get(id);
+        const waiting =
+          me && i && i.labels.includes(this.cfg.label) && (!this.cfg.project || i.project === this.cfg.project) &&
+          i.state !== this.cfg.states.done && i.state !== this.cfg.states.cancelled && ownership(i, me) === 'theirs';
+        if (waiting) skipped.set(id, { id, key: i.identifier, title: i.title, url: i.url });
+        else skipped.delete(id);
+      }
+    }
+    const next = skipped.size ? JSON.stringify([...skipped.values()].slice(-SKIPPED_KEPT)) : '';
+    if (next !== ((await this.store.getCursor(skippedKey(this.p.id))) ?? '')) await this.store.setCursor(skippedKey(this.p.id), next);
+  }
+
+  /** Whether an issue Masna saw as yours now belongs to someone else. Tasks from before this rule carry on. */
+  private async takenFromYou(task: Task, issue: LinearIssue, me: LinearUser): Promise<boolean> {
+    return ownership(issue, me) === 'theirs' && (await this.store.getCursor(ownerKey(task.id))) === me.id;
+  }
+
   /**
-   * Removing the label from an open task's issue stops the task. Only the label the task was
-   * started with counts, so renaming the label in the settings never stops running tasks.
+   * What stops an open task from Linear's side: its issue lost the label, or was given to someone
+   * else. Only the label the task was started with counts, so renaming the label in the settings
+   * never stops running tasks.
    */
-  private async checkLabels(touch: (id: number) => void): Promise<void> {
+  private async checkOpen(touch: (id: number) => void, me: LinearUser | null): Promise<void> {
     const open = (await this.store.list(this.p.id)).filter((t) => t.linearId && !isBoardCard(t.linearId) && !CLOSED.includes(t.state));
     if (!open.length) return;
     const found = new Map((await this.api.issuesById(open.map((t) => t.linearId!))).map((i) => [i.id, i]));
     for (const task of open) {
       const issue = found.get(task.linearId!);
       if (!issue) continue; // not readable right now (deleted, archived or no access): never stop work on a guess
+      const closed = issue.state === this.cfg.states.done || issue.state === this.cfg.states.cancelled;
+      if (me && !closed) {
+        if (await this.takenFromYou(task, issue, me)) {
+          await this.handOver(task, touch);
+          continue;
+        }
+        const own = ownership(issue, me);
+        try {
+          if (own === 'claim') await this.api.assign(issue.id, me.id);
+          if (own !== 'theirs') await this.store.setCursor(ownerKey(task.id), me.id);
+        } catch (e) {
+          this.log(`[${this.p.id}] ${issue.identifier}: could not assign it to you: ${(e as Error).message}`); // next poll
+        }
+      }
       const started = await this.store.getCursor(this.labelKey(task.id));
       if (!started) {
         if (issue.labels.includes(this.cfg.label)) await this.store.setCursor(this.labelKey(task.id), this.cfg.label);
@@ -244,6 +365,22 @@ export class LinearSync {
           'Anything it already pushed stays as it is. Add the label to a new issue to start again.',
       });
     }
+  }
+
+  /** Stops a task whose issue someone else now has. Their issue keeps the status it is in. */
+  private async handOver(task: Task, touch: (id: number) => void): Promise<void> {
+    const name = await this.myName();
+    // Marked first, so nothing writing this task meanwhile moves their issue.
+    await this.store.setCursor(handedKey(task.id), '1');
+    const t = await cancelTask(this.store, task, 'Linear: the issue was given to someone else');
+    if (!t) return this.store.setCursor(handedKey(task.id), '');
+    touch(t.id);
+    if (await this.store.getCursor(`linear:progress:${t.id}`)) await this.progress(t);
+    await this.api.comment(
+      t.linearId!,
+      `${TASK_MARKER}\nThis issue is no longer assigned to ${name}, so ${name}'s Masna stopped its task. ` +
+        'Anything it already pushed stays as it is, and the issue keeps its status.',
+    );
   }
 
   private labelKey(taskId: number) {
@@ -287,9 +424,10 @@ export class LinearSync {
       await this.store.setCursor(key, c.id);
       if (!policy) continue;
       const actor = { linearEmail: c.userEmail ?? undefined };
+      const refused = await this.notYours(policy, current, actor);
       if (/^\/approve\b/i.test(text)) {
         n++;
-        const r = await approveTask(this.store, policy, current, actor, 'linear');
+        const r = refused ? { ok: false as const, reason: refused } : await approveTask(this.store, policy, current, actor, 'linear');
         if (r.ok) {
           current = r.task;
           touch(current.id);
@@ -298,7 +436,7 @@ export class LinearSync {
       } else if (/^\/revise\b/i.test(text)) {
         n++;
         const notes = text.replace(/^\/revise\b\s*/i, '');
-        const r = await reviseTask(this.store, policy, current, notes, actor, 'linear');
+        const r = refused ? { ok: false as const, reason: refused } : await reviseTask(this.store, policy, current, notes, actor, 'linear');
         if (r.ok) {
           current = r.task;
           touch(current.id);
@@ -310,6 +448,20 @@ export class LinearSync {
     return n;
   }
 
+  /**
+   * Why this person's approval or notes do not count here, or null when they do: with only your
+   * issues taken, that is you, or someone the policy names for the files the plan touches.
+   */
+  private async notYours(policy: Policy, task: Task, actor: Actor): Promise<string | null> {
+    if (!this.onlyMine) return null;
+    const me = await this.me();
+    if (actor.linearEmail && actor.linearEmail.toLowerCase() === me.email.toLowerCase()) return null;
+    const who = resolveActor(policy, actor);
+    const need = requiredApprovers(policy, task.planFiles);
+    if (who && need?.includes(who)) return null;
+    return need ? `this plan needs approval from ${need.join(' or ')}` : `only ${await this.myName()}, whose Masna wrote this plan, can approve it or ask for changes`;
+  }
+
   private stateKey(taskId: number) {
     return `linear:state:${taskId}`;
   }
@@ -318,6 +470,7 @@ export class LinearSync {
   async push(task: Task, opts: { plan?: boolean; comment?: string; force?: boolean } = {}): Promise<void> {
     // A task from before the project switched to Linear has a board card instead.
     if (!task.linearId || isBoardCard(task.linearId)) return;
+    if (await this.store.getCursor(handedKey(task.id))) return;
     const watermark = `linear:comments:${task.id}`;
     // A new plan is coming: commands written now must not approve it.
     if (task.state === 'planning' || task.state === 'new') await this.store.setCursor(watermark, '');
@@ -331,10 +484,11 @@ export class LinearSync {
         need = undefined;
       }
       const files = task.planFiles.length ? `Files it expects to touch: ${task.planFiles.map((f) => `\`${f}\``).join(', ')}\n\n` : '';
+      const anyone = this.onlyMine ? `Needs approval from ${await this.myName()}.` : 'Anyone on the team can approve.';
       const id = await this.api.comment(
         task.linearId,
         `${TASK_MARKER}\n**Plan for approval**\n\n${task.plan}\n\n---\n${files}` +
-          `${need === undefined ? 'The approver list could not be read from the policy right now.' : need ? `Needs approval from: ${need.join(', ')}.` : 'Anyone on the team can approve.'} ` +
+          `${need === undefined ? 'The approver list could not be read from the policy right now.' : need ? `Needs approval from: ${need.join(', ')}.` : anyone} ` +
           'Reply `/approve` to start building, or `/revise <what to change>` for a new plan.',
       );
       await this.store.setCursor(watermark, id);
@@ -381,7 +535,7 @@ export class LinearSync {
     const errKey = linkErrorKey(task.id);
     let issue: LinearIssue;
     try {
-      issue = await this.api.createIssue(this.cfg.team, this.cfg.label, task.title, task.body, this.cfg.project);
+      issue = await this.api.createIssue(this.cfg.team, this.cfg.label, task.title, task.body, this.cfg.project, (await this.me()).id);
     } catch (e) {
       // Shown on the task page; the next poll tries again.
       await this.store.setCursor(errKey, (e as Error).message.slice(0, 300));
@@ -390,6 +544,7 @@ export class LinearSync {
     await this.store.setCursor(errKey, '');
     await this.store.setCursor(this.stateKey(task.id), issue.state);
     await this.store.setCursor(this.labelKey(task.id), this.cfg.label);
+    if (this.onlyMine) await this.store.setCursor(ownerKey(task.id), (await this.me()).id);
     const t = await this.store.update(task.id, { linearId: issue.id, linearKey: issue.identifier, linearUrl: issue.url }, {
       type: 'task.linked',
       payload: { linear: issue.identifier },

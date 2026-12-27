@@ -13,7 +13,7 @@ Each step, in order:
 
 1. **Request.** A task comes from the dashboard (New task), `masna task new`, a card on a
    [GitHub Projects board](setup.md#github-projects-board-optional), or a Linear
-   issue with the `masna` label. Dashboard tasks get a Linear issue too, and the issue's status
+   issue with the `masna` label that is [yours](setup.md#linear-optional). Dashboard tasks get a Linear issue too, and the issue's status
    follows the task.
 2. **Plan.** An agent reads the repository and writes a plan with numbered steps and the files it will
    touch. Nothing is written yet. A plan waiting for you names any unmerged task or PR that changes the same files. If

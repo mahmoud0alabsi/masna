@@ -119,6 +119,7 @@ async function main(): Promise<void> {
       'linear-key-env': { type: 'string' },
       'linear-label': { type: 'string' },
       'linear-project': { type: 'string' },
+      'linear-issues': { type: 'string' },
       board: { type: 'string' },
       'board-token-env': { type: 'string' },
       agent: { type: 'string' },

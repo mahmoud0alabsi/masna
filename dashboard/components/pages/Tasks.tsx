@@ -7,19 +7,20 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import type { TaskRow } from '@api/types.ts';
+import type { SkippedView, TaskRow } from '@api/types.ts';
 import { riskChip } from '../../lib/chip';
 import { ago, durationText, usd } from '../../lib/format';
 import { waitingPrs } from '../../lib/inbox';
 import { RISK_LABEL } from '../../lib/reasons';
 import { prsHref, taskHref, tasksHref } from '../../lib/route';
 import { doneSummary, inTaskView, matchesSearch, stepProgress, TASK_GROUPS, TASK_VIEWS, taskGroup, taskViewCount, taskViewFrom, whereItIs, type Actor, type ListPr, type TaskGroup, type TaskView } from '../../lib/tasks';
-import { externalLabel } from '../../lib/words';
+import { externalLabel, safeHttp } from '../../lib/words';
 import { Chip } from '../Chip';
 import { useProjects } from '../LiveProvider';
 import { State } from '../State';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
+import { useApi } from '../useApi';
 import { useInbox } from '../useInbox';
 import { useNow } from '../useNow';
 import { useQueryParam } from '../useQuery';
@@ -100,6 +101,23 @@ function Row({ t, where, risk, first, now }: { t: TaskRow; where: ReturnType<typ
   );
 }
 
+/** Labelled Linear issues nothing started for, so a forgotten assignee does not look like a fault. */
+function Skipped({ issues }: { issues: SkippedView['issues'] }) {
+  if (!issues.length) return null;
+  const shown = issues.slice(0, 5);
+  return (
+    <p className="text-xs text-dim">
+      {issues.length === 1 ? '1 labelled issue skipped' : `${issues.length} labelled issues skipped`}: not assigned to you.{' '}
+      {shown.map((i) => (
+        <a key={i.key} href={safeHttp(i.url) ?? undefined} title={i.title} target="_blank" rel="noreferrer" className="mono mr-2 underline underline-offset-2 hover:text-ink">
+          {i.key}
+        </a>
+      ))}
+      {issues.length > shown.length && `and ${issues.length - shown.length} more`}
+    </p>
+  );
+}
+
 export function Tasks() {
   const route = useRoute();
   const project = route?.kind === 'project' || route?.kind === 'newTask' ? (route.project ?? null) : null;
@@ -110,6 +128,7 @@ export function Tasks() {
   const [show, setShow] = useQueryParam('filter', '');
   const [q, setQ] = useQueryParam('q', '');
   const { sources, error } = useInbox(project ? [project] : null);
+  const skipped = useApi<SkippedView>(project ? `/api/projects/${encodeURIComponent(project)}/skipped` : null, { project: project ?? '', jobs: true }).data?.issues ?? [];
 
   if (!route || !project) return <State kind="loading" layout="table" />;
   if (error && !sources) return <State kind="error" text={error} />;
@@ -160,6 +179,7 @@ export function Tasks() {
         />
         {summary && <p className="text-xs text-dim sm:ml-auto">{summary}</p>}
       </div>
+      <Skipped issues={skipped} />
       {tasks.length === 0 ? (
         <State kind="empty" text={canCreate ? 'No tasks yet. Write one with New task, or label a Linear issue or move a board card to Ready for Masna.' : 'No tasks yet. Turn tasks on for this project in its settings to start writing them.'}>
           {canCreate && (

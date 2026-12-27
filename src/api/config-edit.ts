@@ -27,7 +27,7 @@ export interface EditableConfig {
   githubLogin: string | null;
   agent: { stack: string | null; baseImage: string | null; runner: AgentKind; reviewer: AgentKind; credentialEnv: string | null; timeoutMinutes: number | null; handSetImage: string | null };
   enforce: { identity: 'app' | 'token'; tokenEnv: string | null; style: 'gate' | 'reviews' | null; mergeMethod: 'squash' | 'merge' | 'rebase' | null; ciChecks: string[]; revert: 'auto' | 'ask' | 'off' | null; revertWatchHours: number | null };
-  linear: { team: string; label: string; project: string | null; apiKeyEnv: string } | null;
+  linear: { team: string; label: string; project: string | null; apiKeyEnv: string; issues: 'mine' | 'all' } | null;
   board: { url: string; tokenEnv: string } | null;
   /** The project's workflow: its preset, the settings in effect, and which of them differ from the preset. */
   workflow: { preset: PresetName; settings: WorkflowSettings; customized: (keyof WorkflowSettings)[]; hash: string };
@@ -64,7 +64,7 @@ export function editableOf(p: ProjectConfig): EditableConfig {
       revert: p.enforce?.revert ?? null,
       revertWatchHours: p.enforce?.revertWatchHours ?? null,
     },
-    linear: p.linear ? { team: p.linear.team, label: p.linear.label, project: p.linear.project ?? null, apiKeyEnv: p.linear.apiKeyEnv } : null,
+    linear: p.linear ? { team: p.linear.team, label: p.linear.label, project: p.linear.project ?? null, apiKeyEnv: p.linear.apiKeyEnv, issues: p.linear.issues ?? 'mine' } : null,
     board: p.board ? { url: p.board.url, tokenEnv: p.board.tokenEnv } : null,
     workflow: workflowOf(p),
   };
@@ -204,10 +204,12 @@ export function applyConfigPatch(p: ProjectConfig, patch: unknown): { next: Proj
       if (l === null) delete next.linear;
       else {
         if (!isObj(l)) throw new Refused('linear must be an object or null');
-        for (const k of Object.keys(l)) if (!['team', 'label', 'project', 'apiKeyEnv'].includes(k)) throw new Refused(`linear.${k} cannot be changed from the dashboard`);
+        for (const k of Object.keys(l)) if (!['team', 'label', 'project', 'apiKeyEnv', 'issues'].includes(k)) throw new Refused(`linear.${k} cannot be changed from the dashboard`);
         const prev = next.linear;
         const project = 'project' in l ? (l.project === null || l.project === '' ? undefined : text(l.project, 'Linear project')) : prev?.project;
+        const issues = 'issues' in l ? oneOf(l.issues, ['mine', 'all'] as const, 'whose issues') : prev?.issues;
         next.linear = {
+          ...(issues === 'all' ? { issues } : {}),
           apiKeyEnv: 'apiKeyEnv' in l ? envName(l.apiKeyEnv, 'Linear key') : (prev?.apiKeyEnv ?? 'LINEAR_API_KEY'),
           team: 'team' in l ? text(l.team, 'Linear team', 20) : (prev?.team ?? ''),
           label: 'label' in l ? text(l.label, 'Linear label', 50) : (prev?.label ?? LINEAR_LABEL),

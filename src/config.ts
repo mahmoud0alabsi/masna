@@ -55,6 +55,11 @@ export interface LinearSettings {
   label: string;
   /** Optional Linear project name: read issues only from it, and file new ones into it. */
   project?: string;
+  /**
+   * Whose issues become tasks. 'mine' (the default): those assigned to the API key's owner, and
+   * their own that nobody is assigned to. 'all': every labelled issue.
+   */
+  issues?: 'mine' | 'all';
   /** Linear status name for each factory state. */
   states: Record<TaskState, string>;
 }
@@ -452,6 +457,7 @@ export function saveConfig(cfg: FactoryConfig): void {
               team: p.linear.team,
               label: p.linear.label,
               ...(p.linear.project ? { project: p.linear.project } : {}),
+              ...(p.linear.issues === 'all' ? { issues: p.linear.issues } : {}),
               states: Object.fromEntries(Object.entries(p.linear.states).filter(([k, v]) => DEFAULT_LINEAR_STATES[k as TaskState] !== v)),
             },
           }
@@ -558,6 +564,7 @@ function normalizeProject(p: any): ProjectConfig {
           team: String(p.linear.team ?? ''),
           label: String(p.linear.label ?? LINEAR_LABEL),
           ...(p.linear.project ? { project: String(p.linear.project) } : {}),
+          ...(p.linear.issues !== undefined ? { issues: p.linear.issues } : {}),
           states: { ...DEFAULT_LINEAR_STATES, ...(p.linear.states ?? {}) },
         }
       : undefined,
@@ -633,6 +640,7 @@ export function validateProject(p: ProjectConfig): void {
   if (p.linear) {
     if (!p.linear.team) throw new Error(`project ${p.id}: linear.team is required (the Linear team key)`);
     if (!ENV_RE.test(p.linear.apiKeyEnv)) throw new Error(`project ${p.id}: linear.api_key_env must be an env var name`);
+    if (p.linear.issues !== undefined && p.linear.issues !== 'mine' && p.linear.issues !== 'all') throw new Error(`project ${p.id}: linear.issues must be mine|all`);
     for (const k of Object.keys(p.linear.states)) if (!TASK_STATES.includes(k as TaskState)) throw new Error(`project ${p.id}: linear.states has unknown state "${k}"`);
   }
   try {

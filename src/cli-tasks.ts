@@ -93,6 +93,7 @@ export interface PipelineFlags {
   'linear-key-env'?: string;
   'linear-label'?: string;
   'linear-project'?: string;
+  'linear-issues'?: string;
   board?: string;
   'board-token-env'?: string;
   agent?: string;
@@ -135,14 +136,14 @@ export function applyPipelineFlags(p: ProjectConfig, f: PipelineFlags): ProjectC
     if (!url) throw new Error('A GitHub board needs --board (its address, like https://github.com/users/NAME/projects/1)');
     out.board = { url, tokenEnv: f['board-token-env'] ?? p.board?.tokenEnv ?? BOARD_TOKEN_ENV, states: p.board?.states ?? { ...DEFAULT_BOARD_STATES } };
   }
-  if (f['linear-team'] || f['linear-key-env'] || f['linear-label'] || f['linear-project']) {
+  if (f['linear-team'] || f['linear-key-env'] || f['linear-label'] || f['linear-project'] || f['linear-issues']) {
     const prev = p.linear;
     const apiKeyEnv = f['linear-key-env'] ?? prev?.apiKeyEnv;
     const team = f['linear-team'] ?? prev?.team;
     if (!apiKeyEnv) throw new Error('Linear needs --linear-key-env (the env var holding a Linear API key)');
     if (!team) throw new Error('Linear needs --linear-team (the team key, like ENG)');
     const project = f['linear-project'] ?? prev?.project;
-    out.linear = { apiKeyEnv, team, label: f['linear-label'] ?? prev?.label ?? LINEAR_LABEL, states: prev?.states ?? { ...DEFAULT_LINEAR_STATES }, ...(project ? { project } : {}) };
+    out.linear = { apiKeyEnv, team, label: f['linear-label'] ?? prev?.label ?? LINEAR_LABEL, ...(f['linear-issues'] || prev?.issues ? { issues: (f['linear-issues'] ?? prev?.issues) as 'mine' | 'all' } : {}), states: prev?.states ?? { ...DEFAULT_LINEAR_STATES }, ...(project ? { project } : {}) };
   }
   const agent = { ...(p.agent ?? {}) };
   if (f.agent) agent.runner = f.agent as AgentKind;

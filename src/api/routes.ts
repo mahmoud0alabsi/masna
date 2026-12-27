@@ -17,7 +17,7 @@ import { pipelineView } from './pipeline.ts';
 import { realExec } from '../agents/runner.ts';
 import { insightsView } from './insights.ts';
 import { prDiff, taskDiff } from './diff.ts';
-import { ledgerView, orchestration, prDetail, prList, projectSummaries, runFeed, settingsView, spendView, taskDetail, taskRows, type ApiDeps } from './views.ts';
+import { ledgerView, orchestration, prDetail, prList, projectSummaries, runFeed, settingsView, spendView, taskDetail, skippedView, taskRows, type ApiDeps } from './views.ts';
 
 const JSON_LIMIT = 128 * 1024;
 
@@ -179,7 +179,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
   if (m) return send(await prDiff(deps, m[1], Number(m[2]))), true;
   m = /^\/api\/tasks\/(\d+)\/runs\/(\d+)\/events$/.exec(path);
   if (m) return send(await runFeed(deps, Number(m[1]), Number(m[2]), Number(url.searchParams.get('after')) || 0)), true;
-  m = /^\/api\/projects\/([^/]+)\/(orchestration|prs|tasks|settings|spend|pipeline|rules|memory)$/.exec(path);
+  m = /^\/api\/projects\/([^/]+)\/(orchestration|prs|tasks|settings|spend|pipeline|rules|memory|skipped)$/.exec(path);
   if (m) {
     const [, id, what] = m;
     if (!deps.service.project(id)) return notFound(), true;
@@ -190,6 +190,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     else if (what === 'pipeline') send(await pipelineView(deps, id));
     else if (what === 'rules') send(await rulesView(deps.service, id));
     else if (what === 'memory') send(await memoryView(deps.service, id));
+    else if (what === 'skipped') send(await skippedView(deps, id));
     else send(await spendView(deps, id));
     return true;
   }

@@ -902,3 +902,8 @@ export interface RepoFileCheck {
   line: number | null;
   policy: Policy | null;
 }
+
+/** GET /api/projects/:id/skipped: labelled Linear issues left alone because they are not yours. */
+export interface SkippedView {
+  issues: { key: string; title: string; url: string }[];
+}

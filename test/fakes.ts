@@ -10,6 +10,8 @@ export class FakeLinear implements LinearApi {
   states = ['Todo', 'Plan review', 'Approved', 'In Progress', 'In Review', 'Done', 'Canceled'];
   /** The next N comment() calls fail, as a Linear outage would. */
   failComments = 0;
+  /** Who the API key belongs to. */
+  me = { id: 'u-me', name: 'Dev', email: 'dev@example.com' };
   private seq = 0;
   private clock = Date.parse('2026-12-11T00:00:00Z');
 
@@ -22,7 +24,7 @@ export class FakeLinear implements LinearApi {
     const n = ++this.seq;
     const issue: LinearIssue = {
       id: `iss${n}`, identifier: `ENG-${n}`, title: `Issue ${n}`, description: 'Do the thing', url: `https://linear.app/t/issue/ENG-${n}`,
-      state: 'Todo', labels: ['factory'], updatedAt: this.tick(), ...over,
+      state: 'Todo', labels: ['factory'], assigneeId: this.me.id, creatorId: this.me.id, updatedAt: this.tick(), ...over,
     };
     this.issues.set(issue.id, issue);
     return issue;
@@ -64,8 +66,14 @@ export class FakeLinear implements LinearApi {
   async teamStates(): Promise<{ id: string; name: string }[]> {
     return this.states.map((name) => ({ id: `st:${name}`, name }));
   }
-  async createIssue(_team: string, label: string, title: string, description: string, project?: string): Promise<LinearIssue> {
-    return this.addIssue({ title, description, labels: [label], ...(project ? { project } : {}) });
+  async createIssue(_team: string, label: string, title: string, description: string, project?: string, assigneeId?: string): Promise<LinearIssue> {
+    return this.addIssue({ title, description, labels: [label], assigneeId: assigneeId ?? null, ...(project ? { project } : {}) });
+  }
+  async viewer() {
+    return { ...this.me };
+  }
+  async assign(issueId: string, userId: string): Promise<void> {
+    this.edit(issueId, { assigneeId: userId });
   }
   async setState(issueId: string, stateId: string): Promise<void> {
     this.edit(issueId, { state: stateId.replace(/^st:/, '') });

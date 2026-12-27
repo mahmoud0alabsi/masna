@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { DEFAULT_LINEAR_STATES } from '../src/config.ts';
 import { SqliteDb } from '../src/db.ts';
 import { Ledger } from '../src/ledger.ts';
-import { LinearSync, linkErrorKey, TASK_MARKER } from '../src/linear/sync.ts';
+import { LinearSync, linkErrorKey, skippedKey, TASK_MARKER } from '../src/linear/sync.ts';
 import { parsePolicy } from '../src/policy.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import { FakeLinear } from './fakes.ts';
@@ -349,5 +349,152 @@ describe('Linear sync: trouble', () => {
     await assert.rejects(sync.push(next!, { plan: true }));
     await sync.pull(); // posts plan v2 now; the earlier /approve must not count
     assert.equal((await store.get(t.id))!.state, 'plan_review');
+  });
+});
+
+describe('Linear sync: only your issues', () => {
+  const mate = { assigneeId: 'u-mate', creatorId: 'u-mate' };
+  const skipped = async (store: TaskStore) => (JSON.parse((await store.getCursor(skippedKey('web'))) || '[]') as { key: string }[]).map((i) => i.key);
+
+  it('takes only issues assigned to you, or your own that nobody has, which it assigns to you', async () => {
+    const { store, api, sync } = await setup();
+    const mine = api.addIssue({ assigneeId: 'u-me', creatorId: 'u-mate' });
+    const unassigned = api.addIssue({ assigneeId: null });
+    const theirs = api.addIssue(mate);
+    const nobodys = api.addIssue({ assigneeId: null, creatorId: 'u-mate' });
+    const yoursGivenAway = api.addIssue({ assigneeId: 'u-mate', creatorId: 'u-me' });
+    assert.equal((await sync.pull()).created, 2);
+    assert.deepEqual((await store.list('web')).map((t) => t.linearKey).sort(), [mine.identifier, unassigned.identifier]);
+    assert.equal(api.issues.get(unassigned.id)!.assigneeId, 'u-me');
+    for (const i of [theirs, nobodys, yoursGivenAway]) {
+      assert.equal(api.factoryComments(i.id).length, 0);
+      assert.equal(api.issues.get(i.id)!.state, 'Todo');
+    }
+    assert.equal(api.issues.get(nobodys.id)!.assigneeId, null);
+    assert.deepEqual(await skipped(store), [theirs.identifier, nobodys.identifier, yoursGivenAway.identifier]);
+  });
+
+  it('picks an issue up once it is assigned to you, and stops listing it as skipped', async () => {
+    const { store, api, sync } = await setup();
+    const later = api.addIssue(mate);
+    const unlabelled = api.addIssue(mate);
+    const finished = api.addIssue(mate);
+    api.addIssue();
+    await sync.pull();
+    assert.equal((await skipped(store)).length, 3);
+    api.edit(later.id, { assigneeId: 'u-me' });
+    api.edit(unlabelled.id, { labels: [] });
+    api.edit(finished.id, { state: 'Done' });
+    assert.equal((await sync.pull()).created, 1);
+    assert.deepEqual(await skipped(store), []);
+  });
+
+  it('takes every labelled issue when the project says so, and assigns none', async () => {
+    const { store, api, sync, p } = await setup();
+    const theirs = api.addIssue(mate);
+    await sync.pull();
+    assert.equal((await store.list('web')).length, 0);
+    p.linear!.issues = 'all';
+    assert.equal((await sync.pull()).created, 1);
+    assert.deepEqual(await skipped(store), []);
+    assert.equal(api.issues.get(theirs.id)!.assigneeId, 'u-mate');
+  });
+
+  it('assigns the issue of a dashboard task to you', async () => {
+    const { store, api, sync } = await setup();
+    const t = await store.create({ project: 'web', source: 'dashboard', title: 'From the dashboard', body: 'b' });
+    await sync.createFor(t);
+    assert.equal(api.issues.get((await store.get(t.id))!.linearId!)!.assigneeId, 'u-me');
+  });
+
+  it('stops a task whose issue is given to someone else, leaving the issue status to them', async () => {
+    const { store, api, sync } = await setup();
+    const issue = api.addIssue();
+    await sync.pull();
+    const [t] = await store.list('web');
+    await inReview(store, sync, t.id, ['README.md']);
+    api.edit(issue.id, { assigneeId: 'u-mate' });
+    api.personComment(issue.id, '/approve', 'mate@example.com');
+    await sync.pull();
+    assert.equal((await store.get(t.id))!.state, 'cancelled');
+    assert.equal(api.issues.get(issue.id)!.state, 'Plan review');
+    assert.equal(api.factoryComments(issue.id).filter((c) => /no longer assigned to Dev/.test(c.body)).length, 1);
+    // Whatever the new owner does with it afterwards is theirs: nothing more is said or moved.
+    const said = api.factoryComments(issue.id).length;
+    api.move(issue.id, 'In Progress', 'mate@example.com');
+    await sync.pull();
+    await sync.push((await store.get(t.id))!, { comment: 'late note' });
+    assert.equal(api.factoryComments(issue.id).length, said);
+    assert.equal(api.issues.get(issue.id)!.state, 'In Progress');
+    // Assigned back: the stopped task stays stopped, said once.
+    api.edit(issue.id, { assigneeId: 'u-me' });
+    await sync.pull();
+    api.edit(issue.id, { title: 'again' });
+    await sync.pull();
+    assert.equal(api.factoryComments(issue.id).filter((c) => /open a new issue/.test(c.body)).length, 1);
+    assert.equal((await store.list('web')).length, 1);
+  });
+
+  it('assigns your unassigned issue back to you, and stops on one that is not yours once unassigned', async () => {
+    const { store, api, sync } = await setup();
+    const own = api.addIssue();
+    const given = api.addIssue({ creatorId: 'u-mate' });
+    await sync.pull();
+    api.edit(own.id, { assigneeId: null });
+    api.edit(given.id, { assigneeId: null });
+    await sync.pull();
+    assert.equal(api.issues.get(own.id)!.assigneeId, 'u-me');
+    assert.equal((await store.byLinearId(own.id))!.state, 'new');
+    assert.equal((await store.byLinearId(given.id))!.state, 'cancelled');
+  });
+
+  it('lets tasks that were already running carry on, assigned or not', async () => {
+    const { store, api, sync, p } = await setup();
+    p.linear!.issues = 'all';
+    const theirs = api.addIssue(mate);
+    const open = api.addIssue({ assigneeId: null, creatorId: 'u-mate' });
+    await sync.pull();
+    p.linear!.issues = undefined;
+    api.edit(theirs.id, {});
+    await sync.pull();
+    assert.ok((await store.list('web')).every((t) => t.state === 'new'));
+    assert.equal(api.issues.get(open.id)!.assigneeId, null);
+  });
+
+  it('counts /approve, /revise and a move to Approved only from you or an approver the policy names', async () => {
+    const { store, api, sync } = await setup();
+    const a = api.addIssue();
+    const b = api.addIssue();
+    await sync.pull();
+    const [tb, ta] = await store.list('web');
+    await inReview(store, sync, ta.id, ['README.md']);
+    await inReview(store, sync, tb.id, ['README.md']);
+    api.personComment(a.id, '/approve', 'mate@example.com');
+    api.personComment(a.id, '/revise do it my way', 'sara@example.com'); // named, but not for this file
+    api.move(b.id, 'Approved', 'mate@example.com');
+    await sync.pull();
+    assert.equal((await store.get(ta.id))!.state, 'plan_review');
+    assert.equal((await store.get(tb.id))!.state, 'plan_review');
+    assert.equal(api.issues.get(b.id)!.state, 'Plan review');
+    assert.ok(api.factoryComments(a.id).some((c) => /Not approved: only Dev/.test(c.body)));
+    assert.ok(api.factoryComments(a.id).some((c) => /Plan not sent back: only Dev/.test(c.body)));
+    assert.ok(api.factoryComments(b.id).some((c) => /only Dev/.test(c.body)));
+    api.personComment(a.id, '/approve', 'DEV@example.com');
+    await sync.pull();
+    assert.equal((await store.get(ta.id))!.state, 'approved');
+  });
+});
+
+describe('Linear sync: updating to the owner rule', () => {
+  it('does not read everything again, or say anything, for a project that was already syncing', async () => {
+    const { store, api, sync } = await setup();
+    api.addIssue();
+    await sync.pull();
+    await store.setCursor('linear:scope:web', JSON.stringify(['ENG', 'factory', null]));
+    const since: (string | null)[] = [];
+    const real = api.listIssues.bind(api);
+    api.listIssues = async (team, label, from, project) => (since.push(from), real(team, label, from, project));
+    await sync.pull();
+    assert.ok(since[0]);
   });
 });

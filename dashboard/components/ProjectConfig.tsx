@@ -173,6 +173,23 @@ export function ProjectConfig({
                     <input id="cfg-lin-key" className={`${FIELD} code w-48`} value={c.linear.apiKeyEnv} onChange={(e) => setC({ ...c, linear: { ...c.linear!, apiKeyEnv: e.target.value } })} />
                   </label>
                 </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="text-xs text-dim">Whose issues</span>
+                  <Choice
+                    label="Whose issues"
+                    value={c.linear.issues}
+                    onChange={(v) => setC({ ...c, linear: { ...c.linear!, issues: v } })}
+                    options={[
+                      { value: 'mine', label: 'Mine' },
+                      { value: 'all', label: 'Everyone’s' },
+                    ]}
+                  />
+                </div>
+                <p className="text-dim">
+                  {c.linear.issues === 'mine'
+                    ? 'Masna takes issues assigned to you (the owner of the API key), and ones you opened that nobody is assigned to, which it assigns to you. Giving an issue to someone else stops its task.'
+                    : 'Masna takes every labelled issue, whoever it belongs to. Use this only if nobody else runs Masna on this team.'}
+                </p>
                 <p className="text-dim">
                   The variable is the name of the key, never the key. Its value is saved for every project in{' '}
                   <Link href={`${COMPUTER_SETTINGS}#credentials`} className={TEXT_LINK}>
@@ -184,7 +201,7 @@ export function ProjectConfig({
             ) : undefined
           }
         >
-          <Switch label="Use Linear" on={c.linear !== null} disabled={off} onChange={(v) => setC({ ...c, linear: v ? (base.linear ?? { team: '', label: 'masna', project: null, apiKeyEnv: 'LINEAR_API_KEY' }) : null, ...(v ? { board: null } : {}) })} />
+          <Switch label="Use Linear" on={c.linear !== null} disabled={off} onChange={(v) => setC({ ...c, linear: v ? (base.linear ?? { team: '', label: 'masna', project: null, apiKeyEnv: 'LINEAR_API_KEY', issues: 'mine' }) : null, ...(v ? { board: null } : {}) })} />
         </SettingRow>
         <SettingRow
           id="board"
