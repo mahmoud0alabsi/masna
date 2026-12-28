@@ -11,6 +11,9 @@ export interface PersonNote {
   at: string;
   text: string;
   kind: 'note' | 'hint';
+  /** Sent while an agent was working, to reach it in that run; `stop` interrupts it first. */
+  live?: boolean;
+  stop?: boolean;
 }
 
 /** A finding the person read and said is not a problem. */

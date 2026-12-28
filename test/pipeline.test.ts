@@ -1,3 +1,4 @@
+import type { AgentInput } from '../src/agents/runner.ts';
 import { fixFollowUp } from '../src/agents/prompts.ts';
 import type { SessionUse } from '../src/agents/sessions.ts';
 import { findingLogKey, type FindingLog } from '../src/tasks/finding-log.ts';
@@ -43,7 +44,9 @@ class FakeRunner implements AgentRunner {
   scripts: Partial<Record<AgentRole, (string | AgentResult)[]>> = {};
   /** Runs while an agent is "working", e.g. to cancel the task mid-run. */
   during?: (role: AgentRole) => Promise<void>;
-  async run(o: { role: AgentRole; prompt: string; readOnly: boolean; model?: string | null; session?: SessionUse }): Promise<AgentResult> {
+  /** Set to have the agent take notes while it works. */
+  takes: AgentInput | null = null;
+  async run(o: { role: AgentRole; prompt: string; readOnly: boolean; model?: string | null; session?: SessionUse; live?: (agent: AgentInput) => void }): Promise<AgentResult> {
     this.calls.push({ ...o, kind: this.kind });
     // As the real agent would: a run in a session leaves its conversation behind.
     if (o.session && !o.session.resume) {
@@ -55,6 +58,7 @@ class FakeRunner implements AgentRunner {
       fs.writeFileSync(file, '{}');
     }
     if (o.role === 'fix' && !this.fixesNothing) this.tree++;
+    if (this.takes) o.live?.(this.takes);
     await this.during?.(o.role);
     await new Promise((r) => setTimeout(r, 5));
     let next = this.scripts[o.role]?.shift() ?? (o.role === 'plan' ? PLAN : o.role === 'review' ? CLEAN : 'done');
@@ -2609,5 +2613,56 @@ describe('pipeline: the writing agents keep their sessions', () => {
     assert.equal(second.session!.resume, true);
     assert.equal(second.session!.id, first.session!.id);
     assert.match(second.prompt, /stopped before it finished/);
+  });
+});
+
+describe('pipeline: notes to a working agent', () => {
+  const sara = { email: 'dev@example.com' };
+  /** A task whose builder takes notes; `during` runs while it works. */
+  const run = async (during: (s: Awaited<ReturnType<typeof setup>>, id: number) => Promise<void>, takes = true) => {
+    const s = await setup();
+    s.runner.name = 'claude-code';
+    const sent: [string, boolean][] = [];
+    let done = false;
+    s.runner.takes = takes ? { send: (text, stop) => !done && (sent.push([text, stop]), true) } : null;
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: 'Users want CSV' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, sara);
+    let noted = false;
+    s.runner.during = async (role) => {
+      if (role !== 'build' || noted) return;
+      noted = true;
+      await during(s, t.id);
+    };
+    for (let i = 0; i < 4; i++) await s.runUntilIdle(t.id);
+    done = true;
+    const events = (await s.ledger.events({ project: 'web', limit: 100 })).map((e) => e.type);
+    return { ...s, t, sent, events };
+  };
+
+  it('passes a note and a stop to the builder while it works, and the reviewer judges against them', async () => {
+    const answers: unknown[] = [];
+    const s = await run(async (x, id) => {
+      answers.push(await x.pipe.note(id, sara, 'use semicolons'), await x.pipe.note(id, sara, 'leave the schema', true));
+    });
+    assert.deepEqual(answers.map((a) => (a as { ok: boolean; heard: string }).heard), ['now', 'now']);
+    assert.deepEqual(s.sent, [['use semicolons', false], ['leave the schema', true]]);
+    assert.match(s.runner.calls.find((c) => c.role === 'review')!.prompt, /use semicolons[\s\S]*leave the schema/);
+    assert.equal(s.events.filter((e) => e === 'task.note_delivered').length, 2);
+    assert.ok(!s.events.includes('task.note_missed'));
+  });
+
+  it('keeps a note for the next agent when the working one takes none', async () => {
+    const s = await run(async (x, id) => void (await x.pipe.note(id, sara, 'use semicolons')), false);
+    assert.ok(s.events.includes('task.note_missed'));
+    assert.match(s.runner.calls.find((c) => c.role === 'review')!.prompt, /use semicolons/);
+  });
+
+  it('takes no note for a task that is not being written', async () => {
+    const s = await setup();
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: 'y' });
+    await s.runUntilIdle(t.id);
+    const r = await s.pipe.note(t.id, sara, 'hello');
+    assert.deepEqual([r.ok, !r.ok && r.status], [false, 409]);
   });
 });
