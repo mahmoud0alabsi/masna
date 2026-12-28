@@ -139,7 +139,7 @@ export function reviewWhy(d: Detail, pr?: PrDetail | null): Why {
   return { tone: 'agent', heading: 'Nothing is asked of you yet', lead: [{ text: 'This task is still with the agents and the checks. It comes to you when there is something to decide.' }] };
 }
 
-export type BarTone = 'you' | 'bad' | 'ok' | 'masna' | 'idle';
+export type BarTone = 'you' | 'bad' | 'ok' | 'masna' | 'agent' | 'idle';
 
 export interface BarLine {
   tone: BarTone;
@@ -171,7 +171,7 @@ export function barLine(d: Detail, pr?: PrDetail | null): BarLine | null {
     const pushed = t.prNumber ? '' : 'Nothing was pushed to GitHub. ';
     return { tone: 'bad', text: `${pushed}${out ? 'The fix rounds are used up.' : 'Retry picks it up where it stopped.'}`, short: out ? 'Fix rounds used up' : 'Stuck, retry resumes it' };
   }
-  if (takesNote(d)) return { tone: 'you', text: 'Agents are writing. A note reaches the one at work.', short: 'Agents at work' };
+  if (takesNote(d)) return { tone: 'agent', text: 'Agents are writing. A note reaches the one at work.', short: 'Agents at work' };
   const head = prHeading(d as TaskDetail);
   if (!head?.you) return null;
   if (d.pr?.waiting === 'ci_failing') return { tone: 'bad', text: 'CI is failing. It cannot merge until CI passes.', short: 'CI is failing' };
