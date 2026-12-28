@@ -418,7 +418,7 @@ export class Actions {
     const task = await tasks.store.create({ project: p.id, source: 'dashboard', title: t, body: body.slice(0, 20000), workflow: own });
     await service.ledger.enqueue(p.id, task.id, 'task', 'dashboard: new task');
     void service.drain();
-    return this.done(ok({ id: task.id }));
+    return this.done(ok({ id: task.id, num: task.num }));
   }
 
   async taskAction(id: number, action: TaskActionName, planHash: string, notes: string): Promise<ActionResult> {

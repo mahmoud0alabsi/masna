@@ -8,10 +8,13 @@ description: "What waits for you, and what to read."
 - **Start it:** `masna serve` (from a clone, `npm run masna -- serve`). The dashboard is at
   http://127.0.0.1:4600. Without webhooks it polls GitHub every 60 seconds (`--poll` changes it).
 - **New task:** **New task** in the sidebar (or the `N` key), or `masna task new web "Add a dark mode toggle" --body "..."`.
-- **Approve or revise a plan:** the task's page, `masna task approve <id>`, or
-  `masna task revise <id> "use the existing theme hook"`.
-- **Check the tests** (when you asked to approve them): the task's page, `masna task tests <id>`, then
-  `masna task tests-approve <id>` or `masna task tests-revise <id> "also cover an empty list"`. See
+- **Task numbers:** each project counts its tasks from 1. On the command line a task is its number
+  (`7`), or `web#7` when more than one project has that number. A database from before this is numbered once
+  when Masna first opens it, and a copy is kept beside it as `ledger.db.before-task-numbers`.
+- **Approve or revise a plan:** the task's page, `masna task approve <task>`, or
+  `masna task revise <task> "use the existing theme hook"`.
+- **Check the tests** (when you asked to approve them): the task's page, `masna task tests <task>`, then
+  `masna task tests-approve <task>` or `masna task tests-revise <task> "also cover an empty list"`. See
   [Test first](../../concepts/workflows/#test-first).
 - **Follow it:** the task's page shows its steps as a map of who acts (you, agents, Masna), and the
   Timeline tab every agent run with its cost and time. The pill in the header says what Masna is doing
@@ -35,7 +38,7 @@ description: "What waits for you, and what to read."
   you choose more. **Ask agent to fix** on a finding, or on several with **Fix with others**, runs one
   round on just those. **Accept and finish** readies the pull request as it is, with no agent run, and
   lists what is still open on it; if anything blocking is open, Masna does not merge it for you.
-  `masna task cancel <id>` stops the task.
+  `masna task cancel <task>` stops the task.
 - **Your own PRs:** with `review_own_prs` (the Review only workflow) Masna reviews the PRs you open and
   keeps one comment with its findings, without pushing to your branch. With `fix_own_pr_ci` it fixes
   failing CI on them.

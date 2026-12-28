@@ -149,7 +149,8 @@ export function stagesFor(t: StageInput): Stage[] {
   }
 
   if (t.state === 'done' && t.prNumber && t.mergedBy) {
-    const states = order.map((id): StageState => (ON_DEMAND.includes(id) && t.history && !reached.has(id) ? 'skipped' : 'done'));
+    // The merge says the run ended, not that every stage ran: one the timeline never saw is skipped.
+    const states = order.map((id): StageState => (t.history && !['request', 'pr', 'merge'].includes(id) && !reached.has(id) ? 'skipped' : 'done'));
     states[order.length - 1] = t.watch ? WATCH[t.watch.status][0] : 'skipped';
     return make(states);
   }

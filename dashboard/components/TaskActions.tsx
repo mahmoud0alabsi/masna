@@ -121,7 +121,7 @@ export function TaskActions({ detail, only, size, menu, narrowMenu, quietRetry, 
       {children}
       <ConfirmDialog
         open={confirmAccept}
-        title={`Accept task #${t.id} as it is?`}
+        title={`Accept task #${t.num} as it is?`}
         body="Masna marks its pull request ready and lists on it what is still open. No agent runs, and you merge it yourself."
         confirmLabel="Accept and finish"
         onCancel={() => setConfirmAccept(false)}
@@ -132,7 +132,7 @@ export function TaskActions({ detail, only, size, menu, narrowMenu, quietRetry, 
       />
       <ConfirmDialog
         open={confirmCancel}
-        title={`Cancel task #${t.id}?`}
+        title={`Cancel task #${t.num}?`}
         body="Masna stops its running agent and works on it no more. Any open pull request stays open."
         confirmLabel="Cancel task"
         danger

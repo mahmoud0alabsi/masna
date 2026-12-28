@@ -131,7 +131,7 @@ export function QueueSection({ data, error, reload, editable }: { data: QueueVie
               <li key={`a-${a.runId}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 py-2.5">
                 <span className="size-[7px] rounded-full bg-masna motion-safe:animate-pulse" aria-hidden />
                 <span className="flex min-w-0 flex-col">
-                  <Link href={`/p/${encodeURIComponent(a.project)}/tasks/${a.taskId}`} className={`truncate font-medium ${LINK}`}>
+                  <Link href={`/p/${encodeURIComponent(a.project)}/tasks/${a.num}`} className={`truncate font-medium ${LINK}`}>
                     {a.title}
                   </Link>
                   <span className="text-xs text-dim">

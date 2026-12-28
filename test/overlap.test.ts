@@ -4,7 +4,7 @@ import { overlapsOf } from '../src/tasks/overlap.ts';
 import type { Task } from '../src/tasks/types.ts';
 
 const task = (id: number, state: Task['state'], planFiles: string[], over: Partial<Task> = {}): Task =>
-  ({ id, project: 'web', source: 'dashboard', title: `task ${id}`, state, planFiles, approvedBy: 'you', prNumber: null, prUrl: null, ...over }) as Task;
+  ({ id, num: id, project: 'web', source: 'dashboard', title: `task ${id}`, state, planFiles, approvedBy: 'you', prNumber: null, prUrl: null, ...over }) as Task;
 
 describe('overlapping work', () => {
   const mine = task(5, 'plan_review', ['src/a.ts', 'src/b.ts'], { approvedBy: null });
@@ -16,8 +16,8 @@ describe('overlapping work', () => {
       task(2, 'building', ['src/other.ts']),
     ];
     assert.deepEqual(overlapsOf(mine, [mine, ...others]), [
-      { task: 4, title: 'task 4', state: 'pr_open', pr: { number: 12, url: 'https://github.com/o/r/pull/12' }, files: ['src/b.ts'] },
-      { task: 3, title: 'task 3', state: 'building', files: ['src/a.ts'] },
+      { task: 4, num: 4, title: 'task 4', state: 'pr_open', pr: { number: 12, url: 'https://github.com/o/r/pull/12' }, files: ['src/b.ts'] },
+      { task: 3, num: 3, title: 'task 3', state: 'building', files: ['src/a.ts'] },
     ]);
   });
 

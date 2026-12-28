@@ -239,7 +239,7 @@ describe('the head of the task page', () => {
   });
 
   it('the trail names the project, the task, its pull request and its card outside', () => {
-    const t = { id: 17, project: 'nest-egg', prNumber: 31 };
+    const t = { id: 17, num: 17, project: 'nest-egg', prNumber: 31 };
     assert.deepEqual(taskCrumb(t, { project: '/p/nest-egg', pr: 'https://github.com/a/b/pull/31', card: { label: 'Linear PER-16', href: 'https://linear.app/x' } }), [
       { label: 'nest-egg', href: '/p/nest-egg' },
       { label: 'Task #17' },

@@ -89,8 +89,8 @@ rewrite, and anything still open is shown on the task and in the pull request.
 
 Set it for the whole project here, or for one task: "Test first" in New task, or
 `masna task new <project> "..." --test-first hidden`. Read a task's tests on its page or with
-`masna task tests <id>`, then `masna task tests-approve <id>` or
-`masna task tests-revise <id> "what to change"`.
+`masna task tests <task>`, then `masna task tests-approve <task>` or
+`masna task tests-revise <task> "what to change"`.
 
 It costs one more agent run and extra test runs per task, and needs `test_command` in the policy.
 These are tests your `test_command` runs (unit and integration tests). End-to-end tests that need the

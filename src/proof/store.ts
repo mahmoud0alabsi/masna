@@ -10,6 +10,8 @@ export interface Receipt {
   exitCode: number;
   seconds: number;
   counts: TestCounts | null;
+  /** Why the command succeeded without testing anything. Missing on records from before it was kept. */
+  skipped?: string | null;
   /** `byFile` is missing on records from before it was kept. */
   changedTests: { files: string[]; names: string[]; byFile?: TestFileNames[] };
   tail: string;

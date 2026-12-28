@@ -30,7 +30,7 @@ import type { FailingCheck } from '../hosts/host.ts';
 import { DEFAULT_LOCAL_CI_IMAGE, localCiSummary, type LocalCiOptions, type LocalCiResult } from '../ci/local.ts';
 import type { ChecksState } from '../types.ts';
 import { checklistFindings, testNameIndex, verifyChecklist, type ChecklistRow } from '../proof/checklist.ts';
-import { changedTests, isTestFile, parseTestCounts, stripAnsi } from '../proof/receipt.ts';
+import { changedTests, isTestFile, NOTHING_RAN, nothingRan, parseTestCounts, stripAnsi } from '../proof/receipt.ts';
 import { renderProof } from '../proof/render.ts';
 import { findingsTable, renderPrBody } from './pr-body.ts';
 export { findingsTable } from './pr-body.ts';
@@ -223,7 +223,7 @@ export const retryRounds = (fixRounds: number): number => Math.max(1, fixRounds)
 
 export function branchName(t: Task): string {
   const slug = t.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'task';
-  return `${BRANCH_PREFIX}${(t.linearKey ?? String(t.id)).replace(/[^A-Za-z0-9-]/g, '')}-${slug}`;
+  return `${BRANCH_PREFIX}${(t.linearKey ?? String(t.num)).replace(/[^A-Za-z0-9-]/g, '')}-${slug}`;
 }
 
 /** What the last review found and proved, to open the pull request from without reviewing again. */
@@ -246,6 +246,12 @@ function stopReason(cannot: { finding: Finding; reason: string }[]): string {
   if (!cannot.length) return `the fix agent changed no code, so another round would end the same way. ${next}`;
   const list = cannot.map((c) => `“${c.finding.message.split('\n')[0].slice(0, 120)}”: ${c.reason.slice(0, 200)}`).join('; ');
   return `the fix agent says ${cannot.length === 1 ? 'a finding' : `${cannot.length} findings`} cannot be fixed: ${list.slice(0, 450)}. ${next}`;
+}
+
+function testsWord(cmd: string | null, tooBig: boolean, tests: { ok: boolean; skipped?: string | null }): string {
+  if (!cmd) return 'skipped, no test command';
+  if (tooBig) return 'skipped, the PR is over the line limit';
+  return tests.ok ? (tests.skipped ? `skipped, ${tests.skipped}` : 'passed') : 'failed';
 }
 
 /** Writing down lessons is a short job, so it runs on the small model. */
@@ -592,7 +598,7 @@ export class Pipeline {
 
   /** Runs a repo command (install/test) in the sandbox and records it. */
   /** `record: false` leaves it out of the task's runs: the test writer's own checks, where a failure is the expected result. */
-  private async command(p: ProjectConfig, task: Task, role: 'install' | 'test', cmd: string, record = true): Promise<{ ok: boolean; output: string; code: number }> {
+  private async command(p: ProjectConfig, task: Task, role: 'install' | 'test', cmd: string, record = true): Promise<{ ok: boolean; output: string; code: number; skipped?: string | null }> {
     const runId = record ? await this.d.store.startRun({ taskId: task.id, role, runner: 'docker', startedAt: new Date().toISOString() }) : null;
     await this.holdLock(p, task);
     const { repo } = this.dirs(p, task);
@@ -602,8 +608,15 @@ export class Pipeline {
     await this.holdLock(p, task);
     const output = stripAnsi(`${r.stdout}\n${r.stderr}`).trim();
     const ok = r.code === 0 && !r.timedOut;
-    if (runId !== null) await this.d.store.finishRun(runId, { exitCode: r.code, ok, summary: output.slice(-500), usage: null, transcriptPath: null });
-    return { ok, output, code: r.code };
+    const skipped = role === 'test' && ok ? nothingRan(output) : null;
+    if (runId !== null) await this.d.store.finishRun(runId, { exitCode: r.code, ok, summary: skipped ? `${NOTHING_RAN}${skipped}` : output.slice(-500), usage: null, transcriptPath: null });
+    return { ok, output, code: r.code, skipped };
+  }
+
+  /** Puts on the task that the tests were skipped and why, so no screen reads the silence as a pass. */
+  private async skippedTests(task: Task, reason: string): Promise<void> {
+    const runId = await this.d.store.startRun({ taskId: task.id, role: 'test', runner: 'docker', startedAt: new Date().toISOString() });
+    await this.d.store.finishRun(runId, { exitCode: 0, ok: true, summary: `${NOTHING_RAN}${reason}`, usage: null, transcriptPath: null });
   }
 
   private async plan(p: ProjectConfig, task: Task): Promise<void> {
@@ -1076,6 +1089,7 @@ export class Pipeline {
     const treeBefore = await this.proofStep(p, task, 'tree hash', () => this.d.workspace.treeHash(repo), null);
     const started = Date.now();
     let tests = cmd ? await this.command(p, task, 'test', cmd) : { ok: true, output: 'No test_command in the policy.', code: 0 };
+    if (!cmd) await this.skippedTests(task, 'no test command');
     let seconds = (Date.now() - started) / 1000;
     let testedTree = await this.proofStep(p, task, 'tree hash', () => this.d.workspace.treeHash(repo), null);
     const changedByTests = treeBefore ? await this.proofStep(p, task, 'test changes', () => this.d.workspace.changedSince(repo, treeBefore), []) : [];
@@ -1153,7 +1167,7 @@ export class Pipeline {
     if (checklist) findings.push(...checklistFindings(checklist));
     const receipt: Receipt | null = testedTree
       ? {
-          command: cmd, ok: tests.ok && !hiddenFailed, exitCode: hiddenFailed ? 1 : tests.code, seconds, counts: cmd && !hiddenFailed ? parseTestCounts(counted) : null,
+          command: cmd, ok: tests.ok && !hiddenFailed, exitCode: hiddenFailed ? 1 : tests.code, seconds, counts: cmd && !hiddenFailed ? parseTestCounts(counted) : null, skipped: cmd && tests.ok && !hiddenFailed ? nothingRan(counted) : null,
           changedTests: changedTests(whole.patch), tail: tests.output.split('\n').slice(-40).join('\n'), testedTree, changedByTests,
         }
       : null;
@@ -1658,13 +1672,19 @@ ${debateSummary(name, r.counts, note)}` };
     return publicName(task.approvedBy, you);
   }
 
+  /** A branch from before tasks had numbers may hold this name already: then the id is added. */
+  private async newBranch(task: Task): Promise<string> {
+    const name = branchName(task);
+    return (await this.d.store.list()).some((t) => t.id !== task.id && t.branch === name) ? `${name}-${task.id}` : name;
+  }
+
   private async openPr(p: ProjectConfig, task: Task, draft: boolean, review: { summary: string; purpose?: string; changes?: string[] }, findings: Finding[], parts: ProofParts): Promise<Pick<Task, 'branch' | 'prNumber' | 'prUrl'>> {
     const token = await this.tokenOrStuck(p, 'push');
     const { defaultBranch } = await this.d.loadPolicy(p);
     const writer = this.d.writerFor(p, token);
     await this.requireProtected(p, task, writer, defaultBranch);
     const { repo } = this.dirs(p, task);
-    const branch = task.branch ?? branchName(task);
+    const branch = task.branch ?? (await this.newBranch(task));
     // Hidden tests join the repository once the change is ready; a draft keeps them out, so a retry cannot read them.
     const state = await this.testState(task.id);
     if (!draft && Object.keys(state.hidden).length) {
@@ -1722,7 +1742,7 @@ ${debateSummary(name, r.counts, note)}` };
     const diff = await this.d.workspace.diff(repo);
     if (diff.files.length) {
       const author = await this.access(p).author().catch(() => undefined);
-      await this.d.workspace.commitAll(repo, `${task.title}\n\nMasna task ${task.linearKey ?? `#${task.id}`}.`, author);
+      await this.d.workspace.commitAll(repo, `${task.title}\n\nMasna task ${task.linearKey ?? `#${task.num}`}.`, author);
     }
     const remote = await this.d.workspace.fetchBranch({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch, token });
     if (remote && !(await this.d.workspace.isAncestor(repo, remote))) {
@@ -2065,6 +2085,8 @@ ${debateSummary(name, r.counts, note)}` };
     }
     const cmd = policy.pipeline.testCommand ?? null;
     const tests = cmd && !tooBig ? await this.command(p, task, 'test', cmd) : { ok: true, output: cmd ? 'Not run: the PR is over the line limit.' : 'No test_command in the policy.', code: 0 };
+    if (!cmd) await this.skippedTests(task, 'no test command');
+    else if (tooBig) await this.skippedTests(task, 'the PR is over the line limit');
     let review: ReturnType<typeof parseReview>;
     if (tooBig) {
       review = { summary: `Not reviewed: ${size} changed lines is over this workflow's limit of ${wf.settings.maxReviewLines}.`, findings: [], checklist: null };
@@ -2095,7 +2117,7 @@ ${debateSummary(name, r.counts, note)}` };
       review.summary || '(no summary)',
       ...(classified.length ? ['', ...findingsTable(classified)] : []),
       '',
-      `<sub>Updated on each new commit. Tests: ${cmd ? (tests.ok ? 'passed' : 'failed') : 'no test command'}.</sub>`,
+      `<sub>Updated on each new commit. Tests: ${testsWord(cmd, tooBig, tests)}.</sub>`,
     ].join('\n');
     await this.d.writerFor(p, token).upsertComment(task.prNumber!, OWN_REVIEW_MARKER, body);
     await this.d.store.setCursor(`own_review_head:${p.id}#${task.prNumber}`, head);
@@ -2341,7 +2363,7 @@ ${debateSummary(name, r.counts, note)}` };
       return this.ciHandOff(p, task, `CI fails (${names}) and ${why}.`, summary);
     }
     const author = await this.access(p).author().catch(() => undefined);
-    await this.d.workspace.commitAll(repo, `Fix CI: ${names.replaceAll('`', '')}\n\nMasna task ${task.linearKey ?? `#${task.id}`}.`, author);
+    await this.d.workspace.commitAll(repo, `Fix CI: ${names.replaceAll('`', '')}\n\nMasna task ${task.linearKey ?? `#${task.num}`}.`, author);
     if (task.source === 'pr') {
       // Your PR: onto your own branch, only if it still is where the fix started.
       await this.d.workspace.pushPrBranch({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch: task.branch, token, expect: remote, defaultBranch });
@@ -2483,7 +2505,7 @@ ${debateSummary(name, r.counts, note)}` };
     }
     const author = await this.access(p).author().catch(() => undefined);
     const files = merged.conflicts.map((f) => `- ${f}`).join('\n');
-    if (!merged.upToDate) await this.d.workspace.commitAll(repo, `Merge ${defaultBranch} into ${task.branch}${files ? `\n\nResolved conflicts in:\n${files}` : ''}\n\nMasna task ${task.linearKey ?? `#${task.id}`}.`, author);
+    if (!merged.upToDate) await this.d.workspace.commitAll(repo, `Merge ${defaultBranch} into ${task.branch}${files ? `\n\nResolved conflicts in:\n${files}` : ''}\n\nMasna task ${task.linearKey ?? `#${task.num}`}.`, author);
     // The proof and the review now measure the change against the default branch it was merged with.
     await this.d.store.setCursor(`proof_base:${task.id}`, merged.base);
     const st = await this.conflictState(task.id);

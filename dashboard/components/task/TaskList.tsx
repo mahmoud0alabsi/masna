@@ -19,12 +19,12 @@ import { InboxSelect, useInbox } from '../useInbox';
 import { useRunFeed } from './useRunFeed';
 
 /** What a running task's agent is doing, and the way to watch it. */
-function LiveLine({ project, task, run, onWatch }: { project: string; task: number; run: number; onWatch?: () => void }) {
+function LiveLine({ project, task, num, run, onWatch }: { project: string; task: number; num: number; run: number; onWatch?: () => void }) {
   const feed = useRunFeed(task, run);
   return (
     <div className="pr-2.5 pb-2.5 pl-[38px]">
       <Link
-        href={`${taskHref(project, task)}?run=${run}`}
+        href={`${taskHref(project, num)}?run=${run}`}
         onClick={(e) => {
           if (!onWatch) return;
           e.preventDefault();
@@ -64,7 +64,7 @@ export function TaskList({ project, current, loading = false, now, onWatch, onOp
         <InboxSkeleton notice={select !== null} />
       </div>
     );
-  const inTask = (r: InboxRow) => (select && r.task !== undefined ? `${inboxHref(project)}?task=${r.task}` : r.href);
+  const inTask = (r: InboxRow) => (select && r.task !== undefined ? `${inboxHref(project)}?task=${r.num}` : r.href);
   return (
     <nav aria-label="Inbox" className="flex min-h-full flex-col px-2 pt-1.5 pb-3.5">
       <InboxList
@@ -75,8 +75,8 @@ export function TaskList({ project, current, loading = false, now, onWatch, onOp
         busy={loading}
         keys
         hrefOf={inTask}
-        onOpen={open ? (r) => open(r.task!) : undefined}
-        extra={(r) => (r.liveRun !== undefined && r.task !== undefined ? <LiveLine project={project} task={r.task} run={r.liveRun} onWatch={r.task === current && onWatch ? () => onWatch(r.liveRun!) : undefined} /> : null)}
+        onOpen={open ? (r) => open(r.num!) : undefined}
+        extra={(r) => (r.liveRun !== undefined && r.task !== undefined ? <LiveLine project={project} task={r.task} num={r.num!} run={r.liveRun} onWatch={r.num === current && onWatch ? () => onWatch(r.liveRun!) : undefined} /> : null)}
       />
     </nav>
   );

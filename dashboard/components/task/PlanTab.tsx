@@ -399,8 +399,8 @@ export function PlanTab({ t, checklist, overlaps, history, earlier = [], now }: 
           <ul className="mt-2 flex flex-col gap-1.5">
             {overlaps.map((o) => (
               <li key={o.task} className="[overflow-wrap:anywhere]">
-                <Link href={`/p/${encodeURIComponent(t.project)}/tasks/${o.task}`} className="font-medium text-ink underline underline-offset-2">
-                  #{o.task} {o.title}
+                <Link href={`/p/${encodeURIComponent(t.project)}/tasks/${o.num}`} className="font-medium text-ink underline underline-offset-2">
+                  #{o.num} {o.title}
                 </Link>
                 {o.pr && <span> · PR #{o.pr.number}</span>}
                 <span className="mono mt-0.5 block text-xs">{o.files.join(', ')}</span>

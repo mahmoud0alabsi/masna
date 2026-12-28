@@ -229,10 +229,10 @@ export interface CrumbPart {
 }
 
 /** The small trail over the title: project, task, its pull request, and its card outside Masna. */
-export function taskCrumb(t: Pick<TaskDetail['task'], 'id' | 'project' | 'prNumber'>, links: { project: string; pr?: string | null; card?: { label: string; href?: string | null } | null }): CrumbPart[] {
+export function taskCrumb(t: Pick<TaskDetail['task'], 'id' | 'num' | 'project' | 'prNumber'>, links: { project: string; pr?: string | null; card?: { label: string; href?: string | null } | null }): CrumbPart[] {
   return [
     { label: t.project, href: links.project },
-    { label: `Task #${t.id}` },
+    { label: `Task #${t.num ?? t.id}` },
     ...(t.prNumber ? [{ label: `PR #${t.prNumber}`, ...(links.pr ? { href: links.pr, external: true } : {}) }] : []),
     ...(links.card ? [{ label: links.card.label, aside: true, ...(links.card.href ? { href: links.card.href, external: true } : {}) }] : []),
   ];

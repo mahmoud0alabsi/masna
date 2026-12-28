@@ -93,6 +93,7 @@ describe('task history', () => {
     };
     assert.deepEqual(told({ role: 'test', runner: 'docker', summary: 'Tests  55 passed | 1 skipped' }), ['tests', '55 passed', undefined]);
     assert.deepEqual(told({ role: 'test', runner: 'docker', ok: false }), ['tests', 'failed', 'bad']);
+    assert.deepEqual(told({ role: 'test', runner: 'docker', summary: 'No tests ran: no test command' }), ['tests', 'no test command', 'skipped']);
     assert.deepEqual(told({ role: 'ci', runner: 'act', summary: 'Local CI: not run (no Docker).' }), ['local-ci', 'did not run', 'warn']);
     assert.deepEqual(told({ role: 'install', runner: 'docker' }), [undefined, undefined, undefined]);
     const blocked = one(ev(20, 'task.review_blocked', { blocking: 2 }));

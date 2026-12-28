@@ -62,6 +62,32 @@ function goCounts(output: string): TestCounts | null {
   return okPkgs + failPkgs ? { passed: okPkgs, failed: failPkgs, skipped: 0 } : null;
 }
 
+/** How a test run's summary starts when nothing ran; the reason follows. */
+export const NOTHING_RAN = 'No tests ran: ';
+
+/** What test runners print when they ran no test at all. */
+const NO_TESTS = [
+  /^NO TESTS RAN/m, /^Ran 0 tests in /m, /\bno tests ran in /, /^collected 0 items/m, /^No tests found\b/m, /^No test files found\b/m,
+  /^(?:ℹ|#) tests 0$/m, /^\s*0 passing\b/m, /^No tests executed!/m, /^\?\s+\S+\s+\[no test files\]/m, /^running 0 tests?$/m,
+];
+/** A sign that something did run, for output whose last total is zero: several packages or runners report one after another. */
+const SOME_TESTS = [/^Ran [1-9]\d* tests? in /m, /^running [1-9]\d* tests?$/m, /^ok\s+\S+\s/m, /^\s*[1-9]\d* passing\b/m];
+
+/**
+ * Why a test command that succeeded tested nothing, or null when it did, or when its output does not say.
+ * A command can say so itself with a line `MASNA_SKIP: reason`.
+ */
+export function nothingRan(output: string): string | null {
+  const text = stripAnsi(output);
+  const said = /^MASNA_SKIP:[ \t]*(.*)$/m.exec(text);
+  if (said) return said[1].trim().slice(0, 200) || 'the test command said to skip';
+  const counts = parseTestCounts(text);
+  if (counts && counts.passed + counts.failed > 0) return null;
+  if (SOME_TESTS.some((re) => re.test(text))) return null;
+  if (counts?.skipped) return 'every test was skipped';
+  return counts || NO_TESTS.some((re) => re.test(text)) ? 'the command ran no tests' : null;
+}
+
 /** Terminal colour, cursor and hyperlink codes removed: test runners print them even without a TTY. */
 export function stripAnsi(text: string): string {
   return text.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '').replace(/\x1b\[[0-?]*[ -\/]*[@-~]/g, '');

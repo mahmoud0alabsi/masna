@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { legacyRedirect } from '../src/api/legacy.ts';
 
-const tasks = async (id: number) => (id === 3 ? 'web' : null);
+const tasks = async (id: number) => (id === 3 ? { project: 'web', num: 2 } : null);
 const go = (path: string, search = '') => legacyRedirect(path, search, tasks);
 
 describe('old dashboard addresses', () => {
@@ -13,7 +13,7 @@ describe('old dashboard addresses', () => {
       ['/projects/web/prs/9', '', '/p/web/prs/9'],
       ['/projects/web/tasks', '', '/p/web/tasks'],
       ['/projects/web/tasks/new', '', '/p/web/tasks/new'],
-      ['/tasks/3', '', '/p/web/tasks/3'],
+      ['/tasks/3', '', '/p/web/tasks/2'],
       ['/tasks/99', '', null],
       ['/tasks/3/proof/shot.png', '', '/api/tasks/3/proof/shot.png'],
       ['/activity', '', '/ledger'],
@@ -44,11 +44,11 @@ describe('old dashboard addresses', () => {
 
   it('a task lookup only runs for /tasks/<n>', async () => {
     let looked = 0;
-    const count = async (id: number) => { looked++; return id === 3 ? 'web' : null; };
+    const count = async (id: number) => { looked++; return id === 3 ? { project: 'web', num: 2 } : null; };
     await legacyRedirect('/projects/web/prs/9', '', count);
     await legacyRedirect('/app/tasks/3', '', count);
     assert.equal(looked, 0);
-    assert.equal(await legacyRedirect('/tasks/3', '', count), '/p/web/tasks/3');
+    assert.equal(await legacyRedirect('/tasks/3', '', count), '/p/web/tasks/2');
     assert.equal(looked, 1);
   });
 });

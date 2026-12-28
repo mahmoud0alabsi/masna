@@ -21,7 +21,7 @@ export const BODY_LIMIT = 65_000;
 const MAX_ATTENTION = 5;
 
 export interface PrBodyInput {
-  task: Pick<Task, 'id' | 'body' | 'plan' | 'linearKey' | 'linearUrl' | 'approvedVia' | 'fixRounds'>;
+  task: Pick<Task, 'id' | 'num' | 'body' | 'plan' | 'linearKey' | 'linearUrl' | 'approvedVia' | 'fixRounds'>;
   /** Who approved the plan, as a PR may name them. */
   approver: string;
   draft: boolean;
@@ -102,7 +102,7 @@ function findingItem(f: Finding, mark: string, blob?: PrBodyInput['blob']): stri
 
 function verdict(i: PrBodyInput, blocking: Finding[]): string {
   const r = i.receipt;
-  const tests = !r?.command ? 'No tests ran' : r.ok ? 'Tests pass' : 'Tests fail';
+  const tests = !r?.command ? 'No tests ran' : r.skipped ? `Tests were skipped: ${r.skipped}` : r.ok ? 'Tests pass' : 'Tests fail';
   const rounds = i.task.fixRounds ? ` after ${plural(i.task.fixRounds, 'fix round')}` : '';
   if (blocking.length) {
     return `> ⛔ **Draft: needs you before it can merge.** ${plural(blocking.length, 'blocking finding')} still open${rounds}. ${tests}.`;
@@ -115,7 +115,8 @@ function verdict(i: PrBodyInput, blocking: Finding[]): string {
 function proofLine(i: PrBodyInput): string | null {
   const parts: string[] = [];
   const r = i.receipt;
-  if (r?.command) {
+  if (r?.command && r.skipped) parts.push(`**Tests** skipped: ${r.skipped}`);
+  else if (r?.command) {
     const counts = r.counts ? `${r.counts.passed} passed${r.counts.failed ? `, ${r.counts.failed} failed` : ''}` : r.ok ? 'passed' : 'failed';
     const on = i.testedCommit ? ` on \`${short(i.testedCommit)}\`` : i.testedCommit === null ? ', not on this commit' : '';
     const added = r.changedTests.names.length ? ` (${r.changedTests.names.length} new or changed)` : '';
@@ -201,7 +202,7 @@ export function renderPrBody(i: PrBodyInput): string {
         return `- @${c.author}${at}: ${c.body.replaceAll('\n', ' ')}${c.url ? ` ([comment](${c.url}))` : ''}`;
       }).join('\n'))
     : [];
-  const task = i.task.linearUrl ? `[${i.task.linearKey ?? 'board card'}](${i.task.linearUrl})` : `task #${i.task.id}`;
+  const task = i.task.linearUrl ? `[${i.task.linearKey ?? 'board card'}](${i.task.linearUrl})` : `task #${i.task.num}`;
   const approved = i.task.approvedVia === 'workflow'
     ? 'Plan started without waiting for approval: every file it names is low risk, and the workflow allows that.'
     : `Plan approved by ${i.approver} (${i.task.approvedVia ?? 'unknown'}).`;

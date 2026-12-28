@@ -137,7 +137,7 @@ function Group({ id, title, who, count, rows, empty, quiet = false, ...p }: { id
       ) : (
         <ul className="flex flex-col gap-px">
           {rows.map((r) => (
-            <Row key={r.key} r={r} quiet={quiet} on={r.task !== undefined && r.task === p.selected} busy={Boolean(p.busy) && r.task !== undefined && r.task === p.selected} href={p.hrefOf ? p.hrefOf(r) : r.href} now={p.now} onOpen={p.onOpen && r.task !== undefined ? p.onOpen : undefined} extra={p.extra?.(r)} />
+            <Row key={r.key} r={r} quiet={quiet} on={r.task !== undefined && r.num === p.selected} busy={Boolean(p.busy) && r.task !== undefined && r.num === p.selected} href={p.hrefOf ? p.hrefOf(r) : r.href} now={p.now} onOpen={p.onOpen && r.task !== undefined ? p.onOpen : undefined} extra={p.extra?.(r)} />
           ))}
         </ul>
       )}
@@ -175,7 +175,7 @@ export function InboxList({
       const { inbox, done, p } = live.current;
       // In place only tasks can open; otherwise every row is a page to go to.
       const rows = inboxOrder({ ...inbox, done }).filter((r) => !p.onOpen || r.task !== undefined);
-      const at = rows.find((r) => r.task !== undefined && r.task === p.selected) ?? null;
+      const at = rows.find((r) => r.task !== undefined && r.num === p.selected) ?? null;
       const next = moveSelection(rows, at, step);
       if (!next || next === at) return;
       e.preventDefault();
@@ -186,7 +186,7 @@ export function InboxList({
     return () => window.removeEventListener('keydown', onKey);
   }, [keys, router]);
   // Keep the open row in sight as J and K move it.
-  const selectedKey = inboxOrder(inbox).find((r) => r.task !== undefined && r.task === p.selected)?.key;
+  const selectedKey = inboxOrder(inbox).find((r) => r.task !== undefined && r.num === p.selected)?.key;
   useEffect(() => {
     if (!keys || !selectedKey) return;
     const row = inboxOrder(live.current.inbox).find((r) => r.key === selectedKey);

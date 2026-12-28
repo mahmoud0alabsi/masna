@@ -84,9 +84,11 @@ function checksStep(checks: Summary['checks'], stuck: boolean): Omit<LaneStep, '
   const said = (c: RunStep) => c.fact || (c.state === 'done' ? 'passed' : c.state === 'todo' ? 'not yet' : c.state);
   // The step's own line is short ("179 pass", "2 fail"); the tooltip keeps the full words.
   const short = (c: RunStep) => said(c).replace(/^(\d+) passed\b/, '$1 pass').replace(/^(\d+) failed\b/, '$1 fail');
-  const lead = mine.find((c) => c.state === 'bad' || c.state === 'stuck') ?? mine.find((c) => c.state === 'now') ?? mine.find((c) => c.state === 'warn') ?? mine.find((c) => c.part === 'tests' && c.state !== 'todo');
+  const lead = mine.find((c) => c.state === 'bad' || c.state === 'stuck') ?? mine.find((c) => c.state === 'now') ?? mine.find((c) => c.state === 'warn') ?? mine.find((c) => c.part === 'tests' && c.state !== 'todo' && c.state !== 'skipped');
   const passed = mine.filter((c) => c.state === 'done').length;
-  const fact = state === 'todo' || state === 'skipped' ? '' : lead ? (lead.part === 'tests' ? short(lead) : `${PART_TITLES[lead.part].toLowerCase()} ${said(lead)}`) : `${passed} of ${mine.length} passed`;
+  const ran = mine.filter((c) => c.state !== 'skipped').length;
+  const why = mine.find((c) => c.state === 'skipped' && c.fact)?.fact;
+  const fact = state === 'skipped' ? (why ? `skipped, ${why.replace(/^the command ran no tests$/, 'no tests ran')}` : '') : state === 'todo' ? '' : lead ? (lead.part === 'tests' ? short(lead) : `${PART_TITLES[lead.part].toLowerCase()} ${said(lead)}`) : `${passed} of ${ran} passed`;
   const at = (lead ?? mine.find((c) => c.at))?.at;
   return { key: 'checks', title: 'Checks', state, fact, ...(at ? { at } : {}), detail: mine.map((c) => `${PART_TITLES[c.part]}: ${c.note ?? said(c)}`).join(' · ') };
 }

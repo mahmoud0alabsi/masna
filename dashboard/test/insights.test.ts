@@ -12,7 +12,7 @@ const view = (over: Partial<InsightsView> = {}): InsightsView => ({
   judged: 31,
   merged: 13,
   mergedAlone: 1,
-  spend: { total: t(9.58, 102), bySource: {}, byModel: {}, byTask: [{ taskId: 1, title: 'a', project: 'web', total: t(1) }, { taskId: 2, title: 'b', project: 'web', total: t(2) }] },
+  spend: { total: t(9.58, 102), bySource: {}, byModel: {}, byTask: [{ taskId: 1, num: 1, title: 'a', project: 'web', total: t(1) }, { taskId: 2, num: 2, title: 'b', project: 'web', total: t(2) }] },
   reviewTime: { medianMs: 17 * 60_000, waits: 5, plans: 3, tests: 0, prs: 2 },
   daily: [],
   ...over,

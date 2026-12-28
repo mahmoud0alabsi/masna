@@ -31,7 +31,7 @@ describe('sidebar', () => {
   });
 
   it('Tasks says how many tasks agents are on, and nothing when none', () => {
-    const now = [{ kind: 'awaiting_approval', taskId: 1, since: '' }, { kind: 'building', taskId: 2, since: '' }, { kind: 'stuck', taskId: 3, since: '' }, { kind: 'planning', taskId: 4, since: '' }] as ProjectSummary['now'];
+    const now = [{ kind: 'awaiting_approval', taskId: 1, num: 1, since: '' }, { kind: 'building', taskId: 2, num: 2, since: '' }, { kind: 'stuck', taskId: 3, num: 3, since: '' }, { kind: 'planning', taskId: 4, num: 4, since: '' }] as ProjectSummary['now'];
     assert.equal(runningTasks({ now }), 2);
     assert.equal(runningTasks({ now: [] }), 0);
     assert.equal(runningTasks(undefined), 0);
@@ -132,7 +132,7 @@ describe('the count of what needs you', () => {
     // One pull request waits and no plan does: the old rule gave the header 1 and the Tasks filter 0.
     assert.equal(needsYouCount(p('nest-egg', 1)), 1);
     // Two plans and two pull requests are four things, counted once each.
-    assert.equal(needsYouCount(p('web', 4, [{ kind: 'awaiting_approval', taskId: 1, since: '' }, { kind: 'awaiting_approval', taskId: 3, since: '' }])), 4);
+    assert.equal(needsYouCount(p('web', 4, [{ kind: 'awaiting_approval', taskId: 1, num: 1, since: '' }, { kind: 'awaiting_approval', taskId: 3, num: 3, since: '' }])), 4);
     assert.equal(needsYouCount(p('web', 0)), 0);
   });
 

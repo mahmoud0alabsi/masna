@@ -104,7 +104,9 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const edit = (anchor: string) => `/p/${encodeURIComponent(p.id)}/settings#${anchor}`;
   const POLICY = 'policy';
 
-  const taskItem = (t: Task): PipelineItem => ({ kind: 'task', ref: t.id, title: t.title, since: t.updatedAt, stuck: t.state === 'stuck' ? (t.stuckReason ?? 'stuck') : null });
+  // A task is referred to by its number: the pages show it and link to it.
+  const numOf = (id: number) => tasks.find((t) => t.id === id)?.num ?? id;
+  const taskItem = (t: Task): PipelineItem => ({ kind: 'task', ref: t.num, title: t.title, since: t.updatedAt, stuck: t.state === 'stuck' ? (t.stuckReason ?? 'stuck') : null });
   // Reviews of your own PRs are tasks too, but they sit on their own step, not on the task path.
   // Runs come newest first, so the first open one per task is what it is doing now.
   const openRole = new Map<number, string>();
@@ -120,7 +122,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
       ok: mine.filter((r) => Number(r.ok) === 1).length,
       medianMs: median(mine.map((r) => Date.parse(r.ended_at!) - Date.parse(r.started_at))),
       costUsd: mine.some((r) => r.usd !== null) ? Math.round(cost * 100) / 100 : null,
-      recent: mine.slice(0, 6).map((r) => ({ kind: 'task' as const, ref: Number(r.task_id), title: r.title, at: r.ended_at!, ok: Number(r.ok) === 1, note: r.role })),
+      recent: mine.slice(0, 6).map((r) => ({ kind: 'task' as const, ref: numOf(Number(r.task_id)), title: r.title, at: r.ended_at!, ok: Number(r.ok) === 1, note: r.role })),
     };
   };
   const evs = (type: string) => events.filter((e) => e.type === type);
@@ -201,7 +203,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     breakdown: [{ label: 'changes asked', n: evs('task.revise_requested').length }, { label: 'cancelled', n: evs('task.cancelled').length }],
     recent: approvals.slice(-6).reverse().map((e) => {
       const id = Number(payload(e).task);
-      return { kind: 'task' as const, ref: id, title: tasks.find((t) => t.id === id)?.title ?? `Task #${id}`, at: e.ts, ok: true, note: String(payload(e).by ?? '').split('@')[0] };
+      return { kind: 'task' as const, ref: numOf(id), title: tasks.find((t) => t.id === id)?.title ?? `Task #${numOf(id)}`, at: e.ts, ok: true, note: String(payload(e).by ?? '').split('@')[0] };
     }),
   });
 
@@ -355,7 +357,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     recent: sentBack.slice(-6).reverse().map((e) => {
       const pl = payload(e);
       const t = tasks.find((x) => x.id === Number(pl.task));
-      return { kind: 'task' as const, ref: Number(pl.task), title: t?.title ?? `Task #${pl.task}`, at: e.ts, ok: null, note: `${Number(pl.blocking ?? 0)} blocking` };
+      return { kind: 'task' as const, ref: numOf(Number(pl.task)), title: t?.title ?? `Task #${numOf(Number(pl.task))}`, at: e.ts, ok: null, note: `${Number(pl.blocking ?? 0)} blocking` };
     }),
   });
 
@@ -373,7 +375,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     recent: opened.slice(-6).reverse().map((e) => {
       const pl = payload(e);
       const t = tasks.find((x) => x.id === Number(pl.task));
-      return { kind: 'pr' as const, ref: Number(pl.pr ?? t?.prNumber ?? 0), title: t?.title ?? `Task #${pl.task}`, at: e.ts, ok: true, note: `task #${pl.task}` };
+      return { kind: 'pr' as const, ref: Number(pl.pr ?? t?.prNumber ?? 0), title: t?.title ?? `Task #${numOf(Number(pl.task))}`, at: e.ts, ok: true, note: `task #${numOf(Number(pl.task))}` };
     }),
   });
 
@@ -393,7 +395,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     recent: commentRounds.slice(-6).reverse().map((e) => {
       const pl = payload(e);
       const t = tasks.find((x) => x.id === Number(pl.task));
-      return { kind: 'task' as const, ref: Number(pl.task), title: t?.title ?? `Task #${pl.task}`, at: e.ts, ok: null, note: `${Number(pl.comments ?? 0)} comment(s)` };
+      return { kind: 'task' as const, ref: numOf(Number(pl.task)), title: t?.title ?? `Task #${numOf(Number(pl.task))}`, at: e.ts, ok: null, note: `${Number(pl.comments ?? 0)} comment(s)` };
     }),
   });
 
@@ -414,7 +416,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     recent: conflicts.slice(-6).reverse().map((e) => {
       const pl = payload(e);
       const t = tasks.find((x) => x.id === Number(pl.task));
-      return { kind: 'task' as const, ref: Number(pl.task), title: t?.title ?? `Task #${pl.task}`, at: e.ts, ok: null, note: `try ${Number(pl.round ?? 0)} of ${Number(pl.of ?? 0)}` };
+      return { kind: 'task' as const, ref: numOf(Number(pl.task)), title: t?.title ?? `Task #${numOf(Number(pl.task))}`, at: e.ts, ok: null, note: `try ${Number(pl.round ?? 0)} of ${Number(pl.of ?? 0)}` };
     }),
   });
   const ciFailed = evs('task.ci_failed');
@@ -434,7 +436,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     recent: ciFailed.slice(-6).reverse().map((e) => {
       const pl = payload(e);
       const t = tasks.find((x) => x.id === Number(pl.task));
-      return { kind: 'task' as const, ref: Number(pl.task), title: t?.title ?? `Task #${pl.task}`, at: e.ts, ok: null, note: `round ${Number(pl.round ?? 0)} of ${Number(pl.of ?? 0)}` };
+      return { kind: 'task' as const, ref: numOf(Number(pl.task)), title: t?.title ?? `Task #${numOf(Number(pl.task))}`, at: e.ts, ok: null, note: `round ${Number(pl.round ?? 0)} of ${Number(pl.of ?? 0)}` };
     }),
   });
 
@@ -523,7 +525,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     preset: wf.preset, name: wfName, summary: PRESET_INFO[wf.preset].summary, customized: wf.customized, hash: wf.hash, settings: wf.settings,
     stages: stagesOf(wf.settings).map(({ id, name, path, locked, on, note }) => ({ id, name, path, locked: locked ?? null, on, note: note ?? null })),
     presets: PRESETS.map((id) => ({ id, ...PRESET_INFO[id], settings: PRESET_SETTINGS[id] })),
-    lockedBy: running.map((t) => ({ id: t.id, title: t.title, state: t.state })),
+    lockedBy: running.map((t) => ({ id: t.id, num: t.num, title: t.title, state: t.state })),
     lockReason: workflowLockReason(running),
     editable: d.service.cfg.deployment === 'individual',
     agents: { runner: a.runner, reviewer: a.reviewer },

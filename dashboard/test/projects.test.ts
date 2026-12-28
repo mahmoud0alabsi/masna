@@ -10,7 +10,7 @@ const base: ProjectSummary = {
 };
 const mk = (o: Partial<ProjectSummary>): ProjectSummary => ({ ...base, ...o });
 const sig = (o: Partial<ProjectSummary['signals']>) => ({ ...base.signals, ...o });
-const task = (kind: ProjectSummary['now'][number]['kind'], taskId: number) => ({ kind, taskId, since: '2026-12-13T11:00:00Z' });
+const task = (kind: ProjectSummary['now'][number]['kind'], taskId: number) => ({ kind, taskId, num: taskId, since: '2026-12-13T11:00:00Z' });
 
 describe('project status', () => {
   it('ranks broken main, waiting PRs, approvals and stuck tasks as needing a person', () => {

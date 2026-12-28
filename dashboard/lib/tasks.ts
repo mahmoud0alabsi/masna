@@ -186,10 +186,10 @@ export function doneSummary(tasks: Pick<TaskRow, 'state' | 'agentMs' | 'costUsd'
 }
 
 /** Whether a task matches what was typed in the search box: its number, title, outside key or pull request. */
-export function matchesSearch(t: Pick<TaskRow, 'id' | 'title' | 'linearKey' | 'prNumber'>, query: string): boolean {
+export function matchesSearch(t: Pick<TaskRow, 'id' | 'num' | 'title' | 'linearKey' | 'prNumber'>, query: string): boolean {
   const q = query.trim().toLowerCase().replace(/^#/, '');
   if (!q) return true;
-  return [String(t.id), t.title, t.linearKey ?? '', t.prNumber ? `pr ${t.prNumber}` : '', t.prNumber ? String(t.prNumber) : ''].some((v) => v.toLowerCase().includes(q));
+  return [String(t.num ?? t.id), t.title, t.linearKey ?? '', t.prNumber ? `pr ${t.prNumber}` : '', t.prNumber ? String(t.prNumber) : ''].some((v) => v.toLowerCase().includes(q));
 }
 
 const WORKING_WORDS: Partial<Record<Task['state'], string>> = {

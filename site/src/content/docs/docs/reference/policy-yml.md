@@ -75,6 +75,10 @@ pipeline:
 
 Both run in a container on a fresh checkout. Without `test_command`, Masna runs no tests.
 
+When no test ran, the task and the pull request show the tests as **skipped** with the reason, not as
+passed. Masna knows the "no tests" messages of common runners. For anything else, have the command
+print a line `MASNA_SKIP: reason` and exit 0.
+
 ## `people` and `approvals`
 
 Name who must approve changes to some paths.

@@ -77,6 +77,10 @@ async function setup(
     noAgentKey?: boolean;
     /** No token that can push is set. */
     noPushToken?: boolean;
+    /** The policy has no test_command. */
+    noTestCommand?: boolean;
+    /** What a passing test run prints. */
+    testOutput?: string;
   } = {},
 ) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-pipe-'));
@@ -147,7 +151,7 @@ async function setup(
         }
         const isTest = o.command.join(' ').includes('npm test');
         const ok = isTest ? (testsPass.length ? testsPass.shift()! : true) : true;
-        return { code: ok ? 0 : 1, stdout: ok ? 'all green' : 'FAIL export.test.ts', stderr: '', timedOut: false };
+        return { code: ok ? 0 : 1, stdout: ok ? ((isTest && opts.testOutput) || 'all green') : 'FAIL export.test.ts', stderr: '', timedOut: false };
       },
     },
     workspace: {
@@ -213,7 +217,7 @@ async function setup(
     trackerFor: () => sync,
     loadPolicy: async () => {
       if (opts.policyError) throw new Error(opts.policyError);
-      return { policy, defaultBranch: 'main' };
+      return { policy: opts.noTestCommand ? { ...policy, pipeline: { ...policy.pipeline, testCommand: undefined } } : policy, defaultBranch: 'main' };
     },
     loadRules: async () => {
       if (opts.rules instanceof Error) throw opts.rules;
@@ -339,6 +343,28 @@ describe('task pipeline', () => {
     assert.match(s.prs[0].body, /<summary><b>Plan<\/b>[^<]*<\/summary>\n\n### What will change/, 'the plan is folded');
     const runs = await s.store.runs(t.id);
     assert.ok(runs.every((x) => x.endedAt));
+  });
+
+  it('records that nothing ran when the test command ran no tests', async () => {
+    const s = await setup({ testOutput: 'Ran 0 tests in 0.000s\n\nOK' });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: 'Users want CSV' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    const tests = (await s.store.runs(t.id)).find((r) => r.role === 'test')!;
+    assert.match(tests.summary, /^No tests ran: the command ran no tests/);
+    assert.match(s.prs[0].body, /Tests were skipped: the command ran no tests/);
+    assert.doesNotMatch(s.prs[0].body, /Tests pass/);
+  });
+
+  it('records that the tests were skipped when the policy has no test command', async () => {
+    const s = await setup({ noTestCommand: true });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: 'Users want CSV' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    assert.deepEqual((await s.store.runs(t.id)).filter((r) => r.role === 'test').map((r) => r.summary), ['No tests ran: no test command']);
+    assert.match(s.prs[0].body, /No tests ran/);
   });
 
   it('keeps every round of plan notes, not only the latest', async () => {

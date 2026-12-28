@@ -5,7 +5,7 @@ import { BODY_LIMIT, purposeOf, renderPrBody, type PrBodyInput } from '../src/ta
 import type { Finding, Task } from '../src/tasks/types.ts';
 
 const task: PrBodyInput['task'] = {
-  id: 42, body: 'Users want to download their transactions.\n\nMore detail here.', plan: '### What will change and why\nAdd a CSV export.\n\n### Approach\nStream it.',
+  id: 42, num: 42, body: 'Users want to download their transactions.\n\nMore detail here.', plan: '### What will change and why\nAdd a CSV export.\n\n### Approach\nStream it.',
   linearKey: null, linearUrl: null, approvedVia: 'dashboard', fixRounds: 0,
 };
 const receipt = { command: 'npm test', ok: true, exitCode: 0, seconds: 3, counts: { passed: 128, failed: 0, skipped: 0 }, changedTests: { files: [], names: ['a', 'b'] }, tail: '', testedTree: 't', changedByTests: [] };

@@ -85,7 +85,7 @@ export function History({ project }: { project: string | null }) {
 
   const v = data.verify;
   const known = new Map((tasks.data ?? []).filter((t) => t.prNumber !== null).map((t) => [`${t.project}#${t.prNumber}`, t.id]));
-  const all = historyItems(data.events, session?.actor ?? null, known);
+  const all = historyItems(data.events, session?.actor ?? null, known, data.taskNums);
   const shown = open ? all : all.slice(0, FIRST);
   const days = byDay(shown, now);
   const limit = STEPS[step];

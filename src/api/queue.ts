@@ -55,7 +55,7 @@ export async function queueView(service: FactoryService, o: { machine: MachineIn
   const agents: QueueView['agents'] = [];
   for (const r of runs.filter((r) => liveTasks.has(r.taskId))) {
     const t = await service.tasks?.store.get(r.taskId);
-    agents.push({ runId: r.id, project: t?.project ?? '', taskId: r.taskId, title: t?.title ?? `Task #${r.taskId}`, role: r.role, runner: r.runner, startedAt: r.startedAt });
+    agents.push({ runId: r.id, project: t?.project ?? '', taskId: r.taskId, num: t?.num ?? r.taskId, title: t?.title ?? `Task #${t?.num ?? r.taskId}`, role: r.role, runner: r.runner, startedAt: r.startedAt });
   }
 
   const groups = new Map<string, QueueView['failed'][number]>();
