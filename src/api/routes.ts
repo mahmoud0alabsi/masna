@@ -70,6 +70,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
       return true;
     }
     if (path === '/api/poll') return answer(await actions.poll(typeof body.project === 'string' ? body.project : undefined));
+    if (path === '/api/sync') return answer(await actions.sync(typeof body.project === 'string' ? body.project : undefined));
     if (path === '/api/kill') {
       // Never default the dangerous direction: a missing `on` must not resume auto-merging.
       if (typeof body.on !== 'boolean') return json(400, { ok: false, error: 'on must be true or false' }), true;

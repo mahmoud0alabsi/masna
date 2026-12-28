@@ -27,4 +27,8 @@ Add these columns to the board's Status field: **Ready for Masna**, **Plan revie
 - Issue cards work too, for issues of the project's own repository. In a private repository a token
   with only `project` cannot read them: use draft cards there. A plan for an issue somebody else wrote
   always waits for you.
+- Masna looks at the board every 15 seconds, and when you come back to the dashboard. **Sync now**,
+  in the bar above the page, looks at once. When your token's hourly request limit on GitHub runs low,
+  Masna looks every minute, and when it is nearly used up it waits for the limit to reset (it asks
+  again after 15 minutes at most).
 - A board holds the tasks of one project. There is no `/approve` comment on boards yet.

@@ -13,7 +13,7 @@ import { approveTask, cancelTask, closeTaskDone } from '../tasks/actions.ts';
 import { publicName } from '../tasks/approvals.ts';
 import { hashText, type TaskStore } from '../tasks/store.ts';
 import { isBoardCard, type Task, type TaskState } from '../tasks/types.ts';
-import type { Board, BoardApi, BoardItem } from './client.ts';
+import type { Board, BoardApi, BoardItem, RateLimit } from './client.ts';
 
 export const CARD_MARKER = '<!-- masna:card -->';
 
@@ -67,6 +67,10 @@ export class BoardSync {
   private async board(): Promise<Board> {
     this.cache ??= await this.api.board();
     return this.cache;
+  }
+
+  limit(): RateLimit | null {
+    return this.api.limit?.() ?? null;
   }
 
   async pull(): Promise<PullResult> {

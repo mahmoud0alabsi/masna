@@ -38,7 +38,17 @@ export interface BoardItem {
   issue?: { number: number; repo: string; author: string };
 }
 
+/** The token's request limit, as GitHub last reported it. */
+export interface RateLimit {
+  remaining: number;
+  limit: number;
+  /** When it resets, in ms since 1970. */
+  resetAt: number;
+}
+
 export interface BoardApi {
+  /** Null until GitHub has answered once, or when it does not say. */
+  limit?(): RateLimit | null;
   /** The login the token belongs to. */
   viewer(): Promise<string>;
   board(): Promise<Board>;
@@ -64,6 +74,7 @@ export class BoardClient implements BoardApi {
   private url: string;
   private fetchFn: typeof fetch;
   private login: string | null = null;
+  private rate: RateLimit | null = null;
 
   constructor(opts: { token: string; boardUrl: string; apiUrl?: string; fetchFn?: typeof fetch }) {
     this.token = opts.token;
@@ -79,6 +90,7 @@ export class BoardClient implements BoardApi {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.token}`, 'User-Agent': 'masna' },
       body: JSON.stringify({ query, variables }),
     });
+    this.readLimit(res);
     const clean = (s: string) => s.replaceAll(this.token, '***');
     if (!res.ok) throw new Error(`GitHub board ${res.status}: ${clean(await res.text()).slice(0, 200)}`);
     const body: any = await res.json();
@@ -86,6 +98,22 @@ export class BoardClient implements BoardApi {
     const fatal = (body.errors ?? []).filter((e: any) => !(body.data && e.path?.includes('content')));
     if (fatal.length) throw new Error(`GitHub board: ${clean(String(fatal[0].message)).slice(0, 300)}`);
     return body.data as T;
+  }
+
+  limit(): RateLimit | null {
+    return this.rate;
+  }
+
+  private readLimit(res: Response): void {
+    const num = (name: string) => (res.headers.get(name) === null ? NaN : Number(res.headers.get(name)));
+    const retry = num('retry-after');
+    // GitHub's limit on bursts says only how long to stay away.
+    if ((res.status === 403 || res.status === 429) && retry > 0) {
+      this.rate = { remaining: 0, limit: 1, resetAt: Date.now() + retry * 1000 };
+      return;
+    }
+    const [remaining, limit, reset] = [num('x-ratelimit-remaining'), num('x-ratelimit-limit'), num('x-ratelimit-reset')];
+    if (Number.isFinite(remaining) && limit > 0 && reset > 0) this.rate = { remaining, limit, resetAt: reset * 1000 };
   }
 
   async viewer(): Promise<string> {

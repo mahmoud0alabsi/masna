@@ -81,6 +81,17 @@ export class Actions {
     return this.done(ok());
   }
 
+  /** Looks at the GitHub boards now, without the rest of a poll: the Sync now button, and coming back to the app. */
+  async sync(project?: string): Promise<ActionResult> {
+    const { service } = this.d;
+    if (project !== undefined && !service.project(project)) return fail(404, 'Not found', 'No such project.');
+    const r = await service.syncBoards(project === undefined ? undefined : [project]);
+    void service.drain();
+    if (r.errors.length) return fail(502, 'Sync failed', r.errors.join(' '));
+    const out = ok({ note: r.created ? `${r.created} new task${r.created === 1 ? '' : 's'}.` : 'Up to date.' });
+    return r.created ? this.done(out) : out;
+  }
+
   async retryFailedJobs(project?: string): Promise<ActionResult> {
     const { service } = this.d;
     if (project !== undefined && !service.project(project)) return fail(404, 'Not found', 'No such project.');
