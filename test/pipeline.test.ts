@@ -2577,6 +2577,26 @@ describe('pipeline: the writing agents keep their sessions', () => {
     assert.match(s.of('fix')[1].prompt, /Users want CSV/);
   });
 
+  it('tells a continued build what you said while it was stopped', async () => {
+    const s = await setup();
+    s.runner.name = 'claude-code';
+    s.runner.scripts.build = [{ ok: false, exitCode: 137, output: '', usage: null, timedOut: true, raw: '' }];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: 'Users want CSV' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, sara);
+    let noted = false;
+    s.runner.during = async (role) => {
+      if (role !== 'build' || noted) return;
+      noted = true;
+      await new Promise((r) => setTimeout(r, 5));
+      await s.store.setCursor(`person_notes:${t.id}`, JSON.stringify([{ by: 'sara', at: new Date().toISOString(), text: 'use semicolons', kind: 'hint' }]));
+    };
+    for (let i = 0; i < 4; i++) await s.runUntilIdle(t.id);
+    const second = s.runner.calls.filter((c) => c.role === 'build')[1];
+    assert.equal(second.session!.resume, true);
+    assert.match(second.prompt, /use semicolons/);
+  });
+
   it('gives a continued fix session the plan steps and the limit on PR comments', () => {
     const text = fixFollowUp([{ severity: 'blocking', message: 'add a logo', author: 'sam' }], ['Add the export'], undefined, undefined, '');
     assert.match(text, /1\. Add the export/);

@@ -96,6 +96,8 @@ interface SessionRecord {
   base: string;
   tree: string;
   at: number;
+  /** When the last run was asked: what you said after that, the session has not heard. */
+  asked: number;
   totals: SessionTotals;
   /** The last run did not finish. */
   interrupted: boolean;
@@ -490,6 +492,12 @@ export class Pipeline {
     const kind_ = AGENT_KINDS.find((k) => k === runner.name);
     let session = keep && kind_ ? await this.openSession(p, task, kind_, model ?? null, effort ?? null, keep) : null;
     await keep?.prepare?.(Boolean(session?.use.resume));
+    // A continued session is told only what is new, so what you said since it last ran goes with that.
+    if (session?.use.resume && keep!.stage !== 'plan') {
+      const told = session.prompt!;
+      const said = (await this.personNotes(task.id)).filter((n) => Date.parse(n.at) > session!.since && !told.includes(n.text));
+      if (said.length) session.prompt = `${told}\n${asksBlock(said, [], 'writer')}`;
+    }
     let r = await this.runOnce(p, task, spec, session?.prompt ?? prompt, session?.use);
     if (session) await this.closeSession(p, task, session, r.result);
     // A session that cannot be continued costs one run, not one of the task's attempts.
@@ -582,12 +590,12 @@ export class Pipeline {
     }
     const resume = prompt !== undefined;
     if (!resume) fs.rmSync(dir, { recursive: true, force: true });
-    const record: SessionRecord = { id: resume ? saved!.id : newSessionId(agent), agent, model, effort, about, base, tree, at, totals: resume ? saved!.totals : {}, interrupted: true };
+    const record: SessionRecord = { id: resume ? saved!.id : newSessionId(agent), agent, model, effort, about, base, tree, at, asked: at, totals: resume ? saved!.totals : {}, interrupted: true };
     const write = () => this.d.store.setCursor(sessionKey(task.id, keep.stage), JSON.stringify(record));
     await write();
     let noted: Promise<void> = Promise.resolve();
     const use: SessionUse = { dir, id: record.id, resume, prior: record.totals, onId: (id) => ((record.id = id), void (noted = write())) };
-    return { use, prompt, record, write: async () => (await noted, write()) };
+    return { use, prompt, since: saved?.asked ?? 0, record, write: async () => (await noted, write()) };
   }
 
   /**
