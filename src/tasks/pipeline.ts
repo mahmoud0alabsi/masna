@@ -19,7 +19,7 @@ import { githubAccess, type GitHubAccess, type TokenKind } from '../hosts/identi
 import fs from 'node:fs';
 import path from 'node:path';
 import { IMAGES_DIR, type AgentRunner, type ExecResult, type SandboxRun } from '../agents/runner.ts';
-import { buildPrompt, parseDisputes, parsePlanTests, parseTestCases, parseTestCheck, testCheckPrompt, testsPrompt, type TestRules, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseDeviations, parseFinalCall, lensPrompt, learnPrompt, parseLessons, parsePlan, parseReview, parseTaskRead, parseViews, planPrompt, readTaskPrompt, reviewPrompt, taskPlan, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
+import { buildPrompt, parseDisputes, parsePlanTests, parseTestCases, parseTestCheck, testCheckPrompt, testsPrompt, type TestRules, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseBlocked, parseDeviations, parsePlanLimits, planLimits, parseFinalCall, lensPrompt, learnPrompt, parseLessons, parsePlan, parseReview, parseTaskRead, parseViews, planPrompt, readTaskPrompt, reviewPrompt, taskPlan, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
 import { debateSummary, mergeDebate } from './debate.ts';
 import { AGENT_NAME, isFreeOpenCodeModel } from '../agents/kinds.ts';
 import { agentSettings, enforceSettings, projectWorkspace, stepSetup, workflowOf, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
@@ -212,6 +212,28 @@ export const retryRounds = (fixRounds: number): number => Math.max(1, fixRounds)
 export function branchName(t: Task): string {
   const slug = t.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'task';
   return `${BRANCH_PREFIX}${(t.linearKey ?? String(t.id)).replace(/[^A-Za-z0-9-]/g, '')}-${slug}`;
+}
+
+/** What the last review found and proved, to open the pull request from without reviewing again. */
+interface SavedReview {
+  /** The working copy the review saw. */
+  tree: string | null;
+  review: { summary: string; purpose?: string; changes?: string[] };
+  findings: Finding[];
+  parts: ProofParts;
+}
+
+const limitsKey = (taskId: number) => `plan_limits:${taskId}`;
+const lastReviewKey = (taskId: number) => `last_review:${taskId}`;
+/** Set when everything that blocked was dismissed: the next review step opens the PR instead. */
+const settledKey = (taskId: number) => `findings_settled:${taskId}`;
+
+/** Why a fix round stopped the task, short enough to read at a glance. */
+function stopReason(cannot: { finding: Finding; reason: string }[]): string {
+  const next = 'Dismiss what is not a problem, give a hint, or press Retry.';
+  if (!cannot.length) return `the fix agent changed no code, so another round would end the same way. ${next}`;
+  const list = cannot.map((c) => `“${c.finding.message.split('\n')[0].slice(0, 120)}”: ${c.reason.slice(0, 200)}`).join('; ');
+  return `the fix agent says ${cannot.length === 1 ? 'a finding' : `${cannot.length} findings`} cannot be fixed: ${list.slice(0, 450)}. ${next}`;
 }
 
 /** Writing down lessons is a short job, so it runs on the small model. */
@@ -455,7 +477,7 @@ export class Pipeline {
     const { settings } = await this.d.store.workflow(task.id);
     if (settings.planMode === 'off') return this.skipPlan(p, task);
     if (settings.planMode === 'task') return this.readTask(p, task, repo);
-    const output = await this.agent(p, task, 'plan', planPrompt(task, task.reviseNotes), true);
+    const output = await this.agent(p, task, 'plan', planPrompt(task, task.reviseNotes, p.policyPath), true);
     if (task.reviseNotes) await this.signal(task.id, 'plan', [task.reviseNotes]);
     await this.d.workspace.reset(repo);
     let plan: ReturnType<typeof parsePlan>;
@@ -464,7 +486,7 @@ export class Pipeline {
     } catch (e) {
       throw new StepError(`the plan agent's answer had ${(e as Error).message}`);
     }
-    const t = await this.savePlan(task, plan, parsePlanTests(output));
+    const t = await this.savePlan(task, plan, parsePlanTests(output), {}, parsePlanLimits(output));
     await this.moved(p, t, { plan: true });
     if (t) await this.maybeStartWithoutApproval(p, t);
   }
@@ -475,7 +497,10 @@ export class Pipeline {
     plan: { markdown: string; files: string[]; steps: string[]; pages: string[] },
     tests: ReturnType<typeof parsePlanTests>,
     payload: Record<string, unknown> = {},
+    limits: ReturnType<typeof parsePlanLimits> = { manual: [], deletes: [] },
   ): Promise<Task | null> {
+    plan = { ...plan, markdown: `${plan.markdown}${planLimits(limits)}` };
+    await this.d.store.setCursor(limitsKey(task.id), JSON.stringify(limits));
     await this.d.store.setExtras(task.id, { planSteps: plan.steps, planPages: plan.pages, deviations: [] });
     // A new plan starts its tests over.
     await this.d.store.setCursor(`plan_tests:${task.id}`, JSON.stringify(tests));
@@ -497,7 +522,7 @@ export class Pipeline {
    * the code disagree, or someone else wrote the task.
    */
   private async readTask(p: ProjectConfig, task: Task, repo: string): Promise<void> {
-    const output = await this.agent(p, task, 'plan', readTaskPrompt(task, task.reviseNotes), true);
+    const output = await this.agent(p, task, 'plan', readTaskPrompt(task, task.reviseNotes, p.policyPath), true);
     if (task.reviseNotes) await this.signal(task.id, 'plan', [task.reviseNotes]);
     await this.d.workspace.reset(repo);
     let read: ReturnType<typeof parseTaskRead>;
@@ -511,7 +536,7 @@ export class Pipeline {
     const person = await this.d.store.getCursor(needsPersonKey(task.id));
     const approvers = requiredApprovers(policy, read.files);
     const wait = person ?? (read.conflicts.length ? 'the task and the code disagree' : approvers ? 'the task touches files with named approvers' : null);
-    const t = await this.savePlan(task, { markdown: taskPlan(read, tests, task.reviseNotes), files: read.files, steps: read.steps, pages: read.pages }, tests, { mode: 'task' });
+    const t = await this.savePlan(task, { markdown: taskPlan(read, tests, task.reviseNotes), files: read.files, steps: read.steps, pages: read.pages }, tests, { mode: 'task' }, parsePlanLimits(output));
     if (!t) return;
     if (wait) {
       this.d.log(`[${p.id}] task ${task.id}: waits for approval (${wait})`);
@@ -643,6 +668,11 @@ export class Pipeline {
 
   private setTestState(taskId: number, state: TestState): Promise<void> {
     return this.d.store.setCursor(`test_lock:${taskId}`, JSON.stringify(state));
+  }
+
+  private async planLimitsOf(taskId: number): Promise<ReturnType<typeof parsePlanLimits>> {
+    const saved = await this.d.store.getCursor(limitsKey(taskId));
+    return saved ? JSON.parse(saved) : { manual: [], deletes: [] };
   }
 
   private async planTests(taskId: number): Promise<ReturnType<typeof parsePlanTests>> {
@@ -897,6 +927,10 @@ export class Pipeline {
     await this.adopt(p, task, repo);
     const cmd = policy.pipeline.testCommand ?? null;
     await this.holdLock(p, task);
+    if (await this.d.store.getCursor(settledKey(task.id))) {
+      if (await this.openSettled(p, task, repo)) return;
+      await this.d.store.setCursor(settledKey(task.id), '');
+    }
     const treeBefore = await this.proofStep(p, task, 'tree hash', () => this.d.workspace.treeHash(repo), null);
     const started = Date.now();
     let tests = cmd ? await this.command(p, task, 'test', cmd) : { ok: true, output: 'No test_command in the policy.', code: 0 };
@@ -941,17 +975,17 @@ export class Pipeline {
     } else if (wf.settings.review === 'off') {
       review = { summary: 'No agent review: review is off in this workflow. Tests and the gate still run.', findings: [], checklist: null };
     } else {
-      // After a merge of the default branch the change is all committed: review the whole change then.
       const screens = this.screensFor(p, task, visual);
       const asks = await this.asks(task, 'reviewer');
-      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', reviewPrompt(task, diff.files.length ? diff.patch : whole.patch, tests, extras.planSteps, extras.deviations, screens?.prompt, asks), true, undefined, undefined, screens?.images));
+      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', reviewPrompt(task, whole.patch, tests, extras.planSteps, extras.deviations, screens?.prompt, asks), true, undefined, undefined, screens?.images));
       await this.d.workspace.reset(repo); // the reviewer may not edit; staged build changes survive
       try {
         review = parseReview(output);
       } catch (e) {
         throw new StepError(`the review agent's answer had ${(e as Error).message}`);
       }
-      const patch = diff.files.length ? diff.patch : whole.patch;
+      // The whole change, not only the last round's: each round is committed, and an unfixed problem may be older.
+      const patch = whole.patch;
       review = await this.specialists(p, task, policy, whole, patch, tests, review);
       if (wf.settings.review === 'debate') review = await this.challenge(p, task, wf.settings.challenger, review, patch, tests);
     }
@@ -985,14 +1019,19 @@ export class Pipeline {
     if (tooBig) findings.push({ severity: 'minor', priority: 3, message: review.summary });
     const classified = classifyFindings(findings, wf.settings.blockAt);
     findings.splice(0, findings.length, ...classified);
-    const blocking = findings.filter((f) => f.severity === 'blocking');
+    // What the person said is not a problem stays on the task, but neither blocks nor reaches the PR.
+    const standing = await this.standing(task.id, findings);
+    const blocking = standing.filter((f) => f.severity === 'blocking');
     const s = this.d.store;
+    const reviewedTree = await this.proofStep(p, task, 'tree hash', () => this.d.workspace.treeHash(repo), null);
+    const saved: SavedReview = { tree: reviewedTree, review: { summary: review.summary, purpose: review.purpose, changes: review.changes }, findings, parts };
+    await s.setCursor(lastReviewKey(task.id), JSON.stringify(saved));
     // A person may have cancelled while the reviewer ran: never push or open a PR for a task that moved on.
     const stillReviewing = async () => (await s.get(task.id))?.state === 'reviewing';
     if (tooBig && !blocking.length) {
       // Nothing the factory checked blocks it, but no agent read it: a draft PR waits for a person.
       if (!(await stillReviewing())) return;
-      const pr = await this.openPr(p, task, true, review, findings, parts);
+      const pr = await this.openPr(p, task, true, review, standing, parts);
       const t = await s.transition(task.id, ['reviewing'], 'pr_open', { ...pr, findings, attempts: 0 }, { type: 'task.pr_opened', payload: { pr: pr.prNumber, too_big: size } });
       if (!t) await this.orphanedPr(task, pr);
       await this.moved(p, t);
@@ -1000,7 +1039,7 @@ export class Pipeline {
     }
     if (!blocking.length) {
       if (!(await stillReviewing())) return;
-      const pr = await this.openPr(p, task, false, review, findings, parts);
+      const pr = await this.openPr(p, task, false, review, standing, parts);
       const t = await s.transition(task.id, ['reviewing'], 'pr_open', { ...pr, findings, attempts: 0 }, { type: 'task.pr_opened', payload: { pr: pr.prNumber } });
       if (!t) await this.orphanedPr(task, pr);
       await this.moved(p, t);
@@ -1008,11 +1047,13 @@ export class Pipeline {
     }
     if (task.fixRounds < task.fixGrant) {
       await this.signal(task.id, 'review', blocking.filter((f) => !f.author).map((f) => `${f.file ? `${f.file}: ` : ''}${f.message}`));
+      if (!(await stillReviewing())) return;
+      await this.pushRound(p, task);
       await this.moved(p, await s.transition(task.id, ['reviewing'], 'fixing', { findings, attempts: 0 }, { type: 'task.review_blocked', payload: { blocking: blocking.length } }));
       return;
     }
     if (!(await stillReviewing())) return;
-    const pr = await this.openPr(p, task, true, review, findings, parts);
+    const pr = await this.openPr(p, task, true, review, standing, parts);
     const more = retryRounds(wf.settings.fixRounds);
     const reason = `review found blocking problems after ${task.fixRounds} fix round${task.fixRounds === 1 ? '' : 's'}; a draft PR is open. Fix it by hand, or press Retry for ${more} more round${more === 1 ? '' : 's'}.`;
     await this.moved(
@@ -1022,6 +1063,32 @@ export class Pipeline {
         payload: { reason: 'fix limit', pr: pr.prNumber },
       }),
     );
+  }
+
+  /** The findings the person has not said are not a problem. */
+  private async standing(taskId: number, findings: Finding[]): Promise<Finding[]> {
+    const aside = new Set((await this.dismissed(taskId)).map((d) => d.key));
+    return findings.filter((f) => !aside.has(findingKey(f)));
+  }
+
+  /**
+   * Readies the pull request from the last review, with no agent run: the person dismissed everything
+   * that blocked it. False when the code changed since that review, or something still blocks.
+   */
+  private async openSettled(p: ProjectConfig, task: Task, repo: string): Promise<boolean> {
+    const stored = await this.d.store.getCursor(lastReviewKey(task.id));
+    if (!stored) return false;
+    const last: SavedReview = JSON.parse(stored);
+    if (!last.tree || (await this.d.workspace.treeHash(repo)) !== last.tree) return false;
+    const standing = await this.standing(task.id, last.findings);
+    if (standing.some((f) => f.severity === 'blocking')) return false;
+    if ((await this.d.store.get(task.id))?.state !== 'reviewing') return true;
+    const pr = await this.openPr(p, task, false, last.review, standing, last.parts);
+    await this.d.store.setCursor(settledKey(task.id), '');
+    const t = await this.d.store.transition(task.id, ['reviewing'], 'pr_open', { ...pr, findings: last.findings, attempts: 0 }, { type: 'task.pr_opened', payload: { pr: pr.prNumber, settled: true } });
+    if (!t) await this.orphanedPr(task, pr);
+    await this.moved(p, t);
+    return true;
   }
 
   /** For the PR: the tests written before the code, when they were and still stand. */
@@ -1037,7 +1104,7 @@ export class Pipeline {
     const state = await this.testState(task.id);
     const locked = [...Object.keys(state.files), ...Object.keys(state.hidden)];
     const out: Finding[] = [];
-    if (settings.guardTests) out.push(...lock.guardFindings(patch, [...locked, ...state.yours, ...(await this.planTests(task.id)).changes]));
+    if (settings.guardTests) out.push(...lock.guardFindings(patch, [...locked, ...state.yours, ...(await this.planTests(task.id)).changes], (await this.planLimitsOf(task.id)).deletes));
     if (run.hiddenFailed) {
       // The builder learns which behaviours are checked, never the test code or its output.
       const names = state.cases.filter((c) => c.hidden).map((c) => `- ${c.name}`);
@@ -1315,16 +1382,27 @@ ${debateSummary(name, r.counts, note)}` };
     if (isCiFix(task)) return this.fixCi(p, task);
     if (isConflictFix(task)) return this.resolveConflict(p, task);
     await this.requireDocker();
-    await this.adopt(p, task, this.dirs(p, task).repo);
+    const { repo } = this.dirs(p, task);
+    await this.adopt(p, task, repo);
+    const before = await this.proofStep(p, task, 'tree hash', () => this.d.workspace.treeHash(repo), null);
     await this.rewriteTests(p, task);
     const extras = await this.d.store.extras(task.id);
     // Review comments from a person on the PR are the PR-comments step; the reviewer's findings are Fix.
     const step: ModelStep = task.findings.some((f) => f.author) ? 'pr_comments' : 'fix';
     // A round a person asked for in Masna is recorded as theirs.
     const askedBy = task.findings.find((f) => f.askedBy)?.askedBy;
+    // A dismissed finding is not fixed, unless the person asked for it since.
+    const standing = new Set(await this.standing(task.id, task.findings));
+    const todo = task.findings.filter((f) => f.askedBy || standing.has(f));
+    const blocks = (f: Finding) => f.severity === 'blocking' || Boolean(f.askedBy);
+    if (step === 'fix' && task.findings.some(blocks) && !todo.some(blocks)) {
+      await this.d.store.setCursor(settledKey(task.id), '1');
+      await this.moved(p, await this.d.store.transition(task.id, ['fixing'], 'reviewing', { attempts: 0 }, { type: 'task.findings_settled' }));
+      return;
+    }
     const { policy } = await this.d.loadPolicy(p);
     const visual = Boolean(policy.proof.screenshots) && (await this.d.store.workflow(task.id)).settings.screenshots;
-    const output = await this.agent(p, task, 'fix', fixPrompt(task, task.findings, extras.planSteps, visual ? await this.views(task.id) : undefined, await this.testRules(task.id), await this.asks(task, 'writer')), false, undefined, step);
+    const output = await this.agent(p, task, 'fix', fixPrompt(task, todo, extras.planSteps, visual ? await this.views(task.id) : undefined, await this.testRules(task.id), await this.asks(task, 'writer')), false, undefined, step);
     const views = visual ? parseViews(output) : null;
     if (views?.length) await this.setViews(task.id, views);
     const fixed = parseDeviations(output);
@@ -1333,7 +1411,7 @@ ${debateSummary(name, r.counts, note)}` };
       const notesKey = `pr_feedback_notes:${task.id}`;
       const notes: Record<string, string> = JSON.parse((await this.d.store.getCursor(notesKey)) || '{}');
       for (const n of parseCommentNotes(output)) {
-        const id = task.findings[n.finding - 1]?.comment;
+        const id = todo[n.finding - 1]?.comment;
         if (id) notes[id] = n.note;
       }
       await this.d.store.setCursor(notesKey, JSON.stringify(notes));
@@ -1343,7 +1421,21 @@ ${debateSummary(name, r.counts, note)}` };
     const merged = new Map(extras.deviations.map((d) => [d.step, d]));
     for (const d of fixed) merged.set(d.step, d);
     await this.d.store.setExtras(task.id, { deviations: [...merged.values()].sort((a, b) => a.step - b.step) });
-    await this.moved(p, await this.d.store.transition(task.id, ['fixing'], 'reviewing', { fixRounds: task.fixRounds + 1, attempts: 0 }, { type: 'task.fixed', payload: { round: task.fixRounds + 1, ...(askedBy ? { asked_by: askedBy } : {}) } }));
+    const fixedEvent = { type: 'task.fixed', payload: { round: task.fixRounds + 1, ...(askedBy ? { asked_by: askedBy } : {}) } };
+    // Another round on the same code and findings would end the same way, so the person decides.
+    if (step === 'fix') {
+      const after = before && (await this.proofStep(p, task, 'tree hash', () => this.d.workspace.treeHash(repo), null));
+      const unchanged = Boolean(after) && after === before;
+      const cannot = parseBlocked(output).flatMap((b) => (todo[b.finding - 1] ? [{ finding: todo[b.finding - 1], reason: b.reason }] : []));
+      if (unchanged || cannot.length) {
+        if (!unchanged) await this.pushRound(p, task);
+        await this.d.store.update(task.id, { fixRounds: task.fixRounds + 1 }, fixedEvent);
+        const reason = stopReason(cannot);
+        await this.moved(p, await this.d.store.transition(task.id, ['fixing'], 'stuck', { stuckReason: reason, resumeState: 'fixing', attempts: 0 }, { type: 'task.stuck', payload: { reason: 'no progress', from: 'fixing' } }));
+        return;
+      }
+    }
+    await this.moved(p, await this.d.store.transition(task.id, ['fixing'], 'reviewing', { fixRounds: task.fixRounds + 1, attempts: 0 }, fixedEvent));
   }
 
   /** If a person pushed to the task's branch since the factory did, carry on from their commits. */
@@ -1422,15 +1514,7 @@ ${debateSummary(name, r.counts, note)}` };
     const token = await this.tokenOrStuck(p, 'push');
     const { defaultBranch } = await this.d.loadPolicy(p);
     const writer = this.d.writerFor(p, token);
-    // The push token could push anywhere it is allowed to; a protected default branch is what stops that.
-    if (!(await writer.branchProtected(defaultBranch))) {
-      if (!p.allowUnprotectedBranch) {
-        throw new StuckError(`the default branch ${defaultBranch} of ${p.repo} is not protected. Protect it (require a pull request) or turn on “Push to an unprotected branch” in the project's settings, then press Retry.`);
-      }
-      // Testing allowance: go on, but keep a record that this push had no branch protection behind it.
-      this.d.log(`[${p.id}] task ${task.id}: ${defaultBranch} is not protected; pushing anyway (allow-unprotected-branch is on)`);
-      await this.d.store.ledger.recordEvent(p.id, 'task.unprotected_push', { taskId: task.id, defaultBranch });
-    }
+    await this.requireProtected(p, task, writer, defaultBranch);
     const { repo } = this.dirs(p, task);
     const branch = task.branch ?? branchName(task);
     // Hidden tests join the repository once the change is ready; a draft keeps them out, so a retry cannot read them.
@@ -1441,16 +1525,7 @@ ${debateSummary(name, r.counts, note)}` };
       const added = lock.keep(repo, vault, Object.keys(state.hidden));
       await this.setTestState(task.id, { ...state, files: { ...state.files, ...added }, hidden: {} });
     }
-    const diff = await this.d.workspace.diff(repo);
-    if (diff.files.length) {
-      const author = await this.access(p).author().catch(() => undefined);
-      await this.d.workspace.commitAll(repo, `${task.title}\n\nMasna task ${task.linearKey ?? `#${task.id}`}.`, author);
-    }
-    const remote = await this.d.workspace.fetchBranch({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch, token });
-    if (remote && !(await this.d.workspace.isAncestor(repo, remote))) {
-      throw new StuckError(`someone pushed to ${branch} after Masna did. Press Retry to carry on from their commits.`);
-    }
-    await this.d.workspace.push({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch, token, expect: remote });
+    const diff = await this.commitAndPush(p, task, branch, token);
     const pushed = await this.d.workspace.head(repo);
     const addressed: PrComment[] = JSON.parse((await this.d.store.getCursor(`pr_feedback_addressed:${task.id}`)) || '[]');
     const extras = await this.d.store.extras(task.id);
@@ -1469,7 +1544,7 @@ ${debateSummary(name, r.counts, note)}` };
     const body = renderPrBody({
       task, approver: this.approverName(task), draft, review, findings, addressed, deviations: parts.deviations,
       planSteps: extras.planSteps.length, planFiles: task.planFiles.length, receipt: parts.receipt, testedCommit: commit,
-      shots: parts.shots, localCi: parts.localCi, proof, testFirst: await this.writtenFirst(task.id, parts.receipt), blob: (f, lines) => blobUrl(p.apiUrl, p.repo, pushed, f, lines),
+      shots: parts.shots, localCi: parts.localCi, proof, manual: (await this.planLimitsOf(task.id)).manual, testFirst: await this.writtenFirst(task.id, parts.receipt), blob: (f, lines) => blobUrl(p.apiUrl, p.repo, pushed, f, lines),
     });
     if (task.prNumber) {
       await writer.updatePullRequest(task.prNumber, { body });
@@ -1480,6 +1555,46 @@ ${debateSummary(name, r.counts, note)}` };
     }
     const pr = await writer.createPullRequest({ head: branch, base: defaultBranch, title: task.title, body, draft });
     return { branch, prNumber: pr.number, prUrl: pr.url };
+  }
+
+  /** The push token could push anywhere it is allowed to; a protected default branch is what stops that. */
+  private async requireProtected(p: ProjectConfig, task: Task, writer: ReturnType<PipelineDeps['writerFor']>, defaultBranch: string): Promise<void> {
+    if (await writer.branchProtected(defaultBranch)) return;
+    if (!p.allowUnprotectedBranch) {
+      throw new StuckError(`the default branch ${defaultBranch} of ${p.repo} is not protected. Protect it (require a pull request) or turn on “Push to an unprotected branch” in the project's settings, then press Retry.`);
+    }
+    // Testing allowance: go on, but keep a record that this push had no branch protection behind it.
+    this.d.log(`[${p.id}] task ${task.id}: ${defaultBranch} is not protected; pushing anyway (allow-unprotected-branch is on)`);
+    await this.d.store.ledger.recordEvent(p.id, 'task.unprotected_push', { taskId: task.id, defaultBranch });
+  }
+
+  /** Commits what is not committed yet and pushes the task's branch, never over someone else's commits. */
+  private async commitAndPush(p: ProjectConfig, task: Task, branch: string, token: string): Promise<{ files: string[] }> {
+    const { repo } = this.dirs(p, task);
+    const diff = await this.d.workspace.diff(repo);
+    if (diff.files.length) {
+      const author = await this.access(p).author().catch(() => undefined);
+      await this.d.workspace.commitAll(repo, `${task.title}\n\nMasna task ${task.linearKey ?? `#${task.id}`}.`, author);
+    }
+    const remote = await this.d.workspace.fetchBranch({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch, token });
+    if (remote && !(await this.d.workspace.isAncestor(repo, remote))) {
+      throw new StuckError(`someone pushed to ${branch} after Masna did. Press Retry to carry on from their commits.`);
+    }
+    await this.d.workspace.push({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch, token, expect: remote });
+    return diff;
+  }
+
+  /**
+   * A fix round of a task that already has a pull request: the PR gets the code as it now is. It is a
+   * draft until the review passes, so code nobody passed can never be merged.
+   */
+  private async pushRound(p: ProjectConfig, task: Task): Promise<void> {
+    if (!task.prNumber || !task.branch || task.source === 'pr') return;
+    const token = await this.tokenOrStuck(p, 'push');
+    const writer = this.d.writerFor(p, token);
+    await this.requireProtected(p, task, writer, (await this.d.loadPolicy(p)).defaultBranch);
+    await writer.setDraft(task.prNumber, true);
+    await this.commitAndPush(p, task, task.branch, token);
   }
 
   private async fail(p: ProjectConfig, task: Task, e: Error): Promise<void> {
@@ -1700,7 +1815,16 @@ ${debateSummary(name, r.counts, note)}` };
     const entry: Dismissed = { key, by, at: new Date().toISOString(), ...(f.file ? { file: f.file } : {}), message: f.message.slice(0, 1000) };
     await this.d.store.setCursor(dismissedKey(task.id), JSON.stringify([...list, entry].slice(-100)));
     await this.d.store.ledger.recordEvent(task.project, 'task.finding_dismissed', { task: task.id, by, finding: briefFinding(f) });
-    return { ok: true, task };
+    return { ok: true, task: (f.severity === 'blocking' && (await this.readyIfSettled(task))) || task };
+  }
+
+  /** A stuck task whose last blocking finding was just dismissed goes on to its pull request. */
+  private async readyIfSettled(task: Task): Promise<Task | null> {
+    if (task.state !== 'stuck' || task.resumeState !== 'fixing' || task.source === 'pr' || isCiFix(task) || isConflictFix(task)) return null;
+    if ((await this.standing(task.id, task.findings)).some((f) => f.severity === 'blocking')) return null;
+    await this.d.store.setCursor(settledKey(task.id), '1');
+    const t = await this.d.store.transition(task.id, ['stuck'], 'reviewing', { stuckReason: null, resumeState: null, attempts: 0 }, { type: 'task.findings_settled' });
+    return t && this.moved(this.project(t), t);
   }
 
   /**

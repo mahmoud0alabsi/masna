@@ -26,8 +26,9 @@ description: "What waits for you, and what to read."
   the same branch and PR: the fix agent works on what you picked or wrote, the change is tested and
   reviewed again, and the PR comes back to you. That round is yours; the workflow's own fix rounds
   start again after it. **Not a problem** sets a finding aside (and **Bring back** undoes it): it is
-  recorded in the ledger, nothing is written to GitHub, and the reviewers are told not to raise it
-  again. Only on PRs Masna opened, and only by the person who may approve the task's plan.
+  recorded in the ledger, and it is not sent to the fix agent, does not block, and the reviewers are
+  told not to raise it again. When you set aside the last blocking finding of a Stuck task, its PR is
+  marked ready with no agent run (if the code changed since the last review, it is reviewed first). Only on PRs Masna opened, and only by the person who may approve the task's plan.
 - **When it is Stuck:** fix it yourself on the PR (green CI reopens the task), press **Allow N more
   rounds** (Retry, when the rounds ran out) for as many rounds again, or **Give the agents a hint**:
   your words go to the agent that picks the task up, and the task is retried. `masna task cancel <id>`

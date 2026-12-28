@@ -38,6 +38,8 @@ export interface PrBodyInput {
   testedCommit?: string | null;
   shots?: VisualCheck | { error: string } | null;
   localCi?: LocalCiResult | null;
+  /** Changes the plan leaves to the person, because agents may not make them. */
+  manual?: string[];
   /** The rendered Proof of work section, or null when it could not be made. */
   proof?: string | null;
   /** Tests written before the code: how many, whether they failed then and pass now. */
@@ -183,6 +185,7 @@ export function renderPrBody(i: PrBodyInput): string {
   if (purpose) top.push('## What this PR is for', '', purpose, '');
   if (blocking.length) top.push('## Blocking: fix these before merging', '', ...blocking.flatMap((f) => findingItem(f, '⛔', i.blob)), '');
   if (changes.length) top.push('## What changed', '', ...changes.map((c) => `- ${c}`), '');
+  if (i.manual?.length) top.push('## Your manual steps', '', ...i.manual.map((s) => `- ${s}`), '');
   const att = attention(i, blocking);
   if (att.length) top.push(...att, '');
   const line = proofLine(i);
