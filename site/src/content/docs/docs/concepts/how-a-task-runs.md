@@ -15,7 +15,9 @@ Each step, in order:
    issue with the `masna` label that is [yours](../../guides/linear/). Dashboard tasks get a Linear issue too, and the issue's status
    follows the task.
 2. **Plan.** An agent reads the repository and writes a plan with numbered steps and the files it will
-   touch. Nothing is written yet. A plan waiting for you names any unmerged task or PR that changes the same files. If
+   touch. Nothing is written yet. Agents cannot edit the policy file, CI configuration or secrets, so
+   the plan lists those changes as **Your manual steps** instead: reviewers do not block on them, and
+   the PR repeats them. Files the change deletes are listed too. A plan waiting for you names any unmerged task or PR that changes the same files. If
    you ask for changes, the planner gets its previous plan and all your notes, and the later agents see
    the notes too.
 3. **Approval.** You approve the plan on the dashboard, with `masna task approve <id>`, or in Linear
@@ -47,7 +49,9 @@ Each step, in order:
    contested or added.
 9. **Fix.** A fix agent works through the blocking findings, then the change is tested and reviewed
    again, up to the workflow's fix rounds. After that the task opens a draft PR and stops as
-   **Stuck**; Retry grants as many rounds again. Once the PR is open, you can ask for a round
+   **Stuck**; Retry grants as many rounds again. It also stops at once when a fix round changes no
+   code, or the fix agent says a finding is wrong or cannot be fixed. Once a task has a PR, each fix
+   round is pushed to it, and it stays a draft until the review passes. Once the PR is open, you can ask for a round
    yourself (a finding you pick, or a note): it runs the same way and does not count against the
    workflow's rounds.
 10. **Pull request.** Masna pushes a `masna/*` branch and opens a PR as its bot, titled with the task's

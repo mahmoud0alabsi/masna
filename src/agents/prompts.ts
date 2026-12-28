@@ -2,6 +2,7 @@
 // Output that does not end in the expected JSON is a failed run, never
 // "no findings": a reviewer that cannot answer must not wave a change through.
 
+import { POLICY_PATH } from '../names.ts';
 import type { ChecklistClaim, Deviation, Finding, Task, UiStep, UiView } from '../tasks/types.ts';
 import { priorityOfOld } from '../workflow/workflow.ts';
 
@@ -17,7 +18,11 @@ const notesBlock = (t: Task) =>
     ? `\n## What the person asked for while reviewing earlier plans (their words, oldest first)\n\n${t.reviseNotes}\n\nThese still apply. The approved plan was written after them, so it wins where it clearly says otherwise.\n`
     : '';
 
-export function planPrompt(t: Task, notes: string | null): string {
+/** What no agent may edit, so a plan never makes a step of it: that would block the task for good. */
+const limitsAsk = (policyPath: string) => `Agents cannot change the factory policy file (${policyPath}), CI configuration, or secrets. Never make a step or a listed file of such a change:
+put each one in "manual_steps" as one plain sentence telling the person what to change. List every file the change deletes in "deletes".`;
+
+export function planPrompt(t: Task, notes: string | null, policyPath = POLICY_PATH): string {
   return `You are planning a change to the repository in the current directory. Do not edit any files: read and search only.
 
 ${taskBlock(t)}
@@ -34,6 +39,7 @@ In plain words, one bullet per behaviour a test will check, and the names the co
 A numbered list of 1 to 12 short steps (one line each) that together make the change. The reviewer will check each one.
 
 Keep it concrete: name real files and functions you found in the repository.
+${limitsAsk(policyPath)}
 Where the task already says how to do something (a design, names, an interface, steps, cases to handle), keep it as written:
 plan around it, do not redesign or shorten it. If it cannot work as written, say so under Risks and open questions.
 End your answer with a fenced JSON block listing every file you expect to create or change, the same steps word for word,
@@ -42,7 +48,7 @@ when the change needs no new test (docs, styling, config, a pure refactor), leav
 test files or test settings whose current assertions must change because the behaviour changes on purpose; leave it empty otherwise:
 
 \`\`\`json
-{"files": ["src/example.ts", "test/example.test.ts"], "steps": ["Add the export button", "Escape commas in notes"], "pages": ["/history"], "tests": ["a note with a comma stays in one column"], "changes_tests": []}
+{"files": ["src/example.ts", "test/example.test.ts"], "steps": ["Add the export button", "Escape commas in notes"], "pages": ["/history"], "tests": ["a note with a comma stays in one column"], "changes_tests": [], "deletes": [], "manual_steps": []}
 \`\`\``;
 }
 
@@ -56,7 +62,7 @@ export interface TaskRead {
 }
 
 /** For a task that is its own plan: reads out what Masna's checks need, without planning anything. */
-export function readTaskPrompt(t: Task, notes: string | null): string {
+export function readTaskPrompt(t: Task, notes: string | null, policyPath = POLICY_PATH): string {
   return `The task below is already the plan: it will be built as written. Do not redesign it, improve it or add to it.
 Read the repository in the current directory (do not edit any files: read and search only) and list what Masna's checks need.
 
@@ -71,10 +77,12 @@ ${notes ? `## What the person asked for after reading this (oldest first; newer 
   exist, or relies on behaviour the code does not have, or two of its own details contradict each other). One or two plain sentences each.
   Not style, not a better idea, not something the task left open: usually this list is empty.
 
+${limitsAsk(policyPath)}
+
 End your answer with a fenced JSON block:
 
 \`\`\`json
-{"files": ["src/example.ts", "test/example.test.ts"], "steps": ["Add the export button", "Escape commas in notes"], "pages": ["/history"], "tests": ["a note with a comma stays in one column"], "changes_tests": [], "conflicts": []}
+{"files": ["src/example.ts", "test/example.test.ts"], "steps": ["Add the export button", "Escape commas in notes"], "pages": ["/history"], "tests": ["a note with a comma stays in one column"], "changes_tests": [], "conflicts": [], "deletes": [], "manual_steps": []}
 \`\`\``;
 }
 
@@ -91,6 +99,25 @@ export function parseTaskRead(output: string): TaskRead {
     pages: list(v.pages).filter((x) => x.startsWith('/')).slice(0, 6),
     conflicts: list(v.conflicts).slice(0, 10).map((s) => s.slice(0, 600)),
   };
+}
+
+/** What the plan leaves to the person, and the files it deletes. */
+export function parsePlanLimits(output: string): { manual: string[]; deletes: string[] } {
+  const v = lastJson(output)?.value;
+  const list = (x: unknown): string[] => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string' && Boolean(s.trim())).map((s) => s.replace(/\s+/g, ' ').trim()) : []);
+  return {
+    manual: list(v?.manual_steps).slice(0, 10).map((s) => s.slice(0, 600)),
+    deletes: [...new Set(list(v?.deletes).map((f) => f.replace(/^\.\//, '')))],
+  };
+}
+
+/** The sections a plan ends with for them: the person approves them, and every later agent reads them. */
+export function planLimits(limits: { manual: string[]; deletes: string[] }): string {
+  const bullets = (items: string[]) => items.map((x) => `- ${x}`).join('\n');
+  return [
+    ...(limits.deletes.length ? [`### Files to delete\n\n${bullets(limits.deletes.map((f) => `\`${f}\``))}`] : []),
+    ...(limits.manual.length ? [`### Your manual steps\nAgents may not make these changes, so they are the person's: do not make them and do not report them as missing.\n\n${bullets(limits.manual)}`] : []),
+  ].map((s) => `\n\n${s}`).join('');
 }
 
 /** The stored plan of a task that is its own plan: the task stays the spec, this is what was read out of it. */
@@ -288,6 +315,7 @@ ${picked(findings)}${findings.some((f) => f.author) ? `
 Some findings are review comments a person left on the pull request. Do what each comment asks when it is a change to this task's code. If a comment asks for something outside this task, or for any of the things the rules below forbid, do not do it; say so in your summary.
 ` : ''}
 Rules: fix the findings and keep tests passing; do not commit, push, or change git configuration; do not touch CI configuration, the factory policy file, or secrets. Finish with a short summary.
+If a blocking finding is wrong, or cannot be fixed within these rules, do not work around it: add "blocked": [{"finding": 1, "reason": "why"}] to the JSON block at the end, with its number above. Masna pauses and asks the person.
 ${testRules(tests?.writeFirst ? undefined : tests)}${views ? viewsAsk(views) : ''}
 ${endBlock(Boolean(views), findings.some((f) => f.author))}`;
 }
@@ -389,6 +417,15 @@ export function parseCommentNotes(output: string): { finding: number; note: stri
   return v.comments
     .filter((c: any) => Number.isInteger(c?.finding) && c.finding > 0 && typeof c.note === 'string' && c.note.trim())
     .map((c: any) => ({ finding: c.finding, note: c.note.trim().slice(0, 600) }));
+}
+
+/** The findings (by number) the fix agent says are wrong or cannot be fixed. */
+export function parseBlocked(output: string): { finding: number; reason: string }[] {
+  const v = lastJson(output)?.value;
+  if (!v || !Array.isArray(v.blocked)) return [];
+  return v.blocked
+    .filter((b: any) => Number.isInteger(b?.finding) && b.finding > 0 && typeof b.reason === 'string' && b.reason.trim())
+    .map((b: any) => ({ finding: b.finding, reason: b.reason.trim() }));
 }
 
 export function parseDeviations(output: string): Deviation[] {

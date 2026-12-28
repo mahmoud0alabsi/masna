@@ -33,11 +33,15 @@ class FakeRunner implements AgentRunner {
   name: string = 'fake';
   calls: { role: AgentRole; prompt: string; readOnly: boolean; kind?: string; model?: string | null; images?: { dir: string; files: string[] } }[] = [];
   kind?: string;
+  /** The working copy's tree: a fix run changes it, unless `fixesNothing` is set. */
+  tree = 1;
+  fixesNothing = false;
   scripts: Partial<Record<AgentRole, (string | AgentResult)[]>> = {};
   /** Runs while an agent is "working", e.g. to cancel the task mid-run. */
   during?: (role: AgentRole) => Promise<void>;
   async run(o: { role: AgentRole; prompt: string; readOnly: boolean; model?: string | null }): Promise<AgentResult> {
     this.calls.push({ ...o, kind: this.kind });
+    if (o.role === 'fix' && !this.fixesNothing) this.tree++;
     await this.during?.(o.role);
     await new Promise((r) => setTimeout(r, 5));
     const next = this.scripts[o.role]?.shift() ?? (o.role === 'plan' ? PLAN : o.role === 'review' ? CLEAN : 'done');
@@ -147,11 +151,11 @@ async function setup(
       fetchPr: async () => ((headSha = 'pr0head'), { head: 'pr0head', base: 'base000' }),
       clone: async (o) => void fs.mkdirSync(o.dir, { recursive: true }),
       reset: async () => {},
-      diff: async (_dir, base) => (diffBases.push(base), diffNow ? { files: diffNow, patch: diffNow.length ? 'diff' : '' } : opts.noChanges ? { files: [], patch: '' } : { files: opts.diffFiles ?? ['src/export.ts'], patch: 'diff --git a/src/export.ts b/src/export.ts\n--- a/src/export.ts\n+++ b/src/export.ts\n@@ -0,0 +1,1 @@\n+export const csv = 1;' + '\n+// more'.repeat(opts.extraLines ?? 0) }),
+      diff: async (_dir, base) => (diffBases.push(base), diffNow ? { files: diffNow, patch: diffNow.length ? 'diff' : '' } : opts.noChanges ? { files: [], patch: '' } : { files: opts.diffFiles ?? ['src/export.ts'], patch: 'diff --git a/src/export.ts b/src/export.ts\n--- a/src/export.ts\n+++ b/src/export.ts\n@@ -0,0 +1,1 @@\n+export const csv = 1;' + '\n+// more'.repeat(opts.extraLines ?? 0) + (base ? '\n // the whole change' : '') }),
       commitAll: async () => ((headSha = 'abc123'), 'abc123'),
       head: async () => headSha,
-      treeHash: async () => 'tree1',
-      treeOf: async () => opts.treeOf ?? 'tree1',
+      treeHash: async () => `tree${runner.tree}`,
+      treeOf: async () => opts.treeOf ?? `tree${runner.tree}`,
       changedSince: async () => opts.changedByTests ?? [],
       restorePaths: async () => {},
       publish: async (o) => {
@@ -2026,5 +2030,145 @@ describe('task pipeline: the Plan setting', () => {
     assert.equal((await s.pipe.approve(t.id, { email: 'dev@example.com' })).ok, true);
     await s.runUntilIdle(t.id);
     assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+  });
+});
+
+describe('the fix loop stops where it should', () => {
+  type S = Awaited<ReturnType<typeof setup>>;
+  const ME = { email: 'me@example.com' };
+  const wf = (overrides = {}) => resolveWorkflow({ preset: 'standard', overrides: { testFirst: 'off', ...overrides } });
+  const blocking = (...messages: string[]) => fence({ summary: 'Problems.', findings: messages.map((message) => ({ severity: 'blocking', file: 'src/export.ts', message })) });
+  const fixes = (s: S) => s.runner.calls.filter((c) => c.role === 'fix');
+  const reviews = (s: S) => s.runner.calls.filter((c) => c.role === 'review');
+  const events = async (s: S, type: string) => (await s.ledger.events({ project: 'web', limit: 200 })).filter((e) => e.type === type);
+  async function run(s: S, fixRounds: number) {
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: '', workflow: wf({ fixRounds }) });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, ME);
+    await s.runUntilIdle(t.id);
+    return (await s.store.get(t.id))!;
+  }
+  const dismiss = async (s: S, id: number, message: string) => {
+    const f = (await s.store.get(id))!.findings.find((x) => x.message === message)!;
+    assert.equal((await s.pipe.dismissFinding(id, 'me@example.com', findingKey(f), true)).ok, true);
+  };
+
+  it('does not send a dismissed finding to the fix agent, or let it block again', async () => {
+    const s = await setup();
+    s.runner.scripts.review = [blocking('escape commas', 'quote the header'), blocking('escape commas')];
+    const t = await run(s, 0);
+    await dismiss(s, t.id, 'escape commas');
+    assert.equal((await s.store.get(t.id))!.state, 'stuck', 'one blocker is left');
+    await s.pipe.retry(t.id);
+    await s.runUntilIdle(t.id);
+    assert.match(fixes(s)[0].prompt, /quote the header/);
+    assert.doesNotMatch(fixes(s)[0].prompt.split('## Findings to fix')[1], /escape commas/);
+    const cur = (await s.store.get(t.id))!;
+    assert.equal(cur.state, 'pr_open', 'the reviewer raised it again, and it does not block');
+    assert.doesNotMatch(s.bodies.at(-1)!, /Blocking: fix these/);
+  });
+
+  it('readies the pull request with no agent run when the last blocker is dismissed', async () => {
+    const s = await setup();
+    s.runner.scripts.review = [blocking('escape commas')];
+    const t = await run(s, 0);
+    assert.equal(t.state, 'stuck');
+    const before = s.runner.calls.length;
+    await dismiss(s, t.id, 'escape commas');
+    await s.runUntilIdle(t.id);
+    const cur = (await s.store.get(t.id))!;
+    assert.deepEqual([cur.state, cur.stuckReason], ['pr_open', null]);
+    assert.equal(s.runner.calls.length, before);
+    assert.deepEqual(s.drafts.at(-1), [41, false]);
+    assert.doesNotMatch(s.bodies.at(-1)!, /Blocking: fix these/);
+  });
+
+  it('reviews instead when the code changed since the last review', async () => {
+    const s = await setup();
+    s.runner.scripts.review = [blocking('escape commas')];
+    const t = await run(s, 0);
+    s.runner.tree = 9;
+    const before = reviews(s).length;
+    await dismiss(s, t.id, 'escape commas');
+    await s.runUntilIdle(t.id);
+    assert.equal(reviews(s).length, before + 1);
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+  });
+
+  it('pauses when a fix round changes no code', async () => {
+    const s = await setup();
+    s.runner.fixesNothing = true;
+    s.runner.scripts.review = [blocking('escape commas')];
+    const t = await run(s, 3);
+    assert.deepEqual([t.state, t.resumeState, t.fixRounds], ['stuck', 'fixing', 1]);
+    assert.match(t.stuckReason!, /changed no code/);
+    assert.deepEqual([fixes(s).length, reviews(s).length], [1, 1]);
+    assert.equal(((await events(s, 'task.stuck'))[0].payload as any).reason, 'no progress');
+  });
+
+  it('pauses when the fix agent says a finding cannot be fixed', async () => {
+    const s = await setup();
+    s.runner.scripts.review = [blocking('escape commas')];
+    s.runner.scripts.fix = ['Done.\n' + fence({ deviations: [], blocked: [{ finding: 1, reason: 'The policy file is yours to change.' }] })];
+    const t = await run(s, 3);
+    assert.deepEqual([t.state, t.fixRounds], ['stuck', 1]);
+    assert.match(t.stuckReason!, /cannot be fixed.*escape commas.*The policy file is yours to change/s);
+    assert.match(fixes(s)[0].prompt, /"blocked"/);
+    assert.equal(reviews(s).length, 1);
+  });
+
+  it('pushes after every fix round once there is a pull request, and reviews the whole change', async () => {
+    const s = await setup();
+    s.runner.scripts.review = [blocking('a'), blocking('b'), blocking('c'), CLEAN];
+    const t = await run(s, 0);
+    assert.equal(s.pushes.length, 1);
+    s.setRemote({ sha: 'abc123', ancestor: true });
+    await s.pipe.hint(t.id, ME, 'go on');
+    await s.store.update(t.id, { fixGrant: 3 });
+    await s.runUntilIdle(t.id);
+    assert.equal(fixes(s).length, 3);
+    assert.equal(s.pushes.length, 4, 'the draft, two blocked rounds, then the ready one');
+    assert.deepEqual(s.drafts.map((d) => d[1]), [true, true, false]);
+    for (const r of reviews(s)) assert.match(r.prompt, /the whole change/);
+  });
+
+  it('turns a ready pull request back into a draft while a blocked round is pushed to it', async () => {
+    const s = await setup();
+    s.runner.scripts.review = [CLEAN, blocking('a'), CLEAN];
+    const t = await run(s, 2);
+    assert.equal(t.state, 'pr_open');
+    await s.pipe.askFix(t.id, ME, { note: 'rename it' });
+    await s.runUntilIdle(t.id);
+    assert.deepEqual(s.drafts.map((d) => d[1]), [true, false]);
+    assert.equal(s.pushes.length, 3);
+  });
+});
+
+describe('what agents may not do, and what the plan deletes', () => {
+  const ME = { email: 'me@example.com' };
+  const plan = (extra: object) => `### What will change\nMove to Django.\n## Steps\n1. Move to Django\n\n${fence({ files: ['src/export.ts', 'package.json'], steps: ['Move to Django'], ...extra })}`;
+  async function built(s: Awaited<ReturnType<typeof setup>>) {
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Django', body: '' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, ME);
+    await s.runUntilIdle(t.id);
+    return (await s.store.get(t.id))!;
+  }
+
+  it('tells the planner what agents may not edit, and lists those steps as yours in the plan and the PR', async () => {
+    const s = await setup();
+    s.runner.scripts.plan = [plan({ manual_steps: ['Add `ruff check` to .masna/policy.yml'] })];
+    const t = await built(s);
+    assert.match(s.runner.calls[0].prompt, /\.masna\/policy\.yml[\s\S]*"manual_steps"/);
+    assert.match(t.plan!, /### Your manual steps\nAgents may not make these changes[^\n]*do not report them as missing[^\n]*\n\n- Add `ruff check` to \.masna\/policy\.yml/);
+    assert.match(s.runner.calls.find((c) => c.role === 'review')!.prompt, /Your manual steps/);
+    assert.match(s.prs[0].body, /## Your manual steps\n\n- Add `ruff check`/);
+  });
+
+  it('shows the files the plan deletes, for the person approving it', async () => {
+    const s = await setup();
+    s.runner.scripts.plan = [plan({ deletes: ['package.json'] })];
+    const t = await built(s);
+    assert.match(t.plan!, /### Files to delete\n\n- `package\.json`/);
   });
 });

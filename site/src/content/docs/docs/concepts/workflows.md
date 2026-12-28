@@ -25,7 +25,7 @@ The settings, as written in `masna.yml` under a project's `workflow:`:
 | `plan_approval` | `always`, `skip-low-risk` | With `plan: write`, whether low-risk plans wait for you. |
 | `test_first` | `off`, `same-agent`, `separate`, `hidden` | Whether tests are written before the code, and by whom: see [Test first](#test-first). |
 | `test_approval` | on/off | Wait for you to read the tests before the build. Needs `separate` or `hidden`. |
-| `guard_tests` | on/off (on by default) | Block a change that deletes, skips or weakens a test that was already there, unless the plan lists it. |
+| `guard_tests` | on/off (on by default) | Block a change that deletes, skips or weakens a test that was already there, unless the plan lists it (a file is deleted only when the plan lists it for deletion). |
 | `review` | `off`, `single`, `debate` | One reviewer, or a reviewer and a challenger. |
 | `challenger` | `claude-code`, `codex`, `opencode`, empty | Empty means Codex when Claude Code reviews, and Claude Code otherwise. |
 | `fix_rounds` | 0 to 5 | Fix rounds after a blocking review. |

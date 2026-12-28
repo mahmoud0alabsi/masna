@@ -141,6 +141,7 @@ export function eventText(e: LedgerEvent): string {
     'task.lenses': () => `Also reviewed by ${Array.isArray(pl.lenses) ? pl.lenses.join(', ') : 'specialists'}`,
     'task.review_blocked': () => `Review found ${pl.blocking ?? 0} blocking problems`,
     'task.fixed': () => `Fix round ${pl.round} done`,
+    'task.findings_settled': () => 'Nothing left that blocks',
     'task.conflict': () => `PR #${pl.pr} conflicts with the default branch: resolving (try ${pl.round} of ${pl.of})`,
     'task.conflict_resolved': () => `Merged the default branch into PR #${pl.pr}${Array.isArray(pl.files) && pl.files.length ? ` and resolved ${pl.files.length} conflicting file${pl.files.length === 1 ? '' : 's'}` : ''}`,
     'task.pr_opened': () => `PR #${pl.pr} opened`,

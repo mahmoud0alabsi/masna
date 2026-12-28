@@ -102,6 +102,7 @@ const LABELS: Record<string, string> = {
   'task.hint': 'Hint given to the agents',
   'task.finding_dismissed': 'Finding set aside',
   'task.finding_restored': 'Finding brought back',
+  'task.findings_settled': 'Nothing left that blocks',
   'task.stuck': 'Task stuck',
   'task.cancelled': 'Task cancelled',
   'task.done': 'Task done',
@@ -360,6 +361,8 @@ export function describeEvent(type: string, payload: unknown, me: string | null 
       return masna(`A step failed and is tried again${why(p.error)}`, 'tasks');
     case 'task.stuck':
       return masna(`The task is stuck${why(p.reason)}`, 'tasks');
+    case 'task.findings_settled':
+      return masna('Nothing left blocks the pull request, so no more agents run', 'tasks');
     case 'task.retried':
       return you(Number(p.more) > 0 ? `Allowed ${plural(Number(p.more), 'more fix round')}` : 'Retried the task', 'tasks');
     case 'task.fix_requested': {

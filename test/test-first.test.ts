@@ -328,3 +328,19 @@ describe('test-first pipeline', () => {
     assert.ok(t.findings.some((f) => /Guarded test: `test\/old.test.mjs`/.test(f.message)));
   });
 });
+
+describe('the test guard and planned deletions', () => {
+  const gone = (file: string, line: string) => `diff --git a/${file} b/${file}\ndeleted file mode 100644\n--- a/${file}\n+++ /dev/null\n@@ -1 +0,0 @@\n-${line}\n`;
+  const patch = gone('package.json', '  "test": "node --test",') + gone('test/old.test.ts', "it('adds', () => {});");
+
+  it('allows deleting what the approved plan lists for deletion, and nothing else', () => {
+    assert.deepEqual(lock.weakenedTests(patch).map((w) => w.file), ['package.json', 'test/old.test.ts']);
+    assert.deepEqual(lock.weakenedTests(patch, [], ['package.json']).map((w) => w.file), ['test/old.test.ts']);
+    assert.deepEqual(lock.guardFindings(patch, [], ['package.json', 'test/old.test.ts']), []);
+  });
+
+  it('still blocks editing a file that was only listed for deletion', () => {
+    const edit = 'diff --git a/package.json b/package.json\n--- a/package.json\n+++ b/package.json\n@@ -1 +1 @@\n-  "test": "node --test",\n+  "test": "true",\n';
+    assert.deepEqual(lock.weakenedTests(edit, [], ['package.json']).map((w) => w.what), ['changes the test script']);
+  });
+});

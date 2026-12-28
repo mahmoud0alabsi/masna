@@ -93,13 +93,15 @@ export function patchFiles(patch: string): FileChange[] {
 /**
  * Ways a change can weaken the tests that were already there: deleting, editing or skipping one, or
  * changing how tests are run. `allowed` are files the approved plan says must change, locked files
- * (held by their hash) and files you changed yourself.
+ * (held by their hash) and files you changed yourself. `deletable` are files the plan says to delete:
+ * deleting one is allowed, editing it is not.
  */
-export function weakenedTests(patch: string, allowed: Iterable<string> = []): { file: string; what: string }[] {
+export function weakenedTests(patch: string, allowed: Iterable<string> = [], deletable: Iterable<string> = []): { file: string; what: string }[] {
   const ok = new Set(allowed);
+  const gone = new Set(deletable);
   const out: { file: string; what: string }[] = [];
   for (const f of patchFiles(patch)) {
-    if (ok.has(f.path) || ok.has(f.from)) continue;
+    if (ok.has(f.path) || ok.has(f.from) || (f.deleted && gone.has(f.from))) continue;
     const add = (what: string) => out.push({ file: f.from, what });
     if (isTestFile(f.from) && !f.created) {
       if (f.deleted) add('was deleted');
@@ -113,8 +115,8 @@ export function weakenedTests(patch: string, allowed: Iterable<string> = []): { 
   return out;
 }
 
-export function guardFindings(patch: string, allowed: Iterable<string> = []): Finding[] {
-  return weakenedTests(patch, allowed).map(({ file, what }) => ({
+export function guardFindings(patch: string, allowed: Iterable<string> = [], deletable: Iterable<string> = []): Finding[] {
+  return weakenedTests(patch, allowed, deletable).map(({ file, what }) => ({
     severity: 'blocking' as const, priority: 5 as const, file,
     message: `Guarded test: \`${file}\` ${what}, and the approved plan did not ask for it. Put it back as it was and make the code pass it.`,
   }));
