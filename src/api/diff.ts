@@ -15,6 +15,7 @@ import { ProofStore, type Proof } from '../proof/store.ts';
 import type { FactoryService } from '../service.ts';
 import type { ProjectConfig } from '../config.ts';
 import { TaskStore } from '../tasks/store.ts';
+import { dismissedKey, findingKey, type Dismissed } from '../tasks/asks.ts';
 import { emptyTestState, type TestState } from '../tasks/test-lock.ts';
 import type { Task } from '../tasks/types.ts';
 import type { ChangedFile } from '../types.ts';
@@ -283,9 +284,11 @@ export async function readingInput(d: ApiDeps, p: ProjectConfig, files: ChangedF
     state = saved ? { ...emptyTestState(), ...JSON.parse(saved) } : null;
     if (state?.phase === 'locked') proof = await new ProofStore(d.service.ledger.db).latest(task.id);
   }
+  // What the person set aside is no longer open: it neither counts on a file nor makes it one to read.
+  const aside = new Set<string>(task ? (JSON.parse((await store.getCursor(dismissedKey(task.id))) || '[]') as Dismissed[]).map((x) => x.key) : []);
   return {
     files,
-    findings: task?.findings ?? [],
+    findings: (task?.findings ?? []).filter((f) => !aside.has(findingKey(f))),
     tripwires: dec?.tripwires ?? [],
     tests: testsForReading(state, proof, dec?.headSha ?? null),
     instructions: [p.policyPath],

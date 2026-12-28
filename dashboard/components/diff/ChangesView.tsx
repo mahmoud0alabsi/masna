@@ -200,7 +200,17 @@ export function ChangesView({ diff, error, findings, selected, onSelect, gh, not
             <h3 id={`tree-${g.group}`} className="px-2 pt-2.5 pb-px text-[11.5px] font-medium text-faint">
               {g.title} <span className="font-normal">{g.count}</span>
             </h3>
-            {g.files.map((f) => {
+            {g.rows.map((r) => {
+              // Each level steps in by the width of a folder's chevron.
+              const indent = { paddingLeft: `${8 + r.depth * 10}px` };
+              if (r.kind === 'dir') {
+                return (
+                  <div key={r.path} title={r.path} style={indent} className="flex h-5 shrink-0 items-center pr-2 font-mono text-xs text-faint">
+                    <span className="min-w-0 truncate">{r.name}/</span>
+                  </div>
+                );
+              }
+              const f = r.file;
               const on = f.path === file.path;
               const done = viewed.includes(f.path);
               return (
@@ -210,10 +220,11 @@ export function ChangesView({ diff, error, findings, selected, onSelect, gh, not
                   aria-current={on ? 'true' : undefined}
                   title={`${f.path}\n${f.reason}`}
                   onClick={() => pick(f.path)}
-                  className={`flex h-6 shrink-0 items-center gap-2 rounded-md bg-sunk px-2 text-left font-mono text-xs hover:ring-1 hover:ring-line-2 hover:ring-inset focus-visible:-outline-offset-2 ${on ? 'text-ink ring-1 ring-line-2 ring-inset' : done ? 'text-faint' : 'text-ink/85'}`}
+                  style={indent}
+                  className={`flex h-6 shrink-0 items-center gap-2 rounded-md bg-sunk pr-2 text-left font-mono text-xs hover:ring-1 hover:ring-line-2 hover:ring-inset focus-visible:-outline-offset-2 ${on ? 'text-ink ring-1 ring-line-2 ring-inset' : done ? 'text-faint' : 'text-ink/85'}`}
                 >
                   <GroupSwatch group={f.group} className={done && !on ? 'opacity-50' : ''} />
-                  <span className="min-w-0 flex-1 truncate">{splitPath(f.path)[1]}</span>
+                  <span className="min-w-0 flex-1 truncate">{r.name}</span>
                   {done && (
                     <>
                       <Check aria-hidden className="size-3 shrink-0 text-faint" />

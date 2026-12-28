@@ -13,6 +13,7 @@ import { ProofStore } from '../src/proof/store.ts';
 import { createServer } from '../src/server.ts';
 import { FactoryService } from '../src/service.ts';
 import { TaskStore } from '../src/tasks/store.ts';
+import { dismissedKey, findingKey } from '../src/tasks/asks.ts';
 import type { ChangedFile } from '../src/types.ts';
 import { MAX_DIFF_BYTES, parseUnifiedDiff, prDiff, readDiff, taskDiff, testLockKey, testsForReading } from '../src/api/diff.ts';
 import { mechanicalRule, splitReading, testedStem } from '../src/api/reading.ts';
@@ -324,6 +325,16 @@ describe('the diff API', () => {
     assert.equal(v.files[3].previousPath, 'src/was.ts');
     assert.deepEqual(v.split.total, { files: 7, lines: 12 });
     assert.deepEqual(v.toRead, ['src/lib/money.ts', 'src/lib/new.ts', 'src/old.ts', 'src/c d.ts']);
+  });
+
+  it('counts on a file only what is still open: one set aside is not counted', async () => {
+    await decide(7, 'head7', [f('src/ui/Form.tsx', 'modified', 5, 5)]);
+    const findings = [{ severity: 'blocking', file: 'src/ui/Form.tsx', message: 'keep' }, { severity: 'blocking', file: 'src/ui/Form.tsx', message: 'noise' }];
+    const id = await taskWithPr(7, findings);
+    const count = async () => (await taskDiff(deps, id))!.files[0].findings;
+    assert.equal(await count(), 2);
+    await store.setCursor(dismissedKey(id), JSON.stringify([{ key: findingKey(findings[1]), by: 'me', at: '2026-01-01T00:00:00.000Z', message: 'noise' }]));
+    assert.equal(await count(), 1);
   });
 
   it('does not know a pull request the gate never judged, or another project', async () => {

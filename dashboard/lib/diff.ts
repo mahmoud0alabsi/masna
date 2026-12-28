@@ -61,7 +61,57 @@ export function fileOrder(d: Pick<DiffView, 'files' | 'toRead'>): DiffFile[] {
   const listed = new Set(read);
   // A file the reading order does not name still shows, after the ones it names.
   const others = d.files.filter((f) => f.group === 'read' && !listed.has(f));
-  return [...read, ...others, ...d.files.filter((f) => f.group === 'covered'), ...d.files.filter((f) => f.group === 'mechanical')];
+  const groups = [[...read, ...others], d.files.filter((f) => f.group === 'covered'), d.files.filter((f) => f.group === 'mechanical')];
+  return groups.flatMap((g) => treeRows(g).flatMap((r) => (r.kind === 'file' ? [r.file] : [])));
+}
+
+export type TreeRow = { kind: 'dir'; name: string; depth: number; path: string } | { kind: 'file'; name: string; depth: number; file: DiffFile };
+
+interface Node {
+  dirs: Map<string, Node>;
+  files: DiffFile[];
+  /** Where its first file stands in the order given, and whether one below has findings. */
+  first: number;
+  flagged: boolean;
+}
+
+/**
+ * Files as a folder tree, top to bottom. In each folder what has findings comes first, and the rest
+ * keeps the order given. A folder that holds only one folder shares its line.
+ */
+export function treeRows(files: DiffFile[]): TreeRow[] {
+  const node = (first: number): Node => ({ dirs: new Map(), files: [], first, flagged: false });
+  const root = node(0);
+  files.forEach((f, i) => {
+    let at = root;
+    for (const part of f.path.split('/').slice(0, -1)) {
+      let next = at.dirs.get(part);
+      if (!next) at.dirs.set(part, (next = node(i)));
+      if (f.findings > 0) next.flagged = true;
+      at = next;
+    }
+    at.files.push(f);
+  });
+  const rows: TreeRow[] = [];
+  const walk = (at: Node, depth: number, prefix: string) => {
+    const children = [
+      ...[...at.dirs].map(([name, dir]) => ({ flagged: dir.flagged, first: dir.first, draw: () => folder(name, dir, depth, prefix) })),
+      ...at.files.map((file) => ({ flagged: file.findings > 0, first: files.indexOf(file), draw: () => void rows.push({ kind: 'file', name: splitPath(file.path)[1], depth, file }) })),
+    ];
+    for (const c of children.sort((a, b) => Number(b.flagged) - Number(a.flagged) || a.first - b.first)) c.draw();
+  };
+  const folder = (name: string, dir: Node, depth: number, prefix: string) => {
+    while (!dir.files.length && dir.dirs.size === 1) {
+      const [[child, next]] = dir.dirs;
+      name = `${name}/${child}`;
+      dir = next;
+    }
+    const path = `${prefix}${name}/`;
+    rows.push({ kind: 'dir', name, depth, path });
+    walk(dir, depth + 1, path);
+  };
+  walk(root, 0, '');
+  return rows;
 }
 
 /** How many files of a group that can be skimmed show before "N more". */
@@ -72,6 +122,8 @@ export interface TreeGroup {
   title: string;
   count: number;
   files: DiffFile[];
+  /** The same files under their folders, as the list draws them. */
+  rows: TreeRow[];
   /** Files folded under "N more". */
   more: number;
 }
@@ -87,7 +139,7 @@ export function fileTree(d: Pick<DiffView, 'files' | 'toRead'>, opts: { selected
     const all = order.filter((f) => f.group === g);
     const fold = g !== 'read' && !opts.open?.has(g) && all.length > limit + 1;
     const files = fold ? all.filter((f, i) => i < limit || f.path === opts.selected || f.findings > 0) : all;
-    return { group: g, title: GROUP_TITLES[g], count: all.length, files, more: all.length - files.length };
+    return { group: g, title: GROUP_TITLES[g], count: all.length, files, rows: treeRows(files), more: all.length - files.length };
   }).filter((g) => g.count > 0);
 }
 
