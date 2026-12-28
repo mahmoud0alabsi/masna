@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import type { RunEventBody } from '../api/types.ts';
+import { codexConversation, codexServerEvents } from './codex-server.ts';
 import { claudeEvents, codexEvents, lineSplitter, redactor, type Translate } from './events.ts';
 import { whileRunning } from './running.ts';
 import { isFreeOpenCodeModel } from './kinds.ts';
@@ -205,7 +206,7 @@ export interface RunOptions {
   onEvent?: (event: RunEventBody) => void;
   /** A saved conversation to start or continue. */
   session?: SessionUse;
-  /** Handed a way to reach the agent while it works. Only Claude Code takes it. */
+  /** Handed a way to reach the agent while it works. Claude Code and Codex take it. */
   live?: (agent: AgentInput) => void;
 }
 
@@ -244,7 +245,7 @@ function credential(name: string, source: NodeJS.ProcessEnv | Record<string, str
 }
 
 /**
- * Codex reads an API key from CODEX_API_KEY: the key it is
+ * Codex reads an API key from CODEX_API_KEY (and its app server from no variable at all): the key it is
  * given under any other name, OPENAI_API_KEY by default, would leave it signed out.
  */
 function codexCredential(name: string, source: NodeJS.ProcessEnv | Record<string, string | undefined>): Record<string, string> {
@@ -417,7 +418,10 @@ function codexReadOnly(web: boolean): string[] {
   return config.flatMap((c) => ['-c', c]);
 }
 
-/** Codex headless (`codex exec --json`), prompt on stdin, JSON lines on stdout. */
+/**
+ * Codex headless, prompt on stdin, JSON lines on stdout: `codex exec --json`, or its app server for a
+ * run that takes notes while it works.
+ */
 export class CodexRunner implements AgentRunner {
   readonly name = 'codex';
   private sb: Sandbox;
@@ -437,6 +441,7 @@ export class CodexRunner implements AgentRunner {
     const command = ['codex', 'exec', ...resume, '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', ...(o.readOnly ? codexReadOnly(onTheWeb(o)) : []), ...(o.model ? ['--model', o.model] : []), ...(o.effort ? ['-c', `model_reasoning_effort="${o.effort}"`] : []), ...(o.images?.files ?? []).map((f) => `--image=${IMAGES_DIR}/${f}`), ...(o.session?.resume ? [o.session.id] : []), '-'];
     const env = codexCredential(this.credentialEnv, this.source);
     const hide = redactor(Object.values(env));
+    if (o.live) return this.converse(o, env, hide, session);
     let output = '';
     let usage: Usage | null = null;
     let totals: SessionTotals | undefined;
@@ -462,6 +467,31 @@ export class CodexRunner implements AgentRunner {
     feed.done(r.stdout);
     const ok = r.code === 0 && !r.timedOut && !error && output !== '';
     return { ok, exitCode: r.code, output: output || error || hide(r.stderr.slice(0, 2000)), usage, timedOut: r.timedOut, raw: hide(`${r.stdout}\n--- stderr ---\n${r.stderr}`), ...(totals ? { sessionTotals: totals } : {}) };
+  }
+
+  private async converse(o: RunOptions, env: Record<string, string>, hide: (t: string) => string, session: ReturnType<typeof sessionSandbox>): Promise<AgentResult> {
+    const command = ['codex', 'app-server', ...(o.readOnly ? codexReadOnly(onTheWeb(o)) : []), ...(o.effort ? ['-c', `model_reasoning_effort="${o.effort}"`] : [])];
+    const talk = codexConversation({
+      prompt: o.readOnly ? `${CODEX_READING}\n\n${o.prompt}` : o.prompt,
+      images: (o.images?.files ?? []).map((f) => `${IMAGES_DIR}/${f}`),
+      model: o.model,
+      ...(o.session?.resume ? { resume: o.session.id } : {}),
+      ...(env.CODEX_API_KEY ? { apiKey: env.CODEX_API_KEY } : {}),
+      onThread: o.session?.onId,
+    });
+    const feed = follow(o, codexServerEvents(), hide, talk.line);
+    const stdin = (opened: StdinPipe) => {
+      talk.open(opened);
+      o.live!({ send: (text, stop) => talk.send(fromPerson(text, stop), stop) });
+    };
+    const r = await this.sb.run({ workdir: o.workdir, command, env: { ...env, ...session.env }, timeoutMs: o.timeoutMs, network: true, stdin, onStdout: feed.onStdout, readOnlyWorkdir: o.readOnly, ...extraMounts(o, session) });
+    feed.done(r.stdout);
+    const { output, error, tokens, done } = talk.result;
+    const usage: Usage | null = tokens
+      ? { inputTokens: since(tokens.inputTokens, o.session?.prior.inputTokens), outputTokens: since(tokens.outputTokens, o.session?.prior.outputTokens), ...(o.model ? { model: o.model } : {}) }
+      : null;
+    const ok = r.code === 0 && !r.timedOut && done && !error && output !== '';
+    return { ok, exitCode: r.code, output: hide(output || error || r.stderr.slice(0, 2000)), usage, timedOut: r.timedOut, raw: hide(`${r.stdout}\n--- stderr ---\n${r.stderr}`), ...(o.session && tokens ? { sessionTotals: tokens } : {}) };
   }
 }
 
