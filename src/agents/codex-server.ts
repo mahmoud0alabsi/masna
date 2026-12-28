@@ -37,8 +37,12 @@ export function codexConversation(t: CodexTurn) {
   /** The turn at work, and whether one has been asked for and not yet started. */
   let turn = '';
   let starting = true;
-  /** Notes not yet given to Codex, and the ones it has not yet taken. */
+  /** The working turn was asked to stop and has not ended yet. */
+  let stopping = false;
+  /** Notes not yet given to Codex. */
   const queue: { text: string; stop: boolean }[] = [];
+  /** Notes added to the working turn that it has not read, and how many of those are unanswered. */
+  const unread: { text: string; stop: boolean }[] = [];
   let steering = 0;
   const result: { output: string; error: string; tokens: { inputTokens: number; outputTokens: number } | null; done: boolean } = { output: '', error: '', tokens: null, done: false };
 
@@ -72,19 +76,21 @@ export function codexConversation(t: CodexTurn) {
   };
   /** Hands the working turn what is queued: added to it, or, for a stop, by ending it first. */
   const give = () => {
-    if (!turn || !queue.length) return;
+    if (!turn || stopping || !queue.length) return;
     if (queue.some((n) => n.stop)) {
-      // The notes stay queued: they open the next turn.
+      // The notes stay queued: they open the next turn, once this one has ended.
+      stopping = true;
       call('turn/interrupt', { threadId: thread, turnId: turn }, () => {});
-      turn = '';
       return;
     }
     for (const note of queue.splice(0)) {
       steering++;
+      unread.push(note);
       call('turn/steer', { threadId: thread, expectedTurnId: turn, input: [words(note.text)] }, (reply) => {
         steering--;
         // The turn ended before the note reached it: the next one gets it.
-        if (reply.error) queue.push(note);
+        const at = unread.indexOf(note);
+        if (reply.error && at >= 0) queue.push(...unread.splice(at, 1));
         settle();
       });
     }
@@ -141,14 +147,24 @@ export function codexConversation(t: CodexTurn) {
       // Something asked of the client, which has nobody to ask: refused, so the run does not wait.
       if (m.id !== undefined) return void post({ id: m.id, error: { code: -32601, message: 'Masna cannot answer this' } });
       const p = m.params ?? {};
+      // A sub-agent of the run works in a thread of its own, with its own turns and answers.
+      if (p.threadId && thread && p.threadId !== thread) return;
+      if (m.method === 'item/completed' && p.item?.type === 'userMessage') {
+        const at = unread.findIndex((n) => p.item.content?.[0]?.text === n.text);
+        if (at >= 0) unread.splice(at, 1);
+      }
       if (m.method === 'turn/started') started(String(p.turn?.id));
       else if (m.method === 'item/completed' && p.item?.type === 'agentMessage') result.output = String(p.item.text ?? '');
       else if (m.method === 'thread/tokenUsage/updated') result.tokens = { inputTokens: p.tokenUsage.total.inputTokens, outputTokens: p.tokenUsage.total.outputTokens };
       else if (m.method === 'error' && !p.willRetry) result.error = String(p.error?.message ?? 'Codex failed');
       else if (m.method === 'turn/completed') {
+        if (turn && p.turn?.id !== turn) return;
         turn = '';
         starting = false;
+        stopping = false;
         if (p.turn?.status === 'failed') return fail({ error: p.turn.error });
+        // Taken by the turn but never read, as when it was stopped: the next one gets them.
+        queue.unshift(...unread.splice(0));
         settle();
       }
     },
@@ -176,6 +192,7 @@ export function codexServerEvents(): Translate {
   const exec = codexEvents();
   const as = (m: object) => exec(JSON.stringify(m));
   let tokens: any = null;
+  let thread = '';
   return (line) => {
     let m: any;
     try {
@@ -184,6 +201,9 @@ export function codexServerEvents(): Translate {
       return [];
     }
     const p = m.params ?? {};
+    // The run's own thread is the first one a reply names; a sub-agent's work is not shown as the run's.
+    thread ||= String(m.result?.thread?.id ?? '');
+    if (p.threadId && thread && p.threadId !== thread) return [];
     if (m.method === 'thread/tokenUsage/updated') tokens = p.tokenUsage?.total;
     if (m.method === 'error') return p.willRetry ? [] : as({ type: 'error', message: p.error?.message });
     if (m.method === 'turn/plan/updated') return as({ type: 'item.updated', item: { id: 'plan', type: 'todo_list', items: (p.plan ?? []).map((s: any) => ({ text: s.step, completed: s.status === 'completed' })) } });
