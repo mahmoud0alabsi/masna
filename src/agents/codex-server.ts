@@ -163,6 +163,8 @@ export function codexConversation(t: CodexTurn) {
         starting = false;
         stopping = false;
         if (p.turn?.status === 'failed') return fail({ error: p.turn.error });
+        // What a stopped turn had said is not the answer.
+        if (p.turn?.status === 'interrupted') result.output = '';
         // Taken by the turn but never read, as when it was stopped: the next one gets them.
         queue.unshift(...unread.splice(0));
         settle();

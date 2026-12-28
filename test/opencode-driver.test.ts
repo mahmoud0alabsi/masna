@@ -71,7 +71,7 @@ describe('the OpenCode notes driver', { skip: process.platform === 'win32' }, ()
   it('ends a stopped run and starts one with the note, without its error', { timeout: 20_000 }, async () => {
     const r = await drive({ note: 'stop that', stop: true });
     assert.deepEqual(r.prompts, ['task', 'stop that']);
-    assert.deepEqual([r.code, r.types.includes('error')], [0, false]);
+    assert.deepEqual([r.code, r.types.includes('error'), r.types.includes('masna_stopped')], [0, false, true]);
   });
 
   it('opens another run with a note the run ended without reading', { timeout: 20_000 }, async () => {

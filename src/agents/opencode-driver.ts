@@ -59,9 +59,13 @@ const start = (prompt) => {
   working = false;
   let rest = '';
   const out = (line) => {
-    // The end of a run that was stopped for a note is not the run's error.
-    if (interrupting && line.includes('"error"') && line.includes('aborted')) return;
     if (!line) return;
+    // The end of a run that was stopped for a note is not the run's error.
+    if (interrupting) {
+      let v = null;
+      try { v = JSON.parse(line); } catch {}
+      if (v && v.type === 'error' && v.error && v.error.type === 'aborted') return;
+    }
     process.stdout.write(line + '\n');
     if (!working) {
       working = true;
@@ -82,6 +86,8 @@ const start = (prompt) => {
       const stopped = interrupting;
       interrupting = false;
       await unread();
+      // What the stopped run had said is not the answer.
+      if (stopped) console.log('{"type":"masna_stopped"}');
       if (queue.length && (stopped || code === 0)) start(queue.splice(0).map((n) => n.note).join('\n\n'));
       else finish(code === null ? 1 : code);
     });

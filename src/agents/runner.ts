@@ -575,6 +575,7 @@ export class OpenCodeRunner implements AgentRunner {
         continue;
       }
       if (ev.type === 'step_start') fresh = true;
+      if (ev.type === 'masna_stopped') texts = [];
       if (ev.type === 'text' && ev.part?.text) {
         if (fresh) texts = [];
         fresh = false;
