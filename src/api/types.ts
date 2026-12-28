@@ -389,6 +389,8 @@ export interface TaskAsks {
   dismiss: string | null;
   /** "Give the agents a hint" on a stuck task. */
   hint: string | null;
+  /** "Send a note" while agents write: null when it can be sent; left out when nothing is being written. */
+  note?: string | null;
   /** "Accept and finish" on a stuck task. */
   accept: string | null;
   /** For a stuck task whose rounds ran out: how many more a retry allows. Null when a retry is a plain retry. */
@@ -579,6 +581,8 @@ export interface ActionResult {
   /** Short heading for the HTML message page. */
   title?: string;
   id?: number;
+  /** For a note: whether a working agent takes it now, or the next one does. */
+  heard?: 'now' | 'next';
   /** A new task's number, for its address. */
   num?: number;
   /** What a successful action means for the person (e.g. a restart it needs). */

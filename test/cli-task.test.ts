@@ -13,6 +13,7 @@ describe('masna task arguments', () => {
     assert.deepEqual(parseTaskCommand('approve', ['7']), { kind: 'approve', num: 7 });
     assert.deepEqual(parseTaskCommand('revise', ['7', 'keep', 'the', 'old', 'API']), { kind: 'revise', num: 7, notes: 'keep the old API' });
     assert.deepEqual(parseTaskCommand('retry', ['7']), { kind: 'retry', num: 7 });
+    assert.deepEqual(parseTaskCommand('note', ['7', 'use', 'tabs']), { kind: 'note', num: 7, notes: 'use tabs' });
     assert.deepEqual(parseTaskCommand('cancel', ['7']), { kind: 'cancel', num: 7 });
   });
 

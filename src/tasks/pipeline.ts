@@ -2236,6 +2236,7 @@ ${debateSummary(name, r.counts, note)}` };
       fix: this.fixBlocked(task)?.reason ?? null,
       dismiss: waits ? null : 'Findings can be set aside only while the task waits for you.',
       hint: hintable ? null : task.state === 'stuck' ? 'A hint reaches the agents that build and fix. This task stopped earlier, so retry it instead.' : 'Only a stuck task takes a hint.',
+      ...(NOTABLE.includes(task.state) ? { note: null } : {}),
       accept: task.state !== 'stuck' ? 'Only a stuck task can be accepted as it is.' : task.source === 'pr' ? 'Masna did not open this pull request.'
         : task.prNumber || (await this.d.store.getCursor(lastReviewKey(task.id))) ? null : 'Nothing has been reviewed yet, so there is no pull request to ready.',
       moreRounds: await this.moreRounds(task),

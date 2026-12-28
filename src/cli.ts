@@ -116,6 +116,7 @@ async function main(): Promise<void> {
       host: { type: 'string' },
       poll: { type: 'string' },
       json: { type: 'boolean', default: false },
+      stop: { type: 'boolean', default: false },
       body: { type: 'string', default: '' },
       pipeline: { type: 'string' },
       'push-token-env': { type: 'string' },
@@ -610,6 +611,12 @@ async function main(): Promise<void> {
             const r = c.kind === 'tests-approve' ? await sys.pipeline.approveTests(t.id, { email: actor }) : await sys.pipeline.reviseTests(t.id, (c as { notes: string }).notes, { email: actor });
             if (!r.ok) die(`${actor} cannot do that: ${r.reason}`);
             console.log(c.kind === 'tests-approve' ? `#${t.num}: tests approved; a running masna serve carries on.` : `#${t.num}: the test writer gets your notes.`);
+          } else if (c.kind === 'note') {
+            if (cfg.deployment === 'team') die('notes to agents are not available in a team deployment yet');
+            const actor = localActor() ?? die('set MASNA_USER to your email (or git user.email) to send a note');
+            const r = await sys.pipeline.note(t.id, { email: actor }, c.notes, values.stop);
+            if (!r.ok) die(`${actor} cannot do that: ${r.reason}`);
+            console.log(r.heard === 'now' ? `#${t.num}: the working agent gets your ${values.stop ? 'words and stops to follow them' : 'note'}.` : `#${t.num}: no agent that takes notes mid-run is working now; the next one gets yours.`);
           } else if (c.kind === 'retry') {
             const r = await sys.pipeline.retry(t.id, who);
             console.log(r ? `#${t.num} resumes at: ${stateLabel(r.state)}.` : `#${t.num} is not stuck (${stateLabel(t.state)}).`);

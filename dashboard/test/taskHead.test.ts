@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { mergeOffer } from '../lib/approve.ts';
 import { findingLink, findingList } from '../lib/findings.ts';
-import { agentTimeText, barLine, failingTests, headMeta, policyWords, retryLabel, stateChip, stillFailing, stuckHelp, taskCrumb, reviewWhy, taskWhy } from '../lib/taskHead.ts';
+import { agentTimeText, barLine, noteOffer, failingTests, headMeta, policyWords, retryLabel, stateChip, stillFailing, stuckHelp, taskCrumb, reviewWhy, taskWhy } from '../lib/taskHead.ts';
 
 const task = (o: object = {}) => ({ state: 'building', prNumber: null, stuckReason: null, resumeState: null, fixRounds: 0, fixGrant: 3, ...o });
 const detail = (t: object = {}, o: object = {}) => ({ task: task(t), pr: null, runs: [], need: null, canApproveHere: true, approveNote: '', ...o }) as never;
@@ -122,6 +122,13 @@ describe('the action bar', () => {
     assert.equal(barLine(open('pending'), pr()), null);
     assert.equal(barLine(detail({ state: 'plan_review' }))!.tone, 'you');
     assert.equal(barLine(detail({ state: 'test_review' }))!.tone, 'you');
+  });
+
+  it('offers a note while an agent writes, when the engine takes one', () => {
+    const writing = Object.assign(detail({ state: 'building' }) as object, { asks: { note: null } }) as never;
+    assert.equal(barLine(writing)!.short, 'Agents at work');
+    assert.deepEqual(noteOffer(writing, true), { kind: 'note', label: 'Send a note', short: 'Note', blocked: null });
+    assert.match(noteOffer(writing, false)!.blocked!, /approves plans/);
   });
 
   it('says how the checks went, in a sentence and in a few words', () => {

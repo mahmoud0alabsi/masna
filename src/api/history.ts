@@ -235,6 +235,10 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
       return step('review', 'Sent the pull request back with a note', { kind: 'info', actor: person(pl.by, viewer), icon: 'person', links: prLink, note: String(pl.note ?? '') });
     case 'task.hint':
       return step(stageOf(pl.resume, prev), 'Gave the agents a hint', { kind: 'info', actor: person(pl.by, viewer), icon: 'person', note: String(pl.note ?? '') });
+    case 'task.note':
+      return step(prev, pl.stop ? 'Stopped the agent and redirected it' : 'Sent the agents a note', { kind: 'info', actor: person(pl.by, viewer), icon: 'person', note: String(pl.note ?? '') });
+    case 'task.note_missed':
+      return step(prev, 'Your note did not reach the agent in that run; the next one gets it', { kind: 'info', icon: 'warn' });
     case 'task.finding_dismissed':
     case 'task.finding_restored': {
       const f = (pl.finding ?? {}) as { file?: unknown; message?: unknown };
