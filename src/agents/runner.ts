@@ -8,10 +8,11 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import type { RunEventBody } from '../api/types.ts';
 import { codexConversation, codexServerEvents } from './codex-server.ts';
-import { claudeEvents, codexEvents, lineSplitter, redactor, type Translate } from './events.ts';
+import { OPENCODE_DONE, OPENCODE_NOTES_DRIVER } from './opencode-driver.ts';
+import { claudeEvents, codexEvents, openCodeEvents, lineSplitter, redactor, type Translate } from './events.ts';
 import { whileRunning } from './running.ts';
 import { isFreeOpenCodeModel } from './kinds.ts';
-import { sessionSandbox, type SessionTotals, type SessionUse } from './sessions.ts';
+import { sessionSandbox, type SessionTotals, type SessionUse, newSessionId } from './sessions.ts';
 import { READ_FILES_SERVER } from './read-files.ts';
 import { TRUSTED_SITES } from './web.ts';
 import type { AgentRole, Usage } from '../tasks/types.ts';
@@ -206,7 +207,7 @@ export interface RunOptions {
   onEvent?: (event: RunEventBody) => void;
   /** A saved conversation to start or continue. */
   session?: SessionUse;
-  /** Handed a way to reach the agent while it works. Claude Code and Codex take it. */
+  /** Handed a way to reach the agent while it works. Every agent takes it. */
   live?: (agent: AgentInput) => void;
 }
 
@@ -522,9 +523,9 @@ export class OpenCodeRunner implements AgentRunner {
       const why = 'OpenCode needs you to choose a model for this step (dashboard Workflow page, or masna project set <id> --model default=<provider/model>).';
       return { ok: false, exitCode: 1, output: why, usage: null, timedOut: false, raw: why };
     }
-    const command = ['opencode', 'run', '--standalone', '--format', 'json', '--model', o.model, ...(o.images?.files ?? []).map((f) => `--file=${IMAGES_DIR}/${f}`)];
-    if (!o.readOnly) command.push('--auto');
-    if (o.session) command.push('--session', o.session.id);
+    const args = ['--format', 'json', '--model', o.model, ...(o.images?.files ?? []).map((f) => `--file=${IMAGES_DIR}/${f}`), ...(o.readOnly ? [] : ['--auto'])];
+    // A run that takes notes goes through the driver, which needs the session's id to reach it.
+    const command = o.live ? ['node', '-e', OPENCODE_NOTES_DRIVER] : ['opencode', 'run', '--standalone', ...args, ...(o.session ? ['--session', o.session.id] : [])];
     const session = sessionSandbox('opencode', o.session);
     const env = {
       ...credential(this.credentialEnv, this.source),
@@ -533,7 +534,30 @@ export class OpenCodeRunner implements AgentRunner {
       ...session.env,
       ...(o.readOnly ? { OPENCODE_CONFIG_CONTENT: openCodeReadOnly(Boolean(o.images)) } : {}),
     };
-    const r = await this.sb.run({ workdir: o.workdir, command, env, timeoutMs: o.timeoutMs, network: true, input: o.prompt, readOnlyWorkdir: o.readOnly, ...extraMounts(o, session) });
+    const hide = redactor(Object.values(credential(this.credentialEnv, this.source)));
+    let pipe: StdinPipe | null = null;
+    const feed = follow(o, openCodeEvents(), hide, (line) => {
+      // Nothing more will run: the container can end.
+      if (line === OPENCODE_DONE) (pipe?.end(), (pipe = null));
+    });
+    const live = o.live
+      ? {
+          input: `${JSON.stringify({ prompt: o.prompt, session: o.session?.id ?? newSessionId('opencode'), args })}\n`,
+          stdin: (opened: StdinPipe) => {
+            pipe = opened;
+            o.live!({
+              send: (text, stop) => {
+                if (!pipe) return false;
+                pipe.write(`${JSON.stringify({ note: fromPerson(text, stop), stop })}\n`);
+                return true;
+              },
+            });
+          },
+        }
+      : { input: o.prompt };
+    const r = await this.sb.run({ workdir: o.workdir, command, env, timeoutMs: o.timeoutMs, network: true, ...live, onStdout: feed.onStdout, readOnlyWorkdir: o.readOnly, ...extraMounts(o, session) });
+    feed.done(r.stdout);
+    pipe = null;
 
     // One step is one model call; the answer is what the last step that said anything said.
     let texts: string[] = [];

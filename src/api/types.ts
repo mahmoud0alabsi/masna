@@ -786,7 +786,7 @@ export type RunEvent = RunEventBody & { at: string };
 /** GET /api/tasks/:id/runs/:run/events?after=N */
 export interface RunFeed {
   run: { id: number; role: string; runner: string; startedAt: string; endedAt: string | null; ok: boolean; summary: string; logPath: string | null; costUsd?: number; tokens?: number; model?: string };
-  /** False when nothing was recorded for this run: an older run, or an agent that cannot be watched yet. */
+  /** False when nothing was recorded for this run: an older run, or a step that is not an agent's. */
   recorded: boolean;
   events: RunEvent[];
   /** Pass as `after` to get what comes next. */

@@ -115,7 +115,7 @@ export function NoteDialog({ task, kind, pr, fixing, open, onOpenChange, returnF
           )}
           {later && (
             <p role="status" className="text-xs text-dim">
-              Saved. No agent that takes notes mid-run is working now, so the next one gets it.
+              Saved. No agent is working now, so the next one gets it.
             </p>
           )}
           {refused && (
