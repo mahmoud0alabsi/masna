@@ -1,6 +1,9 @@
+import path from 'node:path';
+import os from 'node:os';
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { baseEnv, ClaudeCodeRunner, CodexRunner, realExec, Sandbox, type AgentRunner, type Exec, type ExecOpts } from '../src/agents/runner.ts';
+import { baseEnv, ClaudeCodeRunner, CodexRunner, OpenCodeRunner, realExec, Sandbox, type AgentRunner, type Exec, type ExecOpts } from '../src/agents/runner.ts';
 import { gitUrl, Workspace } from '../src/git/workspace.ts';
 
 type Call = { cmd: string; args: string[]; opts: ExecOpts };
@@ -135,6 +138,35 @@ describe('agent runners', () => {
   };
   const claude = (sb: Sandbox) => new ClaudeCodeRunner(sb, 'K', { K: 'v' });
   const codex = (sb: Sandbox) => new CodexRunner(sb, 'K', { K: 'v' });
+
+  it('starts or continues a saved session on each agent, and prices only the new turn', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-session-'));
+    const run = async (make: (sb: Sandbox) => AgentRunner, stdout: string, resume: boolean, onId?: (id: string) => void) => {
+      const calls: Call[] = [];
+      const sb = new Sandbox(fakeExec(calls, () => ({ stdout })), 'img:1');
+      const r = await make(sb).run({ role: 'plan', prompt: 'p', workdir: '/w', timeoutMs: 1, readOnly: true, model: 'm', session: { dir, id: 'S1', resume, prior: resume ? { costUsd: 0.29, inputTokens: 100, outputTokens: 10 } : {}, onId } });
+      return { args: calls[0].args, r };
+    };
+    const claudeOut = '{"type":"result","result":"ok","is_error":false,"total_cost_usd":0.39,"usage":{"input_tokens":5,"output_tokens":2}}';
+    const a = await run(claude, claudeOut, false);
+    assert.equal(a.args[a.args.indexOf('--session-id') + 1], 'S1');
+    assert.ok(a.args.includes('/masna/agent:mode=1777') && a.args.includes(`${dir}:/masna/agent/projects`));
+    const b = await run(claude, claudeOut, true);
+    assert.equal(b.args[b.args.indexOf('--resume') + 1], 'S1');
+    assert.deepEqual([b.r.usage!.costUsd, b.r.sessionTotals], [0.1, { costUsd: 0.39 }]);
+
+    const ids: string[] = [];
+    const codexOut = ['{"type":"thread.started","thread_id":"T9"}', '{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}', '{"type":"turn.completed","usage":{"input_tokens":150,"output_tokens":18}}'].join('\n');
+    const c = await run(codex, codexOut, true, (id) => ids.push(id));
+    assert.deepEqual(c.args.slice(c.args.indexOf('codex'), c.args.indexOf('codex') + 3), ['codex', 'exec', 'resume']);
+    assert.deepEqual(c.args.slice(-2), ['S1', '-']);
+    assert.deepEqual(ids, ['T9']);
+    assert.deepEqual([c.r.usage!.inputTokens, c.r.usage!.outputTokens, c.r.sessionTotals], [50, 8, { inputTokens: 150, outputTokens: 18 }]);
+
+    const d = await run((sb) => new OpenCodeRunner(sb, 'K', { K: 'v' }), '{"type":"text","part":{"text":"ok"}}', true);
+    assert.equal(d.args[d.args.indexOf('--session') + 1], 'S1');
+    assert.ok(d.args.includes(`${dir}:/masna/agent/opencode`));
+  });
 
   it('asks for the five-minute cache for review and challenge runs only', async () => {
     const run = async (role: 'plan' | 'review' | 'challenge' | 'learn' | 'build') => {

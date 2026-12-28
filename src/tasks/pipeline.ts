@@ -18,10 +18,11 @@ import { BRANCH_PREFIX, MEMORY_FILE, PROOF_BRANCH, RULES_FILE } from '../names.t
 import { githubAccess, type GitHubAccess, type TokenKind } from '../hosts/identity.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { IMAGES_DIR, type AgentRunner, type ExecResult, type SandboxRun } from '../agents/runner.ts';
-import { buildPrompt, parseDisputes, parsePlanTests, parseTestCases, parseTestCheck, testCheckPrompt, testsPrompt, type TestRules, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseBlocked, parseDeviations, parsePlanLimits, planLimits, parseFinalCall, lensPrompt, learnPrompt, parseLessons, parsePlan, parseReview, parseTaskRead, parseViews, planPrompt, readTaskPrompt, reviewPrompt, type PastRounds, taskPlan, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
+import { IMAGES_DIR, type AgentResult, type AgentRunner, type ExecResult, type SandboxRun } from '../agents/runner.ts';
+import { buildPrompt, parseDisputes, parsePlanTests, parseTestCases, parseTestCheck, testCheckPrompt, testsPrompt, type TestRules, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseBlocked, parseDeviations, parsePlanLimits, planLimits, parseFinalCall, lensPrompt, learnPrompt, parseLessons, parsePlan, parseReview, parseTaskRead, parseViews, planPrompt, planFollowUp, CARRY_ON, readTaskPrompt, reviewPrompt, type PastRounds, taskPlan, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
 import { debateSummary, mergeDebate } from './debate.ts';
-import { AGENT_NAME, isFreeOpenCodeModel } from '../agents/kinds.ts';
+import { AGENT_KINDS, AGENT_NAME, isFreeOpenCodeModel } from '../agents/kinds.ts';
+import { hasSession, newSessionId, pruneSession, SESSION_MAX_AGE_MS, type SessionTotals, type SessionUse } from '../agents/sessions.ts';
 import { agentSettings, enforceSettings, projectWorkspace, stepSetup, workflowOf, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
 
 import { blobUrl, commitUrl, proofImageUrl, type GitHubWriter } from '../hosts/github.ts';
@@ -57,6 +58,40 @@ import { applyOps, emptyState, MAX_NOTES, memoryBlock, memorySnapshot, publishMe
 import { AUTOMATIC_STATES, BUILD_SLOT_STATES, type AgentRole, type Deviation, type Finding, type PrComment, type Task, type TaskState, type UiView } from './types.ts';
 
 export const RETRY_DELAY_MS = 60_000;
+/** The stages whose agent keeps its session between runs. */
+type SessionStage = 'plan';
+
+/** How one step's agent is to be run. */
+interface AgentSpec {
+  role: AgentRole;
+  readOnly: boolean;
+  runner: AgentRunner;
+  model: string | null | undefined;
+  effort: string | null | undefined;
+  modelStep: ModelStep;
+  images?: { dir: string; files: string[] };
+  label: string;
+}
+
+/** What is kept about a stage's saved session: a follow-up continues it only while all of this still holds. */
+interface SessionRecord {
+  id: string;
+  agent: AgentKind;
+  model: string | null;
+  effort: string | null;
+  /** The task's title and text it was started for. */
+  about: string;
+  /** The working copy as the session's last run left it: its commit and its tree. */
+  base: string;
+  tree: string;
+  at: number;
+  totals: SessionTotals;
+  /** The last run did not finish. */
+  interrupted: boolean;
+}
+
+const sessionKey = (taskId: number, stage: SessionStage) => `session:${taskId}:${stage}`;
+
 /** Review comments are picked up once the newest one is this old, so a person can finish writing. */
 export const FEEDBACK_QUIET_MS = 2 * 60_000;
 
@@ -411,7 +446,7 @@ export class Pipeline {
   }
 
   /** Runs one agent, records the run, returns its output, throws StepError when it fails. */
-  private async agent(p: ProjectConfig, task: Task, role: AgentRole, prompt: string, readOnly: boolean, kind?: AgentKind, step?: ModelStep, images?: { dir: string; files: string[] }, label = ''): Promise<string> {
+  private async agent(p: ProjectConfig, task: Task, role: AgentRole, prompt: string, readOnly: boolean, kind?: AgentKind, step?: ModelStep, images?: { dir: string; files: string[] }, label = '', keep?: { stage: SessionStage; followUp?: string }): Promise<string> {
     const { repo, runs } = this.dirs(p, task);
     // Which of this step's agent runs this is, so a resumed step finds the answers it already has.
     const calls = this.agentCalls.get(task.id) ?? new Map<string, number>();
@@ -440,10 +475,35 @@ export class Pipeline {
       if (selected) prompt = memoryBlock(selected) + prompt;
     }
     if (rules) prompt = rulesBlock(rules, (role === 'review' || role === 'challenge') && !label) + prompt;
+    const spec: AgentSpec = { role, readOnly, runner, model, effort, modelStep, images, label };
+    const kind_ = AGENT_KINDS.find((k) => k === runner.name);
+    let session = keep && kind_ ? await this.openSession(p, task, kind_, model ?? null, effort ?? null, keep) : null;
+    let r = await this.runOnce(p, task, spec, session?.prompt ?? prompt, session?.use);
+    if (session) await this.closeSession(p, task, session, r.result);
+    // A session that cannot be continued costs one run, not one of the task's attempts.
+    if (session?.use.resume && !r.result.ok && !r.result.timedOut) {
+      await this.forgetSession(p, task, keep!.stage);
+      await this.mayStart(task);
+      session = await this.openSession(p, task, kind_!, model ?? null, effort ?? null, keep!);
+      r = await this.runOnce(p, task, spec, prompt, session.use);
+      await this.closeSession(p, task, session, r.result);
+    }
+    if (!r.result.ok) throw new StepError(`${role} agent ${r.result.timedOut ? 'timed out' : 'failed'}: ${r.summary.slice(0, 300)}`);
+    const output = r.result.output;
+    const ran = await this.savedRuns(task);
+    ran.runs[call] = { tree: await this.d.workspace.treeHash(repo).catch(() => ''), output };
+    await this.d.store.setCursor(ranKey(task.id), JSON.stringify(ran));
+    return output;
+  }
+
+  /** One agent run in the sandbox, recorded. */
+  private async runOnce(p: ProjectConfig, task: Task, spec: AgentSpec, prompt: string, session?: SessionUse): Promise<{ result: AgentResult; summary: string }> {
+    const { repo, runs } = this.dirs(p, task);
+    const { role, readOnly, runner, model, effort, modelStep, images, label } = spec;
     const runId = await this.d.store.startRun({ taskId: task.id, role, runner: runner.name, startedAt: new Date().toISOString() });
     // What the agent does, saved as it happens so the dashboard can show it. OpenCode cannot be watched yet.
     const events = runner.name === 'opencode' ? null : new RunRecorder(runEventsFile(runs, runId));
-    events?.add({ type: 'prompt', text: prompt });
+    events?.add({ type: 'prompt', text: session?.resume ? `(Continuing this stage's earlier session.)\n\n${prompt}` : prompt });
     let ended = false;
     const onEvent = (e: RunEventBody) => {
       if (e.type === 'result') ended = true;
@@ -457,7 +517,7 @@ export class Pipeline {
       void this.d.store.get(task.id).then((t) => t?.state === 'cancelled' && this.stopAgents(task.id)).catch(() => {});
     }, CANCEL_WATCH_MS);
     watch.unref?.();
-    const r = await runner.run({ role, prompt, workdir: repo, timeoutMs: this.timeoutMs(p), readOnly, model, effort, onEvent, ...(images ? { images } : {}), ...(locked.length ? { locked } : {}) }).finally(() => clearInterval(watch));
+    const r = await runner.run({ role, prompt, workdir: repo, timeoutMs: this.timeoutMs(p), readOnly, model, effort, onEvent, ...(images ? { images } : {}), ...(locked.length ? { locked } : {}), ...(session ? { session } : {}) }).finally(() => clearInterval(watch));
     await this.holdLock(p, task);
     if (restoreMemory(repo, kept)) this.d.log(`[${p.id}] task ${task.id}: put ${MEMORY_FILE} back; only the memory pull request changes it`);
     if (r.timedOut) events?.add({ type: 'error', text: `Stopped: it ran past the ${agentSettings(p).timeoutMinutes} minute limit.` });
@@ -469,11 +529,77 @@ export class Pipeline {
     const summary = r.timedOut ? `timed out after ${agentSettings(p).timeoutMinutes} min` : `${label}${r.output}`.slice(0, 500);
     await this.d.store.finishRun(runId, { exitCode: r.exitCode, ok: r.ok, summary, usage, transcriptPath: transcript });
     if ((await this.d.store.get(task.id))?.state === 'cancelled') throw new HeldError('the task was cancelled');
-    if (!r.ok) throw new StepError(`${role} agent ${r.timedOut ? 'timed out' : 'failed'}: ${summary.slice(0, 300)}`);
-    const ran = await this.savedRuns(task);
-    ran.runs[call] = { tree: await this.d.workspace.treeHash(repo).catch(() => ''), output: r.output };
-    await this.d.store.setCursor(ranKey(task.id), JSON.stringify(ran));
-    return r.output;
+    return { result: r, summary };
+  }
+
+  private sessionDir(p: ProjectConfig, task: Task, stage: SessionStage): string {
+    return path.join(this.dirs(p, task).base, 'sessions', stage);
+  }
+
+  private async sessionRecord(taskId: number, stage: SessionStage): Promise<SessionRecord | null> {
+    const v = await this.d.store.getCursor(sessionKey(taskId, stage));
+    return v ? (JSON.parse(v) as SessionRecord) : null;
+  }
+
+  private async forgetSession(p: ProjectConfig, task: Task, stage: SessionStage): Promise<void> {
+    fs.rmSync(this.sessionDir(p, task, stage), { recursive: true, force: true });
+    await this.d.store.setCursor(sessionKey(task.id, stage), '');
+  }
+
+  /**
+   * The session this run of a stage works in: the saved one while it is still safe to continue, with
+   * what to say to it, or else a new one, which gets the full prompt. It is noted before the run, so a
+   * run that is killed can be continued.
+   */
+  private async openSession(p: ProjectConfig, task: Task, agent: AgentKind, model: string | null, effort: string | null, keep: { stage: SessionStage; followUp?: string }) {
+    const { repo } = this.dirs(p, task);
+    const dir = this.sessionDir(p, task, keep.stage);
+    const at = Date.now();
+    const about = hashText(`${task.title}\n${task.body}`);
+    const base = await this.d.workspace.head(repo).catch(() => '');
+    const tree = await this.d.workspace.treeHash(repo).catch(() => '');
+    const saved = await this.sessionRecord(task.id, keep.stage);
+    let prompt: string | undefined;
+    if (saved && saved.agent === agent && saved.model === model && saved.effort === effort && saved.about === about && at - saved.at < SESSION_MAX_AGE_MS && base && saved.base === base && tree && saved.tree === tree) {
+      pruneSession(agent, dir);
+      if (hasSession(agent, dir, saved.id)) prompt = saved.interrupted ? [CARRY_ON, ...(keep.followUp ? [keep.followUp] : [])].join('\n\n') : keep.followUp;
+    }
+    const resume = prompt !== undefined;
+    if (!resume) fs.rmSync(dir, { recursive: true, force: true });
+    const record: SessionRecord = { id: resume ? saved!.id : newSessionId(agent), agent, model, effort, about, base, tree, at, totals: resume ? saved!.totals : {}, interrupted: true };
+    const write = () => this.d.store.setCursor(sessionKey(task.id, keep.stage), JSON.stringify(record));
+    await write();
+    let noted: Promise<void> = Promise.resolve();
+    const use: SessionUse = { dir, id: record.id, resume, prior: record.totals, onId: (id) => ((record.id = id), void (noted = write())) };
+    return { use, prompt, record, write: async () => (await noted, write()) };
+  }
+
+  private async closeSession(p: ProjectConfig, task: Task, session: Awaited<ReturnType<Pipeline['openSession']>>, r: AgentResult): Promise<void> {
+    const { record } = session;
+    record.at = Date.now();
+    record.totals = r.sessionTotals ?? record.totals; // a run that failed cost something too
+    if (r.ok) {
+      record.interrupted = false;
+      record.tree = await this.d.workspace.treeHash(this.dirs(p, task).repo).catch(() => '');
+    }
+    await session.write();
+  }
+
+  /** Saved sessions are only of use to a task that is still being worked on. */
+  async sweepSessions(): Promise<void> {
+    for (const p of this.d.cfg.projects.filter((x) => x.pipeline)) {
+      const tasks = path.join(projectWorkspace(this.d.cfg, p.id), 'tasks');
+      for (const id of fs.existsSync(tasks) ? fs.readdirSync(tasks) : []) {
+        const dir = path.join(tasks, id, 'sessions');
+        if (!fs.existsSync(dir)) continue;
+        const task = await this.d.store.get(Number(id));
+        if (!task || task.state === 'done' || task.state === 'cancelled') this.dropSessions(p, Number(id));
+      }
+    }
+  }
+
+  private dropSessions(p: ProjectConfig, taskId: number): void {
+    fs.rmSync(path.join(projectWorkspace(this.d.cfg, p.id), 'tasks', String(taskId), 'sessions'), { recursive: true, force: true });
   }
 
   private stopAgents(taskId: number): void {
@@ -634,26 +760,46 @@ export class Pipeline {
     await this.requireDocker();
     const { defaultBranch } = await this.d.loadPolicy(p);
     const { repo } = this.dirs(p, task);
-    fs.rmSync(repo, { recursive: true, force: true });
-    fs.mkdirSync(path.dirname(repo), { recursive: true });
-    await this.d.workspace.clone({ apiUrl: p.apiUrl, repo: p.repo, branch: defaultBranch, token: (await this.tokenOrNull(p, 'read')) ?? undefined, dir: repo });
+    // The planner's session is about this working copy, so the copy stays while the branch has not moved.
+    if (!(await this.plannerCopyCurrent(p, task, repo, defaultBranch))) {
+      fs.rmSync(repo, { recursive: true, force: true });
+      fs.mkdirSync(path.dirname(repo), { recursive: true });
+      await this.d.workspace.clone({ apiUrl: p.apiUrl, repo: p.repo, branch: defaultBranch, token: (await this.tokenOrNull(p, 'read')) ?? undefined, dir: repo });
+    }
     // The proof diffs against this, so later rounds (adopted commits, a committed draft) still show the whole change.
     await this.proofStep(p, task, 'base commit', async () => this.d.store.setCursor(`proof_base:${task.id}`, await this.d.workspace.head(repo)), undefined);
     const { settings } = await this.d.store.workflow(task.id);
     if (settings.planMode === 'off') return this.skipPlan(p, task);
     if (settings.planMode === 'task') return this.readTask(p, task, repo);
-    const output = await this.agent(p, task, 'plan', planPrompt(task, task.reviseNotes, p.policyPath), true);
+    const output = await this.agent(p, task, 'plan', planPrompt(task, task.reviseNotes, p.policyPath), true, undefined, undefined, undefined, '', this.plannerSession(task));
     if (task.reviseNotes) await this.signal(task.id, 'plan', [task.reviseNotes]);
     await this.d.workspace.reset(repo);
     let plan: ReturnType<typeof parsePlan>;
     try {
       plan = parsePlan(output);
     } catch (e) {
+      await this.forgetSession(p, task, 'plan');
       throw new StepError(`the plan agent's answer had ${(e as Error).message}`);
     }
     const t = await this.savePlan(task, plan, parsePlanTests(output), {}, parsePlanLimits(output));
     await this.moved(p, t, { plan: true });
     if (t) await this.maybeStartWithoutApproval(p, t);
+  }
+
+  private async plannerCopyCurrent(p: ProjectConfig, task: Task, repo: string, branch: string): Promise<boolean> {
+    const saved = await this.sessionRecord(task.id, 'plan');
+    if (!saved || !fs.existsSync(repo)) return false;
+    try {
+      const token = (await this.tokenOrNull(p, 'read')) ?? undefined;
+      const head = await this.d.workspace.head(repo);
+      return head === saved.base && (await this.d.workspace.fetchBranch({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch, token })) === head;
+    } catch {
+      return false; // a fresh clone says what is wrong, if anything is
+    }
+  }
+
+  private plannerSession(task: Task) {
+    return { stage: 'plan' as const, ...(task.reviseNotes ? { followUp: planFollowUp(task.reviseNotes) } : {}) };
   }
 
   /** Stores a task's plan and what the later steps check it by, and puts it up for approval. */
@@ -687,13 +833,14 @@ export class Pipeline {
    * the code disagree, or someone else wrote the task.
    */
   private async readTask(p: ProjectConfig, task: Task, repo: string): Promise<void> {
-    const output = await this.agent(p, task, 'plan', readTaskPrompt(task, task.reviseNotes, p.policyPath), true);
+    const output = await this.agent(p, task, 'plan', readTaskPrompt(task, task.reviseNotes, p.policyPath), true, undefined, undefined, undefined, '', this.plannerSession(task));
     if (task.reviseNotes) await this.signal(task.id, 'plan', [task.reviseNotes]);
     await this.d.workspace.reset(repo);
     let read: ReturnType<typeof parseTaskRead>;
     try {
       read = parseTaskRead(output);
     } catch (e) {
+      await this.forgetSession(p, task, 'plan');
       throw new StepError(`the plan agent's answer had ${(e as Error).message}`);
     }
     const tests = parsePlanTests(output);
@@ -2098,6 +2245,7 @@ ${debateSummary(name, r.counts, note)}` };
     const p = this.d.cfg.projects.find((x) => x.id === task.project);
     if (t && p) {
       await this.tellLinear(p, t);
+      this.dropSessions(p, t.id);
       await this.dropShots(p, t);
     }
     return t;
@@ -2638,6 +2786,7 @@ ${debateSummary(name, r.counts, note)}` };
     const moved = await this.d.store.transition(t.id, ['pr_open', 'stuck'], to, {}, { type: `task.${to}`, payload: { by: 'github', pr: t.prNumber } });
     if (moved && p) {
       await this.tellLinear(p, moved);
+      this.dropSessions(p, t.id);
       await this.dropShots(p, t);
       // Only merged work teaches anything, and only when something happened on the way.
       if (to === 'done' && (await this.signals(t.id)).length && (await this.d.store.workflow(t.id)).settings.memory) await this.d.enqueueLearn?.(p.id, t.id);

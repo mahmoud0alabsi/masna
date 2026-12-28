@@ -660,6 +660,7 @@ export class FactoryService {
           if (project.board) await this.ledger.enqueue(project.id, 0, 'board', 'poll: GitHub board');
           await this.tasks.pipeline.reconcile(project.id, await this.ledger.outcomes(project.id));
           await this.tasks.pipeline.compactProof(); // at most once a week, across projects
+          await this.tasks.pipeline.sweepSessions(); // tasks ended elsewhere (Linear, the board)
           // Resume tasks that were mid-step when the service stopped (the queue drops duplicates).
           for (const t of await this.tasks.store.list(project.id)) {
             if (AUTOMATIC_STATES.includes(t.state)) await this.ledger.enqueue(project.id, t.id, 'task', 'poll: resume');
