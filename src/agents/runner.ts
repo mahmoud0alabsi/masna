@@ -10,6 +10,7 @@ import type { RunEventBody } from '../api/types.ts';
 import { claudeEvents, codexEvents, lineSplitter, redactor, type Translate } from './events.ts';
 import { whileRunning } from './running.ts';
 import { isFreeOpenCodeModel } from './kinds.ts';
+import { sessionSandbox, type SessionTotals, type SessionUse } from './sessions.ts';
 import { READ_FILES_SERVER } from './read-files.ts';
 import { TRUSTED_SITES } from './web.ts';
 import type { AgentRole, Usage } from '../tasks/types.ts';
@@ -100,6 +101,8 @@ export interface SandboxRun {
   /** Another image for this run only (default: the sandbox's image). */
   image?: string;
   mounts?: { host: string; container: string; readOnly: boolean }[];
+  /** Empty writable folders that last as long as the container. */
+  tmpfs?: string[];
   /** Mounts the working copy read-only, so nothing in the container can change it. */
   readOnlyWorkdir?: boolean;
 }
@@ -142,6 +145,7 @@ export class Sandbox {
       '--user', uid, '-e', 'HOME=/tmp/home',
       '-v', `${o.workdir}:/work${o.readOnlyWorkdir ? ':ro' : ''}`, '-w', '/work',
     ];
+    for (const t of o.tmpfs ?? []) args.push('--tmpfs', `${t}:mode=1777`);
     for (const m of o.mounts ?? []) args.push('-v', `${m.host}:${m.container}${m.readOnly ? ':ro' : ''}`);
     for (const k of Object.keys(o.env)) args.push('-e', k);
     args.push(o.image ?? this.image, ...o.command);
@@ -157,16 +161,21 @@ export interface AgentResult {
   output: string;
   usage: Usage | null;
   timedOut: boolean;
+  /** A run in a session: the session's totals after it (`usage` is this run's own share). */
+  sessionTotals?: SessionTotals;
   /** Raw stdout/stderr, for the transcript file. */
   raw: string;
 }
 
 /** Where an agent container finds the pictures of RunOptions.images. */
 export const IMAGES_DIR = '/masna/screens';
-const extraMounts = (o: RunOptions) => {
-  const mounts = [...(o.images ? [{ host: o.images.dir, container: IMAGES_DIR, readOnly: true }] : []), ...(o.locked ?? [])];
-  return mounts.length ? { mounts } : {};
+const extraMounts = (o: RunOptions, session: ReturnType<typeof sessionSandbox>) => {
+  const mounts = [...(o.images ? [{ host: o.images.dir, container: IMAGES_DIR, readOnly: true }] : []), ...(o.locked ?? []), ...session.mounts];
+  return { ...(mounts.length ? { mounts } : {}), ...(session.tmpfs.length ? { tmpfs: session.tmpfs } : {}) };
 };
+
+/** An agent that reports a whole session's totals: this run's share of them. */
+const since = (total: number | undefined, prior: number | undefined) => (total === undefined ? undefined : prior !== undefined && total >= prior ? Math.round((total - prior) * 1e9) / 1e9 : total);
 
 export interface RunOptions {
   role: AgentRole;
@@ -184,6 +193,8 @@ export interface RunOptions {
   locked?: { host: string; container: string; readOnly: true }[];
   /** Told what the agent is doing while it works (secrets already blanked). */
   onEvent?: (event: RunEventBody) => void;
+  /** A saved conversation to start or continue. */
+  session?: SessionUse;
 }
 
 /** The model that did most of a Claude Code run (by cost, then tokens), from its `modelUsage`. */
@@ -261,6 +272,7 @@ export class ClaudeCodeRunner implements AgentRunner {
     const hide = redactor(Object.values(env));
     // The last `result` line, kept as it streams past: a long run can outgrow the captured output.
     let parsed: any = null;
+    const session = sessionSandbox('claude-code', o.session);
     const once = async (thinking: boolean) => {
       const command = ['claude', '-p', '--output-format', 'stream-json', '--verbose'];
       // Without this the newest models send their thinking blocks empty.
@@ -268,6 +280,7 @@ export class ClaudeCodeRunner implements AgentRunner {
       if (o.model) command.push('--model', o.model);
       if (o.effort) command.push('--effort', o.effort);
       if (o.images) command.push('--add-dir', IMAGES_DIR);
+      if (o.session) command.push(o.session.resume ? '--resume' : '--session-id', o.session.id);
       if (o.readOnly) {
         // --tools is what there is at all; --allowedTools is what runs without asking, and nothing can be asked.
         const web = onTheWeb(o);
@@ -284,7 +297,7 @@ export class ClaudeCodeRunner implements AgentRunner {
           /* not JSON */
         }
       });
-      const r = await this.sb.run({ workdir: o.workdir, command, env: { ...env, ...cacheSettings(o) }, timeoutMs: o.timeoutMs, network: true, input: o.prompt, onStdout: feed.onStdout, readOnlyWorkdir: o.readOnly, ...extraMounts(o) });
+      const r = await this.sb.run({ workdir: o.workdir, command, env: { ...env, ...cacheSettings(o), ...session.env }, timeoutMs: o.timeoutMs, network: true, input: o.prompt, onStdout: feed.onStdout, readOnlyWorkdir: o.readOnly, ...extraMounts(o, session) });
       feed.done(r.stdout);
       return r;
     };
@@ -300,9 +313,11 @@ export class ClaudeCodeRunner implements AgentRunner {
         /* not JSON: treated as failure below */
       }
     }
+    const total = typeof parsed?.total_cost_usd === 'number' ? (parsed.total_cost_usd as number) : undefined;
+    const cost = since(total, o.session?.prior.costUsd);
     const usage: Usage | null = parsed
       ? {
-          ...(typeof parsed.total_cost_usd === 'number' ? { costUsd: parsed.total_cost_usd } : {}),
+          ...(cost !== undefined ? { costUsd: cost } : {}),
           ...(parsed.usage?.input_tokens !== undefined ? { inputTokens: parsed.usage.input_tokens } : {}),
           ...(parsed.usage?.output_tokens !== undefined ? { outputTokens: parsed.usage.output_tokens } : {}),
           ...((mainModel(parsed.modelUsage) ?? o.model) ? { model: mainModel(parsed.modelUsage) ?? o.model! } : {}),
@@ -310,7 +325,7 @@ export class ClaudeCodeRunner implements AgentRunner {
       : null;
     const ok = r.code === 0 && !r.timedOut && parsed !== null && !parsed.is_error;
     const output = typeof parsed?.result === 'string' ? hide(parsed.result) : hide((r.stderr.trim() || r.stdout.trim()).slice(0, 2000));
-    return { ok, exitCode: r.code, output: String(output), usage, timedOut: r.timedOut, raw };
+    return { ok, exitCode: r.code, output: String(output), usage, timedOut: r.timedOut, raw, ...(o.session && total !== undefined ? { sessionTotals: { costUsd: total } } : {}) };
   }
 }
 
@@ -346,11 +361,14 @@ export class CodexRunner implements AgentRunner {
 
   async run(o: RunOptions): Promise<AgentResult> {
     // The container is the sandbox; Codex's own sandbox does not work inside Docker.
-    const command = ['codex', 'exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', ...(o.readOnly ? codexReadOnly(onTheWeb(o)) : []), ...(o.model ? ['--model', o.model] : []), ...(o.effort ? ['-c', `model_reasoning_effort="${o.effort}"`] : []), ...(o.images?.files ?? []).map((f) => `--image=${IMAGES_DIR}/${f}`), '-'];
+    const session = sessionSandbox('codex', o.session);
+    const resume = o.session?.resume ? ['resume'] : [];
+    const command = ['codex', 'exec', ...resume, '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', ...(o.readOnly ? codexReadOnly(onTheWeb(o)) : []), ...(o.model ? ['--model', o.model] : []), ...(o.effort ? ['-c', `model_reasoning_effort="${o.effort}"`] : []), ...(o.images?.files ?? []).map((f) => `--image=${IMAGES_DIR}/${f}`), ...(o.session?.resume ? [o.session.id] : []), '-'];
     const env = credential(this.credentialEnv, this.source);
     const hide = redactor(Object.values(env));
     let output = '';
     let usage: Usage | null = null;
+    let totals: SessionTotals | undefined;
     let error = '';
     const feed = follow(o, codexEvents(), hide, (line) => {
       let ev: any;
@@ -360,13 +378,19 @@ export class CodexRunner implements AgentRunner {
         return;
       }
       if (ev.type === 'item.completed' && ev.item?.type === 'agent_message') output = String(ev.item.text ?? '');
-      if (ev.type === 'turn.completed' && ev.usage) usage = { inputTokens: ev.usage.input_tokens, outputTokens: ev.usage.output_tokens, ...(o.model ? { model: o.model } : {}) };
+      if (ev.type === 'thread.started' && ev.thread_id) o.session?.onId?.(String(ev.thread_id));
+      if (ev.type === 'turn.completed' && ev.usage) {
+        // On a resumed thread these are the thread's totals.
+        const { input_tokens, output_tokens } = ev.usage;
+        if (o.session) totals = { inputTokens: input_tokens, outputTokens: output_tokens };
+        usage = { inputTokens: since(input_tokens, o.session?.prior.inputTokens), outputTokens: since(output_tokens, o.session?.prior.outputTokens), ...(o.model ? { model: o.model } : {}) };
+      }
       if (ev.type === 'error' || ev.type === 'turn.failed') error = String(ev.message ?? ev.error?.message ?? 'Codex failed');
     });
-    const r = await this.sb.run({ workdir: o.workdir, command, env, timeoutMs: o.timeoutMs, network: true, input: o.readOnly ? `${CODEX_READING}\n\n${o.prompt}` : o.prompt, onStdout: feed.onStdout, readOnlyWorkdir: o.readOnly, ...extraMounts(o) });
+    const r = await this.sb.run({ workdir: o.workdir, command, env: { ...env, ...session.env }, timeoutMs: o.timeoutMs, network: true, input: o.readOnly ? `${CODEX_READING}\n\n${o.prompt}` : o.prompt, onStdout: feed.onStdout, readOnlyWorkdir: o.readOnly, ...extraMounts(o, session) });
     feed.done(r.stdout);
     const ok = r.code === 0 && !r.timedOut && !error && output !== '';
-    return { ok, exitCode: r.code, output: output || error || hide(r.stderr.slice(0, 2000)), usage, timedOut: r.timedOut, raw: hide(`${r.stdout}\n--- stderr ---\n${r.stderr}`) };
+    return { ok, exitCode: r.code, output: output || error || hide(r.stderr.slice(0, 2000)), usage, timedOut: r.timedOut, raw: hide(`${r.stdout}\n--- stderr ---\n${r.stderr}`), ...(totals ? { sessionTotals: totals } : {}) };
   }
 }
 
@@ -399,13 +423,16 @@ export class OpenCodeRunner implements AgentRunner {
     }
     const command = ['opencode', 'run', '--standalone', '--format', 'json', '--model', o.model, ...(o.images?.files ?? []).map((f) => `--file=${IMAGES_DIR}/${f}`)];
     if (!o.readOnly) command.push('--auto');
+    if (o.session) command.push('--session', o.session.id);
+    const session = sessionSandbox('opencode', o.session);
     const env = {
       ...credential(this.credentialEnv, this.source),
       // The image pins the version.
       OPENCODE_DISABLE_AUTOUPDATE: '1',
+      ...session.env,
       ...(o.readOnly ? { OPENCODE_CONFIG_CONTENT: openCodeReadOnly(Boolean(o.images)) } : {}),
     };
-    const r = await this.sb.run({ workdir: o.workdir, command, env, timeoutMs: o.timeoutMs, network: true, input: o.prompt, readOnlyWorkdir: o.readOnly, ...extraMounts(o) });
+    const r = await this.sb.run({ workdir: o.workdir, command, env, timeoutMs: o.timeoutMs, network: true, input: o.prompt, readOnlyWorkdir: o.readOnly, ...extraMounts(o, session) });
 
     // One step is one model call; the answer is what the last step that said anything said.
     let texts: string[] = [];

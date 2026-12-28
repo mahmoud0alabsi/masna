@@ -1,3 +1,4 @@
+import type { SessionUse } from '../src/agents/sessions.ts';
 import { findingLogKey, type FindingLog } from '../src/tasks/finding-log.ts';
 import { needsPersonKey } from '../src/board/sync.ts';
 import { memoryRepo } from './fake-memory-repo.ts';
@@ -33,7 +34,7 @@ const BLOCKING = fence({ summary: 'One problem.', findings: [{ severity: 'blocki
 class FakeRunner implements AgentRunner {
   /** Set to claude-code or codex to have the pipeline pick models for that agent. */
   name: string = 'fake';
-  calls: { role: AgentRole; prompt: string; readOnly: boolean; kind?: string; model?: string | null; images?: { dir: string; files: string[] } }[] = [];
+  calls: { role: AgentRole; prompt: string; readOnly: boolean; kind?: string; model?: string | null; session?: SessionUse; images?: { dir: string; files: string[] } }[] = [];
   kind?: string;
   /** The working copy's tree: a fix run changes it, unless `fixesNothing` is set. */
   tree = 1;
@@ -41,8 +42,10 @@ class FakeRunner implements AgentRunner {
   scripts: Partial<Record<AgentRole, (string | AgentResult)[]>> = {};
   /** Runs while an agent is "working", e.g. to cancel the task mid-run. */
   during?: (role: AgentRole) => Promise<void>;
-  async run(o: { role: AgentRole; prompt: string; readOnly: boolean; model?: string | null }): Promise<AgentResult> {
+  async run(o: { role: AgentRole; prompt: string; readOnly: boolean; model?: string | null; session?: SessionUse }): Promise<AgentResult> {
     this.calls.push({ ...o, kind: this.kind });
+    // As the real agent would: a run in a session leaves its conversation behind.
+    if (o.session && !o.session.resume) fs.mkdirSync(path.join(o.session.dir, '-work'), { recursive: true }), fs.writeFileSync(path.join(o.session.dir, '-work', `${o.session.id}.jsonl`), '{}');
     if (o.role === 'fix' && !this.fixesNothing) this.tree++;
     await this.during?.(o.role);
     await new Promise((r) => setTimeout(r, 5));
@@ -133,7 +136,7 @@ async function setup(
   const memory = memoryRepo(opts.memory);
   const learns: number[] = [];
   /** What is true outside Masna right now; a test changes it to see an action refused. */
-  const world = { dockerUp: opts.dockerUp ?? true, prState: opts.prState ?? ('open' as 'open' | 'merged' | 'closed'), prError: null as string | null };
+  const world = { dockerUp: opts.dockerUp ?? true, prState: opts.prState ?? ('open' as 'open' | 'merged' | 'closed'), prError: null as string | null, main: 'base000', clones: 0 };
   const sync = opts.linear ? new LinearSync(p, store, api, async () => policy, () => {}) : null;
   const pipe = new Pipeline({
     store,
@@ -160,7 +163,7 @@ async function setup(
     },
     workspace: {
       fetchPr: async () => ((headSha = 'pr0head'), { head: 'pr0head', base: 'base000' }),
-      clone: async (o) => void fs.mkdirSync(o.dir, { recursive: true }),
+      clone: async (o) => (world.clones++, (headSha = world.main), void fs.mkdirSync(o.dir, { recursive: true })),
       reset: async () => {},
       diff: async (_dir, base) => (diffBases.push(base), diffNow ? { files: diffNow, patch: diffNow.length ? 'diff' : '' } : opts.noChanges ? { files: [], patch: '' } : { files: opts.diffFiles ?? ['src/export.ts'], patch: 'diff --git a/src/export.ts b/src/export.ts\n--- a/src/export.ts\n+++ b/src/export.ts\n@@ -0,0 +1,1 @@\n+export const csv = 1;' + '\n+// more'.repeat(opts.extraLines ?? 0) + (base ? '\n // the whole change' : '') }),
       commitAll: async () => ((headSha = 'abc123'), 'abc123'),
@@ -185,7 +188,7 @@ async function setup(
         pushExpect.push(o.expect);
         remote = { sha: 'abc123', ancestor: true };
       },
-      fetchBranch: async () => remote?.sha ?? null,
+      fetchBranch: async (o) => remote?.sha ?? (o.branch === 'main' ? world.main : null),
       isAncestor: async () => remote?.ancestor ?? true,
       mergeDefault: async () => (merge.calls++, { base: merge.base, conflicts: [...merge.conflicts], upToDate: false }),
       resetTo: async (_dir, sha) => {
@@ -2383,5 +2386,120 @@ describe('ending a stuck task your way', () => {
       assert.equal(s.runner.calls.filter((c) => c.role === 'fix').length, fixes);
       assert.equal((await s.store.get(t.id))!.state, 'stuck');
     }
+  });
+});
+
+describe('pipeline: the planner keeps its session', () => {
+  const sara = { email: 'dev@example.com' };
+  const start = async (opts: Parameters<typeof setup>[0] = {}) => {
+    const s = await setup(opts);
+    s.runner.name = 'claude-code';
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: 'Users want CSV' });
+    const revise = async (notes: string) => {
+      await s.pipe.revise(t.id, notes, sara);
+      await s.runUntilIdle(t.id);
+    };
+    const plans = () => s.runner.calls.filter((c) => c.role === 'plan');
+    const dir = path.join(s.home, 'workspaces', 'web', 'tasks', String(t.id), 'sessions');
+    const record = async () => JSON.parse((await s.store.getCursor(`session:${t.id}:plan`))!);
+    const edit = async (patch: object) => s.store.setCursor(`session:${t.id}:plan`, JSON.stringify({ ...(await record()), ...patch }));
+    return { ...s, t, revise, plans, dir, record, edit };
+  };
+
+  it('sends your notes to the same session, without cloning again', async () => {
+    const s = await start();
+    await s.runUntilIdle(s.t.id);
+    await s.revise('Do not add a library');
+    const [first, second] = s.plans();
+    assert.equal(first.session!.resume, false);
+    assert.equal(second.session!.resume, true);
+    assert.equal(second.session!.id, first.session!.id);
+    assert.match(second.prompt, /^A reviewer asked for these changes[\s\S]*Do not add a library/);
+    assert.doesNotMatch(second.prompt, /Users want CSV/, 'the task is already in the session');
+    assert.equal(s.world.clones, 1);
+  });
+
+  const fresh: [string, (s: Awaited<ReturnType<typeof start>>) => Promise<unknown> | unknown][] = [
+    ['main has moved', (s) => (s.world.main = 'new111')],
+    ['the session is old', async (s) => s.edit({ at: Date.now() - 56 * 60_000 })],
+    ['the model changed', async (s) => s.edit({ model: 'claude-other' })],
+    ['the agent changed', async (s) => s.edit({ agent: 'codex' })],
+    ['the effort changed', async (s) => s.edit({ effort: 'max' })],
+    ['the session files are gone', (s) => fs.rmSync(s.dir, { recursive: true })],
+  ];
+  for (const [why, change] of fresh) {
+    it(`starts a new run with the full prompt when ${why}`, async () => {
+      const s = await start();
+      await s.runUntilIdle(s.t.id);
+      await change(s);
+      await s.revise('Do not add a library');
+      const [first, second] = s.plans();
+      assert.equal(second.session!.resume, false);
+      assert.notEqual(second.session!.id, first.session!.id);
+      assert.match(second.prompt, /Users want CSV[\s\S]*Do not add a library/);
+      assert.equal((await s.store.get(s.t.id))!.state, 'plan_review');
+    });
+  }
+
+  it('falls back to a new run at once when the session cannot be continued, without using an attempt', async () => {
+    const s = await start();
+    await s.runUntilIdle(s.t.id);
+    s.runner.scripts.plan = [{ ok: false, exitCode: 1, output: 'No conversation found', usage: null, timedOut: false, raw: '' }];
+    await s.revise('Do not add a library');
+    const [, resumed, again] = s.plans();
+    assert.equal(resumed.session!.resume, true);
+    assert.equal(again.session!.resume, false);
+    assert.match(again.prompt, /Users want CSV/);
+    const task = (await s.store.get(s.t.id))!;
+    assert.deepEqual([task.state, task.attempts], ['plan_review', 0]);
+  });
+
+  it('continues a run that timed out', async () => {
+    const s = await start();
+    s.runner.scripts.plan = [{ ok: false, exitCode: 137, output: '', usage: null, timedOut: true, raw: '' }];
+    await s.runUntilIdle(s.t.id);
+    await s.runUntilIdle(s.t.id);
+    const [first, second] = s.plans();
+    assert.equal(second.session!.resume, true);
+    assert.equal(second.session!.id, first.session!.id);
+    assert.match(second.prompt, /stopped before it finished/);
+    assert.equal((await s.store.get(s.t.id))!.state, 'plan_review');
+  });
+
+  it('starts over after an answer it could not read', async () => {
+    const s = await start();
+    s.runner.scripts.plan = ['no plan here'];
+    await s.runUntilIdle(s.t.id);
+    await s.runUntilIdle(s.t.id);
+    assert.deepEqual(s.plans().map((c) => c.session!.resume), [false, false]);
+  });
+
+  it('keeps the session totals, so a continued run can be priced by itself', async () => {
+    const s = await start();
+    const run = (costUsd: number) => ({ ok: true, exitCode: 0, output: PLAN, usage: { costUsd: 0.1 }, sessionTotals: { costUsd }, timedOut: false, raw: '' });
+    s.runner.scripts.plan = [run(0.29), run(0.39)];
+    await s.runUntilIdle(s.t.id);
+    await s.revise('Do not add a library');
+    assert.deepEqual(s.plans()[1].session!.prior, { costUsd: 0.29 });
+    assert.deepEqual((await s.record()).totals, { costUsd: 0.39 });
+  });
+
+  it('deletes the session when the task is cancelled, or was ended elsewhere', async () => {
+    const s = await start();
+    await s.runUntilIdle(s.t.id);
+    assert.ok(fs.existsSync(s.dir));
+    await s.pipe.cancel(s.t.id);
+    assert.equal(fs.existsSync(s.dir), false);
+    fs.mkdirSync(path.join(s.dir, 'plan'), { recursive: true });
+    await s.pipe.sweepSessions();
+    assert.equal(fs.existsSync(s.dir), false);
+  });
+
+  it('keeps no session for the reviewer or an agent it does not know', async () => {
+    const s = await start();
+    await s.runUntilIdle(s.t.id);
+    await s.pipe.approve(s.t.id, sara);
+    await s.runUntilIdle(s.t.id);
+    assert.deepEqual(s.runner.calls.filter((c) => c.role !== 'plan').map((c) => c.session), [undefined, undefined]);
   });
 });

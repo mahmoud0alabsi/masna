@@ -57,6 +57,19 @@ test files or test settings whose current assertions must change because the beh
 \`\`\``;
 }
 
+/** Sent to the planner's own session with your notes: it already has the task, the code and its plan. */
+export function planFollowUp(notes: string): string {
+  return `A reviewer asked for these changes to your previous answer (oldest first; all still apply):
+
+${notes}
+
+Keep what they did not ask you to change, and read the code again where a note needs it. Do not edit any files.
+Answer with the whole thing again, in the same format as your first answer, ending with the fenced JSON block.`;
+}
+
+/** Sent to a session whose last run was stopped before it answered. */
+export const CARRY_ON = 'Your last run was stopped before it finished. Carry on from where you were, and answer as you were asked to.';
+
 /** What a task's plan says when the task itself is the plan. */
 export interface TaskRead {
   files: string[];
