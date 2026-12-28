@@ -47,6 +47,19 @@ describe('board client', () => {
     await assert.rejects(api.board(), (e: Error) => !e.message.includes('ghp_secret') && e.message.includes('***'));
   });
 
+  it('remembers how many requests GitHub says are left, and how long to wait when it refuses', async () => {
+    let answer = new Response(JSON.stringify({ data: { viewer: { login: 'dev' } } }), { headers: { 'x-ratelimit-remaining': '42', 'x-ratelimit-limit': '5000', 'x-ratelimit-reset': '1800000000' } });
+    const api = new BoardClient({ token: 't', boardUrl: 'https://github.com/users/dev/projects/2', fetchFn: (async () => answer) as unknown as typeof fetch });
+    assert.equal(api.limit(), null);
+    await api.viewer();
+    assert.deepEqual(api.limit(), { remaining: 42, limit: 5000, resetAt: 1_800_000_000_000 });
+    answer = new Response('slow down', { status: 403, headers: { 'retry-after': '90' } });
+    const before = Date.now();
+    await assert.rejects(api.board());
+    assert.equal(api.limit()!.remaining, 0);
+    assert.ok(api.limit()!.resetAt >= before + 90_000);
+  });
+
   it('uses the GraphQL address of GitHub Enterprise Server', async () => {
     const { api, calls } = client(() => ({ data: { viewer: { login: 'dev' } } }), undefined, 'https://ghe.example.com/api/v3');
     assert.equal(await api.viewer(), 'dev');

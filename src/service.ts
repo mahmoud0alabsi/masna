@@ -3,6 +3,8 @@
 // deployments; only the database and the front door differ.
 
 import { acceptedKey } from './tasks/holds.ts';
+import { BOARD_CHECK_MS, boardWaitMs } from './board/pace.ts';
+import type { PullResult } from './board/sync.ts';
 import { githubAccess } from './hosts/identity.ts';
 import type { CheckState } from './api/types.ts';
 import type { ActivityEntry, PollStatus } from './types.ts';
@@ -55,6 +57,20 @@ const CHECK_REFRESH_POLL_MS = 6 * 24 * 3600_000;
 export type { ActivityEntry, PollStatus } from './types.ts';
 
 /** How long, and how often, a PR the factory merged alone is watched for reverts and late objections. */
+/** A board checked this recently is not checked again just because someone came back to the app. */
+const BOARD_FRESH_MS = 5_000;
+/** How long a board that could not be read is left alone. */
+const BOARD_RETRY_MS = 60_000;
+
+interface BoardState {
+  /** When it was last checked, and when it is due again. */
+  at: number;
+  next: number;
+  running?: Promise<PullResult>;
+  /** The last failure that was logged, so the same one is not logged every time. */
+  error?: string;
+}
+
 const AUTO_MERGED_WATCH_MS = 7 * 24 * 3600_000;
 const AUTO_MERGED_WATCH_EVERY_MS = 15 * 60_000;
 /** When CI is still running, check again after this long (webhooks usually arrive first). */
@@ -357,9 +373,8 @@ export class FactoryService {
       const name = job.kind === 'linear' ? 'Linear' : 'GitHub board';
       const sync = this.tasks?.trackerFor(project);
       if (!sync) throw new Error(`${name} is not configured for ${project.id} (or its key's env var is not set)`);
-      const r = await sync.pull();
-      for (const id of r.touched) await this.ledger.enqueue(project.id, id, 'task', `${job.kind}: changed`);
-      if (r.created || r.commands) this.note(project.id, 0, `${name}: ${r.created} new task(s), ${r.commands} command(s)`);
+      if (job.kind === 'board') await this.checkBoard(project);
+      else await this.took(project, name, job.kind, await sync.pull());
     } else if (job.kind === 'revert') {
       if (!this.reverts) throw new Error('enforce mode is not set up');
       // Credentials or enforce settings removed since the watch started: end it without acting.
@@ -510,6 +525,82 @@ export class FactoryService {
           });
       }
     }
+  }
+
+  private boards = new Map<string, BoardState>();
+
+  /** Queues what a sync with Linear or the board changed. */
+  private async took(project: ProjectConfig, name: string, kind: string, r: PullResult): Promise<void> {
+    for (const id of r.touched) await this.ledger.enqueue(project.id, id, 'task', `${kind}: changed`);
+    if (r.created || r.commands) this.note(project.id, 0, `${name}: ${r.created} new task(s), ${r.commands} command(s)`);
+  }
+
+  private boardProjects(ids?: string[]): ProjectConfig[] {
+    return this.cfg.projects.filter((p) => p.pipeline && p.board && this.tasks?.trackerFor(p) && (!ids || ids.includes(p.id)));
+  }
+
+  private boardState(id: string): BoardState {
+    let st = this.boards.get(id);
+    if (!st) this.boards.set(id, (st = { at: 0, next: 0 }));
+    return st;
+  }
+
+  /** Checks one project's board now. A check already going on is shared, so a card is never taken twice. */
+  private checkBoard(project: ProjectConfig, now = Date.now()): Promise<PullResult> {
+    const st = this.boardState(project.id);
+    if (st.running) return st.running;
+    const sync = this.tasks!.trackerFor(project)!;
+    const everyMs = this.pollSeconds > 0 ? Math.min(BOARD_CHECK_MS, this.pollSeconds * 1000) : BOARD_CHECK_MS;
+    const wait = () => boardWaitMs('limit' in sync ? sync.limit() : null, everyMs, now);
+    st.at = now;
+    st.running = (async () => {
+      try {
+        const r = await sync.pull();
+        await this.took(project, 'GitHub board', 'board', r);
+        st.next = now + wait();
+        st.error = undefined;
+        return r;
+      } catch (e) {
+        st.next = now + Math.max(BOARD_RETRY_MS, wait());
+        throw e;
+      } finally {
+        st.running = undefined;
+      }
+    })();
+    return st.running;
+  }
+
+  /**
+   * Looks at every board that is due: far more often than the rest of a poll, so a new card is
+   * picked up in seconds. It goes around the job queue, which would keep a row for every look.
+   */
+  async watchBoards(now = Date.now()): Promise<void> {
+    await Promise.all(this.boardProjects().filter((p) => now >= this.boardState(p.id).next).map(async (p) => {
+      try {
+        await this.checkBoard(p, now);
+      } catch (e) {
+        const st = this.boardState(p.id);
+        const error = (e as Error).message;
+        if (st.error !== error) this.note(p.id, 0, `could not check the GitHub board: ${error}`);
+        st.error = error;
+      }
+    }));
+  }
+
+  /** Checks boards because a person asked, or came back to the app. */
+  async syncBoards(ids?: string[], now = Date.now()): Promise<{ boards: number; created: number; errors: string[] }> {
+    const projects = this.boardProjects(ids);
+    const out = { boards: projects.length, created: 0, errors: [] as string[] };
+    await Promise.all(projects.map(async (p) => {
+      const st = this.boardState(p.id);
+      if (!st.running && now - st.at < BOARD_FRESH_MS) return;
+      try {
+        out.created += (await this.checkBoard(p, now)).created;
+      } catch (e) {
+        out.errors.push(`${p.id}: ${(e as Error).message}`);
+      }
+    }));
+    return out;
   }
 
   /**
@@ -785,6 +876,7 @@ export class FactoryService {
       const doPoll = () => void this.poll().then(tick);
       doPoll();
       this.timers.push(setInterval(doPoll, opts.pollSeconds * 1000));
+      this.timers.push(setInterval(() => void this.watchBoards().then(tick), 1_000));
       this.timers.push(setInterval(() => void this.watchCi().then(tick), CI_WATCH_MS));
     }
   }

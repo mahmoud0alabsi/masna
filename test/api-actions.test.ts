@@ -68,6 +68,21 @@ describe('actions', () => {
     await new Actions({ service: individual, actor: 'me@example.com', passwordSet: false }).kill('web', false);
   });
 
+  it('sync now says what the boards brought, or why they could not be read', async () => {
+    const a = new Actions({ service: individual, actor: 'me@example.com', passwordSet: false });
+    let answer = { boards: 1, created: 0, errors: [] as string[] };
+    const asked: (string[] | undefined)[] = [];
+    individual.syncBoards = async (ids?: string[]) => (asked.push(ids), answer);
+    assert.deepEqual([(await a.sync()).note, asked], ['Up to date.', [undefined]]);
+    answer = { boards: 1, created: 2, errors: [] };
+    assert.equal((await a.sync('web')).note, '2 new tasks.');
+    assert.deepEqual(asked[1], ['web']);
+    answer = { boards: 1, created: 0, errors: ['web: GitHub board 401: Bad credentials'] };
+    const failed = await a.sync('web');
+    assert.deepEqual([failed.ok, failed.error], [false, 'web: GitHub board 401: Bad credentials']);
+    assert.equal((await a.sync('gone')).status, 404);
+  });
+
   it('a team dashboard with a password may switch tiers and the kill switch', () => {
     const a = new Actions({ service: team, actor: null, passwordSet: true });
     assert.deepEqual(a.can(), { killOn: true, killOff: true, tiers: true, approve: false, merge: false, tasks: true, recheck: true, retryJobs: true, config: false });
