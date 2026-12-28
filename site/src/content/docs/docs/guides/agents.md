@@ -69,7 +69,8 @@ masna agent build-image
   terms let it use content from unpaid accounts. Check the [model's note](https://opencode.ai/docs/zen)
   before using one on private code.
 - **Review and plan steps cannot write:** OpenCode is allowed to read only, and the code is mounted
-  read-only.
+  read-only. They get no web access (see
+  [what the planner and reviewers can do](../../concepts/how-a-task-runs/#what-the-planner-and-reviewers-can-do)).
 - Signing OpenCode in with a ChatGPT or GitHub Copilot plan is not supported yet.
 - Another provider works when its key is all it needs: name the variable with
   `--agent opencode --agent-credential-env OPENROUTER_API_KEY` and pick a model such as

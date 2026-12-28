@@ -16,7 +16,7 @@ import type { ProjectReport, TierStats } from '../outcomes.ts';
 import type { Proof } from '../proof/store.ts';
 import type { MergeWatch, WatchStatus } from '../revert/store.ts';
 import type { EarlierPlan } from '../tasks/earlier-plans.ts';
-import type { AgentRole, AgentRun, Task, TaskState } from '../tasks/types.ts';
+import type { Finding, AgentRole, AgentRun, Task, TaskState } from '../tasks/types.ts';
 import type { ActivityEntry, ChangedFile, ChecksState, PollStatus } from '../types.ts';
 import type { FailingCheck } from '../hosts/host.ts';
 export type { FailingCheck };
@@ -325,6 +325,17 @@ export interface HeldTask {
   limit?: number;
 }
 
+export interface FindingRound {
+  n: number;
+  findings: (Finding & {
+    key: string;
+    /** 'fixed' is the reviewer's word (or, for Masna's own checks, that they stopped firing). */
+    status: 'open' | 'fixed' | 'dismissed';
+    /** The round that found it fixed. */
+    closed?: number;
+  })[];
+}
+
 export interface TaskDetail {
   task: Task & { held?: HeldTask };
   /** Newest first. */
@@ -359,6 +370,11 @@ export interface TaskDetail {
    * Masna kept them.
    */
   earlierPlans?: EarlierPlan[];
+  /**
+   * The findings by the review round that raised them, with what became of each. Absent until a
+   * second round has run.
+   */
+  findingRounds?: FindingRound[];
   /**
    * What the person may ask of the agents on this task now: each is null when it can be asked, else
    * the sentence that says why not. `moreRounds`: for a stuck task whose rounds ran out, how many more a retry allows.

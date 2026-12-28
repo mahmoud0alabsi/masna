@@ -40,6 +40,7 @@ Each step, in order:
    the reviewer sees them too.
 7. **Review.** A reviewer agent grades each finding from P1 (nitpick) to P5 (critical) and points at
    the lines and evidence. Findings at or above the workflow's `block_at` send the change back.
+   Lock files are left out of the diff it reads, and files too large for it are named so it opens them.
    [Specialist reviewers](../../concepts/workflows/#specialist-reviewers) named by your policy run after it.
    Before a reviewer runs, the change's own agent config (`.claude`, `.codex`, `.cursor`,
    `.mcp.json`, `opencode.json`, ...) is moved aside, so a change cannot set its reviewer's instructions.
@@ -48,7 +49,10 @@ Each step, in order:
    prove. The reviewer makes the final call; the PR shows each finding as agreed, downgraded,
    contested or added.
 9. **Fix.** A fix agent works through the blocking findings, then the change is tested and reviewed
-   again, up to the workflow's fix rounds. After that the task opens a draft PR and stops as
+   again, up to the workflow's fix rounds. The reviewer gets every finding of earlier rounds and says
+   which are fixed: one it does not call fixed stays open, whatever the fix agent reported.
+   Specialists do not run again unless the workflow asks for it. The Review tab lists the findings by
+   the round that raised them, each as fixed, still open or not a problem. After that the task opens a draft PR and stops as
    **Stuck**; Retry grants as many rounds again. It also stops at once when a fix round changes no
    code, or the fix agent says a finding is wrong or cannot be fixed. Once a task has a PR, each fix
    round is pushed to it, and it stays a draft until the review passes. Once the PR is open, you can ask for a round
@@ -141,6 +145,19 @@ code. The task’s **Proof** tab on the dashboard shows the same. Proof never ch
   and desktop width. The images go to a `masna/proof` branch in the same repo that is never merged.
   They stay there after the PR is merged or closed, so its description keeps showing them. Deleting
   that branch breaks the images in every PR.
+
+## What the planner and reviewers can do
+
+They read the code and cannot change it: the working copy is mounted read-only, and they have no way to
+run commands. To check a version or an API before saying so, Claude Code and Codex can also search the
+web. Page reading is limited to package registries and official documentation. A finding that rests on a
+fact the reviewer could not check does not block.
+
+| Agent | Web search | Page reading |
+|---|---|---|
+| Claude Code | yes (the whole web) | the listed sites, plus the documentation sites Claude Code always allows |
+| Codex | on the listed sites only | through that search only |
+| OpenCode | no | no: it follows redirects, so it cannot be held to a list |
 
 ## Visual check
 

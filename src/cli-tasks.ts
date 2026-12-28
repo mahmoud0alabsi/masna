@@ -344,6 +344,7 @@ export const WORKFLOW_FLAGS: Record<string, keyof WorkflowSettings> = {
   'fix-own-pr-ci': 'fixOwnPrCi',
   'test-first': 'testFirst',
   'test-approval': 'testApproval',
+  'specialists-every-round': 'specialistsEveryRound',
   'guard-tests': 'guardTests',
   'review-own-prs': 'reviewOwnPrs',
   'max-review-lines': 'maxReviewLines',

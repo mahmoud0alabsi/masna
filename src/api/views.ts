@@ -2,6 +2,7 @@ import { holdOf, type Hold } from '../tasks/holds.ts';
 import { detectedFor } from './detected.ts';
 import type { AgentSignIns, Detected } from '../agents/catalog.ts';
 import { dismissedKey, findingKey, type Dismissed } from '../tasks/asks.ts';
+import { findingLogKey, type FindingLog } from '../tasks/finding-log.ts';
 import { earlierPlansKey, parseEarlierPlans } from '../tasks/earlier-plans.ts';
 import { overlapsOf } from '../tasks/overlap.ts';
 import { isBoardCard } from '../tasks/types.ts';
@@ -648,10 +649,20 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
   const off = 'Tasks are turned off in this Masna.';
   const may = d.service.tasks ? await d.service.tasks.pipeline.asksFor(task) : { fix: off, dismiss: off, hint: off, accept: off, moreRounds: null };
   const held = await holdOf(store, task.id);
+  const log: FindingLog = JSON.parse((await store.getCursor(findingLogKey(task.id))) || '{"rounds":[],"items":[]}');
+  const findingRounds = log.rounds.length < 2 ? [] : log.rounds.map(({ n }) => ({
+    n,
+    findings: log.items.filter((i) => i.raised === n).map((i) => {
+      const key = findingKey(i.finding);
+      const status = i.status === 'open' && dismissed.has(key) ? ('dismissed' as const) : i.status;
+      return { ...i.finding, key, status, ...(i.closed !== undefined ? { closed: i.closed } : {}) };
+    }),
+  }));
   const earlierPlans = parseEarlierPlans(await store.getCursor(earlierPlansKey(task.id)));
   return {
     ...(overlaps.length ? { overlaps } : {}),
     ...(earlierPlans.length ? { earlierPlans } : {}),
+    ...(findingRounds.length ? { findingRounds } : {}),
     task: { ...task, findings, ...(held ? { held: heldView(held) } : {}) },
     asks: { fix: may.fix ?? unknown, dismiss: may.dismiss ?? unknown, hint: may.hint ?? unknown, accept: may.accept ?? unknown, moreRounds: may.moreRounds },
     history: buildHistory(task, events, runs, actor),

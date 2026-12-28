@@ -87,6 +87,8 @@ export interface WorkflowSettings {
   models: StepModels;
   /** How hard each step's model thinks. A step left out uses `default`, then its agent's own default. */
   efforts: StepEfforts;
+  /** Specialists run in every review round, not only the first one that reaches them. */
+  specialistsEveryRound: boolean;
   /** Specialist reviewers added on top of what the repo policy asks for. */
   specialists: Specialists;
 }
@@ -285,6 +287,7 @@ const STANDARD: WorkflowSettings = {
   maxTaskCost: 10,
   models: {},
   efforts: {},
+  specialistsEveryRound: false,
   specialists: {},
 };
 
@@ -342,6 +345,7 @@ export const YAML_KEYS: Record<keyof WorkflowSettings, string> = {
   maxTaskCost: 'max_task_cost',
   models: 'models',
   efforts: 'efforts',
+  specialistsEveryRound: 'specialists_every_round',
   specialists: 'specialists',
 };
 
@@ -364,6 +368,7 @@ export function checkSetting<K extends keyof WorkflowSettings>(key: K, v: unknow
     case 'reviewOwnPrs':
     case 'testApproval':
     case 'guardTests':
+    case 'specialistsEveryRound':
       if (v === 'on') return true as WorkflowSettings[K];
       if (v === 'off') return false as WorkflowSettings[K];
       if (typeof v !== 'boolean') bad('on or off');
@@ -448,7 +453,7 @@ export function workflowHash(preset: PresetName, s: WorkflowSettings): string {
   // Settings at their empty value are left out, so a workflow's hash stays the same when a new setting arrives.
   const empty = (v: object | undefined) => !Object.keys(v ?? {}).length;
   const unset = (k: keyof WorkflowSettings) =>
-    ((k === 'models' || k === 'efforts' || k === 'specialists') && empty(s[k])) || (k === 'testFirst' && s[k] === 'off') || (k === 'planMode' && s[k] === 'write') || (k === 'testApproval' && !s[k]) || (k === 'guardTests' && s[k]);
+    ((k === 'models' || k === 'efforts' || k === 'specialists') && empty(s[k])) || (k === 'testFirst' && s[k] === 'off') || (k === 'planMode' && s[k] === 'write') || (k === 'testApproval' && !s[k]) || (k === 'guardTests' && s[k]) || (k === 'specialistsEveryRound' && !s[k]);
   const keys = SETTING_KEYS.filter((k) => !unset(k));
   const canonical = JSON.stringify([preset, ...keys.map((k) => [k, k === 'models' || k === 'efforts' ? Object.fromEntries(Object.entries(s[k]).sort()) : k === 'specialists' ? checkSpecialists(s.specialists) : s[k]])]);
   return crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 12);

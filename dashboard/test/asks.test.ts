@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { taskAsk, refusalText } from '../lib/api.ts';
 import { describeEvent, eventLabel } from '../lib/events.ts';
-import { findingList, findingOffer, fixPickLabel, standing } from '../lib/findings.ts';
+import { findingList, findingOffer, fixPickLabel, standing, findingRounds } from '../lib/findings.ts';
 import { noteOffer, retryLabel } from '../lib/taskHead.ts';
 
 const f = (o: object = {}) => ({ severity: 'minor', message: 'From and To default to the same account. Move To off From.', key: 'k1', ...o }) as never;
@@ -167,5 +167,29 @@ describe('findings picked to fix together', () => {
     }
     assert.equal(calls.length, 1);
     assert.deepEqual(JSON.parse(calls[0]!.body).keys, ['a', 'b', 'c']);
+  });
+});
+
+describe('findings by review round', () => {
+  const f = (message: string, over: object = {}) => ({ severity: 'blocking' as const, priority: 4 as const, file: 'a.ts', message, key: message, ...over });
+  const rounds = [
+    { n: 1, findings: [{ ...f('leak'), status: 'fixed' as const, closed: 2 }, { ...f('slow'), status: 'open' as const }, { ...f('noise'), status: 'dismissed' as const }] },
+    { n: 2, findings: [{ ...f('new'), status: 'open' as const }] },
+  ];
+  it('lists the latest round first and says what became of each finding', () => {
+    const groups = findingRounds(rounds, [f('slow'), f('new'), f('escape commas', { author: 'sara' })]);
+    assert.deepEqual(groups.map((g) => [g.title, g.rows.map((r) => [r.title, r.status])]), [
+      ['Not from a review round', [['escape commas', 'Still open']]],
+      ['Review round 2', [['new', 'Still open']]],
+      ['Review round 1', [['slow', 'Still open'], ['leak', 'Fixed in round 2'], ['noise', 'Not a problem']]],
+    ]);
+  });
+  it('shows one set aside in an earlier round as set aside, not as one to fix', () => {
+    const [, one] = findingRounds(rounds, [f('slow'), f('new')]);
+    assert.equal(one.rows.find((r) => r.title === 'noise')!.dismissed, true);
+  });
+  it('offers nothing to do on one that is fixed', () => {
+    const [, one] = findingRounds(rounds, [f('slow'), f('new')]);
+    assert.deepEqual(one.rows.map((r) => Boolean(r.key)), [true, false, true]);
   });
 });

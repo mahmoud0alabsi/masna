@@ -13,7 +13,7 @@ export interface Draft {
   settings: Settings;
 }
 
-const KEYS: SettingKey[] = ['buildTasks', 'planMode', 'planApproval', 'review', 'challenger', 'fixRounds', 'blockAt', 'screenshots', 'testFirst', 'testApproval', 'guardTests', 'localCi', 'fixPrComments', 'ciFixRounds', 'fixOwnPrCi', 'reviewOwnPrs', 'maxReviewLines', 'maxTaskCost', 'models', 'specialists'];
+const KEYS: SettingKey[] = ['buildTasks', 'planMode', 'planApproval', 'review', 'challenger', 'fixRounds', 'blockAt', 'screenshots', 'testFirst', 'testApproval', 'guardTests', 'localCi', 'fixPrComments', 'ciFixRounds', 'fixOwnPrCi', 'reviewOwnPrs', 'maxReviewLines', 'maxTaskCost', 'models', 'specialistsEveryRound', 'specialists'];
 
 export type Agent = 'claude-code' | 'codex' | 'opencode';
 export type Models = Settings['models'];

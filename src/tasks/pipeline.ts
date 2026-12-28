@@ -19,7 +19,7 @@ import { githubAccess, type GitHubAccess, type TokenKind } from '../hosts/identi
 import fs from 'node:fs';
 import path from 'node:path';
 import { IMAGES_DIR, type AgentRunner, type ExecResult, type SandboxRun } from '../agents/runner.ts';
-import { buildPrompt, parseDisputes, parsePlanTests, parseTestCases, parseTestCheck, testCheckPrompt, testsPrompt, type TestRules, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseBlocked, parseDeviations, parsePlanLimits, planLimits, parseFinalCall, lensPrompt, learnPrompt, parseLessons, parsePlan, parseReview, parseTaskRead, parseViews, planPrompt, readTaskPrompt, reviewPrompt, taskPlan, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
+import { buildPrompt, parseDisputes, parsePlanTests, parseTestCases, parseTestCheck, testCheckPrompt, testsPrompt, type TestRules, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseBlocked, parseDeviations, parsePlanLimits, planLimits, parseFinalCall, lensPrompt, learnPrompt, parseLessons, parsePlan, parseReview, parseTaskRead, parseViews, planPrompt, readTaskPrompt, reviewPrompt, type PastRounds, taskPlan, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
 import { debateSummary, mergeDebate } from './debate.ts';
 import { AGENT_NAME, isFreeOpenCodeModel } from '../agents/kinds.ts';
 import { agentSettings, enforceSettings, projectWorkspace, stepSetup, workflowOf, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
@@ -43,6 +43,7 @@ import type { Tracker } from './wiring.ts';
 import type { Policy } from '../policy.ts';
 import { approveTask, cancelTask, reviseTask, type ApprovalResult } from './actions.ts';
 import { addNote, asksBlock, dismissedKey, findingKey, MAX_NOTE, noteFinding, notesKey, type Dismissed, type PersonNote } from './asks.ts';
+import { carriedOver, emptyLog, findingLogKey, recordRound, roundsBefore, type FindingLog, type LoggedFinding } from './finding-log.ts';
 import { addEarlierPlan, earlierPlansKey, lastNote, parseEarlierPlans, replacedWhy } from './earlier-plans.ts';
 import { checkApproval, planIsLowRisk, publicName, requiredApprovers, type Actor } from './approvals.ts';
 import { hashText, type TaskStore } from './store.ts';
@@ -256,6 +257,16 @@ function testsWord(cmd: string | null, tooBig: boolean, tests: { ok: boolean; sk
 
 /** Writing down lessons is a short job, so it runs on the small model. */
 const LEARN_MODEL = 'claude-haiku-5-5';
+
+type Review = ReturnType<typeof parseReview> & { lenses?: string[] };
+interface Round {
+  tree: string | null;
+  log: FindingLog;
+  ran: Set<string>;
+  /** Reviewer findings of earlier rounds that are still open and not set aside. */
+  open: LoggedFinding[];
+  past?: PastRounds;
+}
 
 export class Pipeline {
   private d: PipelineDeps;
@@ -1123,7 +1134,8 @@ export class Pipeline {
     const tooBig = wf.settings.maxReviewLines !== null && size > wf.settings.maxReviewLines;
     // A change going straight back for its CI is not opened either; the last round is, for the draft PR.
     const visual = wf.settings.screenshots && (!ciFailed || task.fixRounds >= task.fixGrant) ? await this.visualCheck(p, task, policy, whole.files) : null;
-    let review: ReturnType<typeof parseReview>;
+    const round = await this.roundsSoFar(p, task, repo);
+    let review: Review;
     if (ciFailed) {
       review = { summary: 'Not reviewed yet: local CI failed, so the change goes back to be fixed first. The review runs once CI passes.', findings: [], checklist: null };
     } else if (tooBig) {
@@ -1133,7 +1145,7 @@ export class Pipeline {
     } else {
       const screens = this.screensFor(p, task, visual);
       const asks = await this.asks(task, 'reviewer');
-      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', reviewPrompt(task, whole.patch, tests, extras.planSteps, extras.deviations, screens?.prompt, asks), true, undefined, undefined, screens?.images));
+      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', reviewPrompt(task, whole.patch, tests, extras.planSteps, extras.deviations, screens?.prompt, asks, round.past), true, undefined, undefined, screens?.images));
       await this.d.workspace.reset(repo); // the reviewer may not edit; staged build changes survive
       try {
         review = parseReview(output);
@@ -1143,9 +1155,12 @@ export class Pipeline {
       }
       // The whole change, not only the last round's: each round is committed, and an unfixed problem may be older.
       const patch = whole.patch;
-      review = await this.specialists(p, task, policy, whole, patch, tests, review);
+      review = await this.specialists(p, task, policy, whole, patch, tests, review, round.ran);
       if (wf.settings.review === 'debate') review = await this.challenge(p, task, wf.settings.challenger, review, patch, tests);
     }
+    const reviewed = !ciFailed && !tooBig && wf.settings.review !== 'off';
+    // What the reviewer did not call fixed is still a finding.
+    review = await this.withEarlier(task.id, round, review, reviewed);
     const findings = [...review.findings];
     if (!tests.ok) findings.unshift({ severity: 'blocking', priority: 5, message: `Tests failed:\n${tests.output.slice(-1500)}` });
     findings.unshift(...(await this.testFindings(p, task, whole.patch, { hiddenFailed, counts: cmd && tests.ok && !hiddenFailed ? parseTestCounts(counted) : null })));
@@ -1183,6 +1198,7 @@ export class Pipeline {
     const reviewedTree = await this.proofStep(p, task, 'tree hash', () => this.d.workspace.treeHash(repo), null);
     const saved: SavedReview = { tree: reviewedTree, review: { summary: review.summary, purpose: review.purpose, changes: review.changes }, findings, parts };
     await s.setCursor(lastReviewKey(task.id), JSON.stringify(saved));
+    await this.logRound(task.id, round, review, findings, { reviewed, partial: ciFailed || tooBig });
     // A person may have cancelled while the reviewer ran: never push or open a PR for a task that moved on.
     const stillReviewing = async () => (await s.get(task.id))?.state === 'reviewing';
     if (tooBig && !blocking.length) {
@@ -1221,6 +1237,50 @@ export class Pipeline {
         payload: { reason: 'fix limit', pr: pr.prNumber },
       }),
     );
+  }
+
+  private async findingLog(taskId: number): Promise<FindingLog> {
+    const saved = await this.d.store.getCursor(findingLogKey(taskId));
+    return saved ? (JSON.parse(saved) as FindingLog) : emptyLog();
+  }
+
+  /** What the reviewer about to run is told of earlier rounds, and which specialists already had their turn. */
+  private async roundsSoFar(p: ProjectConfig, task: Task, repo: string): Promise<Round> {
+    const tree = await this.proofStep(p, task, 'tree hash', () => this.d.workspace.treeHash(repo), null);
+    const log = await this.findingLog(task.id);
+    const before = roundsBefore(log, tree);
+    const ran = new Set(before.rounds.flatMap((r) => r.lenses ?? []));
+    const aside = new Set((await this.dismissed(task.id)).map((d) => d.key));
+    const open = before.items.filter((i) => i.by === 'review' && i.status === 'open' && !aside.has(findingKey(i.finding)));
+    const last = before.rounds.findLast((r) => r.reviewed);
+    if (!last) return { tree, log, ran, open };
+    const fix = last.tree && last.tree !== tree ? await this.proofStep(p, task, 'fix diff', async () => (await this.d.workspace.diff(repo, last.tree!)).patch, undefined) : undefined;
+    return { tree, log, ran, open, past: { findings: open.map(({ id, finding }) => ({ id, finding })), ...(fix ? { fix } : {}) } };
+  }
+
+  /** The review plus the earlier findings the reviewer has not called fixed. */
+  private async withEarlier(taskId: number, round: Round, review: Review, reviewed: boolean): Promise<Review> {
+    const earlier = (reviewed && review.earlier) || new Map<number, 'fixed' | 'open'>();
+    const listed = new Set(review.findings.map(findingKey));
+    const open = new Set(round.open.map((i) => i.id));
+    const still = carriedOver({ rounds: [], items: round.open }, earlier).filter((f) => !listed.has(findingKey(f)));
+    if (!still.length && !open.size) return review;
+    return { ...review, earlier, findings: [...review.findings, ...still] };
+  }
+
+  /** Adds this round to the task's history of findings. `findings` are the round's, checks included. */
+  private async logRound(taskId: number, round: Round, review: Review, findings: Finding[], how: { reviewed: boolean; partial: boolean }): Promise<void> {
+    const fromReview = new Set(review.findings.map(findingKey));
+    const next = recordRound(round.log, {
+      at: new Date().toISOString(),
+      tree: round.tree,
+      ...how,
+      lenses: review.lenses,
+      review: findings.filter((f) => fromReview.has(findingKey(f))),
+      checks: findings.filter((f) => !fromReview.has(findingKey(f))),
+      earlier: review.earlier ?? new Map(),
+    });
+    await this.d.store.setCursor(findingLogKey(taskId), JSON.stringify(next));
   }
 
   /** The findings the person has not said are not a problem. */
@@ -1287,10 +1347,12 @@ export class Pipeline {
     whole: { files: string[]; patch: string },
     patch: string,
     tests: { ok: boolean; output: string },
-    review: ReturnType<typeof parseReview>,
-  ): Promise<ReturnType<typeof parseReview>> {
+    review: Review,
+    ran: Set<string>,
+  ): Promise<Review> {
     const { settings } = await this.d.store.workflow(task.id);
-    const lenses = lensesFor(policy, whole.files, changedLines(whole.patch), settings.specialists);
+    // Once each, unless the workflow asks for every round: after a fix the full reviewer checks their findings.
+    const lenses = lensesFor(policy, whole.files, changedLines(whole.patch), settings.specialists).filter((l) => settings.specialistsEveryRound || !ran.has(l.name));
     if (!lenses.length) return review;
     const findings: Finding[] = review.findings.map((f) => ({ ...f, foundBy: 'General' }));
     const said: string[] = [];
@@ -1310,7 +1372,7 @@ export class Pipeline {
     }
     const names = lenses.map((l) => l.name);
     await this.d.store.ledger.recordEvent(p.id, 'task.lenses', { task: task.id, lenses: names });
-    return { ...review, findings, summary: [review.summary, `Specialist reviewers: ${names.join(', ')}.`, ...said].join('\n\n') };
+    return { ...review, findings, lenses: names, summary: [review.summary, `Specialist reviewers: ${names.join(', ')}.`, ...said].join('\n\n') };
   }
 
   /**
@@ -2087,12 +2149,13 @@ ${debateSummary(name, r.counts, note)}` };
     const tests = cmd && !tooBig ? await this.command(p, task, 'test', cmd) : { ok: true, output: cmd ? 'Not run: the PR is over the line limit.' : 'No test_command in the policy.', code: 0 };
     if (!cmd) await this.skippedTests(task, 'no test command');
     else if (tooBig) await this.skippedTests(task, 'the PR is over the line limit');
-    let review: ReturnType<typeof parseReview>;
+    const round = await this.roundsSoFar(p, task, repo);
+    let review: Review;
     if (tooBig) {
       review = { summary: `Not reviewed: ${size} changed lines is over this workflow's limit of ${wf.settings.maxReviewLines}.`, findings: [], checklist: null };
     } else {
       await this.d.workspace.reset(repo);
-      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', reviewPrompt(task, whole.patch, tests, [], []), true));
+      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', reviewPrompt(task, whole.patch, tests, [], [], undefined, '', round.past), true));
       await this.d.workspace.reset(repo);
       try {
         review = parseReview(output);
@@ -2100,15 +2163,17 @@ ${debateSummary(name, r.counts, note)}` };
         if (e instanceof HeldError) throw e;
         throw new StepError(`the review agent's answer had ${(e as Error).message}`);
       }
-      review = await this.specialists(p, task, policy, whole, whole.patch, tests, review);
+      review = await this.specialists(p, task, policy, whole, whole.patch, tests, review, round.ran);
       if (wf.settings.review === 'debate') review = await this.challenge(p, task, wf.settings.challenger, review, whole.patch, tests);
     }
+    review = await this.withEarlier(task.id, round, review, !tooBig);
     const findings = [...review.findings];
     if (!tests.ok) findings.unshift({ severity: 'blocking', priority: 5, message: `Tests failed:\n${tests.output.slice(-1500)}` });
     const classified = classifyFindings(findings, wf.settings.blockAt);
     const blocking = classified.filter((f) => f.severity === 'blocking').length;
     if ((await this.d.store.get(task.id))?.state !== 'reviewing') return;
     const token = await this.tokenOrStuck(p, 'push');
+    await this.logRound(task.id, round, review, classified, { reviewed: !tooBig, partial: tooBig });
     const body = [
       '## Masna review',
       '',

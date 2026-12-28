@@ -93,7 +93,7 @@ export class TaskStore {
     }
     // A setting added after the task started takes its preset's value (the hash stays the recorded one).
     // Tests are never locked or guarded mid-task: a task from before these settings keeps running without them.
-    return { preset: r.preset, hash: r.hash, settings: { ...(PRESET_SETTINGS[r.preset as keyof typeof PRESET_SETTINGS] ?? PRESET_SETTINGS.standard), testFirst: 'off', testApproval: false, guardTests: false, ...JSON.parse(r.settings) } };
+    return { preset: r.preset, hash: r.hash, settings: { ...(PRESET_SETTINGS[r.preset as keyof typeof PRESET_SETTINGS] ?? PRESET_SETTINGS.standard), testFirst: 'off', testApproval: false, guardTests: false, specialistsEveryRound: false, ...JSON.parse(r.settings) } };
   }
 
   async create(t: NewTask): Promise<Task> {

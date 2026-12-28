@@ -37,7 +37,7 @@ Setup:
         [--plan write|task|off]   an agent writes a plan you approve, your task is the plan, or no plan
         [--plan-approval always|skip-low-risk] [--review off|single|debate] [--challenger claude-code|codex|opencode|none]
         [--fix-rounds 0-5] [--block-at P3|P4|P5] [--screenshots on|off] [--local-ci on|off] [--fix-pr-comments on|off] [--ci-fix-rounds 0-5] [--fix-own-pr-ci on|off]
-        [--test-first off|same-agent|separate|hidden] [--test-approval on|off] [--guard-tests on|off]
+        [--test-first off|same-agent|separate|hidden] [--test-approval on|off] [--guard-tests on|off] [--specialists-every-round on|off]
         [--build-tasks on|off] [--review-own-prs on|off] [--max-review-lines N|none]
         [--model STEP=MODEL ...]   model per agent step: default, plan, build, review, challenge, fix, pr_comments,
                                    ci_fix or conflict, e.g. --model plan=claude-opus-5-5 (STEP=preset clears it)
