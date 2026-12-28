@@ -25,7 +25,7 @@ import { barLine, headMeta, taskCrumb, taskWhy } from '../../lib/taskHead';
 import { taskLanes } from '../../lib/taskLanes';
 import { HOLD_MS, paneLoads, paneSlow, paneView, SLOW_MS } from '../../lib/taskPane';
 import { stepDuration } from '../../lib/timeline';
-import { defaultTaskTab, TASK_TAB_LABELS, taskTabFrom, taskTabs, type TaskTab } from '../../lib/tasks';
+import { defaultTaskTab, TASK_TAB_LABELS, followAnchor, taskTabFrom, taskTabs, type TaskTab } from '../../lib/tasks';
 import { doing } from '../../lib/watch';
 import { externalLabel, plural, prUrl, safeHttp } from '../../lib/words';
 import { Chip } from '../Chip';
@@ -215,10 +215,8 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
     // Links inside the page (and old links from outside) name a part by its anchor: #plan, #findings,
     // #proof, #tests, #gate, #runs. Open the tab that holds it, then bring the part into view once it is drawn.
     const check = () => {
-      const anchor = window.location.hash.slice(1);
-      const to = taskTabFrom(anchor);
-      if (!to) return;
-      setTab(to);
+      const anchor = followAnchor(window, setTab);
+      if (!anchor) return;
       setTimeout(() => {
         const part = document.getElementById(anchor);
         // A part that is folded away (how the gate decided, the pull request) opens when it is named.

@@ -59,6 +59,23 @@ export function taskTabFrom(name: string | null | undefined): TaskTab | null {
 }
 
 /**
+ * Opens the tab that holds the part named by the address's `#hash` and returns that name. The hash is
+ * then dropped: a link to the same part changes nothing while the address still says it.
+ */
+export function followAnchor(
+  w: { location: { pathname: string; search: string; hash: string }; history: { state: unknown; replaceState(state: unknown, unused: string, url: string): void } },
+  setTab: (tab: TaskTab) => void,
+): string | null {
+  const anchor = w.location.hash.slice(1);
+  const to = taskTabFrom(anchor);
+  if (!to) return null;
+  setTab(to);
+  // Read after setTab, which writes the tab into the address.
+  w.history.replaceState(w.history.state, '', `${w.location.pathname}${w.location.search}`);
+  return anchor;
+}
+
+/**
  * Which tabs a task has: Now while something runs, Review once there is something to review (or
  * the task is stuck, and Review says why), Changes once there is a PR, Proof once there is
  * evidence to show (a test run, checks on GitHub, tests written first, pictures, the plan's steps).
