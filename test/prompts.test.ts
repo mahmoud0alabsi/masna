@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { buildPrompt, fixPrompt, parseDeviations, parsePlan, parseReview, parseViews, planPrompt, reviewPrompt } from '../src/agents/prompts.ts';
+import { buildPrompt, challengePrompt, fixPrompt, lensPrompt, parseDeviations, parsePlan, parseReview, parseViews, planPrompt, reviewPrompt } from '../src/agents/prompts.ts';
 import type { Task } from '../src/tasks/types.ts';
 
 const task = { id: 3, title: 'Add CSV export', body: 'Users want CSV', plan: 'Plan text', reviseNotes: null } as unknown as Task;
@@ -157,5 +157,29 @@ describe('proof: plan steps, deviations, checklist', () => {
     assert.match(fixPrompt(task, [], steps), /2\. Escape notes[\s\S]*"deviations"/);
     assert.match(reviewPrompt(task, '', { ok: true, output: '' }, steps, [{ step: 2, reason: 'merged into 1' }]), /merged into 1[\s\S]*"checklist"/);
     assert.match(planPrompt(task, null), /## Steps[\s\S]*"steps"/);
+  });
+});
+
+describe('what the planner and reviewers are told about facts', () => {
+  const t = { id: 1, num: 1, project: 'web', source: 'dashboard', title: 'T', body: 'b', plan: null, reviseNotes: null } as unknown as Task;
+  const tests = { ok: true, output: 'ok' };
+  it('says they cannot run commands, and that what they could not check must not block', () => {
+    for (const p of [reviewPrompt(t, 'd', tests), lensPrompt(t, 'd', tests, { name: 'Security', focus: 'x' }, []), planPrompt(t, null, '.masna/policy.yml'), challengePrompt(t, 'd', tests, [])]) {
+      assert.match(p, /cannot run commands/);
+    }
+    assert.match(reviewPrompt(t, 'd', tests), /"verified": false/);
+  });
+  it('reads "verified": false, and what the reviewer said of earlier findings', () => {
+    const r = parseReview('```json\n{"findings": [{"severity": "P4", "message": "m", "verified": false}], "earlier": [{"id": 2, "status": "fixed"}, {"id": 3, "status": "open"}, {"id": 4, "status": "maybe"}]}\n```');
+    assert.equal(r.findings[0].unverified, true);
+    assert.deepEqual([...r.earlier!], [[2, 'fixed'], [3, 'open']]);
+  });
+  it('gives the reviewer the earlier findings to check, and what the last fix changed', () => {
+    const p = reviewPrompt(t, 'diff --git a/a b/a\n', tests, [], [], undefined, '', { findings: [{ id: 7, finding: { severity: 'blocking', priority: 4, file: 'a.ts', message: 'leak' } }], fix: 'diff --git a/a.ts b/a.ts\n+closed\n' });
+    assert.match(p, /## Findings from earlier rounds/);
+    assert.match(p, /E7 \[P4\] a\.ts: leak/);
+    assert.match(p, /## What the last fix changed/);
+    assert.match(p, /"earlier": \[/);
+    assert.doesNotMatch(reviewPrompt(t, 'd', tests), /earlier rounds/);
   });
 });

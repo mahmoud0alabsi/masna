@@ -611,8 +611,8 @@ export function workflowLockReason(running: { num: number; title: string; state:
 }
 
 /** Sets each finding's blocking flag from its priority and the workflow's line. Findings without a priority keep theirs. */
-export function classifyFindings<F extends { severity: 'blocking' | 'minor'; priority?: Severity }>(findings: F[], blockAt: Severity): F[] {
-  return findings.map((f) => (f.priority ? { ...f, severity: f.priority >= blockAt ? 'blocking' : 'minor' } : f));
+export function classifyFindings<F extends { severity: 'blocking' | 'minor'; priority?: Severity; unverified?: boolean }>(findings: F[], blockAt: Severity): F[] {
+  return findings.map((f) => (f.priority || f.unverified ? { ...f, severity: !f.unverified && f.priority! >= blockAt ? 'blocking' : 'minor' } : f));
 }
 
 /** Old-style findings: blocking reads as P4, minor as P2. */
