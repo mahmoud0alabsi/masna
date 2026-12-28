@@ -180,6 +180,12 @@ describe('agent runners', () => {
     for (const role of ['plan', 'build', 'learn'] as const) assert.deepEqual(await run(role), { set: false, value: undefined, output: '1 finding' }, `${role}: keeps the default cache`);
   });
 
+  it('gives codex exec an API key under the name it reads', async () => {
+    const calls: Call[] = [];
+    await new CodexRunner(new Sandbox(fakeExec(calls), 'img:1'), 'OPENAI_API_KEY', { OPENAI_API_KEY: 'sk-test' }).run({ role: 'review', prompt: 'p', workdir: '/w', timeoutMs: 1, readOnly: true });
+    assert.equal(calls[0].opts.env!.CODEX_API_KEY, 'sk-test');
+  });
+
   describe('notes to a working Claude Code agent', () => {
     const result = (o: object) => `${JSON.stringify({ type: 'result', is_error: false, usage: { input_tokens: 1, output_tokens: 10 }, ...o })}\n`;
     /** Runs the agent with `during` acting while its container works; returns what went into its stdin. */

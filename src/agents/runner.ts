@@ -243,6 +243,15 @@ function credential(name: string, source: NodeJS.ProcessEnv | Record<string, str
   return v ? { [name]: v } : {};
 }
 
+/**
+ * Codex reads an API key from CODEX_API_KEY: the key it is
+ * given under any other name, OPENAI_API_KEY by default, would leave it signed out.
+ */
+function codexCredential(name: string, source: NodeJS.ProcessEnv | Record<string, string | undefined>): Record<string, string> {
+  const env = credential(name, source);
+  return env[name] && name !== 'CODEX_ACCESS_TOKEN' ? { ...env, CODEX_API_KEY: env[name] } : env;
+}
+
 /** Passes each stdout line on as events while the agent runs; `done` handles output that never streamed. */
 function follow(o: RunOptions, translate: Translate, hide: (t: string) => string, onLine: (line: string) => void) {
   let streamed = false;
@@ -426,7 +435,7 @@ export class CodexRunner implements AgentRunner {
     const session = sessionSandbox('codex', o.session);
     const resume = o.session?.resume ? ['resume'] : [];
     const command = ['codex', 'exec', ...resume, '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', ...(o.readOnly ? codexReadOnly(onTheWeb(o)) : []), ...(o.model ? ['--model', o.model] : []), ...(o.effort ? ['-c', `model_reasoning_effort="${o.effort}"`] : []), ...(o.images?.files ?? []).map((f) => `--image=${IMAGES_DIR}/${f}`), ...(o.session?.resume ? [o.session.id] : []), '-'];
-    const env = credential(this.credentialEnv, this.source);
+    const env = codexCredential(this.credentialEnv, this.source);
     const hide = redactor(Object.values(env));
     let output = '';
     let usage: Usage | null = null;
