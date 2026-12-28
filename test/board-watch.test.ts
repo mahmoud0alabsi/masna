@@ -76,6 +76,18 @@ describe('watching the GitHub board', () => {
     assert.equal(c.logs.filter((m) => m.includes('Bad credentials')).length, 1);
   });
 
+  it('says so when the board has no token, and looks for one once a minute, not every second', async () => {
+    const c = await setup();
+    let looked = 0;
+    (c.service.tasks as any).trackerFor = () => (looked++, null);
+    await c.service.watchBoards(T);
+    await c.service.watchBoards(T + 1_000);
+    assert.equal(looked, 1);
+    await c.service.watchBoards(T + 60_000);
+    assert.equal(looked, 2);
+    assert.deepEqual(await c.service.syncBoards(undefined, T + 61_000), { boards: 1, created: 0, errors: ['web: the token in MASNA_BOARD_TOKEN is not set'] });
+  });
+
   it('never runs two checks of one board at once', async () => {
     const c = await setup();
     let done!: () => void;

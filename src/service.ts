@@ -536,7 +536,7 @@ export class FactoryService {
   }
 
   private boardProjects(ids?: string[]): ProjectConfig[] {
-    return this.cfg.projects.filter((p) => p.pipeline && p.board && this.tasks?.trackerFor(p) && (!ids || ids.includes(p.id)));
+    return this.tasks ? this.cfg.projects.filter((p) => p.pipeline && p.board && (!ids || ids.includes(p.id))) : [];
   }
 
   private boardState(id: string): BoardState {
@@ -576,6 +576,11 @@ export class FactoryService {
    */
   async watchBoards(now = Date.now()): Promise<void> {
     await Promise.all(this.boardProjects().filter((p) => now >= this.boardState(p.id).next).map(async (p) => {
+      // No token: nothing to do, and no point reading the .env file again every second.
+      if (!this.tasks!.trackerFor(p)) {
+        this.boardState(p.id).next = now + BOARD_RETRY_MS;
+        return;
+      }
       try {
         await this.checkBoard(p, now);
       } catch (e) {
@@ -593,6 +598,10 @@ export class FactoryService {
     const out = { boards: projects.length, created: 0, errors: [] as string[] };
     await Promise.all(projects.map(async (p) => {
       const st = this.boardState(p.id);
+      if (!this.tasks!.trackerFor(p)) {
+        out.errors.push(`${p.id}: the token in ${p.board!.tokenEnv} is not set`);
+        return;
+      }
       if (!st.running && now - st.at < BOARD_FRESH_MS) return;
       try {
         out.created += (await this.checkBoard(p, now)).created;
