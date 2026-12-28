@@ -150,6 +150,7 @@ async function main(): Promise<void> {
       plan: { type: 'string' },
       'test-approval': { type: 'string' },
       'guard-tests': { type: 'string' },
+      'specialists-every-round': { type: 'string' },
       'block-at': { type: 'string' },
       screenshots: { type: 'string' },
       'fix-pr-comments': { type: 'string' },

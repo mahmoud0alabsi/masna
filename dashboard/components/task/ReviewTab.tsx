@@ -10,7 +10,7 @@
 import type { DiffView, PrDetail, TaskDetail } from '@api/types.ts';
 import { CircleAlert } from 'lucide-react';
 import { readingNote } from '../../lib/diff';
-import { findingList } from '../../lib/findings';
+import { findingList, findingRounds } from '../../lib/findings';
 import { proofProblems } from '../../lib/proof';
 import { reviewWhy, stillFailing, stuckHelp } from '../../lib/taskHead';
 import { plural } from '../../lib/words';
@@ -86,7 +86,7 @@ export function ReviewTab({ d, pr, prError, now, ruleHref, diff, diffError, gh, 
       {t.state === 'stuck' && <Stuck d={d} />}
       {t.state === 'test_review' && <TestsFirst d={d} />}
       {(t.findings.length > 0 || reviewed) && (
-        <Findings list={findingList(t.findings)} repo={d.project?.repo} commit={d.proof?.commit ?? d.decision?.headSha} rounds={t.fixRounds > 0 ? plural(t.fixRounds, 'fix round') : undefined} task={t.id} state={t.state} asks={d.asks} />
+        <Findings list={findingList(t.findings)} groups={d.findingRounds && findingRounds(d.findingRounds, t.findings)} repo={d.project?.repo} commit={d.proof?.commit ?? d.decision?.headSha} rounds={t.fixRounds > 0 ? plural(t.fixRounds, 'fix round') : undefined} task={t.id} state={t.state} asks={d.asks} />
       )}
     </div>
   );

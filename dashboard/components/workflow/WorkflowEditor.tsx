@@ -31,7 +31,7 @@ const PRIMARY = 'h-9 rounded-md bg-masna px-4 text-sm font-semibold text-on-acce
 
 export const LABEL: Record<SettingKey, string> = {
   buildTasks: 'Build tasks', planMode: 'Plan', planApproval: 'Plan approval', review: 'Review', challenger: 'Challenger', fixRounds: 'Fix rounds',
-  blockAt: 'Blocks at', screenshots: 'Visual check', testFirst: 'Test first', testApproval: 'Approve the tests', guardTests: 'Guard existing tests', localCi: 'Local CI', memory: 'Shared memory', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review', maxTaskCost: 'Cost limit per task', models: 'Models', efforts: 'Effort', specialists: 'Specialist reviewers',
+  blockAt: 'Blocks at', screenshots: 'Visual check', testFirst: 'Test first', testApproval: 'Approve the tests', guardTests: 'Guard existing tests', localCi: 'Local CI', memory: 'Shared memory', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review', maxTaskCost: 'Cost limit per task', models: 'Models', efforts: 'Effort', specialists: 'Specialist reviewers', specialistsEveryRound: 'Specialists every round',
 };
 
 const PLAN_HINT: Record<Settings['planMode'], string> = {
@@ -593,6 +593,11 @@ export function WorkflowEditor({
                   </Setting>
                 )}
               </>
+            )}
+            {s.review !== 'off' && (
+              <Setting k="specialistsEveryRound" reset={back('specialistsEveryRound')} hint="Off: each specialist reads the change once, and after a fix the main reviewer checks what they found. On: they run again every round, which costs more." changed={ch('specialistsEveryRound')} from={presetName} inline>
+                <Switch id="wf-specialistsEveryRound" on={s.specialistsEveryRound} set={(v) => set('specialistsEveryRound', v)} disabled={off} />
+              </Setting>
             )}
             {s.review !== 'off' ? (
               <Setting k="specialists" hint="Extra reviewers that run after the main one. Each checks the change for one kind of problem. Tick the risk levels it should run on; the rules in your policy file decide a change’s risk." changed={ch('specialists')} from={presetName}>

@@ -1,3 +1,4 @@
+import { findingLogKey, type FindingLog } from '../src/tasks/finding-log.ts';
 import { needsPersonKey } from '../src/board/sync.ts';
 import { memoryRepo } from './fake-memory-repo.ts';
 import assert from 'node:assert/strict';
@@ -18,7 +19,7 @@ import { acceptedKey } from '../src/tasks/holds.ts';
 import { earlierPlansKey, parseEarlierPlans } from '../src/tasks/earlier-plans.ts';
 import { CONFLICT_MARKER, Pipeline } from '../src/tasks/pipeline.ts';
 import { TaskStore } from '../src/tasks/store.ts';
-import { resolveWorkflow } from '../src/workflow/workflow.ts';
+import { resolveWorkflow, type ResolvedWorkflow } from '../src/workflow/workflow.ts';
 import type { AgentRole, PrComment } from '../src/tasks/types.ts';
 import type { FailingCheck } from '../src/hosts/host.ts';
 import { FakeLinear } from './fakes.ts';
@@ -45,7 +46,10 @@ class FakeRunner implements AgentRunner {
     if (o.role === 'fix' && !this.fixesNothing) this.tree++;
     await this.during?.(o.role);
     await new Promise((r) => setTimeout(r, 5));
-    const next = this.scripts[o.role]?.shift() ?? (o.role === 'plan' ? PLAN : o.role === 'review' ? CLEAN : 'done');
+    let next = this.scripts[o.role]?.shift() ?? (o.role === 'plan' ? PLAN : o.role === 'review' ? CLEAN : 'done');
+    // As a real reviewer would: a script that says nothing of the earlier findings calls them all fixed.
+    const ids = o.role === 'review' && typeof next === 'string' && !next.includes('"earlier"') ? [...o.prompt.matchAll(/^- E(\d+) /gm)].map((m) => Number(m[1])) : [];
+    if (ids.length) next = (next as string).replace(/\}\n```$/, `, "earlier": ${JSON.stringify(ids.map((id) => ({ id, status: 'fixed' })))}}\n\`\`\``);
     return typeof next === 'string' ? { ok: true, exitCode: 0, output: next, usage: { costUsd: 0.01 }, timedOut: false, raw: next } : next;
   }
 }
@@ -456,6 +460,49 @@ describe('task pipeline', () => {
     assert.match((await s.store.runs(t.id)).filter((r) => r.role === 'review')[1].summary, /^Security reviewer: /);
   });
 
+  const LENSES = 'review_lenses:\n  by_path:\n    "src/**": [security, edge-cases]\n';
+  const found = (severity: string, message: string) => fence({ summary: `${message}.`, findings: [{ severity, file: 'src/export.ts', message }] });
+  const standard = (overrides = {}) => resolveWorkflow({ preset: 'standard', overrides: { testFirst: 'off', ...overrides } });
+  const answer = (earlier: [number, string][], findings: object[] = []) => fence({ summary: 'Checked.', findings, earlier: earlier.map(([id, status]) => ({ id, status })) });
+  const approved = async (s: Awaited<ReturnType<typeof setup>>, workflow?: ResolvedWorkflow) => {
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: 'Users want CSV', ...(workflow ? { workflow } : {}) });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    return (await s.store.get(t.id))!;
+  };
+  const reviewsAfterFix = (s: Awaited<ReturnType<typeof setup>>) => s.runner.calls.slice(s.runner.calls.findIndex((c) => c.role === 'fix')).filter((c) => c.role === 'review');
+
+  it('after a fix only the full reviewer runs, with the earlier findings to check', async () => {
+    const s = await setup({ policyExtra: LENSES });
+    s.runner.scripts.review = [found('P4', 'escape commas'), found('P2', 'no login limit'), found('P2', 'empty file'), answer([[1, 'fixed'], [2, 'open'], [3, 'fixed']])];
+    const t = await approved(s);
+    assert.equal(t.state, 'pr_open');
+    const again = reviewsAfterFix(s);
+    assert.equal(again.length, 1, 'one reviewer on default settings');
+    assert.match(again[0].prompt, /Findings from earlier rounds[\s\S]*E1 \[P4\][^\n]*escape commas[\s\S]*E2 [^\n]*no login limit[\s\S]*E3 /);
+    assert.deepEqual(t.findings.map((f) => [f.message, f.foundBy]), [['no login limit', 'Security']], 'what was not fixed stays, with who raised it');
+    const log: FindingLog = JSON.parse((await s.store.getCursor(findingLogKey(t.id)))!);
+    assert.deepEqual(log.items.map((i) => [i.id, i.raised, i.status, i.closed ?? null]), [[1, 1, 'fixed', 2], [2, 1, 'open', null], [3, 1, 'fixed', 2]]);
+    assert.deepEqual(log.rounds.map((r) => [r.n, r.reviewed]), [[1, true], [2, true]]);
+  });
+
+  it('runs the specialists every round when the workflow says so', async () => {
+    const s = await setup({ policyExtra: LENSES });
+    s.runner.scripts.review = [found('P4', 'escape commas'), CLEAN, CLEAN, answer([[1, 'fixed']]), CLEAN, CLEAN];
+    const t = await approved(s, standard({ specialistsEveryRound: true }));
+    assert.equal(t.state, 'pr_open');
+    assert.equal(reviewsAfterFix(s).length, 3);
+  });
+
+  it('a blocking finding the reviewer does not call fixed still blocks, whatever the fix agent did', async () => {
+    const s = await setup();
+    s.runner.scripts.review = [BLOCKING, answer([]), answer([])];
+    const t = await approved(s, standard({ fixRounds: 1 }));
+    assert.equal(t.state, 'stuck');
+    assert.deepEqual(t.findings.map((f) => f.message), ['escape commas']);
+  });
+
   it('runs the specialists the task\'s workflow adds, beside the policy\'s', async () => {
     const s = await setup({ policyExtra: 'review_lenses:\n  by_path:\n    "src/**": [security]\n' });
     s.runner.scripts.review = [CLEAN, CLEAN, CLEAN];
@@ -479,7 +526,7 @@ describe('task pipeline', () => {
     await s.runUntilIdle(t.id);
     assert.equal(s.prs.length, 0, 'no PR opens without the specialist');
     await s.runUntilIdle(t.id);
-    assert.deepEqual(s.runner.calls.map((c) => c.role), ['plan', 'build', 'review', 'review', 'review', 'review', 'fix', 'review', 'review']);
+    assert.deepEqual(s.runner.calls.map((c) => c.role), ['plan', 'build', 'review', 'review', 'review', 'review', 'fix', 'review'], 'the specialist is not run again after the fix');
     assert.equal((await s.store.get(t.id))!.state, 'pr_open');
   });
 

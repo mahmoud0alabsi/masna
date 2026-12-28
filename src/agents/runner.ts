@@ -10,6 +10,8 @@ import type { RunEventBody } from '../api/types.ts';
 import { claudeEvents, codexEvents, lineSplitter, redactor, type Translate } from './events.ts';
 import { whileRunning } from './running.ts';
 import { isFreeOpenCodeModel } from './kinds.ts';
+import { READ_FILES_SERVER } from './read-files.ts';
+import { TRUSTED_SITES } from './web.ts';
 import type { AgentRole, Usage } from '../tasks/types.ts';
 
 export interface ExecOpts {
@@ -232,6 +234,9 @@ function follow(o: RunOptions, translate: Translate, hide: (t: string) => string
   };
 }
 
+/** The planner and the reviewers may look things up; the run that only writes down lessons may not. */
+const onTheWeb = (o: RunOptions) => o.readOnly && o.role !== 'learn';
+
 /** Claude Code headless (`claude -p`), prompt on stdin, one JSON line per message on stdout. */
 export class ClaudeCodeRunner implements AgentRunner {
   readonly name = 'claude-code';
@@ -257,8 +262,13 @@ export class ClaudeCodeRunner implements AgentRunner {
       if (o.model) command.push('--model', o.model);
       if (o.effort) command.push('--effort', o.effort);
       if (o.images) command.push('--add-dir', IMAGES_DIR);
-      if (o.readOnly) command.push('--permission-mode', 'dontAsk', '--allowedTools', 'Read,Grep,Glob');
-      else command.push('--permission-mode', 'bypassPermissions');
+      if (o.readOnly) {
+        // --tools is what there is at all; --allowedTools is what runs without asking, and nothing can be asked.
+        const web = onTheWeb(o);
+        command.push('--permission-mode', 'dontAsk', '--strict-mcp-config');
+        command.push('--tools', ['Read', 'Grep', 'Glob', ...(web ? ['WebSearch', 'WebFetch'] : [])].join(','));
+        command.push('--allowedTools', ['Read', 'Grep', 'Glob', ...(web ? ['WebSearch', ...TRUSTED_SITES.map((s) => `WebFetch(domain:${s})`)] : [])].join(','));
+      } else command.push('--permission-mode', 'bypassPermissions');
       const feed = follow(o, claudeEvents(), hide, (line) => {
         if (!line.includes('"result"')) return;
         try {
@@ -268,7 +278,7 @@ export class ClaudeCodeRunner implements AgentRunner {
           /* not JSON */
         }
       });
-      const r = await this.sb.run({ workdir: o.workdir, command, env, timeoutMs: o.timeoutMs, network: true, input: o.prompt, onStdout: feed.onStdout, ...extraMounts(o) });
+      const r = await this.sb.run({ workdir: o.workdir, command, env, timeoutMs: o.timeoutMs, network: true, input: o.prompt, onStdout: feed.onStdout, readOnlyWorkdir: o.readOnly, ...extraMounts(o) });
       feed.done(r.stdout);
       return r;
     };
@@ -298,6 +308,23 @@ export class ClaudeCodeRunner implements AgentRunner {
   }
 }
 
+/** Without a shell Codex has to be told where reading went. */
+const CODEX_READING = 'You have no shell here. Read and search the repository with the tools of the `files` server; if they are not listed, search your tools for them.';
+
+/**
+ * What makes a Codex run read-only. Its own sandbox does not work inside Docker, so the shell and the
+ * tools that run code are switched off, files are read through Masna's reader (the working copy is
+ * mounted read-only too), and web search, when it has it, stays on the trusted sites.
+ */
+function codexReadOnly(web: boolean): string[] {
+  const config = [
+    'features.shell_tool=false', 'features.unified_exec=false', 'features.code_mode_host=false', 'features.multi_agent=false',
+    'mcp_servers.files.command="node"', `mcp_servers.files.args=${JSON.stringify(['-e', READ_FILES_SERVER, '/work'])}`,
+    ...(web ? ['web_search="live"', `tools.web_search={allowed_domains=${JSON.stringify(TRUSTED_SITES)}}`] : ['web_search="disabled"']),
+  ];
+  return config.flatMap((c) => ['-c', c]);
+}
+
 /** Codex headless (`codex exec --json`), prompt on stdin, JSON lines on stdout. */
 export class CodexRunner implements AgentRunner {
   readonly name = 'codex';
@@ -313,7 +340,7 @@ export class CodexRunner implements AgentRunner {
 
   async run(o: RunOptions): Promise<AgentResult> {
     // The container is the sandbox; Codex's own sandbox does not work inside Docker.
-    const command = ['codex', 'exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', ...(o.model ? ['--model', o.model] : []), ...(o.effort ? ['-c', `model_reasoning_effort="${o.effort}"`] : []), ...(o.images?.files ?? []).map((f) => `--image=${IMAGES_DIR}/${f}`), '-'];
+    const command = ['codex', 'exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', ...(o.readOnly ? codexReadOnly(onTheWeb(o)) : []), ...(o.model ? ['--model', o.model] : []), ...(o.effort ? ['-c', `model_reasoning_effort="${o.effort}"`] : []), ...(o.images?.files ?? []).map((f) => `--image=${IMAGES_DIR}/${f}`), '-'];
     const env = credential(this.credentialEnv, this.source);
     const hide = redactor(Object.values(env));
     let output = '';
@@ -330,7 +357,7 @@ export class CodexRunner implements AgentRunner {
       if (ev.type === 'turn.completed' && ev.usage) usage = { inputTokens: ev.usage.input_tokens, outputTokens: ev.usage.output_tokens, ...(o.model ? { model: o.model } : {}) };
       if (ev.type === 'error' || ev.type === 'turn.failed') error = String(ev.message ?? ev.error?.message ?? 'Codex failed');
     });
-    const r = await this.sb.run({ workdir: o.workdir, command, env, timeoutMs: o.timeoutMs, network: true, input: o.prompt, onStdout: feed.onStdout, ...extraMounts(o) });
+    const r = await this.sb.run({ workdir: o.workdir, command, env, timeoutMs: o.timeoutMs, network: true, input: o.readOnly ? `${CODEX_READING}\n\n${o.prompt}` : o.prompt, onStdout: feed.onStdout, readOnlyWorkdir: o.readOnly, ...extraMounts(o) });
     feed.done(r.stdout);
     const ok = r.code === 0 && !r.timedOut && !error && output !== '';
     return { ok, exitCode: r.code, output: output || error || hide(r.stderr.slice(0, 2000)), usage, timedOut: r.timedOut, raw: hide(`${r.stdout}\n--- stderr ---\n${r.stderr}`) };

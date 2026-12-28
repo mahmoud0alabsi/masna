@@ -72,6 +72,8 @@ export interface Finding {
   /** The code or test output that shows the problem. */
   evidence?: string;
   confidence?: 'high' | 'medium' | 'low';
+  /** The reviewer could not check the fact it rests on: it is listed and never blocks. */
+  unverified?: boolean;
   /**
    * After a challenger review: agreed, downgraded (the challenger lowered it), contested (the challenger
    * refuted it and the reviewer kept it), or added (the challenger found it). Withdrawn findings are dropped.

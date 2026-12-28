@@ -17,6 +17,7 @@ import { TaskStore } from '../src/tasks/store.ts';
 import { resolveWorkflow } from '../src/workflow/workflow.ts';
 import type { AgentRun, TaskState } from '../src/tasks/types.ts';
 import { addEarlierPlan, earlierPlansKey } from '../src/tasks/earlier-plans.ts';
+import { emptyLog, findingLogKey, recordRound } from '../src/tasks/finding-log.ts';
 import { agentTimeOf, eventText, healthOf, ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, signalOfWatch, spendView, runFeed, taskDetail, taskAt, taskRows, type ApiDeps } from '../src/api/views.ts';
 import { pipelineView, stageOfTask } from '../src/api/pipeline.ts';
 import { rulesView } from '../src/api/rules-view.ts';
@@ -284,6 +285,24 @@ describe('api views', () => {
     const newer = { markdown: '## Steps\n1. Newer', files: ['b.ts'], planHash: 'h2', writtenAt: '2026-01-01T11:00:00.000Z', replacedAt: '2026-01-01T12:00:00.000Z', why: 'request' as const };
     await store.setCursor(earlierPlansKey(t.id), JSON.stringify(addEarlierPlan(addEarlierPlan([], older), newer)));
     assert.deepEqual((await taskDetail(deps, t.id, null))!.earlierPlans, [newer, older]);
+  });
+
+  it('task detail groups findings by the review round that raised them, once there is more than one', async () => {
+    const t = await store.create({ project: 'web', source: 'dashboard', title: 'rounds', body: 'b' });
+    const f = (message: string) => ({ severity: 'blocking' as const, priority: 4 as const, file: 'a.ts', message });
+    const round = (log: ReturnType<typeof emptyLog>, tree: string, review: ReturnType<typeof f>[], earlier: [number, 'fixed' | 'open'][] = []) =>
+      recordRound(log, { at: '2026-01-01T10:00:00.000Z', tree, reviewed: true, review, checks: [], earlier: new Map(earlier) });
+    const one = round(emptyLog(), 'a', [f('leak'), f('slow'), f('noise')]);
+    await store.setCursor(findingLogKey(t.id), JSON.stringify(one));
+    assert.equal('findingRounds' in (await taskDetail(deps, t.id, null))!, false, 'one round needs no grouping');
+    await store.setCursor(findingLogKey(t.id), JSON.stringify(round(one, 'b', [f('new')], [[1, 'fixed']])));
+    await store.setCursor(dismissedKey(t.id), JSON.stringify([{ key: findingKey(f('noise')), by: 'me', at: '2026-01-01T11:00:00.000Z', message: 'noise' }]));
+    const rounds = (await taskDetail(deps, t.id, null))!.findingRounds!;
+    assert.deepEqual(rounds.map((r) => [r.n, r.findings.map((x) => [x.message, x.status, x.closed ?? null])]), [
+      [1, [['leak', 'fixed', 2], ['slow', 'open', null], ['noise', 'dismissed', null]]],
+      [2, [['new', 'open', null]]],
+    ]);
+    assert.equal(rounds[0].findings[0].key, findingKey(f('leak')));
   });
 
   it('task detail and rows carry the workflow the task runs under', async () => {

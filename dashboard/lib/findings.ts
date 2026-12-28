@@ -94,6 +94,42 @@ export function findingList(findings: Finding[]): FindingList {
   return { look, settled, settledLabel, count: parts.join(', ') || 'Nothing found' };
 }
 
+export interface RoundRow extends FindingRow {
+  /** "Fixed in round 2", "Still open" or "Not a problem". */
+  status: string;
+}
+
+export interface RoundGroup {
+  title: string;
+  rows: RoundRow[];
+}
+
+const RANK = (s: string) => (s === 'Still open' ? 0 : s === 'Not a problem' ? 2 : 1);
+
+/**
+ * The findings grouped by the review round that raised them, latest first. One still open shows as
+ * it stands now; one fixed has nothing left to do. What no round raised (a comment on the pull
+ * request, a CI check) comes first, on its own.
+ */
+export function findingRounds(rounds: NonNullable<TaskDetail['findingRounds']>, current: Finding[]): RoundGroup[] {
+  const now = new Map(current.map((f) => [f.key, f]));
+  const logged = new Set(rounds.flatMap((r) => r.findings.map((f) => f.key)));
+  const sorted = (rows: RoundRow[]) => rows.sort((a, b) => RANK(a.status) - RANK(b.status) || Number(b.severity === 'Blocking') - Number(a.severity === 'Blocking'));
+  const groups = [...rounds].reverse().map((r) => ({
+    title: `Review round ${r.n}`,
+    rows: sorted(r.findings.map((f) => {
+      if (f.status === 'fixed') return { ...row(f), key: undefined, status: `Fixed in round ${f.closed}` };
+      const live = now.get(f.key);
+      const aside = f.status === 'dismissed' || Boolean(live?.dismissed);
+      const shown = { ...row(live ?? f), ...(aside ? { dismissed: true } : {}) };
+      // One the task no longer carries can be brought back, but there is nothing to send to an agent.
+      return { ...shown, ...(!live && !aside ? { key: undefined } : {}), status: aside ? 'Not a problem' : 'Still open' };
+    })),
+  }));
+  const other = current.filter((f) => !logged.has(f.key ?? '')).map((f) => ({ ...row(f), status: f.dismissed ? 'Not a problem' : 'Still open' }));
+  return [{ title: 'Not from a review round', rows: sorted(other) }, ...groups].filter((g) => g.rows.length);
+}
+
 /** A finding still asks for a look: blocking, or not talked down by the challenger, and not set aside by the person. */
 export function standing(f: Pick<Finding, 'severity' | 'debate' | 'dismissed'>): boolean {
   return !f.dismissed && (f.severity === 'blocking' || f.debate !== 'downgraded');

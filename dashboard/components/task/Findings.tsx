@@ -9,7 +9,7 @@ import { ArrowUpRight, ChevronRight } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { TaskDetail } from '@api/types.ts';
 import { refusalText, taskAsk } from '../../lib/api';
-import { findingLink, findingOffer, fixPickLabel, type FindingList, type FindingRow } from '../../lib/findings';
+import { findingLink, findingOffer, fixPickLabel, type FindingList, type FindingRow, type RoundGroup } from '../../lib/findings';
 import { useSession } from '../LiveProvider';
 import { InlineMarkdown } from '../Markdown';
 import { Button } from '../ui/button';
@@ -191,7 +191,7 @@ export function FindingActions({ task, state, finding, asks, settled, className 
   );
 }
 
-function Row({ f, href, task, state, asks, settled }: { f: FindingRow; href: string | null; task?: number; state?: string; asks?: TaskDetail['asks'] | null; settled?: boolean }) {
+function Row({ f, href, task, state, asks, settled }: { f: FindingRow & { status?: string }; href: string | null; task?: number; state?: string; asks?: TaskDetail['asks'] | null; settled?: boolean }) {
   const blocking = f.severity === 'Blocking';
   const code = href && (
     <Button asChild variant="link" size="sm" className="px-1">
@@ -216,6 +216,7 @@ function Row({ f, href, task, state, asks, settled }: { f: FindingRow; href: str
         )}
         <p className="mt-0.5 text-[12.5px] text-dim">
           {f.dismissed && 'Dismissed by you. '}
+          {f.status && !f.dismissed && <span className={`font-medium ${f.status === 'Still open' ? 'text-ink' : 'text-dim'}`}>{f.status}. </span>}
           {f.who} {f.where && <span className="code text-xs">{f.where}</span>}
         </p>
         {f.challenge && <p className="mt-0.5 text-[12.5px] text-dim">Challenger: {f.challenge}</p>}
@@ -231,8 +232,10 @@ function Row({ f, href, task, state, asks, settled }: { f: FindingRow; href: str
   );
 }
 
-export function Findings({ list, repo, commit, rounds, task, state, asks }: {
+export function Findings({ list, groups, repo, commit, rounds, task, state, asks }: {
   list: FindingList;
+  /** Once a second round has run: the same findings by the round that raised them. */
+  groups?: RoundGroup[];
   repo?: string | null;
   commit?: string | null;
   /** Fix rounds the task used, when any. */
@@ -261,27 +264,42 @@ export function Findings({ list, repo, commit, rounds, task, state, asks }: {
           The agent cannot be asked to fix these: {noFix}
         </p>
       )}
-      {list.look.length > 0 ? (
-        <ul>
-          {list.look.map((f, i) => (
-            <Row key={f.key ?? i} f={f} href={href(f)} task={task} state={state} asks={asks} />
-          ))}
-        </ul>
+      {groups ? (
+        groups.map((g) => (
+          <div key={g.title} className="mt-3 first-of-type:mt-0">
+            <h4 className="mb-1 text-xs font-[550] text-dim">{g.title}</h4>
+            <ul>
+              {g.rows.map((f, i) => (
+                <Row key={f.key ?? i} f={f} href={href(f)} task={task} state={state} asks={asks} />
+              ))}
+            </ul>
+          </div>
+        ))
       ) : (
-        <p className="border-t border-line py-[11px] text-[13px] text-dim">{list.settled.length ? 'Nothing is left that is worth a look.' : 'The reviewers left no notes.'}</p>
-      )}
-      {list.settled.length > 0 && (
-        <details className="group border-t border-line">
-          <summary className="flex cursor-pointer list-none items-center gap-1.5 py-2.5 text-[13px] text-dim hover:text-ink [&::-webkit-details-marker]:hidden">
-            <ChevronRight aria-hidden className="size-3.5 transition-transform group-open:rotate-90" />
-            {list.settledLabel}
-          </summary>
-          <ul>
-            {list.settled.map((f, i) => (
-              <Row key={f.key ?? i} f={f} href={href(f)} task={task} state={state} asks={asks} settled />
-            ))}
-          </ul>
-        </details>
+        <>
+          {list.look.length > 0 ? (
+            <ul>
+              {list.look.map((f, i) => (
+                <Row key={f.key ?? i} f={f} href={href(f)} task={task} state={state} asks={asks} />
+              ))}
+            </ul>
+          ) : (
+            <p className="border-t border-line py-[11px] text-[13px] text-dim">{list.settled.length ? 'Nothing is left that is worth a look.' : 'The reviewers left no notes.'}</p>
+          )}
+          {list.settled.length > 0 && (
+            <details className="group border-t border-line">
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 py-2.5 text-[13px] text-dim hover:text-ink [&::-webkit-details-marker]:hidden">
+                <ChevronRight aria-hidden className="size-3.5 transition-transform group-open:rotate-90" />
+                {list.settledLabel}
+              </summary>
+              <ul>
+                {list.settled.map((f, i) => (
+                  <Row key={f.key ?? i} f={f} href={href(f)} task={task} state={state} asks={asks} settled />
+                ))}
+              </ul>
+            </details>
+          )}
+        </>
       )}
     </section>
   );

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { baseEnv, ClaudeCodeRunner, CodexRunner, realExec, Sandbox, type Exec, type ExecOpts } from '../src/agents/runner.ts';
+import { baseEnv, ClaudeCodeRunner, CodexRunner, realExec, Sandbox, type AgentRunner, type Exec, type ExecOpts } from '../src/agents/runner.ts';
 import { gitUrl, Workspace } from '../src/git/workspace.ts';
 
 type Call = { cmd: string; args: string[]; opts: ExecOpts };
@@ -86,8 +86,7 @@ describe('agent runners', () => {
       role: 'plan', prompt: 'Write a plan', workdir: '/w', timeoutMs: 1000, readOnly: true,
     });
     const args = calls[0].args;
-    assert.ok(args.includes('--allowedTools'));
-    assert.equal(args[args.indexOf('--allowedTools') + 1], 'Read,Grep,Glob');
+    assert.equal(args[args.indexOf('--permission-mode') + 1], 'dontAsk');
     assert.equal(calls[0].opts.input, 'Write a plan');
     assert.deepEqual([r.ok, r.output, r.usage], [true, 'the plan', { costUsd: 0.42, inputTokens: 10, outputTokens: 20 }]);
   });
@@ -126,6 +125,47 @@ describe('agent runners', () => {
     assert.equal(args[args.indexOf('--model') + 1], 'gpt-5-codex');
     assert.equal(args.at(-1), '-', 'the prompt still comes on stdin');
     assert.deepEqual(r.usage, { inputTokens: 5, outputTokens: 7, model: 'gpt-5-codex' });
+  });
+
+  const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
+  const sent = async (make: (sb: Sandbox) => AgentRunner, o: { role: 'plan' | 'review' | 'challenge' | 'learn' | 'build'; readOnly: boolean }) => {
+    const calls: Call[] = [];
+    await make(new Sandbox(fakeExec(calls), 'img:1')).run({ prompt: 'p', workdir: '/w', timeoutMs: 1, ...o });
+    return calls[0].args;
+  };
+  const claude = (sb: Sandbox) => new ClaudeCodeRunner(sb, 'K', { K: 'v' });
+  const codex = (sb: Sandbox) => new CodexRunner(sb, 'K', { K: 'v' });
+
+  it('gives a Claude Code planner or reviewer reading and the web, and no tool that edits or runs', async () => {
+    for (const role of ['plan', 'review', 'challenge'] as const) {
+      const args = await sent(claude, { role, readOnly: true });
+      assert.equal(after(args, '--tools'), 'Read,Grep,Glob,WebSearch,WebFetch', 'the only tools there are');
+      const allowed = after(args, '--allowedTools').split(',');
+      assert.ok(allowed.includes('WebSearch') && allowed.includes('WebFetch(domain:pypi.org)') && !allowed.includes('WebFetch'), 'pages on trusted sites only');
+      assert.ok(args.includes('--strict-mcp-config'));
+      assert.ok(args.includes('/w:/work:ro'), 'the working copy cannot be written');
+    }
+    const learn = await sent(claude, { role: 'learn', readOnly: true });
+    assert.equal(after(learn, '--tools'), 'Read,Grep,Glob', 'only the planner and reviewers go on the web');
+  });
+
+  it('takes Codex\'s shell away from a planner or reviewer, and gives it a file reader instead', async () => {
+    const args = await sent(codex, { role: 'review', readOnly: true });
+    const config = args.filter((_, i) => args[i - 1] === '-c');
+    for (const off of ['features.shell_tool=false', 'features.unified_exec=false', 'features.code_mode_host=false', 'features.multi_agent=false']) assert.ok(config.includes(off), off);
+    assert.ok(config.includes('mcp_servers.files.command="node"'));
+    assert.ok(config.some((c) => c.startsWith('mcp_servers.files.args=["-e",')));
+    assert.ok(config.includes('web_search="live"'));
+    assert.ok(config.some((c) => c.startsWith('tools.web_search={allowed_domains=[') && c.includes('"pypi.org"')));
+    assert.ok(args.includes('/w:/work:ro'));
+    assert.equal(args.at(-1), '-');
+    const calls: Call[] = [];
+    await codex(new Sandbox(fakeExec(calls), 'img:1')).run({ role: 'review', prompt: 'p', workdir: '/w', timeoutMs: 1, readOnly: true });
+    assert.match(calls[0].opts.input!, /no shell[\s\S]*\n\np$/);
+    const learn = await sent(codex, { role: 'learn', readOnly: true });
+    assert.ok(learn.includes('web_search="disabled"'));
+    const build = await sent(codex, { role: 'build', readOnly: false });
+    assert.ok(!build.some((a) => a.startsWith('features.') || a.startsWith('mcp_servers.')) && build.includes('/w:/work'), 'a builder keeps its shell');
   });
 
   it('marks a Claude Code error result as failed', async () => {

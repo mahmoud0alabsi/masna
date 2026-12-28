@@ -55,7 +55,8 @@ switched on separately with `--pipeline on`.
 ## Specialist reviewers
 
 The policy can also ask for more eyes on the changes that need them. A specialist is the same
-read-only reviewer, told to look for one kind of problem:
+read-only reviewer, told to look for one kind of problem. It reads a task's change once, not again after
+each fix, unless the workflow sets `specialists_every_round`:
 
 ```yaml
 review_lenses:

@@ -39,6 +39,7 @@ The settings, as written in `masna.yml` under a project's `workflow:`:
 | `review_own_prs` | on/off | Review the PRs you open, too. |
 | `max_review_lines` | number or none | Bigger changes skip agent review and open as a draft for you. |
 | `max_task_cost` | USD, or empty for no limit (10 by default) | A task that has cost this much starts no new agent until you resume it. |
+| `specialists_every_round` | on/off (off by default) | Run the specialists again after every fix. Off, each reads the change once and the main reviewer checks their findings after a fix. |
 | `specialists` | see below | [Specialist reviewers](#specialist-reviewers) added by risk tier. |
 
 Each task keeps the workflow it started with, and a project's workflow cannot change while any task is
@@ -114,3 +115,7 @@ workflow:
 Built in: `security`, `edge-cases`, `simplicity`, `tests` and `ux`. These add to
 [what the repo policy asks for](#specialist-reviewers), which the dashboard shows as
 locked. Path rules are set in the policy file only. With review off, no specialist runs.
+
+Each specialist reads a task's change once. After a fix only the main reviewer runs (and the
+challenger, with two reviewers): it gets every finding of earlier rounds and says which are fixed.
+Set `specialists_every_round: on` to run the specialists again each time.
