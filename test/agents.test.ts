@@ -3,7 +3,8 @@ import os from 'node:os';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { baseEnv, ClaudeCodeRunner, CodexRunner, OpenCodeRunner, realExec, Sandbox, type AgentRunner, type Exec, type ExecOpts } from '../src/agents/runner.ts';
+import type { RunEventBody } from '../src/api/types.ts';
+import { baseEnv, ClaudeCodeRunner, CodexRunner, OpenCodeRunner, realExec, Sandbox, type AgentInput, type AgentRunner, type Exec, type ExecOpts } from '../src/agents/runner.ts';
 import { gitUrl, Workspace } from '../src/git/workspace.ts';
 
 type Call = { cmd: string; args: string[]; opts: ExecOpts };
@@ -177,6 +178,52 @@ describe('agent runners', () => {
     };
     for (const role of ['review', 'challenge'] as const) assert.deepEqual(await run(role), { set: true, value: '1', output: '1 finding' }, `${role}: the setting is not blanked out of answers like a secret`);
     for (const role of ['plan', 'build', 'learn'] as const) assert.deepEqual(await run(role), { set: false, value: undefined, output: '1 finding' }, `${role}: keeps the default cache`);
+  });
+
+  describe('notes to a working Claude Code agent', () => {
+    const result = (o: object) => `${JSON.stringify({ type: 'result', is_error: false, usage: { input_tokens: 1, output_tokens: 10 }, ...o })}\n`;
+    /** Runs the agent with `during` acting while its container works; returns what went into its stdin. */
+    const run = async (during: (agent: AgentInput, say: (line: string) => void) => void) => {
+      const written: string[] = [];
+      let ended = false;
+      let agent!: AgentInput;
+      const events: RunEventBody[] = [];
+      const calls: Call[] = [];
+      const exec: Exec = async (cmd, args, opts = {}) => {
+        calls.push({ cmd, args, opts });
+        written.push(opts.input ?? '');
+        opts.stdin!({ write: (t) => void written.push(t), end: () => void (ended = true) });
+        during(agent, (line) => opts.onStdout!(line));
+        return { code: 0, stdout: '', stderr: '', timedOut: false };
+      };
+      const r = await claude(new Sandbox(exec, 'img:1')).run({ role: 'build', prompt: 'build it', workdir: '/w', timeoutMs: 1, readOnly: false, onEvent: (e) => events.push(e), live: (a) => (agent = a) });
+      return { r, args: calls[0].args, lines: written.map((l) => JSON.parse(l)), ended: () => ended, agent, events };
+    };
+
+    it('takes the prompt and a note as messages, and ends when the agent answers', async () => {
+      const s = await run((agent, say) => {
+        assert.equal(agent.send('use semicolons', false), true);
+        say(result({ result: 'done', total_cost_usd: 0.2 }));
+      });
+      assert.equal(after(s.args, '--input-format'), 'stream-json');
+      assert.equal(s.lines[0].message.content, 'build it');
+      assert.match(s.lines[1].message.content, /note from the person[\s\S]*use semicolons[\s\S]*answer in full/);
+      assert.ok(s.ended());
+      assert.equal(s.agent.send('too late', false), false);
+      assert.deepEqual([s.r.ok, s.r.output, s.r.usage!.costUsd], [true, 'done', 0.2]);
+    });
+
+    it('interrupts before the message, and the cut turn is not a failure', async () => {
+      const s = await run((agent, say) => {
+        agent.send('leave the schema alone', true);
+        say(result({ subtype: 'error_during_execution', is_error: true, total_cost_usd: 0.1 }));
+        say(result({ result: 'done', total_cost_usd: 0.3 }));
+      });
+      assert.deepEqual([s.lines[1].type, s.lines[1].request.subtype, s.lines[2].type], ['control_request', 'interrupt', 'user']);
+      assert.ok(s.ended());
+      assert.deepEqual([s.r.ok, s.r.output, s.r.usage!.costUsd, s.r.usage!.outputTokens], [true, 'done', 0.3, 20]);
+      assert.deepEqual(s.events.filter((e) => e.type === 'result').map((e) => (e as { ok: boolean }).ok), [true]);
+    });
   });
 
   it('gives a Claude Code planner or reviewer reading and the web, and no tool that edits or runs', async () => {
