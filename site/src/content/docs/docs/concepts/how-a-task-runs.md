@@ -18,8 +18,11 @@ Each step, in order:
    touch. Nothing is written yet. Agents cannot edit the policy file, CI configuration or secrets, so
    the plan lists those changes as **Your manual steps** instead: reviewers do not block on them, and
    the PR repeats them. Files the change deletes are listed too. A plan waiting for you names any unmerged task or PR that changes the same files. If
-   you ask for changes, the planner gets its previous plan and all your notes, and the later agents see
-   the notes too.
+   you ask for changes, your notes go back to the planner's own session, so it does not read the
+   repository from the start again; the later agents see the notes too. It starts fresh, with its
+   previous plan and all your notes, when the default branch has moved, when more than 55 minutes have
+   passed, or when the agent, model or effort changed. A planning run that timed out or was stopped
+   carries on the same way.
 3. **Approval.** You approve the plan on the dashboard, with `masna task approve <id>`, or in Linear
    (move the issue to Approved or comment `/approve`; `/revise <notes>` asks for a new plan). The
    Fast workflow lets plans that touch only low-risk files start on their own. Paths your policy
