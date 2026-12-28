@@ -4,14 +4,19 @@ import type { PipelineStage, PipelineStageId, SessionView, Task, TaskRow } from 
 import { durationText, usd } from './format.ts';
 import { stagesFor, type StageInput } from './pipeline.ts';
 
-export type TaskAction = 'approve' | 'revise' | 'retry' | 'cancel' | 'tests-approve' | 'tests-revise';
+export type TaskAction = 'approve' | 'revise' | 'retry' | 'accept' | 'pause' | 'resume' | 'cancel' | 'tests-approve' | 'tests-revise';
 
-export function taskActions(t: Pick<Task, 'state'>, can: SessionView['can']): TaskAction[] {
+/** States an agent works in, or is about to: the ones that can be paused. */
+const AT_WORK = new Set(['new', 'planning', 'approved', 'building', 'reviewing', 'fixing']);
+
+export function taskActions(t: Pick<Task, 'state'> & { held?: unknown }, can: SessionView['can']): TaskAction[] {
   if (!can.tasks || t.state === 'done' || t.state === 'cancelled') return [];
   const out: TaskAction[] = [];
   if (t.state === 'plan_review' && can.approve) out.push('approve', 'revise');
   if (t.state === 'test_review' && can.approve) out.push('tests-approve', 'tests-revise');
-  if (t.state === 'stuck') out.push('retry');
+  if (t.state === 'stuck') out.push('retry', 'accept');
+  if (t.held) out.push('resume');
+  else if (AT_WORK.has(t.state)) out.push('pause');
   out.push('cancel');
   return out;
 }
@@ -76,7 +81,7 @@ export function defaultTaskTab(state: Task['state'], waiting?: string | null, ru
   return 'timeline';
 }
 
-export const ACTION_LABELS: Record<TaskAction, string> = { approve: 'Approve the plan', revise: 'Ask for changes', retry: 'Retry', cancel: 'Cancel task', 'tests-approve': 'Approve tests', 'tests-revise': 'Ask for other tests' };
+export const ACTION_LABELS: Record<TaskAction, string> = { approve: 'Approve the plan', revise: 'Ask for changes', retry: 'Retry', accept: 'Accept and finish', pause: 'Pause', resume: 'Resume', cancel: 'Cancel task', 'tests-approve': 'Approve tests', 'tests-revise': 'Ask for other tests' };
 
 /** Whose turn it is, which is also the colour: you, an agent, Masna's own rules, finished, broken, or nobody. */
 export type Actor = 'you' | 'agent' | 'masna' | 'ok' | 'bad' | 'off';
@@ -85,7 +90,7 @@ export type Actor = 'you' | 'agent' | 'masna' | 'ok' | 'bad' | 'off';
 export type TaskGroup = 'needs' | 'working' | 'done' | 'cancelled';
 export const TASK_GROUPS: TaskGroup[] = ['needs', 'working', 'done', 'cancelled'];
 
-type ListTask = Pick<TaskRow, 'state' | 'prNumber'>;
+type ListTask = Pick<TaskRow, 'state' | 'prNumber' | 'held'>;
 /** What the list of pull requests says about a task's pull request, when that list is loaded. */
 export type ListPr = { decision: { verdict: string; finalTier?: string }; mergesAlone?: boolean };
 
@@ -98,7 +103,7 @@ export type ListPr = { decision: { verdict: string; finalTier?: string }; merges
 export function taskGroup(t: ListTask, waitingPrs: ReadonlySet<number>): TaskGroup {
   if (t.state === 'done') return 'done';
   if (t.state === 'cancelled') return 'cancelled';
-  if (t.state === 'plan_review' || t.state === 'test_review' || t.state === 'stuck') return 'needs';
+  if (t.held || t.state === 'plan_review' || t.state === 'test_review' || t.state === 'stuck') return 'needs';
   return t.prNumber && waitingPrs.has(t.prNumber) ? 'needs' : 'working';
 }
 
@@ -196,11 +201,12 @@ const WORKING_WORDS: Partial<Record<Task['state'], string>> = {
  * `pr` is the task's pull request as the pull request list has it, when that has loaded.
  */
 export function whereItIs(
-  t: Pick<TaskRow, 'state' | 'prNumber' | 'mergedBy' | 'stuckReason'>,
+  t: Pick<TaskRow, 'state' | 'prNumber' | 'mergedBy' | 'stuckReason' | 'held'>,
   waitingPrs: ReadonlySet<number>,
   pr?: ListPr | null,
 ): { label: string; actor: Actor; detail: string } {
   const prText = t.prNumber ? `PR #${t.prNumber}` : '';
+  if (t.held) return { label: 'Paused', actor: 'you', detail: t.held.reason === 'cost limit' ? 'cost limit reached' : prText };
   switch (t.state) {
     case 'plan_review':
       return { label: 'Your approval', actor: 'you', detail: 'plan' };

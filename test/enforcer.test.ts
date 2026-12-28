@@ -17,13 +17,13 @@ function decision(n: number, head: string, verdict: Verdict = 'would_auto_merge'
   return { project: 'web', prNumber: n, headSha: head, baseSha: 'base', policyHash: 'ph', policySource: 's', mode: 'enforce', deterministicTier: 'low', finalTier: verdict === 'needs_human' ? 'high' : 'low', verdict, reasons: ['r'], tripwires: [], facts: pr(files, { number: n, headSha: head, baseRef: 'main', author: 'dev' }) };
 }
 
-async function setup(over: Partial<ProjectConfig> = {}, opts: { tierOn?: boolean; verified?: Set<string>; held?: Set<number>; dashboardUrl?: string } = { tierOn: true }) {
+async function setup(over: Partial<ProjectConfig> = {}, opts: { tierOn?: boolean; verified?: Set<string>; held?: Set<number>; accepted?: Set<number>; dashboardUrl?: string } = { tierOn: true }) {
   const ledger = await Ledger.open(new SqliteDb(':memory:'));
   const state = new EnforceState(ledger, {});
   const client = new FakeEnforceClient();
   let clock = Date.now();
   const verified = opts.verified ?? new Set<string>();
-  const enforcer = new Enforcer({ ledger, state, clientFor: () => client, log: () => {}, now: () => clock, dashboardUrl: opts.dashboardUrl, verifiedRevert: async (_p, n, head) => verified.has(`${n}@${head}`), heldRevert: async (_p, n) => (opts.held ?? new Set<number>()).has(n) });
+  const enforcer = new Enforcer({ ledger, state, clientFor: () => client, log: () => {}, now: () => clock, dashboardUrl: opts.dashboardUrl, verifiedRevert: async (_p, n, head) => verified.has(`${n}@${head}`), heldRevert: async (_p, n) => (opts.held ?? new Set<number>()).has(n), acceptedOpen: async (_p, n) => (opts.accepted ?? new Set<number>()).has(n) });
   const p = project('web', { mode: 'enforce', enforce: { ciChecks: ['test'] }, ...over });
   if (opts.tierOn) await state.setTier('web', 'low', true, 'me', { graduates: true });
   const ctx = { policy: POLICY, defaultBranch: 'main' };
@@ -49,6 +49,13 @@ describe('enforcer: gate style', () => {
     assert.equal(s.client.posted[0].result.state, 'success');
     assert.ok((await s.types()).includes('enforce.merged'));
     assert.ok((await s.state.autoMerged('web')).has(7));
+  });
+
+  it('leaves a PR accepted with blocking findings open for a person to merge', async () => {
+    const s = await setup({}, { tierOn: true, accepted: new Set([7]) });
+    s.client.pr(7, 'abc');
+    await s.enforcer.act(s.p, decision(7, 'abc'), s.ctx);
+    assert.deepEqual(s.client.merges, []);
   });
 
   it('a push after judging makes the merge fail, not land', async () => {

@@ -2,6 +2,7 @@
 // GitHub webhooks and/or a poller. Same code for individual and team
 // deployments; only the database and the front door differ.
 
+import { acceptedKey } from './tasks/holds.ts';
 import { githubAccess } from './hosts/identity.ts';
 import type { CheckState } from './api/types.ts';
 import type { ActivityEntry, PollStatus } from './types.ts';
@@ -128,7 +129,8 @@ export class FactoryService {
       this.reverts = Object.assign(watcher, { store });
       const verifiedRevert = (p: ProjectConfig, pr: number, head: string, branch: string) => watcher.verifiedRevert(p, pr, head, branch);
       const heldRevert = (p: ProjectConfig, pr: number, head: string, branch: string) => watcher.heldRevert(p, pr, head, branch);
-      this.enforce = { state, enforcer: new Enforcer({ ledger, state, clientFor, log: this.deps.log, dashboardUrl: deps.dashboardUrl, verifiedRevert, heldRevert }) };
+      const acceptedOpen = async (p: ProjectConfig, pr: number) => Boolean(await state.cursor(acceptedKey(p.id, pr)));
+      this.enforce = { state, enforcer: new Enforcer({ ledger, state, clientFor, log: this.deps.log, dashboardUrl: deps.dashboardUrl, verifiedRevert, heldRevert, acceptedOpen }) };
     } else {
       this.enforce = null;
       this.reverts = null;

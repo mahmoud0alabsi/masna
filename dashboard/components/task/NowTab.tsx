@@ -111,7 +111,7 @@ export function NowTab({ detail, run, feed, running, onWatch }: {
               : 'The pull request is open, if your rules say this change needs you. Until then nothing waits for you.'}
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
-            <TaskActions detail={detail} only={['cancel']} size="sm" />
+            <TaskActions detail={detail} only={['pause', 'resume', 'cancel']} size="sm" />
           </div>
         </section>
       </aside>

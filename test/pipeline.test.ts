@@ -14,6 +14,7 @@ import { Ledger, type Outcome } from '../src/ledger.ts';
 import { LinearSync } from '../src/linear/sync.ts';
 import { parsePolicy } from '../src/policy.ts';
 import { findingKey } from '../src/tasks/asks.ts';
+import { acceptedKey } from '../src/tasks/holds.ts';
 import { earlierPlansKey, parseEarlierPlans } from '../src/tasks/earlier-plans.ts';
 import { CONFLICT_MARKER, Pipeline } from '../src/tasks/pipeline.ts';
 import { TaskStore } from '../src/tasks/store.ts';
@@ -109,6 +110,7 @@ async function setup(
   const replies: { n: number; to: string; body: string }[] = [];
   const resolved: { n: number; ids: number[] }[] = [];
   const queued: { id: number; delay: number }[] = [];
+  const stopped: number[] = [];
   const api = new FakeLinear();
   const policy = parsePolicy(
     'version: 1\npeople:\n  sara: { linear: sara@example.com }\napprovals:\n  - paths: ["src/billing/**"]\n    approvers: [sara]\npipeline:\n  install_command: npm ci\n  test_command: npm test\n' +
@@ -128,6 +130,7 @@ async function setup(
   const pipe = new Pipeline({
     store,
     cfg,
+    stopAgents: (taskId: number) => void stopped.push(taskId),
     env: { ...(opts.noPushToken ? {} : { WEB_PUSH: 'push-token' }), GITHUB_TOKEN: 'read-token', ...(opts.noAgentKey ? {} : { CLAUDE_CODE_OAUTH_TOKEN: 'agent-token' }), ...(opts.openai ? { OPENAI_API_KEY: 'sk-test' } : {}) },
     runnerFor: (_p, _role, kind) => ((runner.kind = kind), runner),
     sandbox: {
@@ -233,7 +236,7 @@ async function setup(
   };
   const setRemote = (r: { sha: string; ancestor: boolean } | null) => void (remote = r);
   const setDiff = (files: string[] | null) => void (diffNow = files);
-  return { world, memory, learns, others, resolved, replies, merge, localCiRuns, prBranchPushes, ci, setDiff, comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases };
+  return { world, memory, learns, others, resolved, replies, merge, localCiRuns, prBranchPushes, ci, setDiff, comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases, stopped };
 }
 
 describe('task pipeline', () => {
@@ -1748,7 +1751,7 @@ describe('what a person asks on an open pull request', () => {
     const waiting = await s.store.create({ project: 'web', source: 'dashboard', title: 'Plan first', body: '' });
     await s.runUntilIdle(waiting.id);
     const early = await s.pipe.askFix(waiting.id, ME, { note: 'x' });
-    assert.deepEqual([(early as any).status, (early as any).reason], [409, 'The task is plan review. An agent can be asked for a fix only while its pull request is open.']);
+    assert.deepEqual([(early as any).status, (early as any).reason], [409, 'The task is plan review. An agent can be asked for a fix only while its pull request is open, or when it is stuck on a fix.']);
 
     const t = await open(s);
     const key = keyOf(t.findings[0]);
@@ -1867,15 +1870,15 @@ describe('what a person asks on an open pull request', () => {
     await s.runUntilIdle(t.id);
     const stuck = (await s.store.get(t.id))!;
     assert.deepEqual([stuck.state, stuck.resumeState, stuck.fixRounds, stuck.fixGrant], ['stuck', 'fixing', 2, 2]);
-    assert.deepEqual(await s.pipe.asksFor(stuck), { fix: 'The task is stuck. An agent can be asked for a fix only while its pull request is open.', dismiss: null, hint: null, moreRounds: 2 });
+    assert.deepEqual(await s.pipe.asksFor(stuck), { fix: null, dismiss: null, hint: null, accept: null, moreRounds: 2 });
     assert.equal(((await s.pipe.hint(t.id, ME, '   ')) as any).status, 400);
     const r = await s.pipe.hint(t.id, ME, 'Quote every field, not only the ones with commas.');
     assert.equal(r.ok, true);
-    assert.deepEqual([(r as any).task.state, (r as any).task.fixGrant], ['fixing', 4]);
+    assert.deepEqual([(r as any).task.state, (r as any).task.fixGrant], ['fixing', 3]);
     const [hint] = await events(s, 'task.hint');
     assert.deepEqual([(hint.payload as any).by, (hint.payload as any).note], ['me@example.com', 'Quote every field, not only the ones with commas.']);
     const [retried] = await events(s, 'task.retried');
-    assert.deepEqual([(retried.payload as any).by, (retried.payload as any).more, (retried.payload as any).fix_grant], ['me@example.com', 2, 4]);
+    assert.deepEqual([(retried.payload as any).by, (retried.payload as any).more, (retried.payload as any).fix_grant], ['me@example.com', 1, 3]);
     await s.runUntilIdle(t.id);
     const fix = s.runner.calls.filter((c) => c.role === 'fix').at(-1)!;
     assert.match(fix.prompt, /What the person asked for after reading the change \(their words, oldest first\)\n\n- Quote every field, not only the ones with commas\.\n\nThese came after the plan/);
@@ -1908,7 +1911,7 @@ describe('what a person asks on an open pull request', () => {
   it('says what may be asked of a task with an open pull request', async () => {
     const s = await setup();
     const t = await open(s);
-    assert.deepEqual(await s.pipe.asksFor(t), { fix: null, dismiss: null, hint: 'Only a stuck task takes a hint.', moreRounds: null });
+    assert.deepEqual(await s.pipe.asksFor(t), { fix: null, dismiss: null, hint: 'Only a stuck task takes a hint.', accept: 'Only a stuck task can be accepted as it is.', moreRounds: null });
   });
 });
 
@@ -2170,5 +2173,142 @@ describe('what agents may not do, and what the plan deletes', () => {
     s.runner.scripts.plan = [plan({ deletes: ['package.json'] })];
     const t = await built(s);
     assert.match(t.plan!, /### Files to delete\n\n- `package\.json`/);
+  });
+});
+
+describe('pause, cost limit and cancel', () => {
+  const ME = { email: 'me@example.com' };
+  const wf = (overrides = {}) => resolveWorkflow({ preset: 'standard', overrides: { testFirst: 'off', ...overrides } });
+  type S = Awaited<ReturnType<typeof setup>>;
+  const roles = (s: S) => s.runner.calls.map((c) => c.role);
+  async function approved(s: S, overrides = {}) {
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: '', workflow: wf(overrides) });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, ME);
+    return t.id;
+  }
+
+  it('lets the running agent finish on Pause, starts no other, and resumes without running it again', async () => {
+    const s = await setup();
+    const id = await approved(s, { review: 'debate' });
+    s.runner.scripts.review = [BLOCKING];
+    s.runner.scripts.challenge = [fence({ verdicts: [{ finding: 1, verdict: 'confirmed', reason: 'yes' }] })];
+    s.runner.during = async (role) => void (role === 'review' && (await s.pipe.pause(id, 'me')));
+    await s.runUntilIdle(id);
+    assert.deepEqual(roles(s), ['plan', 'build', 'review']);
+    assert.equal((await s.store.get(id))!.state, 'reviewing');
+    assert.equal((await s.pipe.holdFor(id))!.reason, 'paused');
+    await s.runUntilIdle(id);
+    assert.equal(s.runner.calls.length, 3, 'nothing starts while paused');
+    s.runner.during = undefined;
+    assert.equal((await s.pipe.resume(id, 'me')).ok, true);
+    await s.runUntilIdle(id);
+    assert.deepEqual(roles(s).slice(3, 4), ['challenge'], 'the saved review is used, not run again');
+    assert.equal(await s.pipe.holdFor(id), null);
+  });
+
+  it('starts no agent once the task has cost its limit, and Resume allows as much again', async () => {
+    const s = await setup();
+    const id = await approved(s, { maxTaskCost: 0.015 });
+    await s.runUntilIdle(id);
+    assert.deepEqual(roles(s), ['plan', 'build']);
+    const held = (await s.pipe.holdFor(id))!;
+    assert.deepEqual([held.reason, held.spent, held.limit], ['cost limit', 0.02, 0.015]);
+    await s.pipe.resume(id, 'me');
+    await s.runUntilIdle(id);
+    assert.deepEqual(roles(s), ['plan', 'build', 'review']);
+    assert.equal((await s.store.get(id))!.state, 'pr_open');
+    assert.equal(await s.pipe.holdFor(id), null);
+  });
+
+  it('pauses only a task an agent is working on', async () => {
+    const s = await setup();
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: '', workflow: wf() });
+    await s.runUntilIdle(t.id);
+    assert.equal((await s.pipe.pause(t.id, 'me')).ok, false);
+  });
+
+  it('stops the running agent at once on Cancel and starts no other', async () => {
+    const s = await setup();
+    const id = await approved(s);
+    s.runner.during = async (role) => void (role === 'build' && (await s.pipe.cancel(id, 'me')));
+    await s.runUntilIdle(id);
+    assert.deepEqual(s.stopped, [id]);
+    assert.deepEqual(roles(s), ['plan', 'build']);
+    assert.equal((await s.store.get(id))!.state, 'cancelled');
+  });
+});
+
+describe('ending a stuck task your way', () => {
+  const ME = { email: 'me@example.com' };
+  const wf = (overrides = {}) => resolveWorkflow({ preset: 'standard', overrides: { testFirst: 'off', ...overrides } });
+  type S = Awaited<ReturnType<typeof setup>>;
+  const found = (...list: [string, string][]) => fence({ summary: 'Problems.', findings: list.map(([severity, message]) => ({ severity, file: 'src/export.ts', message })) });
+  const fixList = (s: S) => s.runner.calls.filter((c) => c.role === 'fix').at(-1)!.prompt.split('## Findings to fix')[1];
+  async function run(s: S, fixRounds: number) {
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: '', workflow: wf({ fixRounds }) });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, ME);
+    await s.runUntilIdle(t.id);
+    return (await s.store.get(t.id))!;
+  }
+
+  it('gives automatic rounds the blocking findings only, and lists the others in the pull request', async () => {
+    const s = await setup();
+    s.runner.scripts.review = [found(['blocking', 'escape commas'], ['minor', 'rename it']), found(['minor', 'rename it'])];
+    await run(s, 2);
+    assert.match(fixList(s), /escape commas/);
+    assert.doesNotMatch(fixList(s), /rename it/);
+    assert.match(s.bodies.at(-1) ?? s.prs.at(-1)!.body, /rename it/);
+  });
+
+  it('fixes only the picked findings of a stuck task, in one round', async () => {
+    const s = await setup();
+    s.runner.scripts.review = [found(['blocking', 'escape commas'], ['blocking', 'quote the header']), found(['blocking', 'escape commas'])];
+    const t = await run(s, 0);
+    assert.equal(t.state, 'stuck');
+    assert.equal((await s.pipe.asksFor(t)).fix, null);
+    const pick = findingKey(t.findings.find((f) => f.message === 'quote the header')!);
+    assert.equal((await s.pipe.askFix(t.id, ME, { keys: [pick] })).ok, true);
+    await s.runUntilIdle(t.id);
+    assert.match(fixList(s), /quote the header/);
+    assert.doesNotMatch(fixList(s), /escape commas/);
+    assert.deepEqual(s.runner.calls.filter((c) => c.role === 'fix').length, 1);
+    assert.equal((await s.store.get(t.id))!.state, 'stuck', 'the other one still blocks, and no further round starts');
+  });
+
+  it('readies the pull request as it is on Accept, with no agent run', async () => {
+    const s = await setup();
+    s.runner.scripts.review = [found(['blocking', 'escape commas'])];
+    const t = await run(s, 0);
+    const before = s.runner.calls.length;
+    assert.equal((await s.pipe.accept(t.id, ME)).ok, true);
+    const cur = (await s.store.get(t.id))!;
+    assert.deepEqual([cur.state, cur.stuckReason, s.runner.calls.length], ['pr_open', null, before]);
+    assert.deepEqual(s.drafts.at(-1), [41, false]);
+    assert.match(s.comments.at(-1)!.body, /escape commas/);
+    assert.ok(await s.store.getCursor(acceptedKey('web', 41)));
+  });
+
+  it('opens the pull request on Accept when a stuck task has none yet', async () => {
+    const s = await setup();
+    s.runner.fixesNothing = true;
+    s.runner.scripts.review = [found(['blocking', 'escape commas'])];
+    const t = await run(s, 3);
+    assert.deepEqual([t.state, t.prNumber], ['stuck', null]);
+    assert.equal((await s.pipe.accept(t.id, ME)).ok, true);
+    assert.deepEqual([(await s.store.get(t.id))!.state, s.prs.at(-1)!.draft], ['pr_open', false]);
+  });
+
+  it('allows one round with a hint unless you ask for more', async () => {
+    for (const [rounds, fixes] of [[undefined, 1], [2, 2]] as const) {
+      const s = await setup();
+      s.runner.scripts.review = Array(4).fill(found(['blocking', 'escape commas']));
+      const t = await run(s, 0);
+      await s.pipe.hint(t.id, ME, 'use a csv library', rounds);
+      await s.runUntilIdle(t.id);
+      assert.equal(s.runner.calls.filter((c) => c.role === 'fix').length, fixes);
+      assert.equal((await s.store.get(t.id))!.state, 'stuck');
+    }
   });
 });

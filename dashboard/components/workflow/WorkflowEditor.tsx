@@ -31,7 +31,7 @@ const PRIMARY = 'h-9 rounded-md bg-masna px-4 text-sm font-semibold text-on-acce
 
 export const LABEL: Record<SettingKey, string> = {
   buildTasks: 'Build tasks', planMode: 'Plan', planApproval: 'Plan approval', review: 'Review', challenger: 'Challenger', fixRounds: 'Fix rounds',
-  blockAt: 'Blocks at', screenshots: 'Visual check', testFirst: 'Test first', testApproval: 'Approve the tests', guardTests: 'Guard existing tests', localCi: 'Local CI', memory: 'Shared memory', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review', models: 'Models', efforts: 'Effort', specialists: 'Specialist reviewers',
+  blockAt: 'Blocks at', screenshots: 'Visual check', testFirst: 'Test first', testApproval: 'Approve the tests', guardTests: 'Guard existing tests', localCi: 'Local CI', memory: 'Shared memory', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review', maxTaskCost: 'Cost limit per task', models: 'Models', efforts: 'Effort', specialists: 'Specialist reviewers',
 };
 
 const PLAN_HINT: Record<Settings['planMode'], string> = {
@@ -555,6 +555,24 @@ export function WorkflowEditor({
                       <span className="text-sm text-dim">{s.fixRounds === 1 ? 'round' : 'rounds'}, at most 5</span>
                     </div>
                   </Setting>
+                <Setting k="maxTaskCost" reset={back('maxTaskCost')} hint="A task that has cost this much starts no new agent until you press Resume, which allows as much again." changed={ch('maxTaskCost')} from={presetName}>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="wf-maxTaskCost"
+                      type="number"
+                      min={1}
+                      step="any"
+                      placeholder="No limit"
+                      className={`${INPUT} w-28`}
+                      value={s.maxTaskCost ?? ''}
+                      onChange={(e) => {
+                        const n = Number(e.target.value);
+                        set('maxTaskCost', e.target.value === '' || !(n > 0) ? null : Math.min(n, 10000));
+                      }}
+                    />
+                    <span className="text-sm text-dim">{s.maxTaskCost == null ? 'empty means no limit' : 'USD'}</span>
+                  </div>
+                </Setting>
                 {s.review !== 'off' && (
                   <Setting k="maxReviewLines" reset={back('maxReviewLines')} hint="Bigger changes skip the agent review and open as a draft PR for you." changed={ch('maxReviewLines')} from={presetName}>
                     <div className="flex items-center gap-2">

@@ -1,3 +1,4 @@
+import { holdOf, type Hold } from '../tasks/holds.ts';
 import { detectedFor } from './detected.ts';
 import type { AgentSignIns, Detected } from '../agents/catalog.ts';
 import { dismissedKey, findingKey, type Dismissed } from '../tasks/asks.ts';
@@ -42,8 +43,7 @@ import type {
   NowKind, CiState, PrFilter, PrRow, BranchView,
   AgentNow, CanvasEdge, CanvasItem, EnforceViewJson, FeedEntry, LedgerView, OrchestrationView, PrDetail, PrListView,
   ProjectHealthView, ProjectSummary, SettingsView, GitHubIdentityView, Signal, SpendView, Stage, TaskDetail, TaskPr, TaskRow, TaskWorkflowView,
-  SkippedView,
-} from './types.ts';
+  SkippedView, HeldTask } from './types.ts';
 
 /** Everything the Settings page shows about enforcement for one project. */
 export interface EnforceView {
@@ -109,10 +109,12 @@ function stageOfTaskState(s: TaskState | null): Stage {
   return 'tasks';
 }
 
-function taskItem(t: Task): CanvasItem {
+const heldView = (h: Hold): HeldTask => ({ reason: h.reason, ...(h.spent === undefined ? {} : { spent: h.spent, limit: h.limit }) });
+
+function taskItem(t: Task, held?: Hold | null): CanvasItem {
   const stage = t.state === 'stuck' ? stageOfTaskState(t.resumeState) : stageOfTaskState(t.state);
-  const signal: Signal = t.state === 'plan_review' || t.state === 'test_review' || t.state === 'stuck' ? 'needs_person' : t.state === 'pr_open' ? 'idle' : 'running';
-  const subtitle = t.state === 'stuck' ? `stuck: ${t.stuckReason ?? ''}`.slice(0, 120) : t.state.replaceAll('_', ' ');
+  const signal: Signal = held || t.state === 'plan_review' || t.state === 'test_review' || t.state === 'stuck' ? 'needs_person' : t.state === 'pr_open' ? 'idle' : 'running';
+  const subtitle = held ? (held.reason === 'paused' ? 'paused' : 'paused at its cost limit') : t.state === 'stuck' ? `stuck: ${t.stuckReason ?? ''}`.slice(0, 120) : t.state.replaceAll('_', ' ');
   return { id: `task:${t.id}`, kind: 'task', stage, signal, title: t.title, subtitle, task: t.id, pr: t.prNumber ?? undefined, updatedAt: t.updatedAt };
 }
 
@@ -142,6 +144,9 @@ export function eventText(e: LedgerEvent): string {
     'task.review_blocked': () => `Review found ${pl.blocking ?? 0} blocking problems`,
     'task.fixed': () => `Fix round ${pl.round} done`,
     'task.findings_settled': () => 'Nothing left that blocks',
+    'task.paused': () => (pl.reason === 'cost limit' ? 'Paused at its cost limit' : `Paused by ${pl.by ?? 'someone'}`),
+    'task.resumed': () => `Resumed by ${pl.by ?? 'someone'}`,
+    'task.accepted': () => `Accepted as it is by ${pl.by ?? 'someone'}, ${pl.open ?? 0} findings open`,
     'task.conflict': () => `PR #${pl.pr} conflicts with the default branch: resolving (try ${pl.round} of ${pl.of})`,
     'task.conflict_resolved': () => `Merged the default branch into PR #${pl.pr}${Array.isArray(pl.files) && pl.files.length ? ` and resolved ${pl.files.length} conflicting file${pl.files.length === 1 ? '' : 's'}` : ''}`,
     'task.pr_opened': () => `PR #${pl.pr} opened`,
@@ -150,7 +155,7 @@ export function eventText(e: LedgerEvent): string {
     'task.retried': () => (Number(pl.more) > 0 ? `${Number(pl.more)} more fix round${Number(pl.more) === 1 ? '' : 's'} allowed by ${pl.by}` : `Retried by ${pl.by}`),
     'task.fix_requested': () => {
       const n = Array.isArray(pl.findings) ? pl.findings.length : 1;
-      return `Fix asked for ${n} finding${n === 1 ? '' : 's'} on PR #${pl.pr} by ${pl.by ?? 'someone'}`;
+      return `Fix asked for ${n} finding${n === 1 ? '' : 's'}${pl.pr ? ` on PR #${pl.pr}` : ''} by ${pl.by ?? 'someone'}`;
     },
     'task.sent_back': () => `PR #${pl.pr} sent back with a note by ${pl.by ?? 'someone'}`,
     'task.hint': () => `Hint given to the agents by ${pl.by ?? 'someone'}`,
@@ -262,7 +267,7 @@ export async function orchestration(d: ApiDeps, project: string): Promise<Orches
   const edges: CanvasEdge[] = [];
 
   const moving = tasks.filter((t) => t.state !== 'done' && t.state !== 'cancelled');
-  for (const t of moving) items.push(taskItem(t));
+  for (const t of moving) items.push(taskItem(t, await holdOf(tasksOf(d), t.id)));
 
   // A task speaks for its pull request unless it only waits on it (`pr_open`, the one idle state).
   // While it waits for the person itself (stuck, a plan or tests to read) it is one thing to look
@@ -627,13 +632,14 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
   // Asking needs one known person, as approving does; what the task's own state forbids is said first.
   const unknown = team ? 'The team dashboard cannot tell who you are yet, so it cannot take this from you.' : actor ? null : 'Set MASNA_USER to your email to ask here.';
   const off = 'Tasks are turned off in this Masna.';
-  const may = d.service.tasks ? await d.service.tasks.pipeline.asksFor(task) : { fix: off, dismiss: off, hint: off, moreRounds: null };
+  const may = d.service.tasks ? await d.service.tasks.pipeline.asksFor(task) : { fix: off, dismiss: off, hint: off, accept: off, moreRounds: null };
+  const held = await holdOf(store, task.id);
   const earlierPlans = parseEarlierPlans(await store.getCursor(earlierPlansKey(task.id)));
   return {
     ...(overlaps.length ? { overlaps } : {}),
     ...(earlierPlans.length ? { earlierPlans } : {}),
-    task: { ...task, findings },
-    asks: { fix: may.fix ?? unknown, dismiss: may.dismiss ?? unknown, hint: may.hint ?? unknown, moreRounds: may.moreRounds },
+    task: { ...task, findings, ...(held ? { held: heldView(held) } : {}) },
+    asks: { fix: may.fix ?? unknown, dismiss: may.dismiss ?? unknown, hint: may.hint ?? unknown, accept: may.accept ?? unknown, moreRounds: may.moreRounds },
     history: buildHistory(task, events, runs, actor),
     pr: await taskPr(d, task, decision),
     ...(priced.length ? { costUsd: priced.reduce((a, r) => a + (r.usage!.costUsd as number), 0) } : {}),
@@ -756,8 +762,10 @@ export async function taskRows(d: ApiDeps, project?: string): Promise<TaskRow[]>
     // What to read of it, from the same record (no diff is fetched for a list). Only while it is open: a finished task's row does not show it.
     const p = files?.length && !FINISHED.includes(t.state) ? d.service.project(t.project) : undefined;
     const split = p && files && dec ? splitReading(await readingInput(d, p, files, dec, t)).split : null;
+    const held = await holdOf(store, t.id);
     out.push({
       ...t,
+      ...(held ? { held: heldView(held) } : {}),
       ...(by ? { mergedBy: by } : {}),
       ...(priced.length ? { costUsd: priced.reduce((a, r) => a + (r.usage!.costUsd as number), 0) } : {}),
       elapsedMs: elapsedOf(t, now),

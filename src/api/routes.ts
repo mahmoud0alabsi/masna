@@ -115,7 +115,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     if (m) return answer(await actions.editConfig(m[1], body.patch));
     m = /^\/api\/projects\/([^/]+)\/tier$/.exec(path);
     if (m) return answer(await actions.tier(m[1], str(body.tier), body.on === true, body.force === true));
-    m = /^\/api\/tasks\/(\d+)\/(approve|revise|retry|cancel|tests-approve|tests-revise)$/.exec(path);
+    m = /^\/api\/tasks\/(\d+)\/(approve|revise|retry|cancel|pause|resume|accept|tests-approve|tests-revise)$/.exec(path);
     if (m) return answer(await actions.taskAction(Number(m[1]), m[2] as TaskActionName, str(body.planHash), str(body.notes)));
     m = /^\/api\/tasks\/(\d+)\/(send-back|hint)$/.exec(path);
     if (m) return answer(await actions.taskAsk(Number(m[1]), m[2] as TaskAskName, body));

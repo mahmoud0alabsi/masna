@@ -31,8 +31,11 @@ description: "What waits for you, and what to read."
   marked ready with no agent run (if the code changed since the last review, it is reviewed first). Only on PRs Masna opened, and only by the person who may approve the task's plan.
 - **When it is Stuck:** fix it yourself on the PR (green CI reopens the task), press **Allow N more
   rounds** (Retry, when the rounds ran out) for as many rounds again, or **Give the agents a hint**:
-  your words go to the agent that picks the task up, and the task is retried. `masna task cancel <id>`
-  stops it.
+  your words go to the agent that picks the task up, and the task is retried for one fix round unless
+  you choose more. **Ask agent to fix** on a finding, or on several with **Fix with others**, runs one
+  round on just those. **Accept and finish** readies the pull request as it is, with no agent run, and
+  lists what is still open on it; if anything blocking is open, Masna does not merge it for you.
+  `masna task cancel <id>` stops the task.
 - **Your own PRs:** with `review_own_prs` (the Review only workflow) Masna reviews the PRs you open and
   keeps one comment with its findings, without pushing to your branch. With `fix_own_pr_ci` it fixes
   failing CI on them.

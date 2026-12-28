@@ -46,6 +46,8 @@ import { addNote, asksBlock, dismissedKey, findingKey, MAX_NOTE, noteFinding, no
 import { addEarlierPlan, earlierPlansKey, lastNote, parseEarlierPlans, replacedWhy } from './earlier-plans.ts';
 import { checkApproval, planIsLowRisk, publicName, requiredApprovers, type Actor } from './approvals.ts';
 import { hashText, type TaskStore } from './store.ts';
+import { acceptedKey, allowanceKey, HeldError, holdOf, ranKey, setHold, type Hold, type RanSteps } from './holds.ts';
+import { forTask, stopTaskContainers } from '../agents/running.ts';
 import { rulesBlock } from '../rules.ts';
 import * as lock from './test-lock.ts';
 import { emptyTestState, type TestState } from './test-lock.ts';
@@ -86,6 +88,14 @@ export function ciFinding(c: FailingCheck): Finding {
 
 const isCiFix = (t: Pick<Task, 'findings'>): boolean => t.findings.length > 0 && t.findings.every((f) => f.ci);
 const isConflictFix = (t: Pick<Task, 'findings'>): boolean => t.findings.length > 0 && t.findings.every((f) => f.conflict);
+
+const CANCEL_WATCH_MS = 2000;
+const MAX_HINT_ROUNDS = 10;
+const ACCEPT_MARKER = '<!-- masna:accepted -->';
+
+const acceptComment = (by: string, open: Finding[]): string =>
+  `${ACCEPT_MARKER}\n**Accepted as it is** by ${by.split('@')[0]}. No agent ran after this.\n\n` +
+  (open.length ? `Still open:\n${open.map((f) => `- ${f.severity}: ${f.file ? `\`${f.file}\`: ` : ''}${f.message.slice(0, 400)}`).join('\n')}` : 'No findings are open.');
 
 /** The comment the conflict loop keeps on the factory's PR is found again by this. */
 export const CONFLICT_MARKER = '<!-- masna:conflict -->';
@@ -133,6 +143,8 @@ export function commentFinding(c: PrComment): Finding {
 const MAX_ATTEMPTS = 2;
 
 export interface PipelineDeps {
+  /** Stops a task's running agents; by default, their containers. */
+  stopAgents?: (taskId: number) => void;
   store: TaskStore;
   cfg: FactoryConfig;
   /** `kind` picks the agent for the challenger; other roles use the project's settings. */
@@ -295,7 +307,11 @@ export class Pipeline {
     }
   }
 
+  private agentCalls = new Map<number, Map<string, number>>();
+
   private async moved(p: ProjectConfig, task: Task | null, opts: { plan?: boolean; comment?: string } = {}): Promise<Task | null> {
+    // A task that now waits for a person has nothing to pause.
+    if (task && !AUTOMATIC_STATES.includes(task.state) && (await holdOf(this.d.store, task.id))) await setHold(this.d.store, task.id, null);
     if (!task) return null;
     await this.tellLinear(p, task, opts);
     if (AUTOMATIC_STATES.includes(task.state)) await this.d.enqueue(task.id, 0);
@@ -309,6 +325,7 @@ export class Pipeline {
     try {
       const task = await this.d.store.get(taskId);
       if (!task || !AUTOMATIC_STATES.includes(task.state)) return;
+      if (await holdOf(this.d.store, taskId)) return;
       let p: ProjectConfig;
       try {
         p = this.project(task);
@@ -317,9 +334,11 @@ export class Pipeline {
         return;
       }
       try {
-        await this.step(p, task);
+        this.agentCalls.set(taskId, new Map());
+        await forTask(taskId, () => this.step(p, task));
+        if (await this.d.store.getCursor(ranKey(taskId))) await this.d.store.setCursor(ranKey(taskId), '');
       } catch (e) {
-        await this.fail(p, task, e as Error);
+        if (!(e instanceof HeldError)) await this.fail(p, task, e as Error);
       }
     } finally {
       this.busy.delete(taskId);
@@ -348,7 +367,8 @@ export class Pipeline {
       case 'planning':
         return this.plan(p, task);
       case 'approved': {
-        const others = (await s.list(p.id)).filter((o) => o.id !== task.id && BUILD_SLOT_STATES.includes(o.state));
+        const others = [];
+        for (const o of await s.list(p.id)) if (o.id !== task.id && BUILD_SLOT_STATES.includes(o.state) && !(await holdOf(s, o.id))) others.push(o);
         if (others.length) {
           await this.d.enqueue(task.id, RETRY_DELAY_MS);
           return;
@@ -376,6 +396,15 @@ export class Pipeline {
   /** Runs one agent, records the run, returns its output, throws StepError when it fails. */
   private async agent(p: ProjectConfig, task: Task, role: AgentRole, prompt: string, readOnly: boolean, kind?: AgentKind, step?: ModelStep, images?: { dir: string; files: string[] }, label = ''): Promise<string> {
     const { repo, runs } = this.dirs(p, task);
+    // Which of this step's agent runs this is, so a resumed step finds the answers it already has.
+    const calls = this.agentCalls.get(task.id) ?? new Map<string, number>();
+    const name = `${role}|${label}|${kind ?? ''}`;
+    calls.set(name, (calls.get(name) ?? 0) + 1);
+    const call = `${name}|${calls.get(name)}`;
+    const saved = await this.savedRuns(task);
+    const before = saved.replay ? saved.runs[call] : undefined;
+    if (before && before.tree === (await this.d.workspace.treeHash(repo).catch(() => ''))) return before.output;
+    await this.mayStart(task);
     // Agent and model come from the workflow the task started with.
     const modelStep: ModelStep = step ?? (role === 'plan' || role === 'tests' || role === 'build' || role === 'review' || role === 'challenge' ? role : 'fix');
     const { settings } = await this.d.store.workflow(task.id);
@@ -406,7 +435,12 @@ export class Pipeline {
     await this.holdLock(p, task);
     const locked = readOnly ? [] : lock.lockMounts(repo, Object.keys((await this.testState(task.id)).files));
     const kept = readOnly ? undefined : memorySnapshot(repo);
-    const r = await runner.run({ role, prompt, workdir: repo, timeoutMs: this.timeoutMs(p), readOnly, model, effort, onEvent, ...(images ? { images } : {}), ...(locked.length ? { locked } : {}) });
+    // Cancel may come from another process (`masna task cancel`), so the task is watched while the agent works.
+    const watch = setInterval(() => {
+      void this.d.store.get(task.id).then((t) => t?.state === 'cancelled' && this.stopAgents(task.id)).catch(() => {});
+    }, CANCEL_WATCH_MS);
+    watch.unref?.();
+    const r = await runner.run({ role, prompt, workdir: repo, timeoutMs: this.timeoutMs(p), readOnly, model, effort, onEvent, ...(images ? { images } : {}), ...(locked.length ? { locked } : {}) }).finally(() => clearInterval(watch));
     await this.holdLock(p, task);
     if (restoreMemory(repo, kept)) this.d.log(`[${p.id}] task ${task.id}: put ${MEMORY_FILE} back; only the memory pull request changes it`);
     if (r.timedOut) events?.add({ type: 'error', text: `Stopped: it ran past the ${agentSettings(p).timeoutMinutes} minute limit.` });
@@ -417,9 +451,116 @@ export class Pipeline {
     fs.writeFileSync(transcript, `${prompt}\n\n===== output =====\n${r.raw}`);
     const summary = r.timedOut ? `timed out after ${agentSettings(p).timeoutMinutes} min` : `${label}${r.output}`.slice(0, 500);
     await this.d.store.finishRun(runId, { exitCode: r.exitCode, ok: r.ok, summary, usage, transcriptPath: transcript });
+    if ((await this.d.store.get(task.id))?.state === 'cancelled') throw new HeldError('the task was cancelled');
     if (!r.ok) throw new StepError(`${role} agent ${r.timedOut ? 'timed out' : 'failed'}: ${summary.slice(0, 300)}`);
+    const ran = await this.savedRuns(task);
+    ran.runs[call] = { tree: await this.d.workspace.treeHash(repo).catch(() => ''), output: r.output };
+    await this.d.store.setCursor(ranKey(task.id), JSON.stringify(ran));
     return r.output;
   }
+
+  private stopAgents(taskId: number): void {
+    (this.d.stopAgents ?? stopTaskContainers)(taskId);
+  }
+
+  private async savedRuns(task: Task): Promise<RanSteps> {
+    const raw = await this.d.store.getCursor(ranKey(task.id));
+    const ran: RanSteps | null = raw ? JSON.parse(raw) : null;
+    return ran && ran.state === task.state && ran.round === task.fixRounds ? ran : { state: task.state, round: task.fixRounds, replay: false, runs: {} };
+  }
+
+  /** Throws when no new agent may start: the task is cancelled or paused, or it has cost its limit. */
+  private async mayStart(task: Task): Promise<void> {
+    if ((await this.d.store.get(task.id))?.state === 'cancelled') throw new HeldError('the task was cancelled');
+    if (await holdOf(this.d.store, task.id)) throw new HeldError('the task is paused');
+    const limit = (await this.d.store.workflow(task.id)).settings.maxTaskCost;
+    if (limit === null) return;
+    const spent = await this.spent(task.id);
+    if (spent < Number((await this.d.store.getCursor(allowanceKey(task.id))) || limit)) return;
+    await this.hold(task, { reason: 'cost limit', at: new Date().toISOString(), spent, limit });
+    throw new HeldError('the task reached its cost limit');
+  }
+
+  /** What the task's agent runs have cost, in USD. A model with no known price counts as nothing. */
+  private async spent(taskId: number): Promise<number> {
+    const r = (await this.d.store.db.query<{ usd: number | null }>('SELECT SUM(usd) AS usd FROM spend WHERE task_id = $1', [taskId]))[0];
+    return Math.round(Number(r?.usd ?? 0) * 1e6) / 1e6;
+  }
+
+  private async hold(task: Task, hold: Hold): Promise<void> {
+    await setHold(this.d.store, task.id, hold);
+    await this.d.store.ledger.recordEvent(task.project, 'task.paused', { task: task.id, reason: hold.reason, ...(hold.by ? { by: hold.by } : {}), ...(hold.spent !== undefined ? { spent: hold.spent, limit: hold.limit } : {}) });
+  }
+
+  holdFor(taskId: number): Promise<Hold | null> {
+    return holdOf(this.d.store, taskId);
+  }
+
+  async pause(taskId: number, by: string): Promise<AskResult> {
+    const task = await this.d.store.get(taskId);
+    if (!task) return refuse(404, 'No such task.');
+    if (!AUTOMATIC_STATES.includes(task.state)) return refuse(409, 'No agent is working on this task, so there is nothing to pause.');
+    if (!(await this.holdFor(taskId))) await this.hold(task, { reason: 'paused', at: new Date().toISOString(), by });
+    return { ok: true, task };
+  }
+
+  /** Carries on where the task was held. Past a cost limit, this allows as much as the limit again. */
+  async resume(taskId: number, by: string): Promise<AskResult> {
+    const task = await this.d.store.get(taskId);
+    if (!task) return refuse(404, 'No such task.');
+    const held = await this.holdFor(taskId);
+    if (!held) return refuse(409, 'The task is not paused.');
+    if (held.reason === 'cost limit') await this.d.store.setCursor(allowanceKey(taskId), String((held.spent ?? 0) + (held.limit ?? 0)));
+    const ran = await this.savedRuns(task);
+    if (Object.keys(ran.runs).length) await this.d.store.setCursor(ranKey(taskId), JSON.stringify({ ...ran, replay: true }));
+    await setHold(this.d.store, taskId, null);
+    await this.d.store.ledger.recordEvent(task.project, 'task.resumed', { task: task.id, by });
+    await this.d.enqueue(taskId, 0);
+    return { ok: true, task };
+  }
+
+  /**
+   * "Accept and finish" on a stuck task: its pull request is readied as it is, saying what is still
+   * open, with no agent run.
+   */
+  async accept(taskId: number, actor: Actor): Promise<AskResult> {
+    const task = await this.d.store.get(taskId);
+    if (!task) return refuse(404, 'No such task.');
+    if (task.state !== 'stuck') return refuse(409, `The task is ${task.state.replace('_', ' ')}. Only a stuck task can be accepted as it is.`);
+    if (task.source === 'pr') return refuse(409, 'Masna did not open this pull request.');
+    const p = this.project(task);
+    const policy = await this.policyFor(p);
+    if ('error' in policy) return refuse(409, `Masna ${policy.error}.`);
+    const check = checkApproval(policy, task.planFiles, actor);
+    if (!check.ok) return refuse(403, check.need.length ? `Only ${check.need.join(' or ')} can accept this task: its plan needs their approval.` : 'Masna could not tell who is asking.');
+    const stored = await this.d.store.getCursor(lastReviewKey(task.id));
+    const last: SavedReview | null = stored ? JSON.parse(stored) : null;
+    if (!task.prNumber && !last) return refuse(409, 'This task has no pull request and nothing reviewed to open one with. Retry it, or cancel it.');
+    const open = await this.standing(task.id, task.findings);
+    let pr: Pick<Task, 'branch' | 'prNumber' | 'prUrl'>;
+    try {
+      const reviewed = last?.tree && fs.existsSync(this.dirs(p, task).repo) && (await this.d.workspace.treeHash(this.dirs(p, task).repo)) === last.tree;
+      // A step that failed part way can leave half a change behind: then the pull request keeps what it has.
+      if (!task.prNumber || reviewed) pr = await this.openPr(p, task, false, last!.review, open, last!.parts);
+      else {
+        const token = await this.tokenOrStuck(p, 'push');
+        await this.d.writerFor(p, token).setDraft(task.prNumber, false);
+        pr = { branch: task.branch, prNumber: task.prNumber, prUrl: task.prUrl };
+      }
+      await this.d.writerFor(p, await this.tokenOrStuck(p, 'push')).upsertComment(pr.prNumber!, ACCEPT_MARKER, acceptComment(check.who, open));
+    } catch (e) {
+      return refuse(502, `Masna could not ready the pull request: ${(e as Error).message.slice(0, 300)}`);
+    }
+    if (open.some((f) => f.severity === 'blocking')) await this.d.store.setCursor(acceptedKey(task.project, pr.prNumber!), '1');
+    const t = await this.d.store.transition(task.id, ['stuck'], 'pr_open', { ...pr, stuckReason: null, resumeState: null, attempts: 0 }, {
+      type: 'task.accepted',
+      payload: { by: check.who, pr: pr.prNumber, open: open.length },
+    });
+    if (!t) return refuse(409, 'The task changed while you asked. Reload and try again.');
+    await this.moved(p, t);
+    return { ok: true, task: t };
+  }
+
 
   /**
    * The repository's own CI jobs, run locally with act before the PR (workflow local_ci). Never stops
@@ -808,6 +949,7 @@ export class Pipeline {
     try {
       return parseTestCheck(await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'challenge', testCheckPrompt(task, diff.patch, earlier), true, undefined, undefined, undefined, 'Test check: ')));
     } catch (e) {
+      if (e instanceof HeldError) throw e;
       this.d.log(`[${p.id}] task ${task.id}: the check of the tests failed: ${(e as Error).message}`);
       return [];
     } finally {
@@ -982,6 +1124,7 @@ export class Pipeline {
       try {
         review = parseReview(output);
       } catch (e) {
+        if (e instanceof HeldError) throw e;
         throw new StepError(`the review agent's answer had ${(e as Error).message}`);
       }
       // The whole change, not only the last round's: each round is committed, and an unfixed problem may be older.
@@ -1040,6 +1183,7 @@ export class Pipeline {
     if (!blocking.length) {
       if (!(await stillReviewing())) return;
       const pr = await this.openPr(p, task, false, review, standing, parts);
+      await s.setCursor(acceptedKey(p.id, pr.prNumber!), '');
       const t = await s.transition(task.id, ['reviewing'], 'pr_open', { ...pr, findings, attempts: 0 }, { type: 'task.pr_opened', payload: { pr: pr.prNumber } });
       if (!t) await this.orphanedPr(task, pr);
       await this.moved(p, t);
@@ -1144,6 +1288,7 @@ export class Pipeline {
       try {
         own = parseReview(output);
       } catch (e) {
+        if (e instanceof HeldError) throw e;
         throw new StepError(`the ${lens.name} reviewer's answer had ${(e as Error).message}`);
       }
       findings.push(...own.findings.map((f) => ({ ...f, foundBy: lens.name })));
@@ -1185,6 +1330,7 @@ export class Pipeline {
       const out = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'challenge', challengePrompt(task, patch, tests, review.findings), true, who.kind));
       ({ verdicts, added } = parseChallenge(out, review.findings.length));
     } catch (e) {
+      if (e instanceof HeldError) throw e;
       const why = `The challenger did not give a usable answer (${(e as Error).message.slice(0, 200)}), so the reviewer's findings stand.`;
       this.d.log(`[${p.id}] task ${task.id}: ${why}`);
       return { ...review, summary: `${review.summary}
@@ -1202,6 +1348,7 @@ ${why}` };
         const byContested = parseFinalCall(out, contested.length);
         finalCall = new Map([...byContested].map(([i, d]) => [refuted[i - 1].finding, d]));
       } catch (e) {
+        if (e instanceof HeldError) throw e;
         this.d.log(`[${p.id}] task ${task.id}: the reviewer's final call failed (${(e as Error).message}); refuted findings stay, marked contested`);
       } finally {
         await this.d.workspace.reset(this.dirs(p, task).repo);
@@ -1393,7 +1540,8 @@ ${debateSummary(name, r.counts, note)}` };
     const askedBy = task.findings.find((f) => f.askedBy)?.askedBy;
     // A dismissed finding is not fixed, unless the person asked for it since.
     const standing = new Set(await this.standing(task.id, task.findings));
-    const todo = task.findings.filter((f) => f.askedBy || standing.has(f));
+    // A round a person asked for fixes what they picked; the workflow's own rounds fix what blocks.
+    const todo = task.findings.filter((f) => (askedBy ? f.askedBy : standing.has(f) && (f.severity === 'blocking' || f.author)));
     const blocks = (f: Finding) => f.severity === 'blocking' || Boolean(f.askedBy);
     if (step === 'fix' && task.findings.some(blocks) && !todo.some(blocks)) {
       await this.d.store.setCursor(settledKey(task.id), '1');
@@ -1601,6 +1749,8 @@ ${debateSummary(name, r.counts, note)}` };
     const msg = e.message.slice(0, 600);
     this.d.log(`[${p.id}] task ${task.id} (${task.state}): ${msg}`);
     const s = this.d.store;
+    // Cancel stops the agent, which then reads as a failed step of a task that is over.
+    if ((await s.get(task.id))?.state === 'cancelled') return;
     const attempts = task.attempts + 1;
     if (e instanceof StuckError || attempts >= MAX_ATTEMPTS) {
       const t = await s.transition(task.id, [task.state], 'stuck', { stuckReason: msg, resumeState: task.state, attempts: 0 }, {
@@ -1661,13 +1811,14 @@ ${debateSummary(name, r.counts, note)}` };
   }
 
   /** Resumes a stuck task. After the fix limit, a retry grants the workflow's fix rounds again (at least 1). */
-  async retry(taskId: number, by = 'dashboard'): Promise<Task | null> {
+  /** `rounds` is how many fix rounds a hint allows; a plain Retry gives the workflow's again when they ran out. */
+  async retry(taskId: number, by = 'dashboard', rounds?: number): Promise<Task | null> {
     const task = await this.d.store.get(taskId);
     if (!task || task.state !== 'stuck') return null;
     const p = this.project(task);
     const resume: TaskState = task.resumeState && AUTOMATIC_STATES.includes(task.resumeState) ? task.resumeState : 'planning';
     const more = retryRounds((await this.d.store.workflow(task.id)).settings.fixRounds);
-    const grant = resume === 'fixing' && task.fixRounds >= task.fixGrant ? task.fixGrant + more : task.fixGrant;
+    const grant = resume !== 'fixing' ? task.fixGrant : rounds !== undefined ? task.fixRounds + rounds : task.fixRounds >= task.fixGrant ? task.fixGrant + more : task.fixGrant;
     if (resume === 'fixing' && isCiFix(task)) {
       // A retry after the CI fix loop handed over: the workflow's CI fix rounds start again.
       const st = await this.ciState(task.id);
@@ -1707,8 +1858,10 @@ ${debateSummary(name, r.counts, note)}` };
   private fixBlocked(task: Task): { status: number; reason: string } | null {
     if (task.source === 'pr') return { status: 409, reason: 'Masna did not open this pull request, so it does not change its code.' };
     if (AUTOMATIC_STATES.includes(task.state)) return { status: 409, reason: 'An agent is already working on this task.' };
-    if (task.state !== 'pr_open') return { status: 409, reason: `The task is ${task.state.replace('_', ' ')}. An agent can be asked for a fix only while its pull request is open.` };
-    if (!task.prNumber || !task.branch) return { status: 409, reason: 'The task has no pull request.' };
+    // A task stuck on its review or a fix round takes one too; one stuck on CI or a conflict has its own loop.
+    const stuckOnFix = task.state === 'stuck' && (task.resumeState === 'fixing' || task.resumeState === 'reviewing') && !isCiFix(task) && !isConflictFix(task);
+    if (task.state !== 'pr_open' && !stuckOnFix) return { status: 409, reason: `The task is ${task.state.replace('_', ' ')}. An agent can be asked for a fix only while its pull request is open, or when it is stuck on a fix.` };
+    if (task.state === 'pr_open' && (!task.prNumber || !task.branch)) return { status: 409, reason: 'The task has no pull request.' };
     const p = this.d.cfg.projects.find((x) => x.id === task.project);
     if (!p) return { status: 409, reason: `Project ${task.project} is no longer configured.` };
     if (!p.pipeline) return { status: 409, reason: `The pipeline is turned off for ${p.id}.` };
@@ -1732,6 +1885,8 @@ ${debateSummary(name, r.counts, note)}` };
       fix: this.fixBlocked(task)?.reason ?? null,
       dismiss: waits ? null : 'Findings can be set aside only while the task waits for you.',
       hint: hintable ? null : task.state === 'stuck' ? 'A hint reaches the agents that build and fix. This task stopped earlier, so retry it instead.' : 'Only a stuck task takes a hint.',
+      accept: task.state !== 'stuck' ? 'Only a stuck task can be accepted as it is.' : task.source === 'pr' ? 'Masna did not open this pull request.'
+        : task.prNumber || (await this.d.store.getCursor(lastReviewKey(task.id))) ? null : 'Nothing has been reviewed yet, so there is no pull request to ready.',
       moreRounds: await this.moreRounds(task),
     };
   }
@@ -1760,9 +1915,10 @@ ${debateSummary(name, r.counts, note)}` };
     if (!note && !keys.length) return refuse(400, 'Pick a finding, or write what should change.');
     const picked = keys.map((k) => task.findings.find((f) => findingKey(f) === k));
     if (picked.some((f) => !f)) return refuse(409, 'The findings changed since you opened the page. Reload and pick again.');
-    const pr = task.prNumber!;
+    const pr = task.prNumber;
+    const stuck = task.state === 'stuck';
     // Asked of GitHub now, so a pull request merged or closed a moment ago is never pushed to.
-    if (this.d.prState) {
+    if (pr && this.d.prState) {
       let state: 'open' | 'merged' | 'closed';
       try {
         state = await this.d.prState(p, pr);
@@ -1781,7 +1937,8 @@ ${debateSummary(name, r.counts, note)}` };
     if (!fs.existsSync(this.dirs(p, task).repo)) return refuse(409, "The task's working copy is no longer on this computer, so the agent has nothing to work on.");
     const findings = note ? [noteFinding(note, check.who)] : picked.map((f) => ({ ...f!, askedBy: check.who }));
     const round = task.fixRounds + 1;
-    const t = await this.d.store.transition(task.id, ['pr_open'], 'fixing', { findings, attempts: 0, fixGrant: round + wf.settings.fixRounds }, {
+    // On a stuck task it is one round and no more; from an open pull request the workflow's rounds start again.
+    const t = await this.d.store.transition(task.id, [task.state], 'fixing', { findings, attempts: 0, fixGrant: stuck ? round : round + wf.settings.fixRounds, stuckReason: null, resumeState: null }, {
       type: note ? 'task.sent_back' : 'task.fix_requested',
       payload: { by: check.who, pr, round, ...(note ? { note } : { findings: picked.map((f) => briefFinding(f!)) }) },
     });
@@ -1831,7 +1988,7 @@ ${debateSummary(name, r.counts, note)}` };
    * "Give the agents a hint" on a stuck task: the person's words reach the agent that picks the task
    * up again (and every one after it), and the task is retried as Retry does.
    */
-  async hint(taskId: number, actor: Actor, text: string): Promise<AskResult> {
+  async hint(taskId: number, actor: Actor, text: string, rounds = 1): Promise<AskResult> {
     const task = await this.d.store.get(taskId);
     if (!task) return refuse(404, 'No such task.');
     if (task.state !== 'stuck') return refuse(409, `The task is ${task.state.replace('_', ' ')}. Only a stuck task takes a hint.`);
@@ -1846,7 +2003,7 @@ ${debateSummary(name, r.counts, note)}` };
     await this.d.store.setCursor(notesKey(task.id), JSON.stringify(addNote(await this.personNotes(task.id), { by: check.who, at: new Date().toISOString(), text: note, kind: 'hint' })));
     await this.d.store.ledger.recordEvent(p.id, 'task.hint', { task: task.id, by: check.who, note, resume: task.resumeState });
     await this.signal(task.id, 'comment', [note]);
-    const t = await this.retry(task.id, check.who);
+    const t = await this.retry(task.id, check.who, Math.min(MAX_HINT_ROUNDS, Math.max(1, Math.floor(rounds) || 1)));
     return t ? { ok: true, task: t } : refuse(409, 'The task changed while you wrote. Reload and try again.');
   }
 
@@ -1854,6 +2011,8 @@ ${debateSummary(name, r.counts, note)}` };
     const task = await this.d.store.get(taskId);
     if (!task) return null;
     const t = await cancelTask(this.d.store, task, by);
+    if (t) this.stopAgents(taskId);
+    if (t) await setHold(this.d.store, taskId, null);
     const p = this.d.cfg.projects.find((x) => x.id === task.project);
     if (t && p) {
       await this.tellLinear(p, t);
@@ -1916,6 +2075,7 @@ ${debateSummary(name, r.counts, note)}` };
       try {
         review = parseReview(output);
       } catch (e) {
+        if (e instanceof HeldError) throw e;
         throw new StepError(`the review agent's answer had ${(e as Error).message}`);
       }
       review = await this.specialists(p, task, policy, whole, whole.patch, tests, review);

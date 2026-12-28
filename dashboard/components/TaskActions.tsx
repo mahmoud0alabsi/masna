@@ -12,8 +12,8 @@ import { Button } from './ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './ui/dropdown-menu';
 
 /** Left to right: the way out, the way back, then the one main button. */
-const ORDER: TaskAction[] = ['cancel', 'revise', 'tests-revise', 'approve', 'tests-approve', 'retry'];
-const MAIN = new Set<TaskAction>(['approve', 'tests-approve', 'retry']);
+const ORDER: TaskAction[] = ['cancel', 'pause', 'accept', 'revise', 'tests-revise', 'approve', 'tests-approve', 'retry', 'resume'];
+const MAIN = new Set<TaskAction>(['approve', 'tests-approve', 'retry', 'resume']);
 
 /**
  * The buttons a task offers, as a row for the action bar: cancel as plain text, sending back as an
@@ -28,6 +28,7 @@ export function TaskActions({ detail, only, size, menu, narrowMenu, quietRetry, 
   const [notes, setNotes] = useState('');
   const [revising, setRevising] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [confirmAccept, setConfirmAccept] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   if (!session) return <>{children}</>;
@@ -36,6 +37,7 @@ export function TaskActions({ detail, only, size, menu, narrowMenu, quietRetry, 
   let actions = taskActions(t, session.can);
   // A plan this viewer may not approve keeps only the way out; the bar's line says why.
   if (t.state === 'plan_review' && !detail.canApproveHere) actions = actions.filter((a) => a !== 'approve' && a !== 'revise');
+  if (detail.asks?.accept) actions = actions.filter((a) => a !== 'accept');
   if (only) actions = actions.filter((a) => only.includes(a));
   actions = [...actions].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
 
@@ -44,6 +46,9 @@ export function TaskActions({ detail, only, size, menu, narrowMenu, quietRetry, 
   const sendBack: TaskAction = t.state === 'test_review' ? 'tests-revise' : 'revise';
 
   const inMenu = menu ?? narrowMenu ?? [];
+
+  /** Ending a task and readying its pull request ask first. */
+  const press = (a: TaskAction) => (a === 'cancel' ? setConfirmCancel(true) : a === 'accept' ? setConfirmAccept(true) : void run(a));
 
   const run = async (a: TaskAction) => {
     setBusy(true);
@@ -92,7 +97,7 @@ export function TaskActions({ detail, only, size, menu, narrowMenu, quietRetry, 
             {actions
               .filter((a) => inMenu.includes(a))
               .map((a) => (
-                <DropdownMenuItem key={a} onSelect={() => (a === 'cancel' ? setConfirmCancel(true) : void run(a))} className={a === 'cancel' ? 'text-bad focus:text-bad' : undefined}>
+                <DropdownMenuItem key={a} onSelect={() => press(a)} className={a === 'cancel' ? 'text-bad focus:text-bad' : undefined}>
                   {ACTION_LABELS[a]}
                 </DropdownMenuItem>
               ))}
@@ -106,7 +111,7 @@ export function TaskActions({ detail, only, size, menu, narrowMenu, quietRetry, 
           variant={MAIN.has(a) && !(a === 'retry' && quietRetry) ? 'default' : a === 'cancel' ? 'ghost' : 'outline'}
           size={size}
           disabled={busy}
-          onClick={() => (asksNotes(a) ? setRevising((v) => !v) : a === 'cancel' ? setConfirmCancel(true) : run(a))}
+          onClick={() => (asksNotes(a) ? setRevising((v) => !v) : press(a))}
           aria-expanded={asksNotes(a) ? revising : undefined}
           className={`${a === 'cancel' ? 'text-bad hover:bg-bad-bg hover:text-bad' : ''} ${narrowMenu?.includes(a) ? 'hidden @[540px]:inline-flex' : ''}`}
         >
@@ -115,9 +120,20 @@ export function TaskActions({ detail, only, size, menu, narrowMenu, quietRetry, 
       ))}
       {children}
       <ConfirmDialog
+        open={confirmAccept}
+        title={`Accept task #${t.id} as it is?`}
+        body="Masna marks its pull request ready and lists on it what is still open. No agent runs, and you merge it yourself."
+        confirmLabel="Accept and finish"
+        onCancel={() => setConfirmAccept(false)}
+        onConfirm={() => {
+          setConfirmAccept(false);
+          void run('accept');
+        }}
+      />
+      <ConfirmDialog
         open={confirmCancel}
         title={`Cancel task #${t.id}?`}
-        body="Masna stops working on it. Any open pull request stays open."
+        body="Masna stops its running agent and works on it no more. Any open pull request stays open."
         confirmLabel="Cancel task"
         danger
         onCancel={() => setConfirmCancel(false)}

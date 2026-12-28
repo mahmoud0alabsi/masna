@@ -12,8 +12,9 @@ describe('task actions', () => {
     assert.deepEqual(taskActions({ state: 'plan_review' }, { ...all, approve: false }), ['cancel']);
   });
   it('offers retry only when stuck, and nothing once finished', () => {
-    assert.deepEqual(taskActions({ state: 'stuck' }, all), ['retry', 'cancel']);
-    assert.deepEqual(taskActions({ state: 'building' }, all), ['cancel']);
+    assert.deepEqual(taskActions({ state: 'stuck' }, all), ['retry', 'accept', 'cancel']);
+    assert.deepEqual(taskActions({ state: 'building' }, all), ['pause', 'cancel']);
+    assert.deepEqual(taskActions({ state: 'building', held: { reason: 'paused' } }, all), ['resume', 'cancel']);
     assert.deepEqual(taskActions({ state: 'done' }, all), []);
     assert.deepEqual(taskActions({ state: 'cancelled' }, all), []);
   });

@@ -122,7 +122,9 @@ export function findingOffer(f: { key?: string; dismissed?: unknown }, state: st
   const may = !asks || asks.dismiss === null;
   if (f.dismissed) return { fix: null, dismiss: false, restore: may };
   // One the challenger already talked down needs no setting aside.
-  return { fix: state === 'pr_open' ? { blocked: asks?.fix ?? null } : null, dismiss: may && !settled, restore: false };
+  // A stuck task takes it too, unless it stopped somewhere a fix cannot pick it up.
+  const fix = state === 'pr_open' ? { blocked: asks?.fix ?? null } : asks && asks.fix === null ? { blocked: null } : null;
+  return { fix, dismiss: may && !settled, restore: false };
 }
 
 /** A finding's lines in the file on GitHub, at the commit that was reviewed. */

@@ -213,6 +213,12 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
       return step(stageOf(pl.state, prev), `Attempt ${Number(pl.attempt ?? 0)} failed, trying again`, { kind: 'info', icon: 'retry', note: String(pl.error ?? 'unknown error') });
     case 'task.findings_settled':
       return step('review', 'Nothing left that blocks: you set the findings aside', { kind: 'info', icon: 'person' });
+    case 'task.paused':
+      return step(prev, pl.reason === 'cost limit' ? `Paused at its cost limit of $${Number(pl.limit ?? 0)}` : 'Paused', { kind: 'info', ...(pl.by ? { actor: person(pl.by, viewer), icon: 'person' as const } : {}) });
+    case 'task.resumed':
+      return step(prev, 'Resumed', { kind: 'info', actor: person(pl.by, viewer), icon: 'person' });
+    case 'task.accepted':
+      return step('pr', `Accepted as it is, pull request #${pr} ready`, { actor: person(pl.by, viewer), icon: 'person', links: prLink });
     case 'task.retried': {
       const more = Number(pl.more ?? 0);
       return step(stageOf(pl.resume, prev), more > 0 ? `Allowed ${plural(more, 'more fix round')}` : 'Retried', { kind: 'info', actor: person(pl.by, viewer), icon: 'person' });

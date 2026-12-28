@@ -103,6 +103,9 @@ const LABELS: Record<string, string> = {
   'task.finding_dismissed': 'Finding set aside',
   'task.finding_restored': 'Finding brought back',
   'task.findings_settled': 'Nothing left that blocks',
+  'task.paused': 'Task paused',
+  'task.resumed': 'Task resumed',
+  'task.accepted': 'Accepted as it is',
   'task.stuck': 'Task stuck',
   'task.cancelled': 'Task cancelled',
   'task.done': 'Task done',
@@ -361,6 +364,12 @@ export function describeEvent(type: string, payload: unknown, me: string | null 
       return masna(`A step failed and is tried again${why(p.error)}`, 'tasks');
     case 'task.stuck':
       return masna(`The task is stuck${why(p.reason)}`, 'tasks');
+    case 'task.paused':
+      return p.reason === 'cost limit' ? masna('Paused the task at its cost limit', 'tasks') : you('Paused the task', 'tasks');
+    case 'task.resumed':
+      return you('Resumed the task', 'tasks');
+    case 'task.accepted':
+      return you(`Accepted the task as it is and readied ${PR}`, 'tasks');
     case 'task.findings_settled':
       return masna('Nothing left blocks the pull request, so no more agents run', 'tasks');
     case 'task.retried':
