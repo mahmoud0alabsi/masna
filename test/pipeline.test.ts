@@ -45,7 +45,14 @@ class FakeRunner implements AgentRunner {
   async run(o: { role: AgentRole; prompt: string; readOnly: boolean; model?: string | null; session?: SessionUse }): Promise<AgentResult> {
     this.calls.push({ ...o, kind: this.kind });
     // As the real agent would: a run in a session leaves its conversation behind.
-    if (o.session && !o.session.resume) fs.mkdirSync(path.join(o.session.dir, '-work'), { recursive: true }), fs.writeFileSync(path.join(o.session.dir, '-work', `${o.session.id}.jsonl`), '{}');
+    if (o.session && !o.session.resume) {
+      // Codex picks its own id and reports it as the run starts.
+      const id = o.session.id || `thread-${this.calls.length}`;
+      if (!o.session.id) o.session.onId?.(id);
+      const file = path.join(o.session.dir, this.name === 'opencode' ? 'opencode.db' : this.name === 'codex' ? `rollout-${id}.jsonl` : `-work/${id}.jsonl`);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, '{}');
+    }
     if (o.role === 'fix' && !this.fixesNothing) this.tree++;
     await this.during?.(o.role);
     await new Promise((r) => setTimeout(r, 5));
@@ -136,7 +143,7 @@ async function setup(
   const memory = memoryRepo(opts.memory);
   const learns: number[] = [];
   /** What is true outside Masna right now; a test changes it to see an action refused. */
-  const world = { dockerUp: opts.dockerUp ?? true, prState: opts.prState ?? ('open' as 'open' | 'merged' | 'closed'), prError: null as string | null, main: 'base000', clones: 0 };
+  const world = { dockerUp: opts.dockerUp ?? true, prState: opts.prState ?? ('open' as 'open' | 'merged' | 'closed'), prError: null as string | null, main: 'base000', clones: 0, testsChangeFiles: false };
   const sync = opts.linear ? new LinearSync(p, store, api, async () => policy, () => {}) : null;
   const pipe = new Pipeline({
     store,
@@ -157,6 +164,7 @@ async function setup(
           return { code: 0, stdout: '', stderr: '', timedOut: false };
         }
         const isTest = o.command.join(' ').includes('npm test');
+        if (isTest && world.testsChangeFiles) runner.tree += 10;
         const ok = isTest ? (testsPass.length ? testsPass.shift()! : true) : true;
         return { code: ok ? 0 : 1, stdout: ok ? ((isTest && opts.testOutput) || 'all green') : 'FAIL export.test.ts', stderr: '', timedOut: false };
       },
@@ -1232,6 +1240,7 @@ describe('task pipeline under a workflow', () => {
 
   it('Careful: the challenger argues, the reviewer makes the final call, and only what survives blocks', async () => {
     const s = await setup({ openai: true });
+    s.runner.name = 'claude-code';
     s.runner.scripts.review = [TWO, fence({ decisions: [{ finding: 1, decision: 'withdraw', reason: 'the header is right' }] })];
     s.runner.scripts.challenge = [fence({ verdicts: [
       { finding: 1, verdict: 'downgrade', severity: 'P2', reason: 'only in notes' },
@@ -1248,6 +1257,10 @@ describe('task pipeline under a workflow', () => {
     assert.deepEqual([ch.kind, ch.readOnly], ['codex', true]);
     assert.match(ch.prompt, /1\. \[P4\] src\/export\.ts: escape commas/);
     assert.match(s.runner.calls.at(-1)!.prompt, /header matches the spec/);
+    const [review, final] = s.runner.calls.filter((c) => c.role === 'review');
+    assert.deepEqual([final.session!.resume, final.session!.id], [true, review.session!.id], 'the reviewer judges its own findings');
+    assert.match(final.prompt, /^A second reviewer refuted/);
+    assert.equal(ch.session, undefined, 'the challenger is always new');
     assert.deepEqual(cur.findings.map((f) => [f.message, f.priority, f.debate]), [['escape commas', 2, 'downgraded']]);
     assert.match(s.prs[0].body, /Challenged by Codex: 1 downgraded, 1 withdrawn\./);
     assert.match(s.prs[0].body, /\| P2, downgraded \|/);
@@ -2503,11 +2516,71 @@ describe('pipeline: the planner keeps its session', () => {
     assert.equal(fs.existsSync(s.dir), false);
   });
 
-  it('keeps no session for the reviewer or an agent it does not know', async () => {
+  it('keeps a session for the writing stages, and none for a lone reviewer', async () => {
     const s = await start();
     await s.runUntilIdle(s.t.id);
     await s.pipe.approve(s.t.id, sara);
     await s.runUntilIdle(s.t.id);
-    assert.deepEqual(s.runner.calls.filter((c) => c.role !== 'plan').map((c) => c.session), [undefined, undefined]);
+    const of = (role: string) => s.runner.calls.find((c) => c.role === role)!.session;
+    assert.equal(of('build')!.resume, false);
+    assert.equal(of('review')!.resume, false);
+  });
+});
+
+describe('pipeline: the writing agents keep their sessions', () => {
+  const sara = { email: 'dev@example.com' };
+  const AGAIN = fence({ summary: 'Still one problem.', findings: [{ severity: 'blocking', file: 'src/other.ts', message: 'handle an empty list' }] });
+  const run = async (name: string, script: (s: Awaited<ReturnType<typeof setup>>) => void) => {
+    const s = await setup();
+    s.runner.name = name;
+    script(s);
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: 'Users want CSV' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, sara);
+    for (let i = 0; i < 4; i++) await s.runUntilIdle(t.id);
+    return { ...s, t, of: (role: AgentRole) => s.runner.calls.filter((c) => c.role === role) };
+  };
+
+  for (const name of ['claude-code', 'codex', 'opencode']) {
+    it(`a second fix round continues the first with only the new findings (${name})`, async () => {
+      const s = await run(name, (x) => (x.runner.scripts.review = [BLOCKING, AGAIN, CLEAN]));
+      const [first, second] = s.of('fix');
+      assert.equal(first.session!.resume, false);
+      assert.equal(second.session!.resume, true);
+      assert.match(second.prompt, /^Another round of findings[\s\S]*handle an empty list/);
+      assert.doesNotMatch(second.prompt, /Users want CSV/);
+      assert.equal((await s.store.get(s.t.id))!.state, 'pr_open');
+      assert.ok(s.of('review').every((c) => !c.session || !c.session.resume), 'each review round is read fresh');
+    });
+  }
+
+  it('continues a fix session although the test run changed files in between', async () => {
+    const s = await setup();
+    s.runner.name = 'claude-code';
+    s.runner.scripts.review = [BLOCKING, AGAIN, CLEAN];
+    s.world.testsChangeFiles = true;
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: 'Users want CSV' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, sara);
+    for (let i = 0; i < 4; i++) await s.runUntilIdle(t.id);
+    assert.deepEqual(s.runner.calls.filter((c) => c.role === 'fix').map((c) => c.session!.resume), [false, true]);
+  });
+
+  it('starts the fix agent fresh when something else changed the code', async () => {
+    const s = await run('claude-code', (x) => {
+      x.runner.scripts.review = [BLOCKING, AGAIN, CLEAN];
+      let reviews = 0;
+      x.runner.during = async (role) => void (role === 'review' && ++reviews === 2 && (x.runner.tree += 100));
+    });
+    assert.deepEqual(s.of('fix').map((c) => c.session!.resume), [false, false]);
+    assert.match(s.of('fix')[1].prompt, /Users want CSV/);
+  });
+
+  it('continues a build that timed out', async () => {
+    const s = await run('claude-code', (x) => (x.runner.scripts.build = [{ ok: false, exitCode: 137, output: '', usage: null, timedOut: true, raw: '' }]));
+    const [first, second] = s.of('build');
+    assert.equal(second.session!.resume, true);
+    assert.equal(second.session!.id, first.session!.id);
+    assert.match(second.prompt, /stopped before it finished/);
   });
 });

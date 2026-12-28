@@ -336,10 +336,14 @@ End your answer with a fenced JSON block exactly like this:
 \`\`\``;
 }
 
-export function fixPrompt(t: Task, findings: Finding[], steps: string[] = [], views?: UiView[], tests?: TestRules, asks = ''): string {
-  const list = findings
+/** The findings of a fix round, numbered as the agent's answer refers to them. */
+const findingList = (findings: Finding[]) =>
+  findings
     .map((f, i) => `${i + 1}. [${f.priority ? `P${f.priority} ` : ''}${f.severity}]${f.file ? ` ${f.file}${f.lines ? `:${f.lines[0]}-${f.lines[1]}` : ''}:` : ''} ${f.note ? 'A note from the person reviewing the pull request: ' : ''}${f.message}${f.evidence ? `\n   Evidence: ${f.evidence.slice(0, 600)}` : ''}`)
     .join('\n');
+
+export function fixPrompt(t: Task, findings: Finding[], steps: string[] = [], views?: UiView[], tests?: TestRules, asks = ''): string {
+  const list = findingList(findings);
   return `You are fixing review findings on a change in the repository in the current directory.
 
 ${taskBlock(t)}
@@ -354,6 +358,29 @@ Rules: fix the findings and keep tests passing; do not commit, push, or change g
 If a blocking finding is wrong, or cannot be fixed within these rules, do not work around it: add "blocked": [{"finding": 1, "reason": "why"}] to the JSON block at the end, with its number above. Masna pauses and asks the person.
 ${testRules(tests?.writeFirst ? undefined : tests)}${views ? viewsAsk(views) : ''}
 ${endBlock(Boolean(views), findings.some((f) => f.author))}`;
+}
+
+/** A later round for the fix agent's own session: it has the task and the code, so only what is new. */
+export function fixFollowUp(findings: Finding[], views?: UiView[], tests?: TestRules, asks = ''): string {
+  return `Another round of findings on the same change. The code may have been reviewed again since your last answer.
+${asks}
+## Findings to fix now (all blocking ones must be fixed)
+
+${findingList(findings)}
+${picked(findings)}
+The same rules as before apply. Finish with a short summary. If a blocking finding is wrong, or cannot be fixed within the rules, add "blocked": [{"finding": 1, "reason": "why"}] to the JSON block at the end, with its number above.
+${testRules(tests?.writeFirst ? undefined : tests)}${views ? viewsAsk(views) : ''}
+${endBlock(Boolean(views), findings.some((f) => f.author))}`;
+}
+
+/** Sent to the test writer's own session when its tests have to change. */
+export function testsFollowUp(feedback: string): string {
+  return `Fix this in your tests:
+
+${feedback}
+
+The same rules as before apply: change test files and fixtures only. If a file you wrote is no longer there, write it again.
+End your answer with the same kind of JSON block, listing all your tests.`;
 }
 
 /** What the fix agent is told when a person asked in Masna for this round: findings they picked, or their own note. */
@@ -625,11 +652,33 @@ export function parseChallenge(output: string, count: number): { verdicts: Chall
   return { verdicts, added };
 }
 
-export function finalCallPrompt(t: Task, diff: string, contested: { finding: Finding; reason: string; evidence?: string }[]): string {
+type Contested = { finding: Finding; reason: string; evidence?: string }[];
+
+const contestedList = (contested: Contested) =>
+  contested.map((c, i) => `${findingLine(c.finding, i)}\n   Challenger: ${c.reason}${c.evidence ? `\n   Challenger's evidence: ${c.evidence.slice(0, 800)}` : ''}`).join('\n');
+
+const FINAL_CALL_ANSWER = `"keep" a finding only if the code still shows the problem after reading the challenger's evidence; otherwise "withdraw" it.
+
+End your answer with a fenced JSON block exactly like this:
+
+\`\`\`json
+{"decisions": [{"finding": 1, "decision": "withdraw", "reason": "why"}]}
+\`\`\``;
+
+/** The final call asked of the session that wrote the review: it has the diff already. */
+export function finalCallFollowUp(contested: Contested): string {
+  return `A second reviewer refuted some of your findings. Look at the code again and make the final call on each. Do not edit any files.
+
+## Refuted findings
+
+${contestedList(contested)}
+
+${FINAL_CALL_ANSWER}`;
+}
+
+export function finalCallPrompt(t: Task, diff: string, contested: Contested): string {
   const d = reviewDiff(diff);
-  const list = contested
-    .map((c, i) => `${findingLine(c.finding, i)}\n   Challenger: ${c.reason}${c.evidence ? `\n   Challenger's evidence: ${c.evidence.slice(0, 800)}` : ''}`)
-    .join('\n');
+  const list = contestedList(contested);
   return `You reviewed a change and a second reviewer refuted some of your findings. Look at the code again and make the final call on each. Do not edit any files. ${FACTS}
 
 ${taskBlock(t)}
@@ -643,13 +692,7 @@ ${d}
 
 ${list}
 
-"keep" a finding only if the code still shows the problem after reading the challenger's evidence; otherwise "withdraw" it.
-
-End your answer with a fenced JSON block exactly like this:
-
-\`\`\`json
-{"decisions": [{"finding": 1, "decision": "withdraw", "reason": "why"}]}
-\`\`\``;
+${FINAL_CALL_ANSWER}`;
 }
 
 /** Finding number → keep (true) or withdraw (false). Findings with no valid decision are kept. */

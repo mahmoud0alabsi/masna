@@ -61,6 +61,10 @@ Each step, in order:
    round is pushed to it, and it stays a draft until the review passes. Once the PR is open, you can ask for a round
    yourself (a finding you pick, or a note): it runs the same way and does not count against the
    workflow's rounds.
+   A later round, a PR comment or a CI fix goes to the same fix agent session, with only what is new.
+   The test writer and the builder keep theirs too, for a rewrite or a run that was stopped. A session
+   starts fresh if the code changed since its last answer, after 55 minutes, or with another agent,
+   model or effort. Reviewers start fresh every round.
 10. **Pull request.** Masna pushes a `masna/*` branch and opens a PR as its bot, titled with the task's
    title. Its description puts what you need to decide first (see [The PR description](#the-pr-description)),
    with the plan, the full review and the **Proof of work** folded underneath: the test receipt, the
