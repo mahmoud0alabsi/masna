@@ -21,7 +21,7 @@ description: "What waits for you, and what to read."
   now and opens the list of what is running and waiting.
 - **Review it:** a task that waits for you is in the **Inbox**. Its Review tab says why it needs you
   and how the gate decided, then **What to read**: the changed lines sorted into those to read, those
-  covered by tests that failed before the change, and mechanical ones. **Changes** is the diff,
+  covered by tests that failed before the change, and mechanical ones. **Changes** is the diff, with the files of each of those groups as a folder tree and a count of the findings still open on each,
   **Proof** the evidence, and **Plan and request** the plan with the plans it replaced.
 - **Send a pull request back:** while a task's PR waits for you, its page has **Ask agent to fix** on
   each finding and **Send back with a note** beside Approve and merge. Tick **Fix with others** on
@@ -59,7 +59,7 @@ in the switcher for the pages that cover every project.
 - **Get started:** what is left before a task can run, with a button for each step. It is the first
   item in the sidebar until setup is done.
 - **Inbox:** what waits for you (a plan to approve, a PR to review, a stuck task), what agents are
-  working on, and what was done this week. For all projects it also lists the projects, with what
+  working on, and what was done this week. Tasks cancelled this week are in a folded group under them. For all projects it also lists the projects, with what
   each one needs.
 - **Tasks:** every task in a list beside the open task: its steps, and the Review, Changes, Proof,
   Timeline and Plan and request tabs. An agent run can be watched while it works and replayed after.

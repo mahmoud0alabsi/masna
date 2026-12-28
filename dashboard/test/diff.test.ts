@@ -57,16 +57,23 @@ describe('the file list of the Changes tab', () => {
   const d = view(files, ['src/c.ts', 'src/a.ts']);
 
   it('lists what to read first, in the reading order, then covered, then mechanical', () => {
-    assert.deepEqual(fileOrder(d).map((f) => f.path).slice(0, 5), ['src/c.ts', 'src/a.ts', 'src/b.ts', 'docs/a.md', 'src/t0.test.ts']);
+    assert.deepEqual(fileOrder(d).map((f) => f.path).slice(0, 5), ['src/c.ts', 'src/a.ts', 'src/b.ts', 'src/t8.test.ts', 'src/t0.test.ts']);
     // A file to read that the order does not name is not lost.
     assert.deepEqual(fileOrder(view(files, ['src/c.ts'])).map((f) => f.path).slice(0, 2), ['src/c.ts', 'src/a.ts']);
   });
 
+  it('draws each group as a folder tree, folders and files with findings first', () => {
+    const d = view([file('docs/a.md', 'read'), file('src/lib/deep/x.ts', 'read'), file('src/lib/deep/y.ts', 'read', { findings: 1 }), file('src/z.ts', 'read'), file('README.md', 'read')], []);
+    const rows = fileTree(d)[0].rows.map((r) => `${'  '.repeat(r.depth)}${r.kind === 'dir' ? `${r.name}/` : r.name}`);
+    assert.deepEqual(rows, ['src/', '  lib/deep/', '    y.ts', '    x.ts', '  z.ts', 'docs/', '  a.md', 'README.md']);
+    assert.deepEqual(fileOrder(d).map((f) => f.path), ['src/lib/deep/y.ts', 'src/lib/deep/x.ts', 'src/z.ts', 'docs/a.md', 'README.md'], 'the arrows step in the order drawn');
+  });
+
   it('folds long skimmable groups, but never the open file or a file with findings', () => {
     const tree = fileTree(d);
-    assert.deepEqual(tree.map((g) => [g.group, g.title, g.count, g.files.length, g.more]), [['read', 'Read', 2, 2, 0], ['covered', 'Covered by tests', 1, 1, 0], ['mechanical', 'Mechanical', 10, 6, 4]]);
-    assert.equal(tree[2].files.at(-1)!.path, 'src/t8.test.ts');
-    assert.equal(fileTree(d, { selected: 'src/t6.test.ts' })[2].files.length, 7);
+    assert.deepEqual(tree.map((g) => [g.group, g.title, g.count, g.files.length, g.more]), [['read', 'Read', 2, 2, 0], ['covered', 'Covered by tests', 1, 1, 0], ['mechanical', 'Mechanical', 10, 5, 5]]);
+    assert.equal(tree[2].files[0].path, 'src/t8.test.ts', 'the one with a finding is first');
+    assert.equal(fileTree(d, { selected: 'src/t6.test.ts' })[2].files.length, 6);
     assert.deepEqual(fileTree(d, { open: new Set<ReadGroup>(['mechanical']) })[2].more, 0);
     // One file over the limit is shown rather than folded into "1 more".
     const six = view(Array.from({ length: 6 }, (_, i) => file(`a${i}.md`, 'mechanical')));

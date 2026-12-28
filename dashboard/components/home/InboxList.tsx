@@ -4,10 +4,10 @@
 // each, in the colour of whoever acts; a row opens the task (or the pull request, when no task
 // opened it). The same list stands beside an open task, with that task's row marked.
 
-import { Check, CircleAlert, FileText, GitPullRequest, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react';
+import { Ban, Check, ChevronRight, CircleAlert, FileText, GitPullRequest, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useContext, useEffect, useRef, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { riskChip } from '../../lib/chip';
 import { barParts, readBarText } from '../../lib/diff';
 import { ago, durationText } from '../../lib/format';
@@ -25,7 +25,7 @@ import { KBD } from '../TopBar';
 
 const INK: Record<Actor, string> = { you: 'text-you', bad: 'text-bad', agent: 'text-agent', masna: 'text-masna', ok: 'text-ok', off: 'text-faint' };
 const DOT: Record<Actor, string> = { you: 'bg-you', bad: 'bg-bad', agent: 'bg-agent', masna: 'bg-masna', ok: 'bg-ok', off: 'bg-faint' };
-const ICON: Record<InboxIcon, LucideIcon> = { review: GitPullRequest, plan: FileText, stuck: CircleAlert, agent: Sparkles, gate: ShieldCheck, done: Check };
+const ICON: Record<InboxIcon, LucideIcon> = { review: GitPullRequest, plan: FileText, stuck: CircleAlert, agent: Sparkles, gate: ShieldCheck, done: Check, cancelled: Ban };
 const RISK: Record<string, string> = { low: 'Low risk', medium: 'Medium risk', high: 'High risk' };
 
 const rowId = (r: InboxRow) => `inbox-row-${r.key.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
@@ -89,7 +89,7 @@ function Row({ r, quiet, on, busy, href, now, onOpen, extra }: RowProps) {
             {r.size && <span>{r.size}</span>}
             {!r.size && !r.chip && r.reason && <span className="line-clamp-2 min-w-0 break-words">{r.reason}</span>}
             {quiet && (
-              // Who merged it is the colour of the tick; in words here for a screen reader and on hover.
+              // What happened is the icon and its colour; in words here for a screen reader and on hover.
               <span className="ml-auto shrink-0 text-faint" title={`${r.kicker}, ${when}`}>
                 <span className="sr-only">{r.kicker}, </span>
                 {time}
@@ -138,6 +138,31 @@ function Group({ id, title, who, count, rows, empty, quiet = false, ...p }: { id
         <ul className="flex flex-col gap-px">
           {rows.map((r) => (
             <Row key={r.key} r={r} quiet={quiet} on={r.task !== undefined && r.num === p.selected} busy={Boolean(p.busy) && r.task !== undefined && r.num === p.selected} href={p.hrefOf ? p.hrefOf(r) : r.href} now={p.now} onOpen={p.onOpen && r.task !== undefined ? p.onOpen : undefined} extra={p.extra?.(r)} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** Folded until asked for; open by itself when the open task is one of them. */
+function CancelledGroup({ rows, ...p }: { rows: InboxRow[] } & ListProps) {
+  const holdsOpen = rows.some((r) => r.num === p.selected);
+  const [asked, setAsked] = useState<boolean | null>(null);
+  const open = asked ?? holdsOpen;
+  return (
+    <section aria-labelledby="inbox-cancelled">
+      <h2 id="inbox-cancelled" className="pt-3 pb-[5px] text-xs font-medium text-dim">
+        <button type="button" aria-expanded={open} onClick={() => setAsked(!open)} className="sf-tap flex w-full items-center gap-2 rounded-md px-2.5 text-left hover:text-ink focus-visible:-outline-offset-2">
+          <ChevronRight aria-hidden className={`-mx-[2.5px] size-3 text-faint ${open ? 'rotate-90' : ''}`} />
+          Cancelled this week
+          <span className="font-normal text-faint">{rows.length}</span>
+        </button>
+      </h2>
+      {open && (
+        <ul className="flex flex-col gap-px">
+          {rows.map((r) => (
+            <Row key={r.key} r={r} quiet on={r.num === p.selected} busy={Boolean(p.busy) && r.num === p.selected} href={p.hrefOf ? p.hrefOf(r) : r.href} now={p.now} onOpen={p.onOpen} extra={p.extra?.(r)} />
           ))}
         </ul>
       )}
@@ -200,6 +225,7 @@ export function InboxList({
       <Group id="inbox-working" title="Agents are working" who="agent" count={inbox.working.length} rows={inbox.working} empty="No agent is working right now." {...p} />
       {inbox.done.length > 0 && <Group id="inbox-done" title="Done this week" who="ok" count={inbox.done.length} rows={done} empty="" quiet {...p} />}
       {more > 0 && <p className="px-2.5 pl-[38px] text-xs text-faint">And {more} more. Each project’s Inbox lists them all.</p>}
+      {inbox.cancelled.length > 0 && <CancelledGroup rows={inbox.cancelled} {...p} />}
       {keys && (
         <p className="mt-auto hidden items-center gap-1 px-2.5 pt-3.5 text-xs text-faint md:flex">
           Keys: <kbd className={KBD}>J</kbd>

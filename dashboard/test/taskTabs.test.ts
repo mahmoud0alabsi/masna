@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { keepLines, planParts, planRole } from '../lib/plan.ts';
+import { followAnchor } from '../lib/tasks.ts';
 import { gateVerdict, hasProof, proofGroups, proofMark, proofProblems, proofSummary, shotViews, testGroups } from '../lib/proof.ts';
 import { prHeading } from '../lib/prHeading.ts';
 import { ranWith, runName, runTotals } from '../lib/runs.ts';
@@ -118,5 +119,25 @@ describe('what the Proof tab holds', () => {
     assert.deepEqual(gateVerdict(d({ pr: pr() })), { text: 'High risk · needs a person', tone: 'bad' });
     assert.equal(gateVerdict(d({ pr: pr({ gate: null }) })), null);
     assert.equal(gateVerdict(d({})), null);
+  });
+});
+
+describe('a link to a part of the page', () => {
+  const page = (hash: string, search = '?tab=timeline') => {
+    const at = { pathname: '/p/demo/tasks/1', search, hash };
+    const history = { state: { kept: true }, replaced: [] as unknown[], replaceState(state: unknown, _: string, url: string) { this.replaced.push([state, url]); at.hash = ''; } };
+    return { location: at, history };
+  };
+  it('opens the part\'s tab and lets go of the address, so the same link works again', () => {
+    const w = page('#findings');
+    const opened: string[] = [];
+    assert.equal(followAnchor(w, (t) => opened.push(t)), 'findings');
+    assert.deepEqual(opened, ['review']);
+    assert.deepEqual(w.history.replaced, [[{ kept: true }, '/p/demo/tasks/1?tab=timeline']]);
+  });
+  it('leaves an address that names no part alone', () => {
+    const w = page('#elsewhere');
+    assert.equal(followAnchor(w, () => assert.fail()), null);
+    assert.deepEqual(w.history.replaced, []);
   });
 });

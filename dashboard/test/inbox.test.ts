@@ -112,6 +112,20 @@ describe('inbox', () => {
     ]);
   });
 
+  it('keeps this week’s cancelled tasks in a group of their own, which J and K leave alone', () => {
+    const gone = task({ id: 2, title: 'Set up Django', state: 'cancelled', updatedAt: at(10) });
+    const older = task({ id: 4, state: 'cancelled', updatedAt: at(2 * 1440) });
+    const old = task({ id: 3, state: 'cancelled', updatedAt: at(8 * 1440) });
+    const inbox = inboxOf([src([older, old, gone], [])], NOW);
+    assert.deepEqual(inbox.cancelled.map((r) => [r.ref, r.kicker, r.actor, r.icon, r.href]), [
+      ['#2', 'Cancelled', 'off', 'cancelled', '/p/nest-egg/tasks/2'],
+      ['#4', 'Cancelled', 'off', 'cancelled', '/p/nest-egg/tasks/4'],
+    ]);
+    assert.deepEqual([inbox.needs, inbox.working, inbox.done], [[], [], []]);
+    assert.deepEqual(inboxOrder(inbox), []);
+    assert.equal(inboxOpens(inbox), null);
+  });
+
   it('several projects share the three groups, newest first, each row naming its project', () => {
     const a = task({ id: 1, project: 'a', state: 'plan_review', updatedAt: at(30) });
     const b = task({ id: 1, project: 'b', state: 'plan_review', updatedAt: at(3) });
@@ -121,8 +135,8 @@ describe('inbox', () => {
   });
 
   it('nothing anywhere gives three empty groups', () => {
-    assert.deepEqual(inboxOf([], NOW), { needs: [], working: [], done: [] });
-    assert.deepEqual(inboxOf([src([], [])], NOW), { needs: [], working: [], done: [] });
+    assert.deepEqual(inboxOf([], NOW), { needs: [], working: [], done: [], cancelled: [] });
+    assert.deepEqual(inboxOf([src([], [])], NOW), { needs: [], working: [], done: [], cancelled: [] });
   });
 });
 
