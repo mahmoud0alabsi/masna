@@ -577,9 +577,9 @@ export class Pipeline {
   private async closeSession(p: ProjectConfig, task: Task, session: Awaited<ReturnType<Pipeline['openSession']>>, r: AgentResult): Promise<void> {
     const { record } = session;
     record.at = Date.now();
+    record.totals = r.sessionTotals ?? record.totals; // a run that failed cost something too
     if (r.ok) {
       record.interrupted = false;
-      record.totals = r.sessionTotals ?? record.totals;
       record.tree = await this.d.workspace.treeHash(this.dirs(p, task).repo).catch(() => '');
     }
     await session.write();

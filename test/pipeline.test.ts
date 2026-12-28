@@ -2484,6 +2484,14 @@ describe('pipeline: the planner keeps its session', () => {
     assert.deepEqual((await s.record()).totals, { costUsd: 0.39 });
   });
 
+  it('counts a failed run\'s cost once when the next run continues it', async () => {
+    const s = await start();
+    s.runner.scripts.plan = [{ ok: false, exitCode: 1, output: 'API error', usage: { costUsd: 0.4 }, sessionTotals: { costUsd: 0.4 }, timedOut: false, raw: '' }];
+    await s.runUntilIdle(s.t.id);
+    await s.runUntilIdle(s.t.id);
+    assert.deepEqual(s.plans()[1].session!.prior, { costUsd: 0.4 });
+  });
+
   it('deletes the session when the task is cancelled, or was ended elsewhere', async () => {
     const s = await start();
     await s.runUntilIdle(s.t.id);
