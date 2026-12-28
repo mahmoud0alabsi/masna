@@ -1,3 +1,4 @@
+import { fixFollowUp } from '../src/agents/prompts.ts';
 import type { SessionUse } from '../src/agents/sessions.ts';
 import { findingLogKey, type FindingLog } from '../src/tasks/finding-log.ts';
 import { needsPersonKey } from '../src/board/sync.ts';
@@ -2574,6 +2575,12 @@ describe('pipeline: the writing agents keep their sessions', () => {
     });
     assert.deepEqual(s.of('fix').map((c) => c.session!.resume), [false, false]);
     assert.match(s.of('fix')[1].prompt, /Users want CSV/);
+  });
+
+  it('gives a continued fix session the plan steps and the limit on PR comments', () => {
+    const text = fixFollowUp([{ severity: 'blocking', message: 'add a logo', author: 'sam' }], ['Add the export'], undefined, undefined, '');
+    assert.match(text, /1\. Add the export/);
+    assert.match(text, /outside this task/);
   });
 
   it('continues a build that timed out', async () => {

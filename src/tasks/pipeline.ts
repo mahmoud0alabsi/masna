@@ -67,8 +67,10 @@ interface Keep {
   followUp?: string;
   /** Always a new session, saved for a later run to continue (the reviewer). */
   fresh?: boolean;
+  /** Sets up the working copy for the run, once it is known whether the session is continued. */
+  prepare?: (resumed: boolean) => Promise<void>;
 }
-const WRITING: SessionStage[] = ['tests', 'build', 'fix'];
+const WRITING: SessionStage[] = ['build', 'fix'];
 
 /** How one step's agent is to be run. */
 interface AgentSpec {
@@ -487,6 +489,7 @@ export class Pipeline {
     const spec: AgentSpec = { role, readOnly, runner, model, effort, modelStep, images, label };
     const kind_ = AGENT_KINDS.find((k) => k === runner.name);
     let session = keep && kind_ ? await this.openSession(p, task, kind_, model ?? null, effort ?? null, keep) : null;
+    await keep?.prepare?.(Boolean(session?.use.resume));
     let r = await this.runOnce(p, task, spec, session?.prompt ?? prompt, session?.use);
     if (session) await this.closeSession(p, task, session, r.result);
     // A session that cannot be continued costs one run, not one of the task's attempts.
@@ -494,6 +497,7 @@ export class Pipeline {
       await this.forgetSession(p, task, keep!.stage);
       await this.mayStart(task);
       session = await this.openSession(p, task, kind_!, model ?? null, effort ?? null, keep!);
+      await keep!.prepare?.(false);
       r = await this.runOnce(p, task, spec, prompt, session.use);
       await this.closeSession(p, task, session, r.result);
     }
@@ -570,8 +574,9 @@ export class Pipeline {
     const tree = await this.d.workspace.treeHash(repo).catch(() => '');
     const saved = await this.sessionRecord(task.id, keep.stage);
     let prompt: string | undefined;
-    // The planner also needs the same commit: a plan is made on the default branch as it is.
-    if (!keep.fresh && saved && saved.agent === agent && saved.model === model && saved.effort === effort && saved.about === about && at - saved.at < SESSION_MAX_AGE_MS && base && (keep.stage !== 'plan' || saved.base === base) && tree && saved.tree === tree) {
+    // The planner also needs the same commit: a plan is made on the default branch as it is. The test
+    // writer is asked again after others changed the code, and is told to look; the rest are not.
+    if (!keep.fresh && saved && saved.agent === agent && saved.model === model && saved.effort === effort && saved.about === about && at - saved.at < SESSION_MAX_AGE_MS && base && (keep.stage !== 'plan' || saved.base === base) && (keep.stage === 'tests' || (tree && saved.tree === tree))) {
       pruneSession(agent, dir);
       if (hasSession(agent, dir, saved.id)) prompt = saved.interrupted ? [CARRY_ON, ...(keep.followUp ? [keep.followUp] : [])].join('\n\n') : keep.followUp;
     }
@@ -1075,8 +1080,15 @@ export class Pipeline {
     const { repo, vault, hidden } = this.dirs(p, task);
     const { settings } = await this.d.store.workflow(task.id);
     const wantHidden = settings.testFirst === 'hidden';
-    // The writer's files as it left them, when you asked for changes to them: it goes on from those.
-    let mine = state.rewrite && (await this.sessionRecord(task.id, 'tests'))?.tree === (await this.d.workspace.treeHash(repo)) ? await this.d.workspace.treeHash(repo) : null;
+    // The writer's own files as it last left them, put back when it continues its session on a rewrite.
+    const own = path.join(this.dirs(p, task).base, 'sessions', 'tests-files');
+    if (!state.rewrite) fs.rmSync(own, { recursive: true, force: true });
+    fs.mkdirSync(own, { recursive: true });
+    let mine: Record<string, string> = state.rewrite ? JSON.parse((await this.d.store.getCursor(`tests_files:${task.id}`)) || '{}') : {};
+    const prepare = async (resumed: boolean) => {
+      await this.d.workspace.resetTo(repo, await this.d.workspace.head(repo));
+      if (resumed) lock.restore(repo, own, mine);
+    };
     // Back to the clean commit: an earlier try's tests are staged, and a plain reset would keep them.
     await this.d.workspace.resetTo(repo, await this.d.workspace.head(repo));
     for (const d of [vault, hidden]) fs.rmSync(d, { recursive: true, force: true });
@@ -1089,15 +1101,16 @@ export class Pipeline {
     let concerns: string[] = [];
     for (let attempt = 1; ; attempt++) {
       await this.d.workspace.resetTo(repo, await this.d.workspace.head(repo));
-      if (mine) await this.d.workspace.restorePaths(repo, mine, await this.d.workspace.changedSince(repo, mine));
-      const out = await this.agent(p, task, 'tests', testsPrompt(task, { hidden: wantHidden, command: cmd, cases: planned.cases, feedback }), false, undefined, undefined, undefined, '', { stage: 'tests', ...(feedback ? { followUp: testsFollowUp(feedback) } : {}) });
+      const out = await this.agent(p, task, 'tests', testsPrompt(task, { hidden: wantHidden, command: cmd, cases: planned.cases, feedback }), false, undefined, undefined, undefined, '', { stage: 'tests', prepare, ...(feedback ? { followUp: testsFollowUp(feedback) } : {}) });
       const changed = await this.d.workspace.changedSince(repo, before);
       // Only tests and what tests use; an existing test may gain cases but lose nothing.
       const { patch } = await this.d.workspace.diff(repo);
       const weakened = lock.weakenedTests(patch, planned.changes).map((w) => w.file);
       const undo = changed.filter((f) => !lock.isTestSupportPath(f) || weakened.includes(f) || !lock.isPlainFile(repo, f));
-      if (undo.length) await this.followTree(p, task, () => this.d.workspace.restorePaths(repo, before, undo));
+      if (undo.length) await this.d.workspace.restorePaths(repo, before, undo);
       const files = changed.filter((f) => !undo.includes(f));
+      mine = lock.keep(repo, own, files);
+      await this.d.store.setCursor(`tests_files:${task.id}`, JSON.stringify(mine));
       const cases = parseTestCases(out);
       const created = new Set(lock.patchFiles(patch).filter((f) => f.created).map((f) => f.path));
       const secret = wantHidden ? files.filter((f) => created.has(f) && (/holdout/i.test(path.basename(f)) || cases.some((c) => c.hidden && c.file === f))) : [];
@@ -1127,7 +1140,6 @@ export class Pipeline {
       }
       if (problem && attempt < 2) {
         feedback = problem;
-        mine = (await this.sessionRecord(task.id, 'tests'))?.tree === (await this.d.workspace.treeHash(repo)) ? await this.d.workspace.treeHash(repo) : null;
         await this.d.store.ledger.recordEvent(p.id, 'task.tests_rewrite', { task: task.id, by: found.length ? 'review' : 'check', problems: found.length ? found : [problem] });
         continue;
       }
@@ -1194,7 +1206,7 @@ export class Pipeline {
       await this.agent(p, task, 'tests', testsPrompt(task, { hidden: false, command: cmd, cases: (await this.planTests(task.id)).cases, feedback: state.rewrite }), false, undefined, undefined, undefined, '', { stage: 'tests', followUp: testsFollowUp(state.rewrite) });
       const changed = await this.d.workspace.changedSince(repo, before);
       const undo = changed.filter((f) => !lock.isTestSupportPath(f) || (fs.existsSync(path.join(repo, f)) && !lock.isPlainFile(repo, f)));
-      if (undo.length) await this.followTree(p, task, () => this.d.workspace.restorePaths(repo, before, undo));
+      if (undo.length) await this.d.workspace.restorePaths(repo, before, undo);
       const files = [...new Set([...Object.keys(state.files), ...changed.filter((f) => !undo.includes(f))])];
       await this.setTestState(task.id, { ...state, files: lock.keep(repo, vault, files), rewrite: undefined, waiting: undefined });
       done = true;
@@ -1815,7 +1827,7 @@ ${debateSummary(name, r.counts, note)}` };
     const views0 = visual ? await this.views(task.id) : undefined;
     const rules = await this.testRules(task.id);
     const asks = await this.asks(task, 'writer');
-    const output = await this.agent(p, task, 'fix', fixPrompt(task, todo, extras.planSteps, views0, rules, asks), false, undefined, step, undefined, '', { stage: 'fix', followUp: fixFollowUp(todo, views0, rules, asks) });
+    const output = await this.agent(p, task, 'fix', fixPrompt(task, todo, extras.planSteps, views0, rules, asks), false, undefined, step, undefined, '', { stage: 'fix', followUp: fixFollowUp(todo, extras.planSteps, views0, rules, asks) });
     const views = visual ? parseViews(output) : null;
     if (views?.length) await this.setViews(task.id, views);
     const fixed = parseDeviations(output);

@@ -288,6 +288,47 @@ describe('test-first pipeline', () => {
     assert.equal(t.state, 'pr_open', t.stuckReason ?? '');
   });
 
+  const HIDDEN_CASES = [{ name: 'adds two numbers', file: 'test/math.test.mjs' }, { name: 'adds negative numbers', file: 'test/holdout.test.mjs', hidden: true }];
+  const you = { email: 'dev@example.com' };
+
+  it('continues the writer when you ask for other hidden tests, with the ones it wrote put back', async () => {
+    const s = await setup('hidden', { testApproval: true }, 'claude-code');
+    const w = s.writer({ 'test/math.test.mjs': VISIBLE, 'test/holdout.test.mjs': HOLDOUT }, HIDDEN_CASES);
+    s.scripts.tests = [w, w];
+    await s.approvePlan();
+    await s.pipe.reviseTests(s.task.id, 'also add large numbers', you);
+    await s.run();
+    const [first, second] = s.calls.filter((c) => c.role === 'tests');
+    assert.deepEqual([second.session!.resume, second.session!.id], [true, first.session!.id]);
+    assert.ok(second.files.includes('math.test.mjs') && second.files.includes('holdout.test.mjs'), second.files.join());
+  });
+
+  it('gives a new writer a clean copy when the old session is too old', async () => {
+    const s = await setup('separate', { testApproval: true }, 'claude-code');
+    const w = s.writer({ 'test/math.test.mjs': VISIBLE });
+    s.scripts.tests = [w, w];
+    await s.approvePlan();
+    const key = `session:${s.task.id}:tests`;
+    await s.store.setCursor(key, JSON.stringify({ ...JSON.parse((await s.store.getCursor(key))!), at: 0 }));
+    await s.pipe.reviseTests(s.task.id, 'other tests', you);
+    await s.run();
+    const second = s.calls.filter((c) => c.role === 'tests')[1];
+    assert.equal(second.session!.resume, false);
+    assert.ok(!second.files.includes('math.test.mjs'), 'no rejected tests in its way');
+  });
+
+  it('continues the writer for a test the builder disputed, although the code changed since', async () => {
+    const s = await setup('separate', {}, 'claude-code');
+    const w = s.writer({ 'test/math.test.mjs': VISIBLE });
+    s.scripts.tests = [w, w];
+    s.scripts.build = [s.builder('export const add = () => 6;\n', undefined, fence({ disputes: [{ test: 'adds two numbers', reason: 'the task says otherwise' }] })), s.builder(GOOD)];
+    await s.approvePlan();
+    await s.pipe.reviseTests(s.task.id, 'the builder is right', you);
+    await s.run();
+    const [first, second] = s.calls.filter((c) => c.role === 'tests');
+    assert.deepEqual([second.session!.resume, second.session!.id], [true, first.session!.id]);
+  });
+
   it('keeps hidden tests from the builder, catches code made for the visible ones, and commits them at the end', async () => {
     const s = await setup('hidden');
     const cases = [{ name: 'adds two numbers', file: 'test/math.test.mjs' }, { name: 'adds negative numbers', file: 'test/holdout.test.mjs', hidden: true }];
