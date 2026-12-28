@@ -572,17 +572,20 @@ async function main(): Promise<void> {
           }
           const t = await sys.store.create({ project: p.id, source: 'dashboard', title: c.title, body: c.body, workflow: own });
           await ledger.enqueue(p.id, t.id, 'task', 'cli: new task');
-          console.log(`task #${t.id} created. A running masna serve plans it next; follow it with: masna task show ${t.id}`);
+          console.log(`task #${t.num} created. A running masna serve plans it next; follow it with: masna task show ${p.id}#${t.num}`);
         } else if (c.kind === 'list') {
           const list = await sys.store.list(c.project);
           if (values.json) return console.log(JSON.stringify(list, null, 2));
           if (!list.length) console.log('no tasks yet: masna task new <project> <title>');
-          for (const t of list) console.log(`#${t.id}\t${t.project}\t${stateLabel(t.state)}\t${t.linearKey ?? ''}\t${t.title}`);
+          for (const t of list) console.log(`#${t.num}\t${t.project}\t${stateLabel(t.state)}\t${t.linearKey ?? ''}\t${t.title}`);
         } else {
-          const t = (await sys.store.get(c.id)) ?? die(`no task #${c.id}`);
+          const named = c.project ?? null;
+          const found = (await sys.store.list(named ?? undefined)).filter((x) => x.num === c.num);
+          if (found.length > 1) die(`more than one project has a task #${c.num}: say ${found.map((x) => `${x.project}#${x.num}`).join(' or ')}`);
+          const t = found[0] ?? die(`no task ${named ?? ''}#${c.num}`);
           if (c.kind === 'show') {
             if (values.json) return console.log(JSON.stringify({ task: t, runs: await sys.store.runs(t.id) }, null, 2));
-            console.log(`#${t.id} ${t.title}\n${stateLabel(t.state)}${t.stuckReason ? `: ${t.stuckReason}` : ''}  (${t.project}${t.linearUrl ? `, ${t.linearUrl}` : ''}${t.prUrl ? `, ${t.prUrl}` : ''})`);
+            console.log(`#${t.num} ${t.title}\n${stateLabel(t.state)}${t.stuckReason ? `: ${t.stuckReason}` : ''}  (${t.project}${t.linearUrl ? `, ${t.linearUrl}` : ''}${t.prUrl ? `, ${t.prUrl}` : ''})`);
             if (t.plan) console.log(`\n--- plan${t.approvedBy ? ` (approved by ${t.approvedBy})` : ''} ---\n${t.plan}`);
             for (const o of overlapsOf(t, await sys.store.list(t.project))) console.log(`\n! #${o.task} ${o.title} (${stateLabel(o.state)}${o.pr ? `, PR #${o.pr.number}` : ''}) is not merged yet and also changes ${o.files.join(', ')}`);
             if (t.findings.length) console.log(`\n--- findings ---\n${t.findings.map((f) => `[${f.priority ? `P${f.priority} ` : ''}${f.severity}]${f.foundBy ? ` (${f.foundBy})` : ''} ${f.file ?? ''}${f.lines ? `:${f.lines[0]}-${f.lines[1]}` : ''} ${f.message.split('\n')[0]}`).join('\n')}`);
@@ -591,11 +594,11 @@ async function main(): Promise<void> {
             const actor = localActor() ?? die('set MASNA_USER to your email (or git user.email) to approve');
             const r = c.kind === 'approve' ? await sys.pipeline.approve(t.id, { email: actor }) : await sys.pipeline.revise(t.id, (c as { notes: string }).notes, { email: actor });
             if (!r.ok) die(`${actor} cannot do that: ${r.reason}`);
-            console.log(c.kind === 'approve' ? `#${t.id} approved by ${actor}; a running masna serve builds it next.` : `#${t.id} sent back for a new plan.`);
+            console.log(c.kind === 'approve' ? `#${t.num} approved by ${actor}; a running masna serve builds it next.` : `#${t.num} sent back for a new plan.`);
           } else if (c.kind === 'tests') {
             const view = await sys.pipeline.testView(t.id);
             if (values.json) return console.log(JSON.stringify(view, null, 2));
-            if (!view) return console.log(`#${t.id} has no tests written first.`);
+            if (!view) return console.log(`#${t.num} has no tests written first.`);
             console.log(`Tests written first: ${view.phase}${view.note ? ` (${view.note})` : ''}`);
             for (const x of view.cases) console.log(`  - ${x.name}${x.hidden ? ' (hidden)' : ''}`);
             for (const d of view.waiting?.disputes ?? []) console.log(`\n! The agent says ${d.test} is wrong: ${d.reason}`);
@@ -605,13 +608,13 @@ async function main(): Promise<void> {
             const actor = localActor() ?? die('set MASNA_USER to your email (or git user.email) to approve');
             const r = c.kind === 'tests-approve' ? await sys.pipeline.approveTests(t.id, { email: actor }) : await sys.pipeline.reviseTests(t.id, (c as { notes: string }).notes, { email: actor });
             if (!r.ok) die(`${actor} cannot do that: ${r.reason}`);
-            console.log(c.kind === 'tests-approve' ? `#${t.id}: tests approved; a running masna serve carries on.` : `#${t.id}: the test writer gets your notes.`);
+            console.log(c.kind === 'tests-approve' ? `#${t.num}: tests approved; a running masna serve carries on.` : `#${t.num}: the test writer gets your notes.`);
           } else if (c.kind === 'retry') {
             const r = await sys.pipeline.retry(t.id, who);
-            console.log(r ? `#${t.id} resumes at: ${stateLabel(r.state)}.` : `#${t.id} is not stuck (${stateLabel(t.state)}).`);
+            console.log(r ? `#${t.num} resumes at: ${stateLabel(r.state)}.` : `#${t.num} is not stuck (${stateLabel(t.state)}).`);
           } else {
             const r = await sys.pipeline.cancel(t.id, who);
-            console.log(r ? `#${t.id} cancelled.` : `#${t.id} is already ${stateLabel(t.state)}.`);
+            console.log(r ? `#${t.num} cancelled.` : `#${t.num} is already ${stateLabel(t.state)}.`);
           }
         }
       } finally {

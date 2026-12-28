@@ -21,7 +21,7 @@ export const BODY_LIMIT = 65_000;
 const MAX_ATTENTION = 5;
 
 export interface PrBodyInput {
-  task: Pick<Task, 'id' | 'body' | 'plan' | 'linearKey' | 'linearUrl' | 'approvedVia' | 'fixRounds'>;
+  task: Pick<Task, 'id' | 'num' | 'body' | 'plan' | 'linearKey' | 'linearUrl' | 'approvedVia' | 'fixRounds'>;
   /** Who approved the plan, as a PR may name them. */
   approver: string;
   draft: boolean;
@@ -201,7 +201,7 @@ export function renderPrBody(i: PrBodyInput): string {
         return `- @${c.author}${at}: ${c.body.replaceAll('\n', ' ')}${c.url ? ` ([comment](${c.url}))` : ''}`;
       }).join('\n'))
     : [];
-  const task = i.task.linearUrl ? `[${i.task.linearKey ?? 'board card'}](${i.task.linearUrl})` : `task #${i.task.id}`;
+  const task = i.task.linearUrl ? `[${i.task.linearKey ?? 'board card'}](${i.task.linearUrl})` : `task #${i.task.num}`;
   const approved = i.task.approvedVia === 'workflow'
     ? 'Plan started without waiting for approval: every file it names is low risk, and the workflow allows that.'
     : `Plan approved by ${i.approver} (${i.task.approvedVia ?? 'unknown'}).`;

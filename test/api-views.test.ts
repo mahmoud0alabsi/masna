@@ -17,7 +17,7 @@ import { TaskStore } from '../src/tasks/store.ts';
 import { resolveWorkflow } from '../src/workflow/workflow.ts';
 import type { AgentRun, TaskState } from '../src/tasks/types.ts';
 import { addEarlierPlan, earlierPlansKey } from '../src/tasks/earlier-plans.ts';
-import { agentTimeOf, eventText, healthOf, ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, signalOfWatch, spendView, runFeed, taskDetail, taskRows, type ApiDeps } from '../src/api/views.ts';
+import { agentTimeOf, eventText, healthOf, ledgerView, orchestration, prDetail, prList, projectSummaries, settingsView, signalOfWatch, spendView, runFeed, taskDetail, taskAt, taskRows, type ApiDeps } from '../src/api/views.ts';
 import { pipelineView, stageOfTask } from '../src/api/pipeline.ts';
 import { rulesView } from '../src/api/rules-view.ts';
 import { pr as prFacts, file, FakeHost, examplePolicyText, project } from './helpers.ts';
@@ -72,7 +72,7 @@ describe('api views', () => {
     const none = (await rulesView(fresh(), 'web'))!;
     assert.deepEqual([none.state, none.url, none.task, none.cannotDraft], ['none', null, null, null]);
     const t = await store.create({ project: 'web', source: 'dashboard', title: none.draft.title, body: none.draft.body });
-    assert.deepEqual((await rulesView(fresh(), 'web'))!.task, { id: t.id });
+    assert.deepEqual((await rulesView(fresh(), 'web'))!.task, { id: t.id, num: t.num });
 
     host.files.set('main:MASNA.md', '- A rule.');
     const there = (await rulesView(fresh(), 'web'))!;
@@ -387,6 +387,16 @@ describe('api views', () => {
     pr = (await taskDetail(deps, id, null))!.pr!;
     assert.equal(pr.checksLive, true);
     assert.deepEqual(pr.checks, [{ name: 'test', state: 'success' }]);
+  });
+
+  it('finds the task behind an address by its number, or by its id for an address saved before numbers', async () => {
+    const id = await taskIn('a', ['planning']);
+    assert.deepEqual(await taskAt(deps, 'web', 1), { id });
+    await ledger.db.query('UPDATE tasks SET num = 7 WHERE id = $1', [id]);
+    assert.deepEqual(await taskAt(deps, 'web', 7), { id });
+    assert.deepEqual(await taskAt(deps, 'web', id), { id });
+    assert.equal(await taskAt(deps, 'web', 99), null);
+    assert.equal(await taskAt(deps, 'other', 7), null);
   });
 
   it('task list rows carry how long they took and who merged them', async () => {

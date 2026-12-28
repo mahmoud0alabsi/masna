@@ -20,7 +20,7 @@ export async function rulesView(service: FactoryService, id: string): Promise<Ru
     url: null,
     tooLong: false,
     reviewed: wf?.settings.review !== 'off',
-    task: open ? { id: open.id } : null,
+    task: open ? { id: open.id, num: open.num } : null,
     draft: DRAFT_TASK,
     cannotDraft: !wf ? 'Turn the pipeline on for this project first.' : !wf.settings.buildTasks ? `The ${PRESET_INFO[wf.preset].name} workflow does not build tasks. Add the file yourself, or pick another workflow.` : null,
   };

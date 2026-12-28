@@ -18,6 +18,8 @@ export type AgentRole = 'plan' | 'tests' | 'build' | 'review' | 'challenge' | 'f
 
 export interface Task {
   id: number;
+  /** Counts from 1 in the project: what people see and type. `id` is what the database points at. */
+  num: number;
   project: string;
   /** pr: a review of a pull request a person wrote (the Review only workflow); nothing is built. */
   source: 'linear' | 'github' | 'dashboard' | 'pr';

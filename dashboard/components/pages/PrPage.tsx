@@ -62,7 +62,7 @@ export function PrPage() {
   // A pull request a task opened is read on the task's page, which shows all of it.
   const router = useRouter();
   // Data only arrives in the browser, so the address can be read while rendering.
-  const movedTo = data && project ? prMovedTo(project, data.taskId, location.search, location.hash) : null;
+  const movedTo = data && project ? prMovedTo(project, data.taskNum, location.search, location.hash) : null;
   useEffect(() => {
     if (movedTo) router.replace(movedTo);
   }, [movedTo, router]);
@@ -137,8 +137,8 @@ export function PrPage() {
             <Chip tone={riskChip(d.finalTier)}>{risk} risk</Chip>
             <span>opened by {d.author}</span>
             {data.taskId !== null && (
-              <Link href={`/p/${enc}/tasks/${data.taskId}`} className="underline-offset-2 hover:text-ink hover:underline">
-                Task #{data.taskId}
+              <Link href={`/p/${enc}/tasks/${data.taskNum}`} className="underline-offset-2 hover:text-ink hover:underline">
+                Task #{data.taskNum}
               </Link>
             )}
           </p>

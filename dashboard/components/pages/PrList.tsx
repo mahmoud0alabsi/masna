@@ -117,7 +117,7 @@ function Row({ r, project, now, m }: { r: PrRow; project: string; now: number; m
       </span>
       <div className="flex min-w-0 flex-col">
         <Link
-          href={prHref(project, d.prNumber, r.taskId)}
+          href={prHref(project, d.prNumber, r.taskNum)}
           className="truncate font-semibold text-ink after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-masna"
         >
           {d.title}
@@ -125,8 +125,8 @@ function Row({ r, project, now, m }: { r: PrRow; project: string; now: number; m
         <span className="mono flex flex-wrap gap-x-2 text-xs text-dim">
           #{d.prNumber} ·{' '}
           {r.taskId !== null ? (
-            <Link href={`/p/${enc}/tasks/${r.taskId}`} className={INNER}>
-              task #{r.taskId}
+            <Link href={`/p/${enc}/tasks/${r.taskNum}`} className={INNER}>
+              task #{r.taskNum}
             </Link>
           ) : (
             <span>by {d.author}</span>

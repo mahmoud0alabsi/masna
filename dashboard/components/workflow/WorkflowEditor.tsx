@@ -370,8 +370,8 @@ export function WorkflowEditor({
               <ul className="mt-1 flex flex-col gap-0.5">
                 {view.lockedBy.map((t) => (
                   <li key={t.id} className="min-w-0">
-                    <Link href={`/p/${encodeURIComponent(project)}/tasks/${t.id}`} className="text-masna underline underline-offset-2">
-                      #{t.id} {t.title}
+                    <Link href={`/p/${encodeURIComponent(project)}/tasks/${t.num}`} className="text-masna underline underline-offset-2">
+                      #{t.num} {t.title}
                     </Link>{' '}
                     <span className="text-dim">({t.state.replace('_', ' ')})</span>
                   </li>

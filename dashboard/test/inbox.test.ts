@@ -87,7 +87,7 @@ describe('inbox', () => {
   it('agents are working: running tasks with what the agent is, and pull requests Masna is judging', () => {
     const building = task({ id: 21, title: 'Yearly totals', state: 'building', updatedAt: at(2) });
     const open = task({ id: 22, state: 'pr_open', prNumber: 50, updatedAt: at(9) });
-    const agent: AgentNow = { task: 21, title: 'Yearly totals', role: 'build', runner: 'claude', startedAt: at(6), steps: [] };
+    const agent: AgentNow = { task: 21, num: 21, title: 'Yearly totals', role: 'build', runner: 'claude', startedAt: at(6), steps: [] };
     const inbox = inboxOf([src([building, open], [taskItem(building, 'running'), taskItem(open, 'idle'), prItem(50, 'running'), prItem(51, 'running', 'Loose PR', 1)], [prRow(50, { verdict: 'pending', taskId: 22 }), prRow(51, { verdict: 'pending' })], [agent])], NOW);
     assert.deepEqual(inbox.needs, []);
     assert.deepEqual(inbox.working.map((r) => [r.ref, r.kicker, r.actor, r.reason, r.runningSince]), [

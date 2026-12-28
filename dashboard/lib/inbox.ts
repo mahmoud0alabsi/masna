@@ -28,6 +28,8 @@ export interface InboxRow {
   reason?: string;
   /** The task behind the row; absent for a pull request no task opened. */
   task?: number;
+  /** That task's number in its project: what the row shows, links to and is selected by. */
+  num?: number;
   /** One boxed fact: "Plan touches 9 files", "Step 4 of 9". */
   chip?: string;
   /** How big its pull request is: "25 files". */
@@ -97,7 +99,8 @@ function projectInbox(src: InboxSource, nowMs: number): Inbox {
     if (i.kind === 'task' && i.task !== undefined) {
       const t = taskById.get(i.task);
       const state = t?.state;
-      const base = { key: `${project}:${i.id}`, project, task: i.task, ref: `#${i.task}`, title: i.title, href: taskHref(project, i.task), at: i.updatedAt, risk: risk(t?.prNumber), ...live(t) };
+      const num = i.num ?? i.task;
+      const base = { key: `${project}:${i.id}`, project, task: i.task, num, ref: `#${num}`, title: i.title, href: taskHref(project, num), at: i.updatedAt, risk: risk(t?.prNumber), ...live(t) };
       if (t?.held) {
         out.needs.push({ ...base, kicker: t.held.reason === 'cost limit' ? 'Cost limit reached' : 'Paused', actor: 'you', icon: 'stuck', ...sizeOf(t) });
       } else if (state === 'stuck' || (!t && i.subtitle.startsWith('stuck'))) {
@@ -115,8 +118,9 @@ function projectInbox(src: InboxSource, nowMs: number): Inbox {
     if (i.pr === undefined) continue;
     const row = prRow.get(i.pr);
     const task = row?.taskId ?? taskOfPr.get(i.pr)?.id ?? null;
+    const num = row?.taskNum ?? taskOfPr.get(i.pr)?.num ?? task;
     const base = {
-      key: `${project}:${i.id}`, project, ...(task ? { task } : {}), ref: task ? `#${task}` : `PR #${i.pr}`, title: i.title, href: prHref(project, i.pr, task), at: i.updatedAt, risk: risk(i.pr),
+      key: `${project}:${i.id}`, project, ...(task && num ? { task, num } : {}), ref: num ? `#${num}` : `PR #${i.pr}`, title: i.title, href: prHref(project, i.pr, num), at: i.updatedAt, risk: risk(i.pr),
       ...sizeOf(task ? taskById.get(task) : undefined),
     };
     if (i.kind === 'watch') {
@@ -137,7 +141,7 @@ function projectInbox(src: InboxSource, nowMs: number): Inbox {
     const w = whereItIs(t, waiting, t.prNumber ? prRow.get(t.prNumber) : undefined);
     const agent = agentOf.get(t.id);
     out.working.push({
-      key: `${project}:task:${t.id}`, project, task: t.id, ref: `#${t.id}`, title: t.title, href: taskHref(project, t.id), at: t.updatedAt, risk: risk(t.prNumber),
+      key: `${project}:task:${t.id}`, project, task: t.id, num: t.num ?? t.id, ref: `#${t.num ?? t.id}`, title: t.title, href: taskHref(project, t.num ?? t.id), at: t.updatedAt, risk: risk(t.prNumber),
       kicker: w.label, actor: w.actor, icon: w.actor === 'agent' ? 'agent' : 'gate', ...stepChip(t), ...live(t),
       ...(agent ? { runningSince: agent.startedAt, reason: ROLE_WORDS[agent.role] ?? `${agent.role} agent` } : w.detail ? { reason: w.detail } : {}),
     });
@@ -154,7 +158,7 @@ function projectInbox(src: InboxSource, nowMs: number): Inbox {
   for (const t of tasks) {
     if (t.state !== 'done' || !withinWeek(t.updatedAt, nowMs)) continue;
     const w = whereItIs(t, waiting);
-    out.done.push({ key: `${project}:task:${t.id}`, project, task: t.id, ref: `#${t.id}`, title: t.title, href: taskHref(project, t.id), at: t.updatedAt, risk: risk(t.prNumber), kicker: w.label, actor: w.actor, icon: 'done', ...sizeOf(t) });
+    out.done.push({ key: `${project}:task:${t.id}`, project, task: t.id, num: t.num ?? t.id, ref: `#${t.num ?? t.id}`, title: t.title, href: taskHref(project, t.num ?? t.id), at: t.updatedAt, risk: risk(t.prNumber), kicker: w.label, actor: w.actor, icon: 'done', ...sizeOf(t) });
   }
   for (const r of src.prs ?? []) {
     const at = r.outcome?.state === 'merged' ? r.outcome.mergedAt : undefined;
@@ -192,5 +196,5 @@ export function inboxOrder(inbox: Inbox): InboxRow[] {
  */
 export function inboxOpens(inbox: Inbox, asked?: number | null): number | null {
   if (asked && asked > 0) return asked;
-  return inboxOrder(inbox).find((r) => r.task !== undefined)?.task ?? null;
+  return inboxOrder(inbox).find((r) => r.task !== undefined)?.num ?? null;
 }

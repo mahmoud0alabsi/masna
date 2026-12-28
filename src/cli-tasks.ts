@@ -34,22 +34,22 @@ export const stateLabel = (s: TaskState): string => STATE_LABEL[s] ?? s;
 export type TaskCommand =
   | { kind: 'new'; project: string; title: string; body: string }
   | { kind: 'list'; project: string | undefined }
-  | { kind: 'show' | 'approve' | 'retry' | 'cancel' | 'tests' | 'tests-approve'; id: number }
-  | { kind: 'tests-revise'; id: number; notes: string }
-  | { kind: 'revise'; id: number; notes: string };
+  | { kind: 'show' | 'approve' | 'retry' | 'cancel' | 'tests' | 'tests-approve'; num: number; project?: string }
+  | { kind: 'tests-revise'; num: number; project?: string; notes: string }
+  | { kind: 'revise'; num: number; project?: string; notes: string };
 
 export const TASK_USAGE = `usage: masna task new <project> <title> [--body TEXT] [--test-first off|same-agent|separate|hidden] [--plan write|task|off]
        masna task list [project]
-       masna task show|approve|retry|cancel <id>
-       masna task revise <id> <notes>
-       masna task tests|tests-approve <id>
-       masna task tests-revise <id> <notes>`;
+       masna task show|approve|retry|cancel <task>
+       masna task revise <task> <notes>
+       masna task tests|tests-approve <task>
+       masna task tests-revise <task> <notes>`;
 
 export function parseTaskCommand(sub: string | undefined, rest: string[], body = ''): TaskCommand {
-  const id = () => {
-    const n = Number(rest[0]);
-    if (!Number.isInteger(n) || n <= 0) throw new Error(`expected a task id, got "${rest[0] ?? ''}"\n${TASK_USAGE}`);
-    return n;
+  const task = (): { num: number; project?: string } => {
+    const m = /^(?:(.+)#)?([1-9]\d*)$/.exec(rest[0] ?? '');
+    if (!m) throw new Error(`expected a task number, got "${rest[0] ?? ''}"\n${TASK_USAGE}`);
+    return { ...(m[1] ? { project: m[1] } : {}), num: Number(m[2]) };
   };
   switch (sub) {
     case 'new': {
@@ -65,18 +65,18 @@ export function parseTaskCommand(sub: string | undefined, rest: string[], body =
     case 'cancel':
     case 'tests':
     case 'tests-approve':
-      return { kind: sub, id: id() };
+      return { kind: sub, ...task() };
     case 'tests-revise': {
-      const n = id();
+      const t = task();
       const notes = rest.slice(1).join(' ').trim();
       if (!notes) throw new Error('task tests-revise needs notes: what the tests should check differently');
-      return { kind: 'tests-revise', id: n, notes };
+      return { kind: 'tests-revise', ...t, notes };
     }
     case 'revise': {
-      const n = id();
+      const t = task();
       const notes = rest.slice(1).join(' ').trim();
       if (!notes) throw new Error('task revise needs notes: what the plan should do differently');
-      return { kind: 'revise', id: n, notes };
+      return { kind: 'revise', ...t, notes };
     }
     default:
       throw new Error(TASK_USAGE);

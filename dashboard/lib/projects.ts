@@ -23,11 +23,11 @@ export function projectStatus(p: ProjectSummary, time: (iso: string) => string =
   // The same count as the Inbox badge: plans, tests, stuck tasks and pull requests together.
   const n = needsYouCount(p);
   const first = p.now[0];
-  if (n === 1 && first?.kind === 'awaiting_approval') return { tone: 'needs', label: `Task #${first.taskId} waits for your approval`, rank: 0 };
-  if (n === 1 && first?.kind === 'stuck') return { tone: 'stuck', label: `Task #${first.taskId} is stuck`, rank: 0 };
+  if (n === 1 && first?.kind === 'awaiting_approval') return { tone: 'needs', label: `Task #${first.num} waits for your approval`, rank: 0 };
+  if (n === 1 && first?.kind === 'stuck') return { tone: 'stuck', label: `Task #${first.num} is stuck`, rank: 0 };
   if (n) return { tone: 'needs', label: n === 1 ? '1 needs you' : `${n} need you`, rank: 0 };
-  if (first?.kind === 'awaiting_approval') return { tone: 'needs', label: `Task #${first.taskId} waits for your approval`, rank: 0 };
-  if (first?.kind === 'stuck') return { tone: 'stuck', label: `Task #${first.taskId} is stuck`, rank: 0 };
+  if (first?.kind === 'awaiting_approval') return { tone: 'needs', label: `Task #${first.num} waits for your approval`, rank: 0 };
+  if (first?.kind === 'stuck') return { tone: 'stuck', label: `Task #${first.num} is stuck`, rank: 0 };
   if (first || p.signals.running) return { tone: 'working', label: 'Working', rank: 1 };
   if (!p.lastPollAt) return { tone: 'idle', label: 'Not checked yet', rank: 2 };
   return { tone: 'done', label: 'All clear', rank: 2 };
@@ -55,7 +55,7 @@ export function nowText(p: ProjectSummary, _nowMs: number): string {
     const n = p.signals.running;
     return n ? `Running ${n} gate job${n === 1 ? '' : 's'}` : 'Idle';
   }
-  return NOW_TEXT[first.kind](first.taskId) + (rest.length ? ` · +${rest.length} more` : '');
+  return NOW_TEXT[first.kind](first.num) + (rest.length ? ` · +${rest.length} more` : '');
 }
 
 export function sortProjects(ps: ProjectSummary[]): ProjectSummary[] {

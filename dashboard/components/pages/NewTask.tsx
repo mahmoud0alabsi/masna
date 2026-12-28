@@ -80,7 +80,7 @@ export function NewTaskForm({ fixedProject, onCancel }: { fixedProject?: string;
     setErr(null);
     const r = await postAction('/api/tasks', { project, title, body, testFirst, plan }, session.csrf);
     setBusy(false);
-    if (r.ok && r.id) router.push(`/p/${encodeURIComponent(project)}/tasks/${r.id}`);
+    if (r.ok && r.id) router.push(`/p/${encodeURIComponent(project)}/tasks/${r.num ?? r.id}`);
     else setErr(r.error ?? 'Masna refused.');
   };
 

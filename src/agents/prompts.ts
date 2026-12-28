@@ -9,7 +9,7 @@ import { priorityOfOld } from '../workflow/workflow.ts';
 const MAX_DIFF = 120_000;
 
 function taskBlock(t: Task): string {
-  return `## Task #${t.id}: ${t.title}\n\n${t.body.trim() || '(no description)'}\n`;
+  return `## Task #${t.num}: ${t.title}\n\n${t.body.trim() || '(no description)'}\n`;
 }
 
 /** The person's plan notes in their own words, for the agents that come after the planner. */

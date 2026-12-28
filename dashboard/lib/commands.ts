@@ -46,12 +46,12 @@ export function buildCommands(ctx: { projects: ProjectSummary[]; session: Sessio
   if (current) {
     const base = `/p/${encodeURIComponent(current.project)}`;
     // A pull request a task opened is read on the task's page.
-    const taskOfPr = new Map(current.items.filter((i) => i.kind === 'task' && i.pr !== undefined && i.task !== undefined).map((i) => [i.pr!, i.task!]));
+    const taskOfPr = new Map(current.items.filter((i) => i.kind === 'task' && i.pr !== undefined && i.task !== undefined).map((i) => [i.pr!, i.num ?? i.task!]));
     for (const i of current.items) {
       if (i.kind !== 'task' && i.pr !== undefined) {
         out.push({ id: `jump:${i.id}`, group: 'Jump', label: `${current.project} PR #${i.pr} · ${i.title}`, keywords: [String(i.pr)], href: prHref(current.project, i.pr, taskOfPr.get(i.pr)) });
       } else if (i.kind === 'task' && i.task !== undefined) {
-        out.push({ id: `jump:${i.id}`, group: 'Jump', label: `task ${i.task} · ${i.title}`, keywords: [String(i.task)], href: `${base}/tasks/${i.task}` });
+        out.push({ id: `jump:${i.id}`, group: 'Jump', label: `task ${i.num ?? i.task} · ${i.title}`, keywords: [String(i.num ?? i.task)], href: `${base}/tasks/${i.num ?? i.task}` });
       }
     }
   }
@@ -75,19 +75,19 @@ export function buildCommands(ctx: { projects: ProjectSummary[]; session: Sessio
     }
   }
   for (const t of ctx.tasks ?? []) {
-    const href = `/p/${encodeURIComponent(t.project)}/tasks/${t.id}`;
+    const href = `/p/${encodeURIComponent(t.project)}/tasks/${t.num ?? t.id}`;
     const acts = taskActions(t, can);
     // Approving binds to the plan a person has read, so the palette only opens the plan.
-    if (acts.includes('approve') || acts.includes('revise')) out.push({ id: `act:review:${t.id}`, group: 'Act', label: `Review plan #${t.id}`, keywords: [String(t.id), t.title], href });
-    if (acts.includes('retry')) out.push({ id: `act:retry:${t.id}`, group: 'Act', label: `Retry task #${t.id}`, keywords: [String(t.id), t.title], post: { path: `/api/tasks/${t.id}/retry`, body: {} } });
+    if (acts.includes('approve') || acts.includes('revise')) out.push({ id: `act:review:${t.id}`, group: 'Act', label: `Review plan #${t.num ?? t.id}`, keywords: [String(t.num ?? t.id), t.title], href });
+    if (acts.includes('retry')) out.push({ id: `act:retry:${t.id}`, group: 'Act', label: `Retry task #${t.num ?? t.id}`, keywords: [String(t.num ?? t.id), t.title], post: { path: `/api/tasks/${t.id}/retry`, body: {} } });
     if (acts.includes('cancel')) {
       out.push({
         id: `act:cancel:${t.id}`,
         group: 'Act',
-        label: `Cancel task #${t.id}`,
-        keywords: [String(t.id), t.title],
+        label: `Cancel task #${t.num ?? t.id}`,
+        keywords: [String(t.num ?? t.id), t.title],
         post: { path: `/api/tasks/${t.id}/cancel`, body: {} },
-        confirm: `Cancel task #${t.id}? Masna stops working on it. Any open PR stays open.`,
+        confirm: `Cancel task #${t.num ?? t.id}? Masna stops working on it. Any open PR stays open.`,
       });
     }
   }

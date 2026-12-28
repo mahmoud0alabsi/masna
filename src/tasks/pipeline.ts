@@ -223,7 +223,7 @@ export const retryRounds = (fixRounds: number): number => Math.max(1, fixRounds)
 
 export function branchName(t: Task): string {
   const slug = t.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'task';
-  return `${BRANCH_PREFIX}${(t.linearKey ?? String(t.id)).replace(/[^A-Za-z0-9-]/g, '')}-${slug}`;
+  return `${BRANCH_PREFIX}${(t.linearKey ?? String(t.num)).replace(/[^A-Za-z0-9-]/g, '')}-${slug}`;
 }
 
 /** What the last review found and proved, to open the pull request from without reviewing again. */
@@ -1658,13 +1658,19 @@ ${debateSummary(name, r.counts, note)}` };
     return publicName(task.approvedBy, you);
   }
 
+  /** A branch from before tasks had numbers may hold this name already: then the id is added. */
+  private async newBranch(task: Task): Promise<string> {
+    const name = branchName(task);
+    return (await this.d.store.list()).some((t) => t.id !== task.id && t.branch === name) ? `${name}-${task.id}` : name;
+  }
+
   private async openPr(p: ProjectConfig, task: Task, draft: boolean, review: { summary: string; purpose?: string; changes?: string[] }, findings: Finding[], parts: ProofParts): Promise<Pick<Task, 'branch' | 'prNumber' | 'prUrl'>> {
     const token = await this.tokenOrStuck(p, 'push');
     const { defaultBranch } = await this.d.loadPolicy(p);
     const writer = this.d.writerFor(p, token);
     await this.requireProtected(p, task, writer, defaultBranch);
     const { repo } = this.dirs(p, task);
-    const branch = task.branch ?? branchName(task);
+    const branch = task.branch ?? (await this.newBranch(task));
     // Hidden tests join the repository once the change is ready; a draft keeps them out, so a retry cannot read them.
     const state = await this.testState(task.id);
     if (!draft && Object.keys(state.hidden).length) {
@@ -1722,7 +1728,7 @@ ${debateSummary(name, r.counts, note)}` };
     const diff = await this.d.workspace.diff(repo);
     if (diff.files.length) {
       const author = await this.access(p).author().catch(() => undefined);
-      await this.d.workspace.commitAll(repo, `${task.title}\n\nMasna task ${task.linearKey ?? `#${task.id}`}.`, author);
+      await this.d.workspace.commitAll(repo, `${task.title}\n\nMasna task ${task.linearKey ?? `#${task.num}`}.`, author);
     }
     const remote = await this.d.workspace.fetchBranch({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch, token });
     if (remote && !(await this.d.workspace.isAncestor(repo, remote))) {
@@ -2341,7 +2347,7 @@ ${debateSummary(name, r.counts, note)}` };
       return this.ciHandOff(p, task, `CI fails (${names}) and ${why}.`, summary);
     }
     const author = await this.access(p).author().catch(() => undefined);
-    await this.d.workspace.commitAll(repo, `Fix CI: ${names.replaceAll('`', '')}\n\nMasna task ${task.linearKey ?? `#${task.id}`}.`, author);
+    await this.d.workspace.commitAll(repo, `Fix CI: ${names.replaceAll('`', '')}\n\nMasna task ${task.linearKey ?? `#${task.num}`}.`, author);
     if (task.source === 'pr') {
       // Your PR: onto your own branch, only if it still is where the fix started.
       await this.d.workspace.pushPrBranch({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch: task.branch, token, expect: remote, defaultBranch });
@@ -2483,7 +2489,7 @@ ${debateSummary(name, r.counts, note)}` };
     }
     const author = await this.access(p).author().catch(() => undefined);
     const files = merged.conflicts.map((f) => `- ${f}`).join('\n');
-    if (!merged.upToDate) await this.d.workspace.commitAll(repo, `Merge ${defaultBranch} into ${task.branch}${files ? `\n\nResolved conflicts in:\n${files}` : ''}\n\nMasna task ${task.linearKey ?? `#${task.id}`}.`, author);
+    if (!merged.upToDate) await this.d.workspace.commitAll(repo, `Merge ${defaultBranch} into ${task.branch}${files ? `\n\nResolved conflicts in:\n${files}` : ''}\n\nMasna task ${task.linearKey ?? `#${task.num}`}.`, author);
     // The proof and the review now measure the change against the default branch it was merged with.
     await this.d.store.setCursor(`proof_base:${task.id}`, merged.base);
     const st = await this.conflictState(task.id);

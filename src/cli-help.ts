@@ -79,10 +79,10 @@ Run:
 Tasks (a written task becomes a reviewed pull request):
   masna task new <project> <title> [--body TEXT] [--test-first MODE] [--plan MODE]
   masna task list [project]
-  masna task show|approve|retry|cancel <id>
-  masna task revise <id> <notes>
-  masna task tests|tests-approve <id>
-  masna task tests-revise <id> <notes>
+  masna task show|approve|retry|cancel <task>
+  masna task revise <task> <notes>
+  masna task tests|tests-approve <task>
+  masna task tests-revise <task> <notes>
   masna check <repo-dir> <branch> [<branch>...] [--base main]
         Judge local branches before opening a PR (not recorded; CI assumed green)
 

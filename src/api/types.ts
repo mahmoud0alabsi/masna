@@ -38,6 +38,8 @@ export interface CanvasItem {
   subtitle: string;
   pr?: number;
   task?: number;
+  /** The task's number in its project: what to show and to link to. */
+  num?: number;
   updatedAt: string;
 }
 
@@ -63,11 +65,13 @@ export interface FeedEntry {
   text: string;
   pr?: number;
   task?: number;
+  num?: number;
   signal: Signal;
 }
 
 export interface AgentNow {
   task: number;
+  num: number;
   title: string;
   role: AgentRole;
   runner: string;
@@ -95,7 +99,7 @@ export interface ProjectSummary {
   killScope?: 'project' | 'global' | 'env';
   signals: { running: number; needsYou: number; brokeMain: number };
   /** Active tasks, most urgent first. */
-  now: { kind: NowKind; taskId: number; since: string }[];
+  now: { kind: NowKind; taskId: number; num: number; since: string }[];
   /** Last 7 days. Merges count only PRs the factory judged; spend is null when no price is known. */
   week: { merged: number; mergedByFactory: number; spendUsd: number | null };
   /** Merges per UTC day for the last 14 days, oldest first; null before the factory judged a PR here. */
@@ -140,6 +144,7 @@ export interface PrRow {
   outcome: Outcome | null;
   reasons: ReasonItem[];
   taskId: number | null;
+  taskNum: number | null;
   /** Read live from GitHub for open PRs; otherwise from the recorded verdict, or null when unknown. */
   ci: CiState;
   ciLive: boolean;
@@ -164,6 +169,7 @@ export interface PrDetail {
   history: StoredDecision[];
   reasons: ReasonItem[];
   taskId: number | null;
+  taskNum: number | null;
   files: ChangedFile[];
   outcome: Outcome | null;
   report: Report | null;
@@ -471,6 +477,8 @@ export interface LedgerView {
   project: string | null;
   /** One story: a task's or a PR's events, oldest first. */
   filter: { task?: number; pr?: number } | null;
+  /** The number of each task the events name, by id. */
+  taskNums: Record<number, number>;
   filterError?: string;
   events: LedgerEvent[];
   jobs: Job[];
@@ -555,6 +563,8 @@ export interface ActionResult {
   /** Short heading for the HTML message page. */
   title?: string;
   id?: number;
+  /** A new task's number, for its address. */
+  num?: number;
   /** What a successful action means for the person (e.g. a restart it needs). */
   note?: string;
 }
@@ -616,7 +626,7 @@ export interface QueueJobView {
   id: number;
   project: string;
   kind: string;
-  /** The PR number, or the task id for task jobs (0 for Linear and board sync). */
+  /** The PR number, or the task's number for task jobs (0 for Linear and board sync). */
   ref: number;
   reason: string;
   attempts: number;
@@ -641,7 +651,7 @@ export interface QueueView {
   warnings: string[];
   /** One entry per slot: what it runs now, or null when idle. */
   slots: { lane: 'jobs' | 'agents'; job: (QueueJobView & { startedAt: string }) | null }[];
-  agents: { runId: number; project: string; taskId: number; title: string; role: string; runner: string; startedAt: string }[];
+  agents: { runId: number; project: string; taskId: number; num: number; title: string; role: string; runner: string; startedAt: string }[];
   waiting: (QueueJobView & { runAfter: string })[];
   failed: { cause: string; jobs: (QueueJobView & { updatedAt: string })[] }[];
   last24h: { kind: string; done: number; failed: number }[];
@@ -710,7 +720,7 @@ export interface WorkflowView {
   stages: { id: string; name: string; path: 'task' | 'pr'; locked: string | null; on: boolean; note: string | null }[];
   presets: { id: PresetName; name: string; summary: string; settings: WorkflowSettings }[];
   /** Tasks still on their way to a PR: while there are any, the workflow cannot change. */
-  lockedBy: { id: number; title: string; state: string }[];
+  lockedBy: { id: number; num: number; title: string; state: string }[];
   lockReason: string | null;
   /** False on a team deployment, which changes settings in masna.yml. */
   editable: boolean;
@@ -788,7 +798,7 @@ export interface RulesView {
   /** False when the workflow has agent review off, so nothing checks the change against the rules. */
   reviewed: boolean;
   /** The task that is writing the file, while it is not finished. */
-  task: { id: number } | null;
+  task: { id: number; num: number } | null;
   draft: { title: string; body: string };
   /** Why a task cannot write it here, or null. */
   cannotDraft: string | null;

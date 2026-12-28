@@ -9,16 +9,20 @@ describe('masna task arguments', () => {
     assert.deepEqual(parseTaskCommand('new', ['web', 'Add', 'CSV', 'export'], 'details'), { kind: 'new', project: 'web', title: 'Add CSV export', body: 'details' });
     assert.deepEqual(parseTaskCommand('list', []), { kind: 'list', project: undefined });
     assert.deepEqual(parseTaskCommand('list', ['web']), { kind: 'list', project: 'web' });
-    assert.deepEqual(parseTaskCommand('show', ['7']), { kind: 'show', id: 7 });
-    assert.deepEqual(parseTaskCommand('approve', ['7']), { kind: 'approve', id: 7 });
-    assert.deepEqual(parseTaskCommand('revise', ['7', 'keep', 'the', 'old', 'API']), { kind: 'revise', id: 7, notes: 'keep the old API' });
-    assert.deepEqual(parseTaskCommand('retry', ['7']), { kind: 'retry', id: 7 });
-    assert.deepEqual(parseTaskCommand('cancel', ['7']), { kind: 'cancel', id: 7 });
+    assert.deepEqual(parseTaskCommand('show', ['7']), { kind: 'show', num: 7 });
+    assert.deepEqual(parseTaskCommand('approve', ['7']), { kind: 'approve', num: 7 });
+    assert.deepEqual(parseTaskCommand('revise', ['7', 'keep', 'the', 'old', 'API']), { kind: 'revise', num: 7, notes: 'keep the old API' });
+    assert.deepEqual(parseTaskCommand('retry', ['7']), { kind: 'retry', num: 7 });
+    assert.deepEqual(parseTaskCommand('cancel', ['7']), { kind: 'cancel', num: 7 });
+  });
+
+  it('takes a task as project#number', () => {
+    assert.deepEqual(parseTaskCommand('show', ['web#7']), { kind: 'show', project: 'web', num: 7 });
   });
 
   it('refuses bad input with the usage line', () => {
     assert.throws(() => parseTaskCommand('new', ['web']), /task new <project> <title>/);
-    assert.throws(() => parseTaskCommand('show', ['x']), /task id/);
+    assert.throws(() => parseTaskCommand('show', ['x']), /task number/);
     assert.throws(() => parseTaskCommand('revise', ['7']), /notes/);
     assert.throws(() => parseTaskCommand('dance', []), /usage: masna task/);
   });

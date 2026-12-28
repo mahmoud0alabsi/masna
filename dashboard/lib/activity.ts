@@ -55,7 +55,7 @@ export function taskOfPr(events: LedgerEvent[]): Map<string, number> {
  * becomes one line, since the gate often judges every open pull request at once. `known` adds
  * pull requests whose task is known from elsewhere (the task list), as "project#pr" to task id.
  */
-export function historyItems(events: LedgerEvent[], me: string | null, known: Map<string, number> = new Map()): HistoryItem[] {
+export function historyItems(events: LedgerEvent[], me: string | null, known: Map<string, number> = new Map(), nums: Record<number, number> = {}): HistoryItem[] {
   const tasks = new Map([...known, ...taskOfPr(events)]);
   const out: HistoryItem[] = [];
   const one = (e: LedgerEvent): HistoryItem => {
@@ -65,7 +65,7 @@ export function historyItems(events: LedgerEvent[], me: string | null, known: Ma
       d.kind === 'settings'
         ? null
         : task !== null
-          ? { href: `${base(e.project)}/tasks/${task}`, label: `#${task}` }
+          ? { href: `${base(e.project)}/tasks/${nums[task] ?? task}`, label: `#${nums[task] ?? task}` }
           : d.pr !== null
             ? { href: `${base(e.project)}/prs/${d.pr}`, label: `PR #${d.pr}` }
             : null;

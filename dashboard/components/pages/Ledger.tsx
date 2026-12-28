@@ -98,7 +98,7 @@ export function Ledger({ project: fixed = null }: { project?: string | null }) {
     setTask('');
     setPr('');
   };
-  const heading = f?.task !== undefined ? `Task #${f.task}, in order` : f?.pr !== undefined ? `PR #${f.pr} in ${data.project}, in order` : null;
+  const heading = f?.task !== undefined ? `Task #${data.taskNums[f.task] ?? f.task}, in order` : f?.pr !== undefined ? `PR #${f.pr} in ${data.project}, in order` : null;
 
   const grouped = view !== 'flat' && !heading;
   const Row = ({ e, showProject }: { e: (typeof data.events)[number]; showProject: boolean }) => {
@@ -129,8 +129,8 @@ export function Ledger({ project: fixed = null }: { project?: string | null }) {
             </Link>
           )}
           {!grouped && taskN !== null && e.project && (
-            <Link href={`${projectHref(e.project)}/tasks/${taskN}`} className={`mono text-xs ${LINK}`}>
-              Task #{taskN}
+            <Link href={`${projectHref(e.project)}/tasks/${data.taskNums[taskN] ?? taskN}`} className={`mono text-xs ${LINK}`}>
+              Task #{data.taskNums[taskN] ?? taskN}
             </Link>
           )}
         </span>
@@ -194,7 +194,7 @@ export function Ledger({ project: fixed = null }: { project?: string | null }) {
         <p className={`${PANEL} px-5 py-8 text-center text-[13px] text-dim`}>{heading ? 'No events for this story.' : 'No events yet.'}</p>
       ) : grouped ? (
         <div className="grid items-start gap-4 lg:grid-cols-2">
-          {groupEvents(data.events).map((g) => (
+          {groupEvents(data.events, data.taskNums).map((g) => (
             <section key={g.key} aria-label={g.title} className={PANEL}>
               <div className={HEAD}>
                 <h2 className={`min-w-0 truncate ${BLOCK_TITLE}`}>

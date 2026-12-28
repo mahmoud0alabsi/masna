@@ -34,7 +34,7 @@ export function formatCost(s: SpendSummary): string {
   }
   if (s.byTask.length) {
     out.push('', 'By task:');
-    out.push(...rows(s.byTask.slice(0, 20).map((t) => [`#${t.taskId} ${t.title}`, t.total] as [string, SpendTotal])));
+    out.push(...rows(s.byTask.slice(0, 20).map((t) => [`${t.project}#${t.num} ${t.title}`, t.total] as [string, SpendTotal])));
   }
   out.push('', `Last 6 months: ${s.months.map((m) => `${m.month} ${spendText(m.total)}`).join(' · ')}`);
   return out.join('\n');

@@ -361,8 +361,8 @@ function DraftIt({ project }: { project: string }) {
   if (!data) return null;
   if (data.task)
     return (
-      <Link href={`/p/${encodeURIComponent(project)}/tasks/${data.task.id}`} className="text-masna underline underline-offset-2">
-        Task #{data.task.id} is writing it
+      <Link href={`/p/${encodeURIComponent(project)}/tasks/${data.task.num}`} className="text-masna underline underline-offset-2">
+        Task #{data.task.num} is writing it
       </Link>
     );
   if (data.cannotDraft || !session?.can.tasks) return <p className="text-dim">{data.cannotDraft}</p>;
@@ -370,7 +370,7 @@ function DraftIt({ project }: { project: string }) {
     setBusy(true);
     const r = await postAction('/api/tasks', { project, ...data.draft }, session.csrf);
     setBusy(false);
-    if (r.ok && r.id) router.push(`/p/${encodeURIComponent(project)}/tasks/${r.id}`);
+    if (r.ok && r.id) router.push(`/p/${encodeURIComponent(project)}/tasks/${r.num ?? r.id}`);
     else setErr(r.error ?? 'Masna could not create the task.');
   };
   return (

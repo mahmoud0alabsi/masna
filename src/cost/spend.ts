@@ -53,7 +53,7 @@ export interface SpendRange {
   total: SpendTotal;
   bySource: Record<string, SpendTotal>;
   byModel: Record<string, SpendTotal>;
-  byTask: { taskId: number; title: string; project: string; total: SpendTotal }[];
+  byTask: { taskId: number; num: number; title: string; project: string; total: SpendTotal }[];
 }
 
 export interface SpendSummary {
@@ -63,7 +63,7 @@ export interface SpendSummary {
   bySource: Record<string, SpendTotal>;
   /** By the model that ran; calls that did not say are under "unknown". */
   byModel: Record<string, SpendTotal>;
-  byTask: { taskId: number; title: string; project: string; total: SpendTotal }[];
+  byTask: { taskId: number; num: number; title: string; project: string; total: SpendTotal }[];
   /** The 6 months ending at `month`, oldest first, zero-filled. */
   months: { month: string; total: SpendTotal }[];
   /** Every UTC day of `month`, zero-filled. */
@@ -194,7 +194,7 @@ export class SpendStore {
 
   async between(from: string, to: string, project?: string): Promise<SpendRange> {
     const rows = await this.db.query<any>(
-      `SELECT s.project, s.source, s.model, s.task_id, s.usd, s.priced, s.input_tokens, s.output_tokens, t.title
+      `SELECT s.project, s.source, s.model, s.task_id, s.usd, s.priced, s.input_tokens, s.output_tokens, t.title, t.num
        FROM spend s LEFT JOIN tasks t ON t.id = s.task_id
        WHERE s.at >= $1 AND s.at <= $2${project ? ' AND s.project = $3' : ''}`,
       project ? [from, to, project] : [from, to],
@@ -207,7 +207,7 @@ export class SpendStore {
       add((out.byModel[r.model || 'unknown'] ??= zero()), r);
       if (r.task_id != null) {
         const id = Number(r.task_id);
-        const t = tasks.get(id) ?? { taskId: id, title: r.title ?? `task ${id}`, project: r.project, total: zero() };
+        const t = tasks.get(id) ?? { taskId: id, num: Number(r.num ?? id), title: r.title ?? `task ${id}`, project: r.project, total: zero() };
         tasks.set(id, t);
         add(t.total, r);
       }
@@ -220,7 +220,7 @@ export class SpendStore {
     const first = shiftMonth(month, -5);
     const end = shiftMonth(month, 1);
     const rows = await this.db.query<any>(
-      `SELECT s.project, s.source, s.model, s.task_id, s.usd, s.priced, s.input_tokens, s.output_tokens, s.at, t.title
+      `SELECT s.project, s.source, s.model, s.task_id, s.usd, s.priced, s.input_tokens, s.output_tokens, s.at, t.title, t.num
        FROM spend s LEFT JOIN tasks t ON t.id = s.task_id
        WHERE s.at >= $1 AND s.at < $2${project ? ' AND s.project = $3' : ''}`,
       project ? [first, end, project] : [first, end],
@@ -244,7 +244,7 @@ export class SpendStore {
       add((s.byModel[r.model || 'unknown'] ??= zero()), r);
       if (r.task_id != null) {
         const id = Number(r.task_id);
-        const t = tasks.get(id) ?? { taskId: id, title: r.title ?? `task ${id}`, project: r.project, total: zero() };
+        const t = tasks.get(id) ?? { taskId: id, num: Number(r.num ?? id), title: r.title ?? `task ${id}`, project: r.project, total: zero() };
         tasks.set(id, t);
         add(t.total, r);
       }

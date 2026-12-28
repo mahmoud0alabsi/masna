@@ -82,7 +82,7 @@ function QueueSummary() {
       </div>
       <Lane title="Agents" what="build and review tasks" busy={data.agents.length} of={agentSlots}>
         {data.agents.map((a) => (
-          <Row key={a.runId} tag={ROLE[a.role] ?? a.role} text={`#${a.taskId} ${a.title}`} time={elapsed(a.startedAt, now)} href={`/p/${encodeURIComponent(a.project)}/tasks/${a.taskId}`} />
+          <Row key={a.runId} tag={ROLE[a.role] ?? a.role} text={`#${a.num} ${a.title}`} time={elapsed(a.startedAt, now)} href={`/p/${encodeURIComponent(a.project)}/tasks/${a.num}`} />
         ))}
       </Lane>
       <Lane title="Jobs" what="judge, merge, sync" busy={busyJobs.length} of={jobs.length}>

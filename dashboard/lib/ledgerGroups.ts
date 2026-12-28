@@ -22,7 +22,7 @@ export function refsOf(e: LedgerEvent): { pr: number | null; task: number | null
   return { pr: num(p.pr) ?? num(p.prNumber), task: num(p.task) ?? num(p.taskId) };
 }
 
-export function groupEvents(events: LedgerEvent[]): LedgerGroup[] {
+export function groupEvents(events: LedgerEvent[], nums: Record<number, number> = {}): LedgerGroup[] {
   const groups = new Map<string, LedgerGroup>();
   for (const e of events) {
     const { pr, task } = refsOf(e);
@@ -31,7 +31,7 @@ export function groupEvents(events: LedgerEvent[]): LedgerGroup[] {
     const key = `${kind}:${n ?? ''}`;
     let g = groups.get(key);
     if (!g) {
-      g = { key, kind, n, title: kind === 'pr' ? `PR #${n}` : kind === 'task' ? `Task #${n}` : kind === 'settings' ? 'Settings' : 'Other', events: [] };
+      g = { key, kind, n, title: kind === 'pr' ? `PR #${n}` : kind === 'task' ? `Task #${nums[n!] ?? n}` : kind === 'settings' ? 'Settings' : 'Other', events: [] };
       groups.set(key, g);
     }
     const t = (e.payload as Record<string, unknown> | null)?.title;

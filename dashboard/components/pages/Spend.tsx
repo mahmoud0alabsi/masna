@@ -101,10 +101,10 @@ export function CostByTask({ spend, when, showProject }: { spend: Spend; when: s
       <ul>
         {rows.slice(0, TASK_ROWS).map((t) => (
           <li key={`${t.project}-${t.taskId}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-t border-line px-2.5 py-[9px] text-[13.5px] md:grid-cols-[minmax(0,1fr)_minmax(8rem,14rem)_4.5rem]">
-            <Link href={`/p/${encodeURIComponent(t.project)}/tasks/${t.taskId}`} className="truncate hover:underline max-md:-my-2.5 max-md:py-2.5">
+            <Link href={`/p/${encodeURIComponent(t.project)}/tasks/${t.num}`} className="truncate hover:underline max-md:-my-2.5 max-md:py-2.5">
               {t.title}
               <span className="ml-2 text-xs text-dim tabular-nums">
-                {showProject ? `${t.project} ` : ''}#{t.taskId}
+                {showProject ? `${t.project} ` : ''}#{t.num}
               </span>
             </Link>
             <span className="h-1.5 overflow-hidden rounded-full bg-line max-md:hidden" aria-hidden>

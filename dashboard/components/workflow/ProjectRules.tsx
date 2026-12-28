@@ -30,7 +30,7 @@ export function ProjectRules({ project }: { project: string }) {
     setErr(null);
     const r = await postAction('/api/tasks', { project, ...data.draft }, session!.csrf);
     setBusy(false);
-    if (r.ok && r.id) router.push(`/p/${encodeURIComponent(project)}/tasks/${r.id}`);
+    if (r.ok && r.id) router.push(`/p/${encodeURIComponent(project)}/tasks/${r.num ?? r.id}`);
     else setErr(r.error ?? 'Masna could not create the task.');
   };
 
@@ -54,8 +54,8 @@ export function ProjectRules({ project }: { project: string }) {
         ) : data.state === 'unknown' ? (
           <span className="text-dim">Masna could not check GitHub for this file just now.</span>
         ) : data.task ? (
-          <Link href={`/p/${encodeURIComponent(project)}/tasks/${data.task.id}`} className={LINK}>
-            Task #{data.task.id} is writing it
+          <Link href={`/p/${encodeURIComponent(project)}/tasks/${data.task.num}`} className={LINK}>
+            Task #{data.task.num} is writing it
           </Link>
         ) : (
           <span className="text-dim">{data.cannotDraft ?? 'Not there yet. Masna can draft one: you approve the plan, then review the pull request.'}</span>

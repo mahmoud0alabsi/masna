@@ -3,7 +3,7 @@
 // with history is detectable. Backed by SQLite (default) or Postgres (team).
 
 import crypto from 'node:crypto';
-import type { Db } from './db.ts';
+import { SqliteDb, type Db } from './db.ts';
 import type { GateDecision } from './gate.ts';
 import type { LlmClassification, PullRequestFacts, Tier, Verdict } from './types.ts';
 
@@ -119,7 +119,7 @@ function schema(kind: Db['kind']): string {
       stuck_reason TEXT, plan TEXT, plan_hash TEXT, plan_files TEXT NOT NULL, plan_body_hash TEXT,
       approved_by TEXT, approved_via TEXT, revise_notes TEXT, fix_rounds INTEGER NOT NULL, fix_grant INTEGER NOT NULL,
       findings TEXT NOT NULL, branch TEXT, pr_number INTEGER, pr_url TEXT, attempts INTEGER NOT NULL,
-      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL, num INTEGER
     );
     CREATE UNIQUE INDEX IF NOT EXISTS tasks_linear ON tasks (linear_id);
     CREATE INDEX IF NOT EXISTS tasks_project_state ON tasks (project, state);
@@ -161,6 +161,23 @@ function schema(kind: Db['kind']): string {
 
 const now = () => new Date().toISOString();
 
+/**
+ * A task's number counts from 1 in its project; its id stays what everything else points at. A
+ * database from before numbers gets them here, oldest first, after a copy of it is set aside.
+ */
+async function numberTasks(db: Db): Promise<void> {
+  const has = async (on: Db) => (await on.query(on.kind === 'sqlite'
+    ? "SELECT name FROM pragma_table_info('tasks') WHERE name = 'num'"
+    : "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'tasks' AND column_name = 'num'")).length > 0;
+  if (!(await has(db)) && db instanceof SqliteDb && (await db.query('SELECT 1 AS one FROM tasks LIMIT 1')).length) await db.keepCopy('before-task-numbers');
+  await db.transaction(async (tx) => {
+    if (!(await has(tx))) await tx.query('ALTER TABLE tasks ADD COLUMN num INTEGER');
+    // Also a task an older Masna added after this one numbered the rest.
+    await tx.query('UPDATE tasks SET num = (SELECT COUNT(*) FROM tasks t WHERE t.project = tasks.project AND t.id <= tasks.id) WHERE num IS NULL');
+    await tx.query('CREATE UNIQUE INDEX IF NOT EXISTS tasks_number ON tasks (project, num)');
+  }, CHAIN_LOCK);
+}
+
 export class Ledger {
   readonly db: Db;
 
@@ -170,6 +187,7 @@ export class Ledger {
 
   static async open(db: Db): Promise<Ledger> {
     for (const stmt of schema(db.kind).split(';').map((s) => s.trim()).filter(Boolean)) await db.query(stmt);
+    await numberTasks(db);
     return new Ledger(db);
   }
 

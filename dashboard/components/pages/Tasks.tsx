@@ -66,7 +66,7 @@ function Where({ t, where }: { t: TaskRow; where: ReturnType<typeof whereItIs> }
 
 function Row({ t, where, risk, first, now }: { t: TaskRow; where: ReturnType<typeof whereItIs>; risk?: string; first: boolean; now: number }) {
   const router = useRouter();
-  const href = taskHref(t.project, t.id);
+  const href = taskHref(t.project, t.num);
   const top = first ? 'border-t-0' : '';
   return (
     <tr
@@ -78,7 +78,7 @@ function Row({ t, where, risk, first, now }: { t: TaskRow; where: ReturnType<typ
     >
       <td className={`${TD} ${top}`}>
         <div className="flex items-baseline">
-          <span className="mono mr-2.5 shrink-0 text-xs text-faint">#{t.id}</span>
+          <span className="mono mr-2.5 shrink-0 text-xs text-faint">#{t.num}</span>
           <span className="flex min-w-0 flex-col gap-0.5">
             {/* Where the task came from (its Linear issue or board card) is in the tooltip and on its page. */}
             <Link href={href} title={[t.title, externalLabel(t)].filter(Boolean).join(' · ')} className="truncate text-ink hover:underline max-md:-my-2.5 max-md:py-2.5 max-md:whitespace-normal">

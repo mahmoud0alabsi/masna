@@ -115,7 +115,7 @@ function taskItem(t: Task, held?: Hold | null): CanvasItem {
   const stage = t.state === 'stuck' ? stageOfTaskState(t.resumeState) : stageOfTaskState(t.state);
   const signal: Signal = held || t.state === 'plan_review' || t.state === 'test_review' || t.state === 'stuck' ? 'needs_person' : t.state === 'pr_open' ? 'idle' : 'running';
   const subtitle = held ? (held.reason === 'paused' ? 'paused' : 'paused at its cost limit') : t.state === 'stuck' ? `stuck: ${t.stuckReason ?? ''}`.slice(0, 120) : t.state.replaceAll('_', ' ');
-  return { id: `task:${t.id}`, kind: 'task', stage, signal, title: t.title, subtitle, task: t.id, pr: t.prNumber ?? undefined, updatedAt: t.updatedAt };
+  return { id: `task:${t.id}`, kind: 'task', stage, signal, title: t.title, subtitle, task: t.id, num: t.num, pr: t.prNumber ?? undefined, updatedAt: t.updatedAt };
 }
 
 const WATCH_WORDS: Record<WatchStatus, string> = {
@@ -247,10 +247,12 @@ function eventSignal(e: LedgerEvent): Signal {
   return 'idle';
 }
 
-function feedEntry(e: LedgerEvent): FeedEntry {
+const numbersOf = (tasks: Task[]): Map<number, number> => new Map(tasks.map((t) => [t.id, t.num]));
+
+function feedEntry(e: LedgerEvent, nums: Map<number, number>): FeedEntry {
   const pl = e.payload ?? {};
   const pr = typeof pl.pr === 'number' ? pl.pr : typeof pl.prNumber === 'number' ? pl.prNumber : undefined;
-  return { seq: e.seq, ts: e.ts, project: e.project, type: e.type, text: eventText(e), pr, task: typeof pl.task === 'number' ? pl.task : undefined, signal: eventSignal(e) };
+  return { seq: e.seq, ts: e.ts, project: e.project, type: e.type, text: eventText(e), pr, task: typeof pl.task === 'number' ? pl.task : undefined, num: typeof pl.task === 'number' ? nums.get(pl.task) : undefined, signal: eventSignal(e) };
 }
 
 export async function orchestration(d: ApiDeps, project: string): Promise<OrchestrationView | null> {
@@ -308,7 +310,7 @@ export async function orchestration(d: ApiDeps, project: string): Promise<Orches
     const last = runs[runs.length - 1];
     if (!last || last.endedAt) continue;
     agents.push({
-      task: t.id, title: t.title, role: last.role, runner: last.runner, startedAt: last.startedAt,
+      task: t.id, num: t.num, title: t.title, role: last.role, runner: last.runner, startedAt: last.startedAt,
       steps: runs.slice(-8).map((r) => ({ role: r.role, ok: r.endedAt ? r.ok : null })),
     });
   }
@@ -325,7 +327,7 @@ export async function orchestration(d: ApiDeps, project: string): Promise<Orches
       brokeMain: count((i) => i.signal === 'broke_main'),
     },
     items, edges, agents,
-    feed: events.map(feedEntry),
+    feed: events.map((e) => feedEntry(e, numbersOf(tasks))),
   };
 }
 
@@ -339,7 +341,7 @@ const DAY = 86_400_000;
 async function recentOf(d: ApiDeps, p: ProjectConfig, tasks: Task[]): Promise<Pick<ProjectSummary, 'now' | 'week' | 'daily'>> {
   const now = tasks
     .filter((t) => t.project === p.id && NOW_ORDER[t.state])
-    .map((t) => ({ kind: NOW_ORDER[t.state]!, taskId: t.id, since: t.updatedAt }))
+    .map((t) => ({ kind: NOW_ORDER[t.state]!, taskId: t.id, num: t.num, since: t.updatedAt }))
     .sort((a, b) => NOW_RANK.indexOf(a.kind) - NOW_RANK.indexOf(b.kind) || a.taskId - b.taskId);
   const at = nowOf(d);
   const ledger = d.service.ledger;
@@ -499,6 +501,17 @@ function ciFrom(runs: { state: string }[] | null, verdict: string): { ci: CiStat
   return { ci: null, ciLive: false };
 }
 
+/**
+ * The id behind a task's address. An address saved before tasks had numbers holds the id, so when
+ * the project has no task with that number, its task with that id answers.
+ */
+export async function taskAt(d: ApiDeps, project: string, num: number): Promise<{ id: number } | null> {
+  if (!d.service.tasks) return null;
+  const store = tasksOf(d);
+  const task = (await store.byNumber(project, num)) ?? (await store.get(num));
+  return task && task.project === project ? { id: task.id } : null;
+}
+
 export async function prList(d: ApiDeps, project: string, filter: string, actor: string | null = null): Promise<PrListView | null> {
   const p = d.service.project(project);
   if (!p) return null;
@@ -516,8 +529,8 @@ export async function prList(d: ApiDeps, project: string, filter: string, actor:
   };
   const counts = Object.fromEntries(PR_FILTERS.map((k) => [k, decisions.filter((dec) => matches(dec, outcomeOf(dec), k)).length])) as Record<PrFilter, number>;
   const policy = await reasonsOf(d, p.id);
-  const taskOfPr = new Map<number, number>();
-  for (const t of await tasksOf(d).list(p.id)) if (t.prNumber && !taskOfPr.has(t.prNumber)) taskOfPr.set(t.prNumber, t.id);
+  const taskOfPr = new Map<number, Task>();
+  for (const t of await tasksOf(d).list(p.id)) if (t.prNumber && !taskOfPr.has(t.prNumber)) taskOfPr.set(t.prNumber, t);
   const picked = decisions.filter((dec) => matches(dec, outcomeOf(dec), f));
   let live = 0;
   const rows: PrRow[] = await Promise.all(
@@ -526,7 +539,7 @@ export async function prList(d: ApiDeps, project: string, filter: string, actor:
       const readLive = isOpen(outcome) && live++ < LIVE_CI_ROWS;
       const runs = readLive ? await d.service.checkRunsFor(p.id, dec.headSha) : null;
       const alone = mergesAlone(dec, await autoMergeContext(d, p), await d.service.ledger.getReport(p.id, dec.prNumber, 'enforce'));
-      return { decision: dec, outcome, reasons: parseReasons(dec, policy), taskId: taskOfPr.get(dec.prNumber) ?? null, mergesAlone: alone, ...ciFrom(runs, dec.verdict) };
+      return { decision: dec, outcome, reasons: parseReasons(dec, policy), taskId: taskOfPr.get(dec.prNumber)?.id ?? null, taskNum: taskOfPr.get(dec.prNumber)?.num ?? null, mergesAlone: alone, ...ciFrom(runs, dec.verdict) };
     }),
   );
   return { project: p.id, filter: f, counts, rows, report: buildReport(p.id, decisions, outcomes), health: await healthOf(d, p), mergeBlocked: await mergeBlocked(d.service, p, actor) };
@@ -550,6 +563,7 @@ export async function prDetail(d: ApiDeps, project: string, pr: number, actor: s
     history,
     reasons: parseReasons(history[0], await reasonsOf(d, p.id)),
     taskId: task?.id ?? null,
+    taskNum: task?.num ?? null,
     files: facts?.files ?? [],
     outcome,
     ...ci,
@@ -647,7 +661,7 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
     watch: watch ? { status: watch.status, ...(watch.revertPr ? { revertPr: watch.revertPr } : {}) } : null,
     project: project ? { id: project.id, repo: project.repo } : null,
     runs,
-    events: events.map(feedEntry),
+    events: events.map((e) => feedEntry(e, numbersOf([task]))),
     decision,
     need,
     canApproveHere: !team && Boolean(actor),
@@ -900,6 +914,7 @@ export async function ledgerView(d: ApiDeps, project?: string, want: { task?: nu
     filter,
     ...(filterError ? { filterError } : {}),
     events,
+    taskNums: Object.fromEntries(numbersOf(await tasksOf(d).list())),
     jobs: project ? jobs.filter((j) => j.project === project) : jobs,
     jobCounts,
     activity: project ? d.service.activity.filter((a) => a.project === project) : d.service.activity,

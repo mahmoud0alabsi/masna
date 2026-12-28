@@ -96,15 +96,18 @@ function StillLoading() {
  */
 export function TaskPage() {
   const route = useRoute();
-  const id = route?.kind === 'task' ? route.task : null;
+  // The address holds the task's number in its project; everything else is asked for by its id.
+  const num = route?.kind === 'task' ? route.task : null;
+  const at = useApi<{ id: number }>(route?.kind === 'task' ? `/api/projects/${encodeURIComponent(route.project)}/tasks/${route.task}` : null, { project: route?.kind === 'task' ? route.project : undefined }, { keep: true });
+  const id = at.data?.id ?? null;
   const now = useNow(30_000);
   const { data, error, refreshing } = useApi<TaskDetail>(id ? `/api/tasks/${id}` : null, { task: id ?? undefined, runs: true }, { keep: true });
   // The task that was open last, kept on screen while the next one is read.
   const last = useRef<TaskDetail | null>(null);
   if (data) last.current = data;
   const previous = last.current;
-  const failed = Boolean(error && !data);
-  const waitedMs = useWaited(String(id), (!data && !failed) || refreshing);
+  const failed = Boolean((error || at.error) && !data);
+  const waitedMs = useWaited(String(num), (!data && !failed) || refreshing);
   const [runPanel, setRunPanel] = useState<RunPanel>('closed');
   // The open task's own way to watch a run, for the list's "watch the agent" line.
   const watchRun = useRef<((run: number) => void) | null>(null);
@@ -120,7 +123,7 @@ export function TaskPage() {
   );
 
   // Before the address is read there is nothing to draw: the frame comes with it, a moment later.
-  if (!route || route.kind !== 'task' || id === null) return <div className="w-full xl:flex-1" />;
+  if (!route || route.kind !== 'task' || num === null) return <div className="w-full xl:flex-1" />;
   const view = paneView({ loaded: Boolean(data), failed, previous: Boolean(previous), waitedMs });
   const shown = view === 'task' ? data : view === 'held' || view === 'dimmed' ? previous : null;
   const loads = paneLoads({ view, refreshing, waitedMs });
@@ -132,31 +135,31 @@ export function TaskPage() {
   return (
     <div className="flex w-full flex-col xl:min-h-0 xl:flex-1 xl:flex-row">
       <aside aria-label="Tasks" className={`sf-list relative hidden w-[340px] shrink-0 overflow-y-auto border-r border-line ${listAt}`}>
-        <TaskList project={listProject} current={id} loading={loads || view === 'empty'} now={now} onWatch={(run) => watchRun.current?.(run)} onOpen={inInbox ? undefined : openHere} />
+        <TaskList project={listProject} current={num} loading={loads || view === 'empty'} now={now} onWatch={(run) => watchRun.current?.(run)} onOpen={inInbox ? undefined : openHere} />
       </aside>
       {shown ? (
         // The pane that waits: the line runs along its top edge, above the task that fades under it.
         <div className="relative flex min-w-0 flex-col xl:min-h-0 xl:flex-1">
-          <LoadingLine show={loads} label={`Loading task #${id}`} />
+          <LoadingLine show={loads} label={`Loading task #${num}`} />
           <TaskBody key={shown.task.id} data={shown} stale={view !== 'task'} dimmed={view === 'dimmed'} onRunPanel={setRunPanel} watchRun={watchRun} />
           {slow && <StillLoading />}
         </div>
       ) : view === 'empty' ? (
         // Nothing was open before: the pane stays empty under the same line, with no drawing of a task.
         <div aria-busy className="relative min-h-[50vh] min-w-0 xl:min-h-0 xl:flex-1">
-          <LoadingLine show={loads} label={`Loading task #${id}`} />
+          <LoadingLine show={loads} label={`Loading task #${num}`} />
           {slow && <StillLoading />}
         </div>
       ) : (
         <div className="min-w-0 xl:flex-1 xl:overflow-y-auto xl:p-6">
-          {/not found|no such/i.test(error ?? '') ? (
-            <State kind="empty" text={`No task #${id}.`}>
+          {/not found|no such/i.test(error ?? at.error ?? '') ? (
+            <State kind="empty" text={`No task #${num}.`}>
               <Link href={`/p/${encodeURIComponent(route.project)}/tasks`} className="sf-tap mt-2 block underline underline-offset-2 hover:text-ink">
                 Back to tasks
               </Link>
             </State>
           ) : (
-            <State kind="error" text={error ?? ''} />
+            <State kind="error" text={error ?? at.error ?? ''} />
           )}
         </div>
       )}
@@ -174,6 +177,7 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
   watchRun: { current: ((run: number) => void) | null };
 }) {
   const id = data.task.id;
+  const taskNum = data.task.num;
   const now = useNow(5_000);
   // The task's pull request in full: the gate's reasons, CI and the branch, for the Review and Proof tabs and the action bar.
   const prNumber = data.task.prNumber ?? null;
@@ -205,8 +209,8 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
   const route = useRoute();
   const taskProject = route?.kind === 'task' ? route.project : null;
   useEffect(() => {
-    if (taskTitle && taskProject && !stale) setCrumbTitle(`task:${taskProject}#${id}`, taskTitle);
-  }, [taskTitle, taskProject, id, stale]);
+    if (taskTitle && taskProject && !stale) setCrumbTitle(`task:${taskProject}#${taskNum}`, taskTitle);
+  }, [taskTitle, taskProject, taskNum, stale]);
   useEffect(() => {
     // Links inside the page (and old links from outside) name a part by its anchor: #plan, #findings,
     // #proof, #tests, #gate, #runs. Open the tab that holds it, then bring the part into view once it is drawn.

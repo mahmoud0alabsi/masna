@@ -39,7 +39,7 @@ function toRow(patch: Partial<Task>): [string[], unknown[]] {
 }
 
 function toTask(r: any): Task {
-  const out: any = { id: Number(r.id), createdAt: r.created_at, updatedAt: r.updated_at };
+  const out: any = { id: Number(r.id), num: Number(r.num ?? r.id), createdAt: r.created_at, updatedAt: r.updated_at };
   for (const [k, [col, kind]] of Object.entries(COLS)) {
     const v = r[col];
     out[k] = v === null || v === undefined ? null : kind === 'json' ? JSON.parse(v) : kind === 'num' ? Number(v) : v;
@@ -105,6 +105,10 @@ export class TaskStore {
         linearUrl: t.linearUrl ?? null, title: t.title, body: t.body, bodyHash: hashText(t.body), state: 'new',
         planFiles: [], fixRounds: 0, fixGrant: wf.settings.fixRounds, findings: [], attempts: 0,
       });
+      // The chain lock is held, so two new tasks cannot take the same number.
+      const last = (await tx.query<{ n: number | null }>('SELECT MAX(num) AS n FROM tasks WHERE project = $1', [t.project]))[0];
+      cols.push('num');
+      vals.push(Number(last?.n ?? 0) + 1);
       const ph = [...vals, ts, ts].map((_, i) => `$${i + 1}`).join(', ');
       const rows = await tx.query(`INSERT INTO tasks (${[...cols, 'created_at', 'updated_at'].join(', ')}) VALUES (${ph}) RETURNING *`, [...vals, ts, ts]);
       const task = toTask(rows[0]);
@@ -124,6 +128,11 @@ export class TaskStore {
 
   async get(id: number): Promise<Task | null> {
     const r = (await this.db.query('SELECT * FROM tasks WHERE id = $1', [id]))[0];
+    return r ? toTask(r) : null;
+  }
+
+  async byNumber(project: string, num: number): Promise<Task | null> {
+    const r = (await this.db.query('SELECT * FROM tasks WHERE project = $1 AND num = $2', [project, num]))[0];
     return r ? toTask(r) : null;
   }
 

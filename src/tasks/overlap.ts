@@ -5,6 +5,7 @@ import type { Task, TaskState } from './types.ts';
 
 export interface Overlap {
   task: number;
+  num: number;
   title: string;
   state: TaskState;
   pr?: { number: number; url: string | null };
@@ -23,6 +24,6 @@ export function overlapsOf(task: Task, all: Task[]): Overlap[] {
     // A task stuck before its plan was approved has no work of its own yet.
     if (o.id === task.id || o.project !== task.project || o.source === 'pr' || !o.approvedBy || !UNMERGED.includes(o.state)) return [];
     const files = o.planFiles.map(clean).filter((f) => mine.has(f));
-    return files.length ? [{ task: o.id, title: o.title, state: o.state, ...(o.prNumber ? { pr: { number: o.prNumber, url: o.prUrl } } : {}), files }] : [];
+    return files.length ? [{ task: o.id, num: o.num, title: o.title, state: o.state, ...(o.prNumber ? { pr: { number: o.prNumber, url: o.prUrl } } : {}), files }] : [];
   });
 }
