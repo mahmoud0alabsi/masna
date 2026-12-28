@@ -14,6 +14,7 @@ import type { InsightsView } from '@api/types.ts';
 import { insightsKpis, isPeriod, mergeBars, periodOptions, periodWords, projectOptions, type Kpi } from '../../lib/insights';
 import { allInsightsHref, insightsMovedTo, movedTo } from '../../lib/route';
 import { useProjects } from '../LiveProvider';
+import { UsageView } from '../PlanUsage';
 import { Seg } from '../Seg';
 import { State } from '../State';
 import { Select } from '../ui/select';
@@ -93,6 +94,9 @@ export function Insights() {
   const now = useNow(60_000);
   const [periodQ, setPeriod] = useQueryParam('period', 'month');
   const [pickedQ, setPicked] = useQueryParam('project', '');
+  const [viewQ, setView] = useQueryParam('view', 'overview');
+  // Plans belong to the account, so only the page for every project has this view.
+  const usage = !own && viewQ === 'usage';
   const period = isPeriod(periodQ) ? periodQ : 'month';
   const ids = (projects ?? []).map((p) => p.id).sort();
   const options = projectOptions(ids);
@@ -127,7 +131,8 @@ export function Insights() {
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
       <h1 className="sr-only">Insights{shown ? ` for ${shown}` : ', all projects'}</h1>
       <div className="flex flex-wrap items-center gap-2.5">
-        <Seg label="Period" value={period} options={periodOptions(now)} onChange={setPeriod} />
+        {!own && <Seg label="View" value={usage ? 'usage' : 'overview'} options={[{ value: 'overview', label: 'Overview' }, { value: 'usage', label: 'Usage' }]} onChange={setView} />}
+        {!usage && <Seg label="Period" value={period} options={periodOptions(now)} onChange={setPeriod} />}
         {own
           ? // With one project there is nothing more to see on the page for all of them.
             options.length > 0 && (
@@ -136,9 +141,11 @@ export function Insights() {
                 <ArrowRight aria-hidden className="size-3.5" />
               </Link>
             )
-          : options.length > 0 && <Select label="Project" className="min-w-40" value={picked ?? ''} onChange={setPicked} options={options} />}
+          : !usage && options.length > 0 && <Select label="Project" className="min-w-40" value={picked ?? ''} onChange={setPicked} options={options} />}
       </div>
-      {error && !data ? (
+      {usage ? (
+        <UsageView />
+      ) : error && !data ? (
         <State kind="error" text={error} />
       ) : !data ? (
         <State kind="loading" text="Loading the numbers…" layout="insights" />
@@ -154,8 +161,8 @@ export function Insights() {
           </div>
         </>
       )}
-      <History project={shown} />
-      {data && <CostByTask spend={data.spend} when={periodWords(data)} showProject={!shown} />}
+      {!usage && <History project={shown} />}
+      {!usage && data && <CostByTask spend={data.spend} when={periodWords(data)} showProject={!shown} />}
     </div>
   );
 }

@@ -4,6 +4,7 @@
 
 import crypto from 'node:crypto';
 import type { Db } from '../db.ts';
+import { LimitStore, type LimitReading } from '../limits.ts';
 import { SpendStore } from '../cost/spend.ts';
 import { CHAIN_LOCK, type Ledger } from '../ledger.ts';
 import { PRESET_SETTINGS, resolveWorkflow, type ResolvedWorkflow } from '../workflow/workflow.ts';
@@ -200,11 +201,20 @@ export class TaskStore {
     return Number(rows[0].id);
   }
 
-  async finishRun(id: number, r: Pick<AgentRun, 'exitCode' | 'ok' | 'summary' | 'usage' | 'transcriptPath'>): Promise<void> {
+  async finishRun(id: number, r: Pick<AgentRun, 'exitCode' | 'ok' | 'summary' | 'usage' | 'transcriptPath'> & { limits?: LimitReading[] }): Promise<void> {
     await this.db.query(
       'UPDATE agent_runs SET ended_at = $1, exit_code = $2, ok = $3, summary = $4, usage = $5, transcript_path = $6 WHERE id = $7',
       [now(), r.exitCode, r.ok ? 1 : 0, r.summary.slice(0, 4000), r.usage ? JSON.stringify(r.usage) : null, r.transcriptPath, id],
     );
+    // Never let bookkeeping fail the run, here or below.
+    if (r.limits?.length) {
+      try {
+        const run = (await this.db.query<any>('SELECT runner FROM agent_runs WHERE id = $1', [id]))[0];
+        if (run) await new LimitStore(this.db).record(run.runner, r.limits);
+      } catch (e) {
+        console.error(`limits: could not record agent run ${id}: ${(e as Error).message}`);
+      }
+    }
     // Spend: failed runs cost money too. Codex tokens are priced only when its model has a price.
     const u = r.usage;
     if (u && (u.costUsd !== undefined || u.inputTokens !== undefined || u.outputTokens !== undefined)) {

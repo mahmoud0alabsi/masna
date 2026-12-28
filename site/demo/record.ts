@@ -38,6 +38,7 @@ const paths = [
   "factory",
   "ledger",
   "spend",
+  "usage",
   `setup/policy?project=budget-app`,
   `projects/budget-app/files/policy`,
   `projects/budget-app/files/rules`,

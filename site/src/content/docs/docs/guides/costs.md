@@ -12,6 +12,16 @@ Masna is free and open source. You pay for the agents it runs, to their provider
 
 Fix rounds for failing CI and each push also use your GitHub Actions minutes, as any pull request does.
 
+## Plan limits
+
+On a Claude subscription, the top bar shows how much of your plan is used, and **Insights → Usage**
+shows both windows (5-hour and weekly): what is left, when each resets, whether your pace will last,
+and the week so far. The line across a bar is how much of that window's time has passed.
+
+Masna reads these figures from what Claude Code prints while it runs, so they update when an agent
+runs, cost nothing to read, and count your whole account, including your own use outside Masna.
+An agent on an API key has no plan windows; its card shows what its runs cost instead.
+
 ## See what it spent
 
 **Insights** shows spend by step and by model, and each task shows the cost of its runs. In a terminal:

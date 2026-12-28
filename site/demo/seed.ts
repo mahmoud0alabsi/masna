@@ -589,6 +589,12 @@ for (const t of tasks) {
     await agent(t.id, "fix", 0.1, null, "");
   }
 }
+// What the agent last said is left of its subscription plan, and the week's readings before it.
+const hours = (h: number) => new Date(Date.now() + h * 3600_000).toISOString();
+for (const [minutes, used] of [[3600, 8], [2900, 17], [2200, 19], [1500, 22], [300, 26], [3, 29]]) {
+  await ins("plan_limits", { runner: "claude-code", span: "week", used, resets_at: hours(104), at: ago(minutes) });
+}
+await ins("plan_limits", { runner: "claude-code", span: "5h", used: 12, resets_at: hours(4.1), at: ago(3) });
 const cur = (k: string, v: string) => ins("cursors", { key: k, value: v });
 await cur("enforce:tier:budget-app:low", "on");
 await cur("enforce:swept:budget-app", JSON.stringify({ kill: false, tiers: ["low"] }));

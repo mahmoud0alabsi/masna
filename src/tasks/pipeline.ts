@@ -581,7 +581,7 @@ export class Pipeline {
     const transcript = path.join(runs, `${runId}-${role}.log`);
     fs.writeFileSync(transcript, `${prompt}\n\n===== output =====\n${r.raw}`);
     const summary = r.timedOut ? `timed out after ${agentSettings(p).timeoutMinutes} min` : `${label}${r.output}`.slice(0, 500);
-    await this.d.store.finishRun(runId, { exitCode: r.exitCode, ok: r.ok, summary, usage, transcriptPath: transcript });
+    await this.d.store.finishRun(runId, { exitCode: r.exitCode, ok: r.ok, summary, usage, transcriptPath: transcript, limits: r.limits });
     if ((await this.d.store.get(task.id))?.state === 'cancelled') throw new HeldError('the task was cancelled');
     return { result: r, summary };
   }
@@ -3024,7 +3024,7 @@ ${debateSummary(name, r.counts, note)}` };
     fs.writeFileSync(transcript, `${prompt}\n\n===== output =====\n${r.raw}`);
     const summary = r.timedOut ? 'timed out' : r.output.slice(0, 500);
     const usage = r.usage || model ? { ...(r.usage ?? {}), ...(model && !r.usage?.model ? { model } : {}) } : null;
-    await this.d.store.finishRun(runId, { exitCode: r.exitCode, ok: r.ok, summary, usage, transcriptPath: transcript });
+    await this.d.store.finishRun(runId, { exitCode: r.exitCode, ok: r.ok, summary, usage, transcriptPath: transcript, limits: r.limits });
     fs.rmSync(workdir, { recursive: true, force: true });
     if (!r.ok) throw new StepError(`learn agent ${r.timedOut ? 'timed out' : 'failed'}: ${summary.slice(0, 300)}`);
     return r.output;
