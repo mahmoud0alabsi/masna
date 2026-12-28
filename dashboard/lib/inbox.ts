@@ -7,7 +7,7 @@ import { whyItWaits } from './reasons.ts';
 import { prHref, taskHref } from './route.ts';
 import { stepProgress, taskGroup, whereItIs, withinWeek, type Actor } from './tasks.ts';
 
-export type InboxIcon = 'review' | 'plan' | 'stuck' | 'agent' | 'gate' | 'done';
+export type InboxIcon = 'review' | 'plan' | 'stuck' | 'agent' | 'gate' | 'done' | 'cancelled';
 
 export interface InboxRow {
   key: string;
@@ -46,6 +46,8 @@ export interface Inbox {
   needs: InboxRow[];
   working: InboxRow[];
   done: InboxRow[];
+  /** Cancelled in the last 7 days: kept so they can be found again, folded away in the list. */
+  cancelled: InboxRow[];
 }
 
 /** One project's lists, as the API returns them. */
@@ -91,7 +93,7 @@ function projectInbox(src: InboxSource, nowMs: number): Inbox {
   for (const t of tasks) if (t.prNumber && !taskOfPr.has(t.prNumber)) taskOfPr.set(t.prNumber, t);
   const waiting = waitingPrs(view.items);
   const risk = (pr: number | null | undefined) => (pr ? prRow.get(pr)?.decision.finalTier : undefined);
-  const out: Inbox = { needs: [], working: [], done: [] };
+  const out: Inbox = { needs: [], working: [], done: [], cancelled: [] };
 
   // Needs you: one row for each thing the engine marked, so the rows and the count come from the same marks.
   for (const i of view.items) {
@@ -160,6 +162,10 @@ function projectInbox(src: InboxSource, nowMs: number): Inbox {
     const w = whereItIs(t, waiting);
     out.done.push({ key: `${project}:task:${t.id}`, project, task: t.id, num: t.num ?? t.id, ref: `#${t.num ?? t.id}`, title: t.title, href: taskHref(project, t.num ?? t.id), at: t.updatedAt, risk: risk(t.prNumber), kicker: w.label, actor: w.actor, icon: 'done', ...sizeOf(t) });
   }
+  for (const t of tasks) {
+    if (t.state !== 'cancelled' || !withinWeek(t.updatedAt, nowMs)) continue;
+    out.cancelled.push({ key: `${project}:task:${t.id}`, project, task: t.id, num: t.num ?? t.id, ref: `#${t.num ?? t.id}`, title: t.title, href: taskHref(project, t.num ?? t.id), at: t.updatedAt, risk: risk(t.prNumber), kicker: 'Cancelled', actor: 'off', icon: 'cancelled' });
+  }
   for (const r of src.prs ?? []) {
     const at = r.outcome?.state === 'merged' ? r.outcome.mergedAt : undefined;
     if (!at || !withinWeek(at, nowMs) || r.taskId !== null || taskOfPr.has(r.decision.prNumber)) continue;
@@ -169,22 +175,24 @@ function projectInbox(src: InboxSource, nowMs: number): Inbox {
   return out;
 }
 
-/** The three groups across the given projects, each newest first. */
+/** The groups across the given projects, each newest first. */
 export function inboxOf(sources: InboxSource[], nowMs: number): Inbox {
-  const out: Inbox = { needs: [], working: [], done: [] };
+  const out: Inbox = { needs: [], working: [], done: [], cancelled: [] };
   for (const s of sources) {
     const one = projectInbox(s, nowMs);
     out.needs.push(...one.needs);
     out.working.push(...one.working);
     out.done.push(...one.done);
+    out.cancelled.push(...one.cancelled);
   }
   out.needs.sort(newest);
   out.working.sort(newest);
   out.done.sort(newest);
+  out.cancelled.sort(newest);
   return out;
 }
 
-/** Every row in the order the list shows them: what J and K walk through. */
+/** Every row in the order the list shows them: what J and K walk through. The cancelled ones are not among them. */
 export function inboxOrder(inbox: Inbox): InboxRow[] {
   return [...inbox.needs, ...inbox.working, ...inbox.done];
 }
