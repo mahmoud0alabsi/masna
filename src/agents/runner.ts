@@ -303,7 +303,7 @@ export class ClaudeCodeRunner implements AgentRunner {
       parsed = null;
       tokens = { input: 0, output: 0 };
       let pipe: StdinPipe | null = null;
-      let stopping = false;
+      let stops = 0;
       const command = ['claude', '-p', '--output-format', 'stream-json', '--verbose'];
       if (o.live) command.push('--input-format', 'stream-json');
       // Without this the newest models send their thinking blocks empty.
@@ -331,8 +331,8 @@ export class ClaudeCodeRunner implements AgentRunner {
           parsed = v;
           tokens.input += Number(v.usage?.input_tokens) || 0;
           tokens.output += Number(v.usage?.output_tokens) || 0;
-          cut = stopping && v.subtype === 'error_during_execution';
-          stopping = false;
+          cut = stops > 0 && v.subtype === 'error_during_execution';
+          stops = cut ? stops - 1 : 0;
           // Claude Code still answers what it already received, then ends.
           if (!cut) (pipe?.end(), (pipe = null));
         } catch {
@@ -348,7 +348,7 @@ export class ClaudeCodeRunner implements AgentRunner {
                 send: (text, stop) => {
                   if (!pipe) return false;
                   if (stop) {
-                    stopping = true;
+                    stops++;
                     pipe.write(`${JSON.stringify({ type: 'control_request', request_id: `stop-${Date.now()}`, request: { subtype: 'interrupt' } })}\n`);
                   }
                   pipe.write(userLine(fromPerson(text, stop)));

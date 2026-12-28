@@ -31,7 +31,7 @@ export const dismissedKey = (taskId: number): string => `findings_dismissed:${ta
 /** The longest note a person can send; the rest is cut. */
 export const MAX_NOTE = 4000;
 /** Notes kept per task; past this the oldest go. */
-const MAX_NOTES = 8;
+const MAX_NOTES = 20;
 
 /**
  * Names one finding of a task: its file and its text. The lines are left out, so a finding the

@@ -2619,12 +2619,12 @@ describe('pipeline: the writing agents keep their sessions', () => {
 describe('pipeline: notes to a working agent', () => {
   const sara = { email: 'dev@example.com' };
   /** A task whose builder takes notes; `during` runs while it works. */
-  const run = async (during: (s: Awaited<ReturnType<typeof setup>>, id: number) => Promise<void>, takes = true) => {
+  const run = async (during: (s: Awaited<ReturnType<typeof setup>>, id: number) => Promise<void>, takes: boolean | 'closed' = true) => {
     const s = await setup();
     s.runner.name = 'claude-code';
     const sent: [string, boolean][] = [];
     let done = false;
-    s.runner.takes = takes ? { send: (text, stop) => !done && (sent.push([text, stop]), true) } : null;
+    s.runner.takes = takes ? { send: (text, stop) => takes !== 'closed' && !done && (sent.push([text, stop]), true) } : null;
     const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: 'Users want CSV' });
     await s.runUntilIdle(t.id);
     await s.pipe.approve(t.id, sara);
@@ -2656,6 +2656,21 @@ describe('pipeline: notes to a working agent', () => {
     const s = await run(async (x, id) => void (await x.pipe.note(id, sara, 'use semicolons')), false);
     assert.ok(s.events.includes('task.note_missed'));
     assert.match(s.runner.calls.find((c) => c.role === 'review')!.prompt, /use semicolons/);
+  });
+
+  it('keeps both of two notes sent at once', async () => {
+    const s = await run(async (x, id) => void (await Promise.all([x.pipe.note(id, sara, 'one'), x.pipe.note(id, sara, 'two')])));
+    assert.deepEqual(s.sent.map(([text]) => text).sort(), ['one', 'two']);
+  });
+
+  it('says the next agent gets it when the working one has already answered', async () => {
+    let heard = '';
+    await run(async (x, id) => {
+      x.runner.takes = null;
+      const r = await x.pipe.note(id, sara, 'too late');
+      heard = r.ok ? r.heard : '';
+    }, 'closed');
+    assert.equal(heard, 'next');
   });
 
   it('takes no note for a task that is not being written', async () => {
