@@ -237,6 +237,12 @@ function follow(o: RunOptions, translate: Translate, hide: (t: string) => string
 /** The planner and the reviewers may look things up; the run that only writes down lessons may not. */
 const onTheWeb = (o: RunOptions) => o.readOnly && o.role !== 'learn';
 
+/**
+ * A review or challenge run is one short process whose cached context nothing reads once it ends, so it
+ * asks Claude Code for the five-minute cache: writing it costs less than the one-hour one.
+ */
+const cacheSettings = (o: RunOptions): Record<string, string> => (o.role === 'review' || o.role === 'challenge' ? { FORCE_PROMPT_CACHING_5M: '1' } : {});
+
 /** Claude Code headless (`claude -p`), prompt on stdin, one JSON line per message on stdout. */
 export class ClaudeCodeRunner implements AgentRunner {
   readonly name = 'claude-code';
@@ -278,7 +284,7 @@ export class ClaudeCodeRunner implements AgentRunner {
           /* not JSON */
         }
       });
-      const r = await this.sb.run({ workdir: o.workdir, command, env, timeoutMs: o.timeoutMs, network: true, input: o.prompt, onStdout: feed.onStdout, readOnlyWorkdir: o.readOnly, ...extraMounts(o) });
+      const r = await this.sb.run({ workdir: o.workdir, command, env: { ...env, ...cacheSettings(o) }, timeoutMs: o.timeoutMs, network: true, input: o.prompt, onStdout: feed.onStdout, readOnlyWorkdir: o.readOnly, ...extraMounts(o) });
       feed.done(r.stdout);
       return r;
     };

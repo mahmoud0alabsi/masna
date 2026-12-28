@@ -136,6 +136,17 @@ describe('agent runners', () => {
   const claude = (sb: Sandbox) => new ClaudeCodeRunner(sb, 'K', { K: 'v' });
   const codex = (sb: Sandbox) => new CodexRunner(sb, 'K', { K: 'v' });
 
+  it('asks for the five-minute cache for review and challenge runs only', async () => {
+    const run = async (role: 'plan' | 'review' | 'challenge' | 'learn' | 'build') => {
+      const calls: Call[] = [];
+      const sb = new Sandbox(fakeExec(calls, () => ({ stdout: '{"type":"result","result":"1 finding","is_error":false}' })), 'img:1');
+      const r = await claude(sb).run({ role, prompt: 'p', workdir: '/w', timeoutMs: 1, readOnly: role !== 'build' });
+      return { set: calls[0].args.includes('FORCE_PROMPT_CACHING_5M'), value: calls[0].opts.env?.FORCE_PROMPT_CACHING_5M, output: r.output };
+    };
+    for (const role of ['review', 'challenge'] as const) assert.deepEqual(await run(role), { set: true, value: '1', output: '1 finding' }, `${role}: the setting is not blanked out of answers like a secret`);
+    for (const role of ['plan', 'build', 'learn'] as const) assert.deepEqual(await run(role), { set: false, value: undefined, output: '1 finding' }, `${role}: keeps the default cache`);
+  });
+
   it('gives a Claude Code planner or reviewer reading and the web, and no tool that edits or runs', async () => {
     for (const role of ['plan', 'review', 'challenge'] as const) {
       const args = await sent(claude, { role, readOnly: true });
