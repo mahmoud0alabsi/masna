@@ -19,7 +19,7 @@ import { githubAccess, type GitHubAccess, type TokenKind } from '../hosts/identi
 import fs from 'node:fs';
 import path from 'node:path';
 import { IMAGES_DIR, type AgentResult, type AgentRunner, type ExecResult, type SandboxRun } from '../agents/runner.ts';
-import { buildPrompt, parseDisputes, parsePlanTests, parseTestCases, parseTestCheck, testCheckPrompt, testsPrompt, type TestRules, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseBlocked, parseDeviations, parsePlanLimits, planLimits, parseFinalCall, lensPrompt, learnPrompt, parseLessons, parsePlan, parseReview, parseTaskRead, parseViews, planPrompt, planFollowUp, CARRY_ON, readTaskPrompt, reviewPrompt, type PastRounds, taskPlan, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
+import { buildPrompt, parseDisputes, parsePlanTests, parseTestCases, parseTestCheck, testCheckPrompt, testsPrompt, type TestRules, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseBlocked, parseDeviations, parsePlanLimits, planLimits, parseFinalCall, lensPrompt, learnPrompt, parseLessons, parsePlan, parseReview, parseTaskRead, parseViews, planPrompt, planFollowUp, CARRY_ON, fixFollowUp, testsFollowUp, finalCallFollowUp, readTaskPrompt, reviewPrompt, type PastRounds, taskPlan, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
 import { debateSummary, mergeDebate } from './debate.ts';
 import { AGENT_KINDS, AGENT_NAME, isFreeOpenCodeModel } from '../agents/kinds.ts';
 import { hasSession, newSessionId, pruneSession, SESSION_MAX_AGE_MS, type SessionTotals, type SessionUse } from '../agents/sessions.ts';
@@ -59,7 +59,18 @@ import { AUTOMATIC_STATES, BUILD_SLOT_STATES, type AgentRole, type Deviation, ty
 
 export const RETRY_DELAY_MS = 60_000;
 /** The stages whose agent keeps its session between runs. */
-type SessionStage = 'plan';
+type SessionStage = 'plan' | 'tests' | 'build' | 'fix' | 'review';
+
+/** How a run uses its stage's session: `followUp` is all it is told when the session is continued. */
+interface Keep {
+  stage: SessionStage;
+  followUp?: string;
+  /** Always a new session, saved for a later run to continue (the reviewer). */
+  fresh?: boolean;
+  /** Sets up the working copy for the run, once it is known whether the session is continued. */
+  prepare?: (resumed: boolean) => Promise<void>;
+}
+const WRITING: SessionStage[] = ['build', 'fix'];
 
 /** How one step's agent is to be run. */
 interface AgentSpec {
@@ -85,6 +96,8 @@ interface SessionRecord {
   base: string;
   tree: string;
   at: number;
+  /** When the last run was asked: what you said after that, the session has not heard. */
+  asked: number;
   totals: SessionTotals;
   /** The last run did not finish. */
   interrupted: boolean;
@@ -446,7 +459,7 @@ export class Pipeline {
   }
 
   /** Runs one agent, records the run, returns its output, throws StepError when it fails. */
-  private async agent(p: ProjectConfig, task: Task, role: AgentRole, prompt: string, readOnly: boolean, kind?: AgentKind, step?: ModelStep, images?: { dir: string; files: string[] }, label = '', keep?: { stage: SessionStage; followUp?: string }): Promise<string> {
+  private async agent(p: ProjectConfig, task: Task, role: AgentRole, prompt: string, readOnly: boolean, kind?: AgentKind, step?: ModelStep, images?: { dir: string; files: string[] }, label = '', keep?: Keep): Promise<string> {
     const { repo, runs } = this.dirs(p, task);
     // Which of this step's agent runs this is, so a resumed step finds the answers it already has.
     const calls = this.agentCalls.get(task.id) ?? new Map<string, number>();
@@ -478,6 +491,13 @@ export class Pipeline {
     const spec: AgentSpec = { role, readOnly, runner, model, effort, modelStep, images, label };
     const kind_ = AGENT_KINDS.find((k) => k === runner.name);
     let session = keep && kind_ ? await this.openSession(p, task, kind_, model ?? null, effort ?? null, keep) : null;
+    await keep?.prepare?.(Boolean(session?.use.resume));
+    // A continued session is told only what is new, so what you said since it last ran goes with that.
+    if (session?.use.resume && keep!.stage !== 'plan') {
+      const told = session.prompt!;
+      const said = (await this.personNotes(task.id)).filter((n) => Date.parse(n.at) > session!.since && !told.includes(n.text));
+      if (said.length) session.prompt = `${told}\n${asksBlock(said, [], 'writer')}`;
+    }
     let r = await this.runOnce(p, task, spec, session?.prompt ?? prompt, session?.use);
     if (session) await this.closeSession(p, task, session, r.result);
     // A session that cannot be continued costs one run, not one of the task's attempts.
@@ -485,6 +505,7 @@ export class Pipeline {
       await this.forgetSession(p, task, keep!.stage);
       await this.mayStart(task);
       session = await this.openSession(p, task, kind_!, model ?? null, effort ?? null, keep!);
+      await keep!.prepare?.(false);
       r = await this.runOnce(p, task, spec, prompt, session.use);
       await this.closeSession(p, task, session, r.result);
     }
@@ -551,37 +572,61 @@ export class Pipeline {
    * what to say to it, or else a new one, which gets the full prompt. It is noted before the run, so a
    * run that is killed can be continued.
    */
-  private async openSession(p: ProjectConfig, task: Task, agent: AgentKind, model: string | null, effort: string | null, keep: { stage: SessionStage; followUp?: string }) {
+  private async openSession(p: ProjectConfig, task: Task, agent: AgentKind, model: string | null, effort: string | null, keep: Keep) {
     const { repo } = this.dirs(p, task);
     const dir = this.sessionDir(p, task, keep.stage);
     const at = Date.now();
-    const about = hashText(`${task.title}\n${task.body}`);
+    // A writer's work follows the plan; the planner's own plan is what its follow-ups change.
+    const about = hashText(`${task.title}\n${task.body}\n${keep.stage === 'plan' ? '' : (task.planHash ?? '')}`);
     const base = await this.d.workspace.head(repo).catch(() => '');
     const tree = await this.d.workspace.treeHash(repo).catch(() => '');
     const saved = await this.sessionRecord(task.id, keep.stage);
     let prompt: string | undefined;
-    if (saved && saved.agent === agent && saved.model === model && saved.effort === effort && saved.about === about && at - saved.at < SESSION_MAX_AGE_MS && base && saved.base === base && tree && saved.tree === tree) {
+    // The planner also needs the same commit: a plan is made on the default branch as it is. The test
+    // writer is asked again after others changed the code, and is told to look; the rest are not.
+    if (!keep.fresh && saved && saved.agent === agent && saved.model === model && saved.effort === effort && saved.about === about && at - saved.at < SESSION_MAX_AGE_MS && base && (keep.stage !== 'plan' || saved.base === base) && (keep.stage === 'tests' || (tree && saved.tree === tree))) {
       pruneSession(agent, dir);
       if (hasSession(agent, dir, saved.id)) prompt = saved.interrupted ? [CARRY_ON, ...(keep.followUp ? [keep.followUp] : [])].join('\n\n') : keep.followUp;
     }
     const resume = prompt !== undefined;
     if (!resume) fs.rmSync(dir, { recursive: true, force: true });
-    const record: SessionRecord = { id: resume ? saved!.id : newSessionId(agent), agent, model, effort, about, base, tree, at, totals: resume ? saved!.totals : {}, interrupted: true };
+    const record: SessionRecord = { id: resume ? saved!.id : newSessionId(agent), agent, model, effort, about, base, tree, at, asked: at, totals: resume ? saved!.totals : {}, interrupted: true };
     const write = () => this.d.store.setCursor(sessionKey(task.id, keep.stage), JSON.stringify(record));
     await write();
     let noted: Promise<void> = Promise.resolve();
     const use: SessionUse = { dir, id: record.id, resume, prior: record.totals, onId: (id) => ((record.id = id), void (noted = write())) };
-    return { use, prompt, record, write: async () => (await noted, write()) };
+    return { use, prompt, since: saved?.asked ?? 0, record, write: async () => (await noted, write()) };
+  }
+
+  /**
+   * What Masna itself changes in the working copy (an install or test run, a file it puts back) does not
+   * make a writer's session stale: one that had the copy as it was before has it as it is after.
+   */
+  private async followTree<T>(p: ProjectConfig, task: Task, step: () => Promise<T>): Promise<T> {
+    const { repo } = this.dirs(p, task);
+    const saved: [SessionStage, SessionRecord][] = [];
+    for (const stage of WRITING) {
+      const record = await this.sessionRecord(task.id, stage);
+      if (record) saved.push([stage, record]);
+    }
+    const before = saved.length ? await this.d.workspace.treeHash(repo).catch(() => '') : '';
+    const result = await step();
+    const after = before ? await this.d.workspace.treeHash(repo).catch(() => '') : '';
+    if (after && after !== before) {
+      for (const [stage, record] of saved) {
+        if (record.tree === before) await this.d.store.setCursor(sessionKey(task.id, stage), JSON.stringify({ ...record, tree: after }));
+      }
+    }
+    return result;
   }
 
   private async closeSession(p: ProjectConfig, task: Task, session: Awaited<ReturnType<Pipeline['openSession']>>, r: AgentResult): Promise<void> {
     const { record } = session;
     record.at = Date.now();
     record.totals = r.sessionTotals ?? record.totals; // a run that failed cost something too
-    if (r.ok) {
-      record.interrupted = false;
-      record.tree = await this.d.workspace.treeHash(this.dirs(p, task).repo).catch(() => '');
-    }
+    if (r.ok) record.interrupted = false;
+    // Also after a timeout: the files a stopped writer had changed are where it left them.
+    record.tree = await this.d.workspace.treeHash(this.dirs(p, task).repo).catch(() => '');
     await session.write();
   }
 
@@ -737,12 +782,15 @@ export class Pipeline {
   /** `record: false` leaves it out of the task's runs: the test writer's own checks, where a failure is the expected result. */
   private async command(p: ProjectConfig, task: Task, role: 'install' | 'test', cmd: string, record = true): Promise<{ ok: boolean; output: string; code: number; skipped?: string | null }> {
     const runId = record ? await this.d.store.startRun({ taskId: task.id, role, runner: 'docker', startedAt: new Date().toISOString() }) : null;
-    await this.holdLock(p, task);
     const { repo } = this.dirs(p, task);
-    const state = await this.testState(task.id);
-    const mounts = lock.lockMounts(repo, [...Object.keys(state.files), ...Object.keys(state.hidden)]);
-    const r = await this.d.sandbox.run({ workdir: repo, command: ['sh', '-c', cmd], env: {}, timeoutMs: this.timeoutMs(p), network: true, ...(mounts.length ? { mounts } : {}) });
-    await this.holdLock(p, task);
+    const r = await this.followTree(p, task, async () => {
+      await this.holdLock(p, task);
+      const state = await this.testState(task.id);
+      const mounts = lock.lockMounts(repo, [...Object.keys(state.files), ...Object.keys(state.hidden)]);
+      const ran = await this.d.sandbox.run({ workdir: repo, command: ['sh', '-c', cmd], env: {}, timeoutMs: this.timeoutMs(p), network: true, ...(mounts.length ? { mounts } : {}) });
+      await this.holdLock(p, task);
+      return ran;
+    });
     const output = stripAnsi(`${r.stdout}\n${r.stderr}`).trim();
     const ok = r.code === 0 && !r.timedOut;
     const skipped = role === 'test' && ok ? nothingRan(output) : null;
@@ -960,7 +1008,7 @@ export class Pipeline {
     const state = await this.testState(task.id);
     const extras = await this.d.store.extras(task.id);
     const visual = Boolean(policy.proof.screenshots) && settings.screenshots;
-    const built = await this.agent(p, task, 'build', buildPrompt(task, extras.planSteps, visual, await this.testRules(task.id), await this.asks(task, 'writer')), false);
+    const built = await this.agent(p, task, 'build', buildPrompt(task, extras.planSteps, visual, await this.testRules(task.id), await this.asks(task, 'writer')), false, undefined, undefined, undefined, '', { stage: 'build' });
     // Without a usable list from the builder, the check opens the plan's pages as they load.
     const listed = visual ? parseViews(built) : null;
     if (visual) await this.setViews(task.id, listed?.length ? listed : extras.planPages.map((x) => ({ path: x, steps: [] })));
@@ -1040,6 +1088,15 @@ export class Pipeline {
     const { repo, vault, hidden } = this.dirs(p, task);
     const { settings } = await this.d.store.workflow(task.id);
     const wantHidden = settings.testFirst === 'hidden';
+    // The writer's own files as it last left them, put back when it continues its session on a rewrite.
+    const own = path.join(this.dirs(p, task).base, 'sessions', 'tests-files');
+    if (!state.rewrite) fs.rmSync(own, { recursive: true, force: true });
+    fs.mkdirSync(own, { recursive: true });
+    let mine: Record<string, string> = state.rewrite ? JSON.parse((await this.d.store.getCursor(`tests_files:${task.id}`)) || '{}') : {};
+    const prepare = async (resumed: boolean) => {
+      await this.d.workspace.resetTo(repo, await this.d.workspace.head(repo));
+      if (resumed) lock.restore(repo, own, mine);
+    };
     // Back to the clean commit: an earlier try's tests are staged, and a plain reset would keep them.
     await this.d.workspace.resetTo(repo, await this.d.workspace.head(repo));
     for (const d of [vault, hidden]) fs.rmSync(d, { recursive: true, force: true });
@@ -1052,7 +1109,7 @@ export class Pipeline {
     let concerns: string[] = [];
     for (let attempt = 1; ; attempt++) {
       await this.d.workspace.resetTo(repo, await this.d.workspace.head(repo));
-      const out = await this.agent(p, task, 'tests', testsPrompt(task, { hidden: wantHidden, command: cmd, cases: planned.cases, feedback }), false);
+      const out = await this.agent(p, task, 'tests', testsPrompt(task, { hidden: wantHidden, command: cmd, cases: planned.cases, feedback }), false, undefined, undefined, undefined, '', { stage: 'tests', prepare, ...(feedback ? { followUp: testsFollowUp(feedback) } : {}) });
       const changed = await this.d.workspace.changedSince(repo, before);
       // Only tests and what tests use; an existing test may gain cases but lose nothing.
       const { patch } = await this.d.workspace.diff(repo);
@@ -1060,6 +1117,8 @@ export class Pipeline {
       const undo = changed.filter((f) => !lock.isTestSupportPath(f) || weakened.includes(f) || !lock.isPlainFile(repo, f));
       if (undo.length) await this.d.workspace.restorePaths(repo, before, undo);
       const files = changed.filter((f) => !undo.includes(f));
+      mine = lock.keep(repo, own, files);
+      await this.d.store.setCursor(`tests_files:${task.id}`, JSON.stringify(mine));
       const cases = parseTestCases(out);
       const created = new Set(lock.patchFiles(patch).filter((f) => f.created).map((f) => f.path));
       const secret = wantHidden ? files.filter((f) => created.has(f) && (/holdout/i.test(path.basename(f)) || cases.some((c) => c.hidden && c.file === f))) : [];
@@ -1152,7 +1211,7 @@ export class Pipeline {
     await this.setTestState(task.id, { ...state, files: {} });
     let done = false;
     try {
-      await this.agent(p, task, 'tests', testsPrompt(task, { hidden: false, command: cmd, cases: (await this.planTests(task.id)).cases, feedback: state.rewrite }), false);
+      await this.agent(p, task, 'tests', testsPrompt(task, { hidden: false, command: cmd, cases: (await this.planTests(task.id)).cases, feedback: state.rewrite }), false, undefined, undefined, undefined, '', { stage: 'tests', followUp: testsFollowUp(state.rewrite) });
       const changed = await this.d.workspace.changedSince(repo, before);
       const undo = changed.filter((f) => !lock.isTestSupportPath(f) || (fs.existsSync(path.join(repo, f)) && !lock.isPlainFile(repo, f)));
       if (undo.length) await this.d.workspace.restorePaths(repo, before, undo);
@@ -1292,7 +1351,7 @@ export class Pipeline {
     } else {
       const screens = this.screensFor(p, task, visual);
       const asks = await this.asks(task, 'reviewer');
-      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', reviewPrompt(task, whole.patch, tests, extras.planSteps, extras.deviations, screens?.prompt, asks, round.past), true, undefined, undefined, screens?.images));
+      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', reviewPrompt(task, whole.patch, tests, extras.planSteps, extras.deviations, screens?.prompt, asks, round.past), true, undefined, undefined, screens?.images, '', { stage: 'review', fresh: true }));
       await this.d.workspace.reset(repo); // the reviewer may not edit; staged build changes survive
       try {
         review = parseReview(output);
@@ -1567,7 +1626,7 @@ ${why}` };
     if (refuted.length) {
       const contested = refuted.map((v) => ({ finding: review.findings[v.finding - 1], reason: v.reason, evidence: v.evidence }));
       try {
-        const out = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', finalCallPrompt(task, patch, contested), true));
+        const out = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', finalCallPrompt(task, patch, contested), true, undefined, undefined, undefined, '', { stage: 'review', followUp: finalCallFollowUp(contested) }));
         const byContested = parseFinalCall(out, contested.length);
         finalCall = new Map([...byContested].map(([i, d]) => [refuted[i - 1].finding, d]));
       } catch (e) {
@@ -1773,7 +1832,10 @@ ${debateSummary(name, r.counts, note)}` };
     }
     const { policy } = await this.d.loadPolicy(p);
     const visual = Boolean(policy.proof.screenshots) && (await this.d.store.workflow(task.id)).settings.screenshots;
-    const output = await this.agent(p, task, 'fix', fixPrompt(task, todo, extras.planSteps, visual ? await this.views(task.id) : undefined, await this.testRules(task.id), await this.asks(task, 'writer')), false, undefined, step);
+    const views0 = visual ? await this.views(task.id) : undefined;
+    const rules = await this.testRules(task.id);
+    const asks = await this.asks(task, 'writer');
+    const output = await this.agent(p, task, 'fix', fixPrompt(task, todo, extras.planSteps, views0, rules, asks), false, undefined, step, undefined, '', { stage: 'fix', followUp: fixFollowUp(todo, extras.planSteps, views0, rules, asks) });
     const views = visual ? parseViews(output) : null;
     if (views?.length) await this.setViews(task.id, views);
     const fixed = parseDeviations(output);
@@ -2555,7 +2617,8 @@ ${debateSummary(name, r.counts, note)}` };
     await this.d.workspace.resetTo(repo, remote);
     await this.relock(p, task);
     const names = [...new Set(task.findings.map((f) => `\`${f.ci}\``))].join(', ');
-    const output = await this.agent(p, task, 'fix', ciFixPrompt(task, task.findings, await this.asks(task, 'writer')), false, undefined, 'ci_fix');
+    const prompt = ciFixPrompt(task, task.findings, await this.asks(task, 'writer'));
+    const output = await this.agent(p, task, 'fix', prompt, false, undefined, 'ci_fix', undefined, '', { stage: 'fix', followUp: prompt });
     const summary = output.replace(/```json[\s\S]*$/, '').trim().slice(0, 1200);
     const notFixable = output.split('\n').map((l) => l.trim()).find((l) => l.startsWith(CI_NOT_FIXABLE));
     const diff = await this.d.workspace.diff(repo);
@@ -2701,7 +2764,8 @@ ${debateSummary(name, r.counts, note)}` };
     await this.relock(p, task);
     if (merged.conflicts.length) {
       const before = await this.d.workspace.treeHash(repo);
-      const output = await this.agent(p, task, 'fix', conflictPrompt(task, merged.conflicts, defaultBranch, await this.asks(task, 'writer')), false, undefined, 'conflict');
+      const prompt = conflictPrompt(task, merged.conflicts, defaultBranch, await this.asks(task, 'writer'));
+      const output = await this.agent(p, task, 'fix', prompt, false, undefined, 'conflict', undefined, '', { stage: 'fix', followUp: prompt });
       summary = output.replace(/```json[\s\S]*$/, '').trim().slice(0, 1200);
       const left = withMarkers(repo, merged.conflicts);
       const touched = await this.d.workspace.changedSince(repo, before);

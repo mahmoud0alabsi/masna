@@ -109,7 +109,7 @@ const SPECIAL = 'export const add = () => 5;\n';
 
 type Script = (repo: string, o: RunOptions) => string | void;
 
-async function setup(mode: TestFirstMode, overrides: Record<string, unknown> = {}) {
+async function setup(mode: TestFirstMode, overrides: Record<string, unknown> = {}, agentName = 'fake') {
   const root = tmp();
   const seed = path.join(root, 'seed');
   write(seed, 'src/math.mjs', 'export const add = () => 0;\n');
@@ -127,7 +127,7 @@ async function setup(mode: TestFirstMode, overrides: Record<string, unknown> = {
   const cfg: FactoryConfig = { home: path.join(root, 'home'), deployment: 'individual', projects: [p] };
   const ws = new Workspace(realExec);
   const policy = parsePolicy('version: 1\npipeline:\n  test_command: node --test --test-reporter=spec test/*.test.mjs\n');
-  const calls: { role: AgentRole; prompt: string; locked: string[]; files: string[] }[] = [];
+  const calls: { role: AgentRole; prompt: string; locked: string[]; files: string[]; session?: RunOptions['session'] }[] = [];
   const scripts: Partial<Record<AgentRole, Script[]>> = {};
   const prs: { body: string; draft: boolean }[] = [];
   const pushedFiles: string[][] = [];
@@ -138,10 +138,11 @@ async function setup(mode: TestFirstMode, overrides: Record<string, unknown> = {
     cfg,
     env: { WEB_PUSH: 'x', GITHUB_TOKEN: 'x' },
     runnerFor: () => ({
-      name: 'fake',
+      name: agentName,
       run: async (o: RunOptions): Promise<AgentResult> => {
         repoDir = o.workdir;
-        calls.push({ role: o.role, prompt: o.prompt, locked: (o.locked ?? []).map((m) => m.container), files: fs.readdirSync(path.join(o.workdir, 'test')).sort() });
+        if (o.session && !o.session.resume) write(o.session.dir, `-work/${o.session.id}.jsonl`, '{}');
+        calls.push({ role: o.role, session: o.session, prompt: o.prompt, locked: (o.locked ?? []).map((m) => m.container), files: fs.readdirSync(path.join(o.workdir, 'test')).sort() });
         const out = scripts[o.role]?.shift()?.(o.workdir, o) ?? (o.role === 'plan' ? PLAN : o.role === 'review' ? fence({ findings: [] }) : 'done');
         return { ok: true, exitCode: 0, output: out, usage: null, timedOut: false, raw: out };
       },
@@ -271,6 +272,61 @@ describe('test-first pipeline', () => {
     const rewritten = history.find((h) => h.text.startsWith('Tests rewritten after review, in'))!;
     assert.equal(rewritten.chip, 'Write tests');
     assert.match(rewritten.note!, /still no negative numbers/);
+  });
+
+  it('sends a rewrite to the test writer\'s own session, with its files still there', async () => {
+    const s = await setup('separate', {}, 'claude-code');
+    const weak = s.writer({ 'test/math.test.mjs': `${CHECK}test('nothing', () => assert.ok(true));\n` });
+    s.scripts.tests = [weak, s.writer({ 'test/math.test.mjs': VISIBLE })];
+    s.scripts.build = [s.builder(GOOD)];
+    const t = await s.approvePlan();
+    const [first, second] = s.calls.filter((c) => c.role === 'tests');
+    assert.equal(first.session!.resume, false);
+    assert.deepEqual([second.session!.resume, second.session!.id], [true, first.session!.id]);
+    assert.match(second.prompt, /^Fix this in your tests/);
+    assert.ok(second.files.includes('math.test.mjs'), 'the files it wrote are where it left them');
+    assert.equal(t.state, 'pr_open', t.stuckReason ?? '');
+  });
+
+  const HIDDEN_CASES = [{ name: 'adds two numbers', file: 'test/math.test.mjs' }, { name: 'adds negative numbers', file: 'test/holdout.test.mjs', hidden: true }];
+  const you = { email: 'dev@example.com' };
+
+  it('continues the writer when you ask for other hidden tests, with the ones it wrote put back', async () => {
+    const s = await setup('hidden', { testApproval: true }, 'claude-code');
+    const w = s.writer({ 'test/math.test.mjs': VISIBLE, 'test/holdout.test.mjs': HOLDOUT }, HIDDEN_CASES);
+    s.scripts.tests = [w, w];
+    await s.approvePlan();
+    await s.pipe.reviseTests(s.task.id, 'also add large numbers', you);
+    await s.run();
+    const [first, second] = s.calls.filter((c) => c.role === 'tests');
+    assert.deepEqual([second.session!.resume, second.session!.id], [true, first.session!.id]);
+    assert.ok(second.files.includes('math.test.mjs') && second.files.includes('holdout.test.mjs'), second.files.join());
+  });
+
+  it('gives a new writer a clean copy when the old session is too old', async () => {
+    const s = await setup('separate', { testApproval: true }, 'claude-code');
+    const w = s.writer({ 'test/math.test.mjs': VISIBLE });
+    s.scripts.tests = [w, w];
+    await s.approvePlan();
+    const key = `session:${s.task.id}:tests`;
+    await s.store.setCursor(key, JSON.stringify({ ...JSON.parse((await s.store.getCursor(key))!), at: 0 }));
+    await s.pipe.reviseTests(s.task.id, 'other tests', you);
+    await s.run();
+    const second = s.calls.filter((c) => c.role === 'tests')[1];
+    assert.equal(second.session!.resume, false);
+    assert.ok(!second.files.includes('math.test.mjs'), 'no rejected tests in its way');
+  });
+
+  it('continues the writer for a test the builder disputed, although the code changed since', async () => {
+    const s = await setup('separate', {}, 'claude-code');
+    const w = s.writer({ 'test/math.test.mjs': VISIBLE });
+    s.scripts.tests = [w, w];
+    s.scripts.build = [s.builder('export const add = () => 6;\n', undefined, fence({ disputes: [{ test: 'adds two numbers', reason: 'the task says otherwise' }] })), s.builder(GOOD)];
+    await s.approvePlan();
+    await s.pipe.reviseTests(s.task.id, 'the builder is right', you);
+    await s.run();
+    const [first, second] = s.calls.filter((c) => c.role === 'tests');
+    assert.deepEqual([second.session!.resume, second.session!.id], [true, first.session!.id]);
   });
 
   it('keeps hidden tests from the builder, catches code made for the visible ones, and commits them at the end', async () => {
