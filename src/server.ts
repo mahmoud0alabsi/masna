@@ -239,8 +239,7 @@ export function createServer(opts: ServerOptions): http.Server {
       // Old addresses (posted links, bookmarks) move permanently. After the gate, so a signed-out
       // visitor learns nothing, not even which project a task belongs to.
       const moved = await legacyRedirect(path, url.search, async (id) => {
-        const t = await (service.tasks?.store ?? new TaskStore(ledger)).get(id);
-        return t?.project ?? null;
+        return (await (service.tasks?.store ?? new TaskStore(ledger)).get(id)) ?? null;
       });
       if (moved) return send(301, '', 'text/plain', { Location: moved });
       return serveApp(path, res, opts.dashboardOut ?? appOutDir());

@@ -18,17 +18,18 @@ const RULES: Rule[] = [
 
 /**
  * The new location for an old dashboard address (path plus the kept query), or null when the
- * path is not an old address. `/tasks/<n>` needs the task's project; an unknown task is null.
+ * path is not an old address. `/tasks/<n>` names a task by its id, from before each project numbered
+ * its own: it needs the task's project and number. An unknown task is null.
  */
 export async function legacyRedirect(
   path: string,
   search: string,
-  taskProject: (id: number) => Promise<string | null>,
+  findTask: (id: number) => Promise<{ project: string; num: number } | null>,
 ): Promise<string | null> {
   const task = /^\/tasks\/([1-9]\d*)$/.exec(path); // the app reads ids without leading zeros
   if (task) {
-    const project = await taskProject(Number(task[1]));
-    return project ? `/p/${encodeURIComponent(project)}/tasks/${task[1]}${search}` : null;
+    const t = await findTask(Number(task[1]));
+    return t ? `/p/${encodeURIComponent(t.project)}/tasks/${t.num}${search}` : null;
   }
   for (const [re, to] of RULES) {
     const m = re.exec(path);

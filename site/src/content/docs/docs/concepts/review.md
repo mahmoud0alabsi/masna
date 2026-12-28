@@ -9,7 +9,8 @@ description: "What waits for you, and what to read."
   http://127.0.0.1:4600. Without webhooks it polls GitHub every 60 seconds (`--poll` changes it).
 - **New task:** **New task** in the sidebar (or the `N` key), or `masna task new web "Add a dark mode toggle" --body "..."`.
 - **Task numbers:** each project counts its tasks from 1. On the command line a task is its number
-  (`7`), or `web#7` when more than one project has that number.
+  (`7`), or `web#7` when more than one project has that number. A database from before this is numbered once
+  when Masna first opens it, and a copy is kept beside it as `ledger.db.before-task-numbers`.
 - **Approve or revise a plan:** the task's page, `masna task approve <task>`, or
   `masna task revise <task> "use the existing theme hook"`.
 - **Check the tests** (when you asked to approve them): the task's page, `masna task tests <task>`, then

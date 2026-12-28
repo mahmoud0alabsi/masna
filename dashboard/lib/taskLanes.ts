@@ -88,7 +88,7 @@ function checksStep(checks: Summary['checks'], stuck: boolean): Omit<LaneStep, '
   const passed = mine.filter((c) => c.state === 'done').length;
   const ran = mine.filter((c) => c.state !== 'skipped').length;
   const why = mine.find((c) => c.state === 'skipped' && c.fact)?.fact;
-  const fact = state === 'skipped' ? (why ? `skipped, ${why}` : '') : state === 'todo' ? '' : lead ? (lead.part === 'tests' ? short(lead) : `${PART_TITLES[lead.part].toLowerCase()} ${said(lead)}`) : `${passed} of ${ran} passed`;
+  const fact = state === 'skipped' ? (why ? `skipped, ${why.replace(/^the command ran no tests$/, 'no tests ran')}` : '') : state === 'todo' ? '' : lead ? (lead.part === 'tests' ? short(lead) : `${PART_TITLES[lead.part].toLowerCase()} ${said(lead)}`) : `${passed} of ${ran} passed`;
   const at = (lead ?? mine.find((c) => c.at))?.at;
   return { key: 'checks', title: 'Checks', state, fact, ...(at ? { at } : {}), detail: mine.map((c) => `${PART_TITLES[c.part]}: ${c.note ?? said(c)}`).join(' · ') };
 }
