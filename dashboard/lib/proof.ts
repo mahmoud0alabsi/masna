@@ -21,7 +21,8 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 function testsLine(p: Proof): ProofLine {
   const r = p.receipt;
-  if (!r || !r.command) return { text: 'Not run: no test command in the policy', tone: 'dim' };
+  if (!r || !r.command) return { text: 'Skipped: no test command in the policy', tone: 'dim' };
+  if (r.skipped) return { text: `Skipped: ${r.skipped}`, tone: 'dim' };
   const c = r.counts;
   const rest = c ? ` · ${c.failed} failed · ${c.skipped} skipped` : '';
   if (!r.ok) return { text: c?.failed ? `${c.failed} failed · ${c.passed} passed · ${c.skipped} skipped` : `Failed with exit ${r.exitCode}`, tone: 'bad' };
@@ -171,6 +172,7 @@ export function proofMark(d: Detail): { text: string; tone: 'bad' | 'you' | 'fai
     return { text: failed && bad === 1 ? failed : plural(bad, 'problem'), tone: 'bad' };
   }
   if (problems.length) return { text: `${problems.length} to check`, tone: 'you' };
+  if (r?.command && r.skipped) return { text: 'skipped', tone: 'faint' };
   if (r?.command && r.ok) return { text: r.counts ? `${r.counts.passed} pass` : 'pass', tone: 'faint' };
   return null;
 }

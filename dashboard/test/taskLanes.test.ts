@@ -26,6 +26,14 @@ const by = (l: ReturnType<typeof taskLanes>, key: LaneStepKey) => l.steps.find((
 const said = (l: ReturnType<typeof taskLanes>) => l.steps.map((s) => `${s.key}:${s.state}`);
 
 describe('task lanes', () => {
+  it('says Checks was skipped, and why, when nothing ran', () => {
+    const skipped = ran('tests', 'no test command', { kind: 'info', result: 'skipped' });
+    const l = lanes([...start(), skipped, ran('review', 'passed', { stage: 'review' }), step('pr', { stage: 'pr' })], 'pr_open', { prNumber: 3 });
+    assert.deepEqual([by(l, 'checks')!.state, factText(by(l, 'checks')!)], ['skipped', 'skipped, no test command']);
+    const other = lanes([...start(), skipped, ran('local-ci'), step('pr', { stage: 'pr' })], 'pr_open', { prNumber: 3 });
+    assert.deepEqual([by(other, 'checks')!.state, factText(by(other, 'checks')!)], ['done', '1 of 1 passed']);
+  });
+
   it('puts each step in the lane of who does it, left to right, with its result', () => {
     const l = lanes([...start(), ...checked(), step('pr', { stage: 'pr' })], 'pr_open', {
       prNumber: 31, gateTier: 'high', pr: { state: 'open', waiting: 'needs_you' }, tests: { phase: 'locked', cases: Array(46).fill({ name: 't' }), files: [] },

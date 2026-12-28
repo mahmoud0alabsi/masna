@@ -29,7 +29,7 @@ const notVerified = (c: Check) => (c.ok ? '' : ` _(not verified: ${inline(c.reas
 function receiptBlock(r: Receipt | null): string[] {
   if (!r || !r.command) return ['### Tests', '', 'No `test_command` in the policy, so no tests ran.'];
   const counts = r.counts ? `${r.counts.passed} passed, ${r.counts.failed} failed${r.counts.skipped ? `, ${r.counts.skipped} skipped` : ''}` : 'counts not recognised';
-  const out = [`### Tests  ${r.ok ? '✅' : '❌'} ${counts}  (${r.command}, ${Math.round(r.seconds)}s, exit ${r.exitCode})`, ''];
+  const out = [`### Tests  ${r.skipped ? `skipped: ${r.skipped}` : `${r.ok ? '✅' : '❌'} ${counts}`}  (${r.command}, ${Math.round(r.seconds)}s, exit ${r.exitCode})`, ''];
   if (r.changedTests.names.length) out.push(`New or changed tests: ${r.changedTests.names.map((n) => `"${inline(n, 200)}"`).join(', ')}`, '');
   else if (r.changedTests.files.length) out.push(`Changed test files: ${r.changedTests.files.map((f) => `\`${inline(f, 200)}\``).join(', ')}`, '');
   else out.push('This PR adds or changes no tests.', '');

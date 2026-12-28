@@ -30,7 +30,7 @@ import type { FailingCheck } from '../hosts/host.ts';
 import { DEFAULT_LOCAL_CI_IMAGE, localCiSummary, type LocalCiOptions, type LocalCiResult } from '../ci/local.ts';
 import type { ChecksState } from '../types.ts';
 import { checklistFindings, testNameIndex, verifyChecklist, type ChecklistRow } from '../proof/checklist.ts';
-import { changedTests, isTestFile, parseTestCounts, stripAnsi } from '../proof/receipt.ts';
+import { changedTests, isTestFile, NOTHING_RAN, nothingRan, parseTestCounts, stripAnsi } from '../proof/receipt.ts';
 import { renderProof } from '../proof/render.ts';
 import { findingsTable, renderPrBody } from './pr-body.ts';
 export { findingsTable } from './pr-body.ts';
@@ -246,6 +246,12 @@ function stopReason(cannot: { finding: Finding; reason: string }[]): string {
   if (!cannot.length) return `the fix agent changed no code, so another round would end the same way. ${next}`;
   const list = cannot.map((c) => `“${c.finding.message.split('\n')[0].slice(0, 120)}”: ${c.reason.slice(0, 200)}`).join('; ');
   return `the fix agent says ${cannot.length === 1 ? 'a finding' : `${cannot.length} findings`} cannot be fixed: ${list.slice(0, 450)}. ${next}`;
+}
+
+function testsWord(cmd: string | null, tooBig: boolean, tests: { ok: boolean; skipped?: string | null }): string {
+  if (!cmd) return 'skipped, no test command';
+  if (tooBig) return 'skipped, the PR is over the line limit';
+  return tests.ok ? (tests.skipped ? `skipped, ${tests.skipped}` : 'passed') : 'failed';
 }
 
 /** Writing down lessons is a short job, so it runs on the small model. */
@@ -592,7 +598,7 @@ export class Pipeline {
 
   /** Runs a repo command (install/test) in the sandbox and records it. */
   /** `record: false` leaves it out of the task's runs: the test writer's own checks, where a failure is the expected result. */
-  private async command(p: ProjectConfig, task: Task, role: 'install' | 'test', cmd: string, record = true): Promise<{ ok: boolean; output: string; code: number }> {
+  private async command(p: ProjectConfig, task: Task, role: 'install' | 'test', cmd: string, record = true): Promise<{ ok: boolean; output: string; code: number; skipped?: string | null }> {
     const runId = record ? await this.d.store.startRun({ taskId: task.id, role, runner: 'docker', startedAt: new Date().toISOString() }) : null;
     await this.holdLock(p, task);
     const { repo } = this.dirs(p, task);
@@ -602,8 +608,15 @@ export class Pipeline {
     await this.holdLock(p, task);
     const output = stripAnsi(`${r.stdout}\n${r.stderr}`).trim();
     const ok = r.code === 0 && !r.timedOut;
-    if (runId !== null) await this.d.store.finishRun(runId, { exitCode: r.code, ok, summary: output.slice(-500), usage: null, transcriptPath: null });
-    return { ok, output, code: r.code };
+    const skipped = role === 'test' && ok ? nothingRan(output) : null;
+    if (runId !== null) await this.d.store.finishRun(runId, { exitCode: r.code, ok, summary: skipped ? `${NOTHING_RAN}${skipped}` : output.slice(-500), usage: null, transcriptPath: null });
+    return { ok, output, code: r.code, skipped };
+  }
+
+  /** Puts on the task that the tests were skipped and why, so no screen reads the silence as a pass. */
+  private async skippedTests(task: Task, reason: string): Promise<void> {
+    const runId = await this.d.store.startRun({ taskId: task.id, role: 'test', runner: 'docker', startedAt: new Date().toISOString() });
+    await this.d.store.finishRun(runId, { exitCode: 0, ok: true, summary: `${NOTHING_RAN}${reason}`, usage: null, transcriptPath: null });
   }
 
   private async plan(p: ProjectConfig, task: Task): Promise<void> {
@@ -1076,6 +1089,7 @@ export class Pipeline {
     const treeBefore = await this.proofStep(p, task, 'tree hash', () => this.d.workspace.treeHash(repo), null);
     const started = Date.now();
     let tests = cmd ? await this.command(p, task, 'test', cmd) : { ok: true, output: 'No test_command in the policy.', code: 0 };
+    if (!cmd) await this.skippedTests(task, 'no test command');
     let seconds = (Date.now() - started) / 1000;
     let testedTree = await this.proofStep(p, task, 'tree hash', () => this.d.workspace.treeHash(repo), null);
     const changedByTests = treeBefore ? await this.proofStep(p, task, 'test changes', () => this.d.workspace.changedSince(repo, treeBefore), []) : [];
@@ -1153,7 +1167,7 @@ export class Pipeline {
     if (checklist) findings.push(...checklistFindings(checklist));
     const receipt: Receipt | null = testedTree
       ? {
-          command: cmd, ok: tests.ok && !hiddenFailed, exitCode: hiddenFailed ? 1 : tests.code, seconds, counts: cmd && !hiddenFailed ? parseTestCounts(counted) : null,
+          command: cmd, ok: tests.ok && !hiddenFailed, exitCode: hiddenFailed ? 1 : tests.code, seconds, counts: cmd && !hiddenFailed ? parseTestCounts(counted) : null, skipped: cmd && tests.ok && !hiddenFailed ? nothingRan(counted) : null,
           changedTests: changedTests(whole.patch), tail: tests.output.split('\n').slice(-40).join('\n'), testedTree, changedByTests,
         }
       : null;
@@ -2071,6 +2085,8 @@ ${debateSummary(name, r.counts, note)}` };
     }
     const cmd = policy.pipeline.testCommand ?? null;
     const tests = cmd && !tooBig ? await this.command(p, task, 'test', cmd) : { ok: true, output: cmd ? 'Not run: the PR is over the line limit.' : 'No test_command in the policy.', code: 0 };
+    if (!cmd) await this.skippedTests(task, 'no test command');
+    else if (tooBig) await this.skippedTests(task, 'the PR is over the line limit');
     let review: ReturnType<typeof parseReview>;
     if (tooBig) {
       review = { summary: `Not reviewed: ${size} changed lines is over this workflow's limit of ${wf.settings.maxReviewLines}.`, findings: [], checklist: null };
@@ -2101,7 +2117,7 @@ ${debateSummary(name, r.counts, note)}` };
       review.summary || '(no summary)',
       ...(classified.length ? ['', ...findingsTable(classified)] : []),
       '',
-      `<sub>Updated on each new commit. Tests: ${cmd ? (tests.ok ? 'passed' : 'failed') : 'no test command'}.</sub>`,
+      `<sub>Updated on each new commit. Tests: ${testsWord(cmd, tooBig, tests)}.</sub>`,
     ].join('\n');
     await this.d.writerFor(p, token).upsertComment(task.prNumber!, OWN_REVIEW_MARKER, body);
     await this.d.store.setCursor(`own_review_head:${p.id}#${task.prNumber}`, head);

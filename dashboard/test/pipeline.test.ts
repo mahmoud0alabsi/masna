@@ -37,6 +37,13 @@ describe('pipeline stages', () => {
     assert.equal(stagesFor({ ...base, ...merged, watch: null })[7].state, 'skipped');
     assert.equal(facts({ ...merged, mergedBy: 'person' })[6], 'you');
   });
+  it('does not mark a merged task\'s unrun stages as done', () => {
+    const merged = { state: 'done' as const, prNumber: 12, mergedBy: 'person' as const, watch: null };
+    const history = [step('merge', t('11:00')), step('pr', t('10:50')), step('request', t('10:00'))];
+    assert.deepEqual(stagesFor({ ...base, ...merged, history }).map((s) => [s.id, s.state]), [
+      ['request', 'done'], ['plan', 'skipped'], ['approve', 'skipped'], ['build', 'skipped'], ['review', 'skipped'], ['pr', 'done'], ['merge', 'done'], ['watch', 'skipped'],
+    ]);
+  });
   it('skips the stages a finished task never reached', () => {
     const toBuild = [step('build', t('10:30')), step('approve', t('10:20')), step('plan', t('10:10')), step('request', t('10:00'))];
     assert.deepEqual(states({ state: 'done', history: [step('merge', t('11:00')), ...toBuild] }), ['done', 'done', 'done', 'done', 'skipped', 'skipped', 'skipped', 'skipped']);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { changedTests, isTestFile, parseTestCounts, stripAnsi } from '../src/proof/receipt.ts';
+import { changedTests, isTestFile, nothingRan, parseTestCounts, stripAnsi } from '../src/proof/receipt.ts';
 
 describe('proof: test counts', () => {
   const cases: [string, string, ReturnType<typeof parseTestCounts>][] = [
@@ -94,5 +94,39 @@ describe('proof: changed tests', () => {
   it('knows test files', () => {
     for (const f of ['test/a.ts', 'src/__tests__/b.js', 'a.spec.tsx', 'pkg/x_test.go', 'tests/test_a.py', 'spec/models/u_spec.rb']) assert.ok(isTestFile(f), f);
     for (const f of ['src/a.ts', 'testing.md', 'src/contest.ts']) assert.ok(!isTestFile(f), f);
+  });
+});
+
+describe('proof: a run in which nothing ran', () => {
+  const none = (output: string) => nothingRan(output);
+  it('knows what runners say when they ran no test', () => {
+    for (const output of [
+      'System check identified no issues (0 silenced).\n\nRan 0 tests in 0.000s\n\nOK',
+      'Ran 0 tests in 0.000s\n\nNO TESTS RAN',
+      'collected 0 items\n\n==== no tests ran in 0.01s ====',
+      'No tests found, exiting with code 0',
+      'No test files found, exiting with code 0',
+      'ℹ tests 0\nℹ pass 0\nℹ fail 0',
+      '  0 passing (2ms)',
+      'No tests executed!',
+      '0 examples, 0 failures',
+      '?   \texample.com/pkg\t[no test files]',
+      'running 0 tests\n\ntest result: ok. 0 passed; 0 failed',
+    ]) assert.equal(none(output), 'the command ran no tests', output);
+  });
+  it('takes the command\'s own word for it', () => {
+    assert.equal(none('MASNA_SKIP: nothing to test until the app exists\n'), 'nothing to test until the app exists');
+  });
+  it('says so when every test was skipped', () => {
+    assert.equal(none('ℹ tests 2\nℹ pass 0\nℹ fail 0\nℹ skipped 2'), 'every test was skipped');
+  });
+  it('says nothing when tests ran, or when the output does not tell', () => {
+    for (const output of [
+      'Ran 12 tests in 0.4s\n\nOK', 'all good', '',
+      'ok  \tpkg/a\t0.1s\n?   \tpkg/b\t[no test files]',
+      'running 0 tests\n\nrunning 3 tests\ntest a ... ok',
+      'Ran 0 tests in 0.000s\n\nRan 4 tests in 0.1s\n\nOK',
+      '  10 passing (2s)',
+    ]) assert.equal(none(output), null, output);
   });
 });

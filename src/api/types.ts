@@ -257,7 +257,7 @@ export interface HistoryStep {
   /** The step's result in a few words: "55 passed", "1 blocking", "5 files". */
   fact?: string;
   /** It did not simply pass: something failed or blocks (bad), or it could not run or stopped (warn). */
-  result?: 'bad' | 'warn';
+  result?: 'bad' | 'warn' | 'skipped';
   /** Routine bookkeeping (started, linked, installed): hidden under "Key steps". */
   quiet?: true;
   /** A plan that a later plan replaced. */

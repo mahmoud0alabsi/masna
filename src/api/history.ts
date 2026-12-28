@@ -3,6 +3,7 @@
 // everything after the first round of PR comments goes on Fix PR comments. An agent run and the event it produced
 // (the build and "Built, changing 5 files") are one step. Pure, so it is tested without a database.
 
+import { NOTHING_RAN } from '../proof/receipt.ts';
 import { AGENT_NAME } from '../agents/kinds.ts';
 import type { LedgerEvent } from '../ledger.ts';
 import type { AgentRole, AgentRun, Task, TaskState } from '../tasks/types.ts';
@@ -298,6 +299,11 @@ function fromRun(r: AgentRun): HistoryStep {
   if (role === 'ci' && r.ok) {
     const jobs = [...String(r.summary ?? '').matchAll(/`([^`]+)` passed/g)].map((m) => m[1]);
     if (jobs.length) return { ...base, kind: 'done', text: `Local CI passed: ${jobs.join(', ')}`, fact: 'passed' };
+  }
+  const summary = String(r.summary ?? '');
+  if (role === 'test' && r.ok && summary.startsWith(NOTHING_RAN)) {
+    const why = summary.slice(NOTHING_RAN.length).split('\n')[0];
+    return { ...base, kind: 'info', icon: 'warn', text: `Tests skipped: ${why}`, result: 'skipped', fact: why };
   }
   const note = role === 'test' ? testCount(r.summary) : role === 'ci' ? undefined : role === 'install' ? undefined : firstSentence(r.summary);
   const quiet = role === 'install' ? { quiet: true as const } : {};

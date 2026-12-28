@@ -30,7 +30,7 @@ describe('proof tab', () => {
     assert.deepEqual(proofSummary(d(proof({ receipt: { ...receipt, ok: false, exitCode: 1, counts: null } }))).tests, { text: 'Failed with exit 1', tone: 'bad' });
     assert.deepEqual(proofSummary(d(proof({ receipt: { ...receipt, ok: false, counts: { passed: 6, failed: 3, skipped: 0 } } }))).tests, { text: '3 failed · 6 passed · 0 skipped', tone: 'bad' });
     assert.equal(proofSummary(d(proof({ commit: null }))).tests!.tone, 'you');
-    assert.equal(proofSummary(d(proof({ receipt: null }))).tests!.text, 'Not run: no test command in the policy');
+    assert.equal(proofSummary(d(proof({ receipt: null }))).tests!.text, 'Skipped: no test command in the policy');
   });
 
   it('lists what a person must know before deciding, and nothing when all is well', () => {
