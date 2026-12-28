@@ -83,6 +83,14 @@ Each step, in order:
 
 Every agent step can run on its own model: see [Models per step](../../guides/agents/#models-per-step).
 
+## Pause, cost limit and Cancel
+
+**Pause** lets the running agent finish and keeps its answer, then starts nothing new until you press
+**Resume**, which carries on from the next step. A task that has cost its limit (`max_task_cost`,
+$10 unless you change it) pauses the same way, and Resume allows as much again. The limit can be
+passed by the cost of one run, and a model with no known price does not count towards it.
+**Cancel** stops the running agent at once.
+
 ## Watching an agent
 
 While a plan, build, review, challenge or fix agent runs, its task shows what it is doing, with a

@@ -40,7 +40,7 @@ export const taskAsk = {
   /** "Send back with a note". */
   sendBack: (task: number, note: string, csrf: string, f: Fetch = fetch) => postAction(`/api/tasks/${task}/send-back`, { note }, csrf, f),
   /** "Give the agents a hint". */
-  hint: (task: number, note: string, csrf: string, f: Fetch = fetch) => postAction(`/api/tasks/${task}/hint`, { note }, csrf, f),
+  hint: (task: number, note: string, rounds: number, csrf: string, f: Fetch = fetch) => postAction(`/api/tasks/${task}/hint`, { note, rounds }, csrf, f),
 };
 
 /** The sentence to show when an action was refused. */

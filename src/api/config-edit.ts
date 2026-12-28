@@ -251,7 +251,7 @@ export function applyConfigPatch(p: ProjectConfig, patch: unknown): { next: Proj
           if (v === undefined) continue;
           try {
             // null clears a setting back to the preset, except where null is itself a value.
-            if (v === null && key !== 'challenger' && key !== 'maxReviewLines') delete overrides[key];
+            if (v === null && key !== 'challenger' && key !== 'maxReviewLines' && key !== 'maxTaskCost') delete overrides[key];
             else (overrides as any)[key] = checkSetting(key, v);
           } catch (e) {
             if (e instanceof WorkflowError) throw new Refused(e.message);

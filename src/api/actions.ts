@@ -23,7 +23,7 @@ import { setBranchChoice, type BranchChoice } from '../enforce/branch-cleanup.ts
 const ok = (extra: Partial<ActionResult> = {}): ActionResult => ({ ok: true, status: 200, ...extra });
 const fail = (status: number, title: string, error: string): ActionResult & { title: string } => ({ ok: false, status, title, error });
 
-export type TaskActionName = 'approve' | 'revise' | 'retry' | 'cancel' | 'tests-approve' | 'tests-revise';
+export type TaskActionName = 'approve' | 'revise' | 'retry' | 'cancel' | 'pause' | 'resume' | 'accept' | 'tests-approve' | 'tests-revise';
 /** What a person asks about a task's pull request and its findings (tasks/pipeline.ts askFix, dismissFinding, hint). */
 /** The states in which a task's pull request is the person's to merge: it waits on them, or the task is over or handed back. */
 const MERGEABLE_TASK_STATES: string[] = ['pr_open', 'done', 'cancelled', 'stuck'];
@@ -426,7 +426,15 @@ export class Actions {
     const tasks = service.tasks;
     const task = tasks ? await tasks.store.get(id) : null;
     if (!tasks || !task) return fail(404, 'Not found', 'No such task.');
-    if (action !== 'retry' && action !== 'cancel') {
+    if (action === 'pause' || action === 'resume') {
+      const r = await tasks.pipeline[action](id, actor ?? 'dashboard');
+      if (!r.ok) return fail(r.status, 'Not done', r.reason);
+    } else if (action === 'accept') {
+      if (service.cfg.deployment === 'team') return fail(403, 'Not done', 'The team dashboard cannot tell who you are yet, so it cannot take this from you.');
+      if (!actor) return fail(403, 'Who are you?', 'Set MASNA_USER to your email (or set git user.email) and restart Masna to do this here.');
+      const r = await tasks.pipeline.accept(id, { email: actor });
+      if (!r.ok) return fail(r.status, 'Not done', r.reason);
+    } else if (action !== 'retry' && action !== 'cancel') {
       if (service.cfg.deployment === 'team') {
         return fail(403, 'Approve where the task lives', 'The team dashboard cannot tell who you are yet, so plans are approved on the Linear issue (/approve or the Approved status) or by moving the board card to Approved.');
       }
@@ -449,7 +457,7 @@ export class Actions {
    * a hint, and setting a finding aside or bringing it back. The first three make an agent write code
    * and push to the task's branch, so they need what approving a plan needs: one known person.
    */
-  async taskAsk(id: number, what: TaskAskName, body: { keys?: unknown; key?: unknown; note?: unknown }): Promise<ActionResult> {
+  async taskAsk(id: number, what: TaskAskName, body: { keys?: unknown; key?: unknown; note?: unknown; rounds?: unknown }): Promise<ActionResult> {
     const { service, actor } = this.d;
     const tasks = service.tasks;
     const task = tasks ? await tasks.store.get(id) : null;
@@ -467,7 +475,7 @@ export class Actions {
     } else if (what === 'send-back') {
       if (!text(body.note).trim()) return fail(400, title, 'Write what should change first.');
       r = await tasks.pipeline.askFix(id, who, { note: text(body.note) });
-    } else if (what === 'hint') r = await tasks.pipeline.hint(id, who, text(body.note));
+    } else if (what === 'hint') r = await tasks.pipeline.hint(id, who, text(body.note), Number(body.rounds) || 1);
     else r = await tasks.pipeline.dismissFinding(id, actor, text(body.key), what === 'dismiss');
     if (!r.ok) return fail(r.status, title, r.reason);
     void service.drain();

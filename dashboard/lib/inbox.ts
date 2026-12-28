@@ -98,7 +98,9 @@ function projectInbox(src: InboxSource, nowMs: number): Inbox {
       const t = taskById.get(i.task);
       const state = t?.state;
       const base = { key: `${project}:${i.id}`, project, task: i.task, ref: `#${i.task}`, title: i.title, href: taskHref(project, i.task), at: i.updatedAt, risk: risk(t?.prNumber), ...live(t) };
-      if (state === 'stuck' || (!t && i.subtitle.startsWith('stuck'))) {
+      if (t?.held) {
+        out.needs.push({ ...base, kicker: t.held.reason === 'cost limit' ? 'Cost limit reached' : 'Paused', actor: 'you', icon: 'stuck', ...sizeOf(t) });
+      } else if (state === 'stuck' || (!t && i.subtitle.startsWith('stuck'))) {
         const why = t?.stuckReason ?? i.subtitle.replace(/^stuck:\s*/, '');
         const rounds = t?.fixRounds ?? 0;
         out.needs.push({ ...base, kicker: rounds > 0 ? `Stuck after ${rounds} fix round${rounds === 1 ? '' : 's'}` : 'Stuck', actor: 'bad', icon: 'stuck', ...sizeOf(t), ...(why ? { reason: short(why) } : {}) });

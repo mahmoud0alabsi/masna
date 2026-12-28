@@ -19,6 +19,7 @@ const AGENT_STATES = new Set(['planning', 'building', 'reviewing', 'fixing']);
 /** The chip beside the title: what is asked or what is happening, coloured by who acts. */
 export function stateChip(d: Detail): { label: string; tone: ChipTone } {
   const t = d.task;
+  if (t.held) return { label: 'Paused', tone: 'you' };
   if (t.state === 'plan_review') return { label: 'Approve the plan', tone: 'you' };
   if (t.state === 'test_review') return { label: 'Check the tests', tone: 'you' };
   if (t.state === 'stuck') return { label: 'Stuck', tone: 'bad' };
@@ -155,6 +156,10 @@ export interface BarLine {
  */
 export function barLine(d: Detail, pr?: PrDetail | null): BarLine | null {
   const t = d.task;
+  if (t.held?.reason === 'cost limit') {
+    return { tone: 'you', text: `Paused: it has cost $${(t.held.spent ?? 0).toFixed(2)}, and its limit is $${(t.held.limit ?? 0).toFixed(2)}. Resume allows that much again.`, short: 'Cost limit reached' };
+  }
+  if (t.held) return { tone: 'you', text: 'Paused. An agent already running finishes, and nothing new starts until you resume.', short: 'Paused' };
   if (t.state === 'plan_review') {
     return d.canApproveHere
       ? { tone: 'you', text: 'The plan waits for your approval.', short: 'Plan waits for you' }

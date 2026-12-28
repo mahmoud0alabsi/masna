@@ -485,7 +485,7 @@ describe('api views', () => {
     const d = (await taskDetail(deps, t, 'me@example.com'))!;
     assert.deepEqual(d.task.findings.map((f) => [f.key, f.dismissed]), [[findingKey(findings[0]), undefined], [key, { by: 'me@example.com', at: '2026-12-26T10:00:00.000Z' }]]);
     assert.match(d.task.findings[0].key!, /^[0-9a-f]{16}$/);
-    assert.deepEqual(d.asks, { fix: null, dismiss: null, hint: 'Only a stuck task takes a hint.', moreRounds: null });
+    assert.deepEqual(d.asks, { fix: null, dismiss: null, hint: 'Only a stuck task takes a hint.', accept: null, moreRounds: null });
     // Nobody known: every ask says so, as approving a plan does.
     const anon = (await taskDetail(deps, t, null))!.asks;
     assert.deepEqual([anon.fix, anon.dismiss], ['Set MASNA_USER to your email to ask here.', 'Set MASNA_USER to your email to ask here.']);

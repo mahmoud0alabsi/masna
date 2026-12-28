@@ -81,6 +81,8 @@ export interface WorkflowSettings {
   reviewOwnPrs: boolean;
   /** Changes bigger than this many changed lines are marked too big to review; null means no limit. */
   maxReviewLines: number | null;
+  /** A task that has cost this much (USD) starts no new agent until a person resumes it; null means no limit. */
+  maxTaskCost: number | null;
   /** The model each agent step runs on. A step left out uses `default`, then its agent's own default. */
   models: StepModels;
   /** How hard each step's model thinks. A step left out uses `default`, then its agent's own default. */
@@ -259,6 +261,7 @@ export function checkSpecialists(v: unknown): Specialists {
 
 export const FIX_ROUNDS_MAX = 5;
 export const REVIEW_LINES_MAX = 100_000;
+const TASK_COST_MAX = 10_000;
 
 const STANDARD: WorkflowSettings = {
   buildTasks: true,
@@ -279,6 +282,7 @@ const STANDARD: WorkflowSettings = {
   fixOwnPrCi: false,
   reviewOwnPrs: false,
   maxReviewLines: null,
+  maxTaskCost: 10,
   models: {},
   efforts: {},
   specialists: {},
@@ -335,6 +339,7 @@ export const YAML_KEYS: Record<keyof WorkflowSettings, string> = {
   fixOwnPrCi: 'fix_own_pr_ci',
   reviewOwnPrs: 'review_own_prs',
   maxReviewLines: 'max_review_lines',
+  maxTaskCost: 'max_task_cost',
   models: 'models',
   efforts: 'efforts',
   specialists: 'specialists',
@@ -397,6 +402,12 @@ export function checkSetting<K extends keyof WorkflowSettings>(key: K, v: unknow
       if (v === null) return null as WorkflowSettings[K];
       const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
       if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > REVIEW_LINES_MAX) bad(`a whole number of lines from 1 to ${REVIEW_LINES_MAX}, or empty for no limit`);
+      return n as WorkflowSettings[K];
+    }
+    case 'maxTaskCost': {
+      if (v === null) return null as WorkflowSettings[K];
+      const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+      if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0 || n > TASK_COST_MAX) bad(`an amount in USD up to ${TASK_COST_MAX}, or empty for no limit`);
       return n as WorkflowSettings[K];
     }
     case 'models':

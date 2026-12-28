@@ -38,6 +38,7 @@ The settings, as written in `masna.yml` under a project's `workflow:`:
 | `fix_own_pr_ci` | on/off | Also fix failing CI on PRs you open, pushing to your branch. |
 | `review_own_prs` | on/off | Review the PRs you open, too. |
 | `max_review_lines` | number or none | Bigger changes skip agent review and open as a draft for you. |
+| `max_task_cost` | USD, or empty for no limit (10 by default) | A task that has cost this much starts no new agent until you resume it. |
 | `specialists` | see below | [Specialist reviewers](#specialist-reviewers) added by risk tier. |
 
 Each task keeps the workflow it started with, and a project's workflow cannot change while any task is

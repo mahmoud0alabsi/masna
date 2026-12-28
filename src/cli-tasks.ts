@@ -347,6 +347,7 @@ export const WORKFLOW_FLAGS: Record<string, keyof WorkflowSettings> = {
   'guard-tests': 'guardTests',
   'review-own-prs': 'reviewOwnPrs',
   'max-review-lines': 'maxReviewLines',
+  'max-task-cost': 'maxTaskCost',
 };
 
 /**
@@ -358,7 +359,7 @@ export function applyWorkflowFlags(p: ProjectConfig, f: Record<string, unknown>)
   for (const [flag, key] of Object.entries(WORKFLOW_FLAGS)) {
     const v = f[flag];
     if (v === undefined) continue;
-    settings[key] = v === 'preset' ? null : v === 'none' && (key === 'challenger' || key === 'maxReviewLines') ? null : v;
+    settings[key] = v === 'preset' ? null : v === 'none' && (key === 'challenger' || key === 'maxReviewLines' || key === 'maxTaskCost') ? null : v;
   }
   if (f.model !== undefined) {
     const list = (Array.isArray(f.model) ? f.model : [f.model]).map(String);

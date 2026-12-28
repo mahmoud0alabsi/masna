@@ -282,6 +282,8 @@ export interface TaskPr {
 
 /** A task as the tasks list shows it. */
 export type TaskRow = Task & {
+  /** Set while the task is held: it waits for Resume. */
+  held?: HeldTask;
   mergedBy?: 'factory' | 'person';
   costUsd?: number;
   elapsedMs: number;
@@ -309,8 +311,16 @@ export interface QueueCounts {
   capacity: { jobs: number; agents: number };
 }
 
+/** A task a person paused, or that reached its cost limit: nothing new starts until Resume. */
+export interface HeldTask {
+  reason: 'paused' | 'cost limit';
+  /** What it had cost and the limit it reached, in USD. */
+  spent?: number;
+  limit?: number;
+}
+
 export interface TaskDetail {
-  task: Task;
+  task: Task & { held?: HeldTask };
   /** Newest first. */
   history: HistoryStep[];
   pr: TaskPr | null;
@@ -357,6 +367,8 @@ export interface TaskAsks {
   dismiss: string | null;
   /** "Give the agents a hint" on a stuck task. */
   hint: string | null;
+  /** "Accept and finish" on a stuck task. */
+  accept: string | null;
   /** For a stuck task whose rounds ran out: how many more a retry allows. Null when a retry is a plain retry. */
   moreRounds: number | null;
 }

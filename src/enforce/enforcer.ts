@@ -47,11 +47,14 @@ interface Armed {
 /** Whether a PR is a revert the factory may merge on its own (see RevertWatcher.verifiedRevert). */
 export type VerifiedRevert = (p: ProjectConfig, pr: number, headSha: string, defaultBranch: string) => Promise<boolean>;
 
+/** Whether a person accepted a task's pull request with blocking findings open (tasks/pipeline.ts accept). */
+export type AcceptedOpen = (p: ProjectConfig, pr: number) => Promise<boolean>;
+
 export class Enforcer {
-  private o: { ledger: Ledger; state: EnforceState; clientFor: (p: ProjectConfig) => EnforceClient; log: (m: string) => void; now: () => number; dashboardUrl?: string; verifiedRevert?: VerifiedRevert; heldRevert?: VerifiedRevert };
+  private o: { ledger: Ledger; state: EnforceState; clientFor: (p: ProjectConfig) => EnforceClient; log: (m: string) => void; now: () => number; dashboardUrl?: string; verifiedRevert?: VerifiedRevert; heldRevert?: VerifiedRevert; acceptedOpen?: AcceptedOpen };
   private cache = new Map<string, { at: number; rules: BranchRules; problems: string[]; owners: OwnerRule[] | null }>();
 
-  constructor(o: { ledger: Ledger; state: EnforceState; clientFor: (p: ProjectConfig) => EnforceClient; log: (m: string) => void; now?: () => number; dashboardUrl?: string; verifiedRevert?: VerifiedRevert; heldRevert?: VerifiedRevert }) {
+  constructor(o: { ledger: Ledger; state: EnforceState; clientFor: (p: ProjectConfig) => EnforceClient; log: (m: string) => void; now?: () => number; dashboardUrl?: string; verifiedRevert?: VerifiedRevert; heldRevert?: VerifiedRevert; acceptedOpen?: AcceptedOpen }) {
     this.o = { ...o, now: o.now ?? Date.now };
   }
 
@@ -128,7 +131,9 @@ export class Enforcer {
 
     const kill = await this.o.state.killed(p.id);
     const tiers = await this.o.state.tiersOn(p.id);
-    const tierOn = d.finalTier !== 'high' && tiers.has(d.finalTier) && ctx.policy.autoMerge[d.finalTier] === 'auto';
+    // A pull request a person accepted with blocking findings open is theirs to merge, whatever its tier.
+    const accepted = Boolean(await this.o.acceptedOpen?.(p, d.prNumber));
+    const tierOn = !accepted && d.finalTier !== 'high' && tiers.has(d.finalTier) && ctx.policy.autoMerge[d.finalTier] === 'auto';
     const acting = p.mode === 'enforce';
     const verifiedRevert = acting && this.o.verifiedRevert ? await this.o.verifiedRevert(p, d.prNumber, d.headSha, ctx.defaultBranch) : false;
     const heldRevert = !verifiedRevert && this.o.heldRevert ? await this.o.heldRevert(p, d.prNumber, d.headSha, ctx.defaultBranch) : false;

@@ -115,8 +115,8 @@ export function ActionBar({ detail, pr, prError = null, onPrChanged, className =
               </a>
             </Button>
           )}
-          {/* Stopping the task is always possible, and only a stuck task offers it as a button of its own, where there is room for one. */}
-          <TaskActions detail={detail} {...(t.state === 'stuck' ? { narrowMenu: ['cancel'] } : { menu: ['cancel'] })} quietRetry={note?.kind === 'hint'}>
+          {/* Stopping the task is always possible, from the menu beside the buttons. */}
+          <TaskActions detail={detail} menu={['cancel']} quietRetry={note?.kind === 'hint'}>
             {note && (
               <Button ref={noteButton} type="button" variant={note.kind === 'hint' ? 'default' : 'outline'} onClick={() => setWriting(true)} disabled={note.blocked !== null} aria-label={note.label}>
                 <span className="@[540px]:hidden">{note.short}</span>
@@ -139,7 +139,7 @@ export function ActionBar({ detail, pr, prError = null, onPrChanged, className =
           </TaskActions>
         </div>
       </div>
-      {note && <NoteDialog task={t.id} kind={note.kind} pr={t.prNumber} moreRounds={detail.asks?.moreRounds} open={writing} onOpenChange={setWriting} returnFocus={noteButton} />}
+      {note && <NoteDialog task={t.id} kind={note.kind} pr={t.prNumber} fixing={t.resumeState === 'fixing'} open={writing} onOpenChange={setWriting} returnFocus={noteButton} />}
       <PullRequestDialog d={detail} pr={pr} prError={prError} onPrChanged={() => onPrChanged?.()} open={showingPr} onOpenChange={setShowingPr} />
       {pr && d && t.prNumber && (
         <ApproveMergeDialog

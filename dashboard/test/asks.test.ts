@@ -6,7 +6,7 @@ import { findingList, findingOffer, fixPickLabel, standing } from '../lib/findin
 import { noteOffer, retryLabel } from '../lib/taskHead.ts';
 
 const f = (o: object = {}) => ({ severity: 'minor', message: 'From and To default to the same account. Move To off From.', key: 'k1', ...o }) as never;
-const ASKS = { fix: null, dismiss: null, hint: 'Only a stuck task takes a hint.', moreRounds: null };
+const ASKS = { fix: null, dismiss: null, hint: 'Only a stuck task takes a hint.', moreRounds: null, accept: null };
 const task = (o: object = {}) => ({ id: 17, state: 'pr_open', source: 'dashboard', prNumber: 31, stuckReason: null, resumeState: null, fixRounds: 0, fixGrant: 2, ...o });
 const detail = (t: object = {}, o: object = {}) => ({ task: task(t), pr: { state: 'open', waiting: 'needs_you', checks: [], checksLive: false }, runs: [], need: null, canApproveHere: true, approveNote: '', asks: ASKS, ...o }) as never;
 
@@ -44,9 +44,10 @@ describe('what one finding offers', () => {
     assert.deepEqual(findingOffer(f({ dismissed: true }), 'stuck', ASKS), { fix: null, dismiss: false, restore: true });
   });
 
-  it('no setting aside for one the challenger already talked down, and no fix on a stuck task', () => {
+  it('no setting aside for one the challenger already talked down, and a fix on a stuck task only when the engine takes one', () => {
     assert.deepEqual(findingOffer(f(), 'pr_open', ASKS, true), { fix: { blocked: null }, dismiss: false, restore: false });
-    assert.deepEqual(findingOffer(f(), 'stuck', ASKS), { fix: null, dismiss: true, restore: false });
+    assert.deepEqual(findingOffer(f(), 'stuck', ASKS), { fix: { blocked: null }, dismiss: true, restore: false });
+    assert.deepEqual(findingOffer(f(), 'stuck', { ...ASKS, fix: 'stopped earlier' }), { fix: null, dismiss: true, restore: false });
   });
 
   it('nothing while agents work, once the task is finished, for a finding with no name, or for someone who may not ask', () => {
@@ -111,7 +112,7 @@ describe('asking the engine', () => {
     assert.deepEqual(await sent((f) => taskAsk.dismiss(17, 'k1', 'tok', f)), ['/api/tasks/17/findings/dismiss', 'POST', 'tok', '{"key":"k1"}']);
     assert.deepEqual(await sent((f) => taskAsk.restore(17, 'k1', 'tok', f)), ['/api/tasks/17/findings/restore', 'POST', 'tok', '{"key":"k1"}']);
     assert.deepEqual(await sent((f) => taskAsk.sendBack(17, 'Use tabs.', 'tok', f)), ['/api/tasks/17/send-back', 'POST', 'tok', '{"note":"Use tabs."}']);
-    assert.deepEqual(await sent((f) => taskAsk.hint(17, 'Read the theme.', 'tok', f)), ['/api/tasks/17/hint', 'POST', 'tok', '{"note":"Read the theme."}']);
+    assert.deepEqual(await sent((f) => taskAsk.hint(17, 'Read the theme.', 2, 'tok', f)), ['/api/tasks/17/hint', 'POST', 'tok', '{"note":"Read the theme.","rounds":2}']);
   });
 
   it('a refusal comes back with the engine’s reason', async () => {

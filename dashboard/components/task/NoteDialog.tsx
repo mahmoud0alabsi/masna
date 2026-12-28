@@ -18,13 +18,13 @@ const WORDS: Record<NoteKind, { title: string; label: string; placeholder: strin
   hint: { title: 'Give the agents a hint', label: 'What should the agents know?', placeholder: 'Say which side is right, or what they keep missing.', send: 'Send the hint', sending: 'Sending…' },
 };
 
-export function NoteDialog({ task, kind, pr, moreRounds, open, onOpenChange, returnFocus }: {
+export function NoteDialog({ task, kind, pr, fixing, open, onOpenChange, returnFocus }: {
   task: number;
   kind: NoteKind;
   /** The task's pull request, for the sentence that says what happens. */
   pr?: number | null;
-  /** With a hint: the fix rounds the retry allows, when they had run out. */
-  moreRounds?: number | null;
+  /** With a hint: the task is stuck on a fix, so the person says how many rounds it may take. */
+  fixing?: boolean;
   open: boolean;
   onOpenChange: (o: boolean) => void;
   /** The button that opened it: the keyboard goes back there when it closes. */
@@ -33,6 +33,7 @@ export function NoteDialog({ task, kind, pr, moreRounds, open, onOpenChange, ret
   const { session } = useSession();
   const [, setTab] = useQueryParam('tab', '');
   const [note, setNote] = useState('');
+  const [rounds, setRounds] = useState(1);
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const id = useId();
@@ -48,7 +49,7 @@ export function NoteDialog({ task, kind, pr, moreRounds, open, onOpenChange, ret
     if (!session || busy || !note.trim()) return;
     setBusy(true);
     setRefused(null);
-    const r = kind === 'hint' ? await taskAsk.hint(task, note, session.csrf) : await taskAsk.sendBack(task, note, session.csrf);
+    const r = kind === 'hint' ? await taskAsk.hint(task, note, rounds, session.csrf) : await taskAsk.sendBack(task, note, session.csrf);
     setBusy(false);
     if (!r.ok) return setRefused(refusalText(r));
     setNote('');
@@ -72,7 +73,7 @@ export function NoteDialog({ task, kind, pr, moreRounds, open, onOpenChange, ret
         <DialogDescription>
           {kind === 'send-back'
             ? `The fix agent changes the code on the branch of ${pr ? `PR #${pr}` : 'this pull request'} as your note asks. The change is tested and reviewed again, and the pull request comes back to you.`
-            : `Your words go to the agent that picks this task up again, and to every agent after it. Masna then retries the task${moreRounds ? `, with ${moreRounds} more fix ${moreRounds === 1 ? 'round' : 'rounds'}` : ''}.`}
+            : `Your words go to the agent that picks this task up again, and to every agent after it. Masna then retries the task${fixing ? ', with the fix rounds you choose here' : ''}.`}
         </DialogDescription>
         <form
           className="flex flex-col gap-3"
@@ -100,6 +101,12 @@ export function NoteDialog({ task, kind, pr, moreRounds, open, onOpenChange, ret
               className="min-h-24 rounded-md bg-panel px-2.5 py-2 text-[13px] ring-1 ring-line-2 ring-inset placeholder:text-faint"
             />
           </div>
+          {kind === 'hint' && fixing && (
+            <label className="flex items-center gap-2 text-xs text-dim">
+              Fix rounds it may take
+              <input type="number" min={1} max={10} value={rounds} onChange={(e) => setRounds(Math.min(10, Math.max(1, Math.floor(Number(e.target.value)) || 1)))} className="w-16 rounded-md bg-panel px-2 py-1 text-[13px] ring-1 ring-line-2 ring-inset" />
+            </label>
+          )}
           {refused && (
             <p id={`${id}-why`} role="alert" className="text-xs [overflow-wrap:anywhere] text-bad">
               {refused}
