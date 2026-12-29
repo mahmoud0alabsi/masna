@@ -38,7 +38,21 @@ export async function usageView(d: ApiDeps): Promise<UsageView> {
   const since = new Date(now - 7 * DAY).toISOString();
   const agents: UsageAgent[] = [];
   for (const [id, credential] of agentsInUse(d)) {
-    const readings = await store.of(id);
+    let readings = await store.of(id);
+    // Only a subscription has figures to ask for.
+    const live = id === 'claude-code' && credential === SUBSCRIPTION_KEY ? await d.plan?.() : null;
+    if (live) {
+      // Kept only when a figure moved, so asking each minute does not fill the table.
+      const moved = live.readings.filter((r) => {
+        const was = readings.findLast((x) => x.window === r.window);
+        return !was || (was.at < live.at && (was.used !== r.used || was.resetsAt !== r.resetsAt));
+      });
+      if (moved.length) {
+        await store.record(id, moved, live.at);
+        readings = await store.of(id);
+      }
+    }
+    const newest = readings.at(-1)?.at;
     const last = (window: '5h' | 'week') => readings.findLast((r) => r.window === window);
     const windows = (['5h', 'week'] as const).flatMap((w) => {
       const r = last(w);
@@ -50,7 +64,7 @@ export async function usageView(d: ApiDeps): Promise<UsageView> {
     agents.push({
       id,
       plan: id === 'claude-code' && (credential === SUBSCRIPTION_KEY || windows.length > 0) ? 'subscription' : 'api-key',
-      readAt: readings.at(-1)?.at ?? null,
+      readAt: live && (!newest || live.at > newest) ? live.at : (newest ?? null),
       windows,
       history,
       week: { runs: spent.length, usd: spent.reduce((sum, r) => sum + (Number(r.usd) || 0), 0) },

@@ -18,8 +18,10 @@ On a Claude subscription, the top bar shows how much of your plan is used, and *
 shows both windows (5-hour and weekly): what is left, when each resets, whether your pace will last,
 and the week so far. The line across a bar is how much of that window's time has passed.
 
-Masna reads these figures from what Claude Code prints while it runs, so they update when an agent
-runs, cost nothing to read, and count your whole account, including your own use outside Masna.
+While the dashboard is open, Masna asks Claude Code on your computer (`claude -p /usage`) once a
+minute, so your own use outside Masna shows too. It costs nothing and Masna does not read Claude Code's
+token. It shows the account Claude Code is signed in to. Where Claude Code is not installed or signed
+in, the figures come from Masna's own runs and update when an agent runs.
 An agent on an API key has no plan windows; its card shows what its runs cost instead.
 
 ## See what it spent

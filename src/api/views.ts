@@ -1,4 +1,5 @@
 import { manualStepsKey, type ManualStep } from '../tasks/manual-steps.ts';
+import type { PlanReader } from '../limits-live.ts';
 import { holdOf, type Hold } from '../tasks/holds.ts';
 import { detectedFor } from './detected.ts';
 import type { AgentSignIns, Detected } from '../agents/catalog.ts';
@@ -70,6 +71,8 @@ export interface ApiDeps {
   now?: () => number;
   /** How the server runs, for the factory Settings page. */
   serve?: { webhooks: boolean; password: boolean };
+  /** The plan's figures from Claude Code on this machine; without it, only what runs report. */
+  plan?: PlanReader;
   /** Where agent sign-ins are looked up; the process's own unless a test passes one. */
   env?: Record<string, string | undefined>;
   /** What this machine can give the factory (Docker's limits); tests pass a fixed one. */

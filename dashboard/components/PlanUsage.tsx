@@ -16,7 +16,21 @@ const FILL: Record<Tone, string> = { ok: 'bg-agent', warn: 'bg-you', bad: 'bg-ba
 const INK: Record<Tone, string> = { ok: 'text-ink', warn: 'text-you', bad: 'text-bad' };
 const STROKE: Record<Tone, string> = { ok: 'var(--agent)', warn: 'var(--you)', bad: 'var(--bad)' };
 
-const useUsage = () => useApi<Usage>('/api/usage', { runs: true }, { keep: true });
+/** Read again each minute while the page is on screen, so use outside Masna shows too. */
+function useUsage() {
+  const usage = useApi<Usage>('/api/usage', { runs: true }, { keep: true });
+  const { reload } = usage;
+  useEffect(() => {
+    const again = () => document.visibilityState === 'visible' && void reload();
+    const timer = setInterval(again, 60_000);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, [reload]);
+  return usage;
+}
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase();
 /** The time, with its weekday when it is not within a day. */
@@ -39,7 +53,7 @@ function Meter({ s, small }: { s: WindowState; small?: boolean }) {
 
 function paceLine(s: WindowState, now: number): { text: string; cls: string } {
   const p = pace(s);
-  if (!p) return { text: 'Reset since the last reading. The next run reads it again.', cls: 'text-dim' };
+  if (!p) return { text: 'Reset since the last reading. It is read again shortly or at the next run.', cls: 'text-dim' };
   if (p.kind === 'used-up') return { text: `Used up. Back at ${when(s.resetsAt, now)}.`, cls: 'text-bad' };
   if (p.kind === 'early') return { text: 'Too early in the window to project.', cls: 'text-dim' };
   if (p.kind === 'runs-out') return { text: 'At this pace it runs out before the reset.', cls: 'text-you' };
@@ -177,7 +191,7 @@ export function UsageView() {
       <div className="grid gap-4 lg:grid-cols-2">
         {data.agents.map((a) => <AgentCard key={a.id} agent={a} now={now} />)}
       </div>
-      <p className="text-xs text-dim">A bar that goes past its line is being used faster than time is passing. Readings are for your whole account and update when an agent runs.</p>
+      <p className="text-xs text-dim">A bar that goes past its line is being used faster than time is passing. Readings are for your whole account. Claude's are read each minute from Claude Code on this computer while this is open, else from the last run.</p>
     </>
   );
 }
