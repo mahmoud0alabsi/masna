@@ -639,6 +639,19 @@ describe('api views', () => {
     assert.deepEqual((await prList(deps, 'web', 'merged_7d'))!.rows.map((r) => r.decision.prNumber), [4]);
   });
 
+  it('PR views say when an enforced project lists no CI', async () => {
+    await decide(1, 'needs_human');
+    (deps.service as any).checkRunsFor = async () => [];
+    const both = async () => [(await prList(deps, 'web', 'all'))!.rows[0].ciUnlisted, (await prDetail(deps, 'web', 1))!.ciUnlisted];
+    assert.deepEqual(await both(), [false, false], 'observe mode: Masna does not merge, so it needs no list');
+    const p = deps.service.project('web') as any;
+    p.mode = 'enforce';
+    (deps.service as any).enforce = { state: { tiersOn: async () => new Set(), killed: async () => ({ on: false }), approval: async () => null, refusal: async () => null } };
+    assert.deepEqual(await both(), [true, true]);
+    p.enforce = { ciChecks: ['test'] };
+    assert.deepEqual(await both(), [false, false]);
+  });
+
   it('PR list says a commit has no checks when GitHub lists none', async () => {
     await decide(1, 'blocked');
     (deps.service as any).checkRunsFor = async () => [];

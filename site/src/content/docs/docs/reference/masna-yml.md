@@ -112,6 +112,6 @@ Used when `mode` is `enforce`. See [Auto-merge](../../guides/auto-merge/).
 | `identity` | `app` | `app`, or `token` with `token_env`. |
 | `app_id_env`, `app_key_env` | `MASNA_APP_ID`, `MASNA_APP_PRIVATE_KEY` | Override the App in `github_app`. |
 | `merge_method` | `squash` | `squash`, `merge` or `rebase`. |
-| `ci_checks` | none | CI that must pass, by the name GitHub shows. Masna waits until at least one is listed. |
+| `ci_checks` | none | CI that must pass, by the name GitHub shows. With none listed, nothing merges without a person's approval. |
 | `revert` | `auto` | After a merge breaks main: `auto`, `ask` or `off`. |
 | `revert_watch_hours` | 24 | How long a merge is watched. |

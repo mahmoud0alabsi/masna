@@ -493,6 +493,9 @@ export async function autoMergeContext(d: ApiDeps, p: ProjectConfig): Promise<Au
 }
 
 /** The CI light for a PR: live checks for open PRs, else what the recorded verdict says, else unknown. */
+/** An enforced project with no CI listed: nothing but a person's approval passes its PRs. */
+const noCiListed = (p: ProjectConfig) => p.mode === 'enforce' && !enforceSettings(p).ciChecks.length;
+
 function ciFrom(runs: { state: string }[] | null, verdict: string): { ci: CiState; ciLive: boolean } {
   if (runs && runs.length === 0) return { ci: null, ciLive: true };
   if (runs && runs.length) {
@@ -543,7 +546,7 @@ export async function prList(d: ApiDeps, project: string, filter: string, actor:
       const readLive = isOpen(outcome) && live++ < LIVE_CI_ROWS;
       const runs = readLive ? await d.service.checkRunsFor(p.id, dec.headSha) : null;
       const alone = mergesAlone(dec, await autoMergeContext(d, p), await d.service.ledger.getReport(p.id, dec.prNumber, 'enforce'));
-      return { decision: dec, outcome, reasons: parseReasons(dec, policy), taskId: taskOfPr.get(dec.prNumber)?.id ?? null, taskNum: taskOfPr.get(dec.prNumber)?.num ?? null, mergesAlone: alone, ...ciFrom(runs, dec.verdict) };
+      return { decision: dec, outcome, reasons: parseReasons(dec, policy), taskId: taskOfPr.get(dec.prNumber)?.id ?? null, taskNum: taskOfPr.get(dec.prNumber)?.num ?? null, mergesAlone: alone, ...ciFrom(runs, dec.verdict), ciUnlisted: noCiListed(p) };
     }),
   );
   return { project: p.id, filter: f, counts, rows, report: buildReport(p.id, decisions, outcomes), health: await healthOf(d, p), mergeBlocked: await mergeBlocked(d.service, p, actor) };
@@ -571,6 +574,7 @@ export async function prDetail(d: ApiDeps, project: string, pr: number, actor: s
     files: facts?.files ?? [],
     outcome,
     ...ci,
+    ciUnlisted: noCiListed(p),
     report: await ledger.getReport(p.id, pr, p.advisoryChannel),
     inFlight: (await ledger.recentJobs(500)).some((j) => j.project === p.id && j.prNumber === pr && (j.status === 'queued' || j.status === 'running')),
     watch: await revertsOf(d).get(p.id, pr),

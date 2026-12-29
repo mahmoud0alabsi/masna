@@ -362,6 +362,11 @@ export function ProjectConfig({
             onChange={(e) => enforce({ ciChecks: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })}
           />
         </SettingRow>
+        {c.mode === 'enforce' && !c.enforce.ciChecks.length && (
+          <p role="status" className="px-4 pb-3 text-xs text-you">
+            No CI is listed, so Masna never merges on its own here. You can still approve and merge each pull request yourself.
+          </p>
+        )}
         <SettingRow
           label="Delete the branch after a merge"
           note={at('delete-branch')}

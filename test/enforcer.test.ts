@@ -250,6 +250,22 @@ describe('enforcer: kill switch and merge queue groups', () => {
     assert.equal(s.client.posted.at(-1)!.sha, 'grp');
   });
 
+  it('with no CI listed, a queued PR a person approved passes its group unless a group check fails or runs', async () => {
+    const s = await setup({ enforce: { ciChecks: [] } });
+    s.client.rules.mergeQueue = true;
+    s.client.pr(7, 'a7');
+    await s.state.setApproval('web', 7, { sha: 'a7', by: 'me@example.com', at: 'now' });
+    await s.enforcer.act(s.p, decision(7, 'a7', 'needs_human'), s.ctx);
+    assert.deepEqual(s.client.enqueued, ['PR_7']);
+    const group = async () => (await s.enforcer.group(s.p, 'grp', [{ pr: 7, headSha: 'a7' }], 'main')).state;
+    s.client.runs.set('grp', []);
+    assert.equal(await group(), 'success');
+    s.client.runs.set('grp', [{ name: 'test', status: 'in_progress', id: 1 }]);
+    assert.equal(await group(), 'pending');
+    s.client.runs.set('grp', [{ name: 'test', status: 'completed', conclusion: 'failure', id: 2 }]);
+    assert.equal(await group(), 'failure');
+  });
+
   it('group check fails a PR that passed without a person once its tier is off, or when the rules stop matching', async () => {
     const s = await setup();
     s.client.rules.mergeQueue = true;

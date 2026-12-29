@@ -7,6 +7,8 @@ export interface Approvable {
   open: boolean;
   verdict: string;
   ci: CiState;
+  /** The project lists no CI, so a person's approval is the only check. */
+  ciUnlisted?: boolean;
 }
 
 /** Null when the PR can be approved here, or a short reason it cannot. */
@@ -14,7 +16,7 @@ export function approveBlocked(p: Approvable): string | null {
   if (!p.open) return 'This PR is no longer open.';
   if (p.verdict !== 'needs_human' && p.verdict !== 'would_auto_merge') return 'The gate does not let this PR merge yet.';
   if (p.ci === 'failing') return 'CI is failing.';
-  if (p.ci !== 'passing') return 'Waiting for CI to pass.';
+  if (p.ci !== 'passing' && !(p.ciUnlisted && p.ci === null)) return 'Waiting for CI to pass.';
   return null;
 }
 
@@ -32,7 +34,8 @@ export function mergeOffer(p: Approvable & { mayMerge: boolean; mergeBlocked: st
   const mergeable = p.open && (p.verdict === 'needs_human' || p.verdict === 'would_auto_merge');
   if (p.mayMerge && !p.mergeBlocked && !p.approvedBy && mergeable) {
     const blocked = approveBlocked(p);
-    return { kind: 'here', blocked, hint: blocked === 'CI is failing.' ? 'Turns on once CI passes' : blocked };
+    const noCi = p.ciUnlisted ? 'No CI is listed for this project, so only your review and Masna’s own test run stand behind this merge' : null;
+    return { kind: 'here', blocked, hint: blocked === 'CI is failing.' ? 'Turns on once CI passes' : (blocked ?? noCi) };
   }
   if (p.onGitHub && p.open && p.needsPerson && !p.approvedBy) {
     const why = p.mergeBlocked?.replace(/\.$/, '').replace(/^./, (c) => c.toLowerCase());

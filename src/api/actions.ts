@@ -134,8 +134,10 @@ export class Actions {
     } catch (e) {
       return fail(502, 'Not merged', `Could not read CI from GitHub: ${(e as Error).message}`);
     }
-    if (ci.state !== 'success') {
-      const why = ci.failed.length ? `failing: ${ci.failed.join(', ')}` : ci.unlisted ? 'the project lists no CI checks' : 'CI is still running';
+    // With no CI listed the person is the check: only a reported check that fails or runs holds it.
+    const held = ci.unlisted ? ci.failed.length > 0 || ci.missing.length > 0 : ci.state !== 'success';
+    if (held) {
+      const why = ci.failed.length ? `failing: ${ci.failed.join(', ')}` : 'CI is still running';
       return fail(409, 'Not merged', `Only PRs whose CI passes can be merged here (${why}).`);
     }
     await enforce.state.setApproval(p.id, pr, { sha: headSha, by: actor!, at: new Date().toISOString() });

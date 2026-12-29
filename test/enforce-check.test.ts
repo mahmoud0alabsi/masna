@@ -117,6 +117,28 @@ describe('computeCheck', () => {
     assert.equal(r.state, 'pending');
     assert.match(r.title, /no CI listed/);
   });
+  it('no CI listed: a person\'s approval passes it, and no tier ever does', () => {
+    const ci = ciState([], [], []);
+    const waiting = computeCheck({ ...base, ci });
+    assert.equal(waiting.state, 'pending');
+    assert.equal(waiting.auto, false);
+    assert.match(waiting.title, /^waiting for your approval in Masna \(no CI listed\)$/);
+    assert.match(waiting.summary, /--ci-check NAME/);
+    const approved = computeCheck({ ...base, ci, approval: { ...none, approved: true, approvers: ['me'] } });
+    assert.equal(approved.state, 'success');
+    assert.equal(approved.auto, false);
+    assert.equal(computeCheck({ ...base, ci, decision: decision('needs_human'), tierOn: false, verifiedRevert: true }).auto, false);
+  });
+  it('no CI listed: a check GitHub reports as failing or running still holds the PR', () => {
+    const approval = { ...none, approved: true, approvers: ['me'] };
+    const failed = computeCheck({ ...base, approval, ci: ciState([], [{ name: 'lint', status: 'completed', conclusion: 'failure' }], []) });
+    assert.equal(failed.state, 'failure');
+    assert.match(failed.title, /CI failing: lint/);
+    const running = computeCheck({ ...base, approval, ci: ciState([], [], [{ context: 'deploy', state: 'pending' }]) });
+    assert.equal(running.state, 'pending');
+    assert.match(running.title, /waiting for CI: deploy/);
+    assert.equal(ciState([], [{ name: 'masna/gate', status: 'in_progress' }], []).missing.length, 0);
+  });
   it('an auto tier does not skip the owners of a path: they must approve', () => {
     const owners = { ...none, missing: [['sara']] };
     const r = computeCheck({ ...base, approval: owners });

@@ -318,7 +318,7 @@ export class Enforcer {
       ? { state: 'failure', title: `merge group: ${bad[0]}`, summary: bad.join('\n'), auto: false }
       : ci.state === 'failure'
         ? { state: 'failure', title: `merge group CI failing: ${ci.failed.join(', ')}`, summary: `Group of ${list}.`, auto: false }
-        : ci.state === 'pending'
+        : ci.state === 'pending' && !(ci.unlisted && !ci.missing.length)
           ? { state: 'pending', title: 'merge group: waiting for CI', summary: `Group of ${list}.`, auto: false }
           : { state: 'success', title: `merge group of ${list} passes`, summary: 'Every PR passes at the head it was queued with, and the group CI is green.', auto: false };
     await client.postCheck(groupSha, result);

@@ -14,6 +14,8 @@ export interface ApproveItem {
   risk: string;
   /** What happens to the branch after the merge, such as "Branch feature will be deleted after merge." */
   branch?: string;
+  /** The project lists no CI, so this approval is the only check. */
+  noCi?: boolean;
 }
 
 type Result = { state: 'sending' } | { state: 'ok' } | { state: 'refused'; why: string };
@@ -54,6 +56,9 @@ export function ApproveMergeDialog({ project, items, open, onOpenChange, onDone 
         <DialogDescription>
           {n === 1 ? 'You approve it at the commit you looked at, and Masna merges it into the default branch.' : 'You approve each one at the commit you looked at, and Masna merges them into the default branch.'} It won&apos;t merge a PR that gets a new commit or whose CI stops passing. A merge can only be undone with a revert.
         </DialogDescription>
+        {items.some((it) => it.noCi) && (
+          <p className="text-sm text-you">No CI is listed for this project. Only your review and Masna&apos;s own test run stand behind this merge.</p>
+        )}
         <ul className="flex max-h-72 flex-col divide-y divide-line overflow-y-auto rounded-[10px] border border-line">
           {items.map((it) => {
             const r = results[it.pr];

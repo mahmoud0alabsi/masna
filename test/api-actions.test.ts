@@ -267,6 +267,19 @@ describe('actions: approve and merge', () => {
     }
   });
 
+  it('with no CI listed, a person can still approve, unless a reported check fails or runs', async () => {
+    const s = await setup({ projects: [project('web', { mode: 'enforce', enforce: { ciChecks: [] } })] });
+    s.client.pr(7, head);
+    s.client.runs.set(head, [{ name: 'lint', status: 'completed', conclusion: 'failure', id: 1 }]);
+    assert.match((await s.me.approveAndMerge('web', 7, head)).error!, /failing: lint/);
+    s.client.runs.set(head, [{ name: 'lint', status: 'in_progress', id: 2 }]);
+    assert.match((await s.me.approveAndMerge('web', 7, head)).error!, /still running/);
+    s.client.runs.set(head, []);
+    const r = await s.me.approveAndMerge('web', 7, head);
+    assert.equal(r.ok, true, r.error);
+    assert.equal((await s.service.enforce!.state.approval('web', 7))!.sha, head);
+  });
+
   it('refuses a stale head, red or pending CI, the kill switch, a team dashboard and an unknown person', async () => {
     const s = await setup();
     s.client.pr(7, head);

@@ -14,4 +14,12 @@ describe('approveBlocked', () => {
     assert.match(approveBlocked({ open: true, verdict: 'needs_human', ci: 'running' })!, /Waiting for CI/);
     assert.match(approveBlocked({ open: true, verdict: 'needs_human', ci: null })!, /Waiting for CI/);
   });
+
+  it('with no CI listed, only a failing or running check holds the PR', () => {
+    const p = { open: true, verdict: 'needs_human', ciUnlisted: true };
+    assert.equal(approveBlocked({ ...p, ci: null }), null);
+    assert.equal(approveBlocked({ ...p, ci: 'passing' }), null);
+    assert.match(approveBlocked({ ...p, ci: 'failing' })!, /failing/);
+    assert.match(approveBlocked({ ...p, ci: 'running' })!, /Waiting for CI/);
+  });
 });

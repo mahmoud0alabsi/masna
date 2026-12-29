@@ -157,6 +157,7 @@ describe('the action bar', () => {
     assert.deepEqual(mergeOffer(p), { kind: 'here', blocked: null, hint: null });
     assert.deepEqual(mergeOffer({ ...p, ci: 'failing' }), { kind: 'here', blocked: 'CI is failing.', hint: 'Turns on once CI passes' });
     assert.equal(mergeOffer({ ...p, ci: null })!.hint, 'Waiting for CI to pass.');
+    assert.deepEqual(mergeOffer({ ...p, ci: null, ciUnlisted: true }), { kind: 'here', blocked: null, hint: 'No CI is listed for this project, so only your review and Masna’s own test run stand behind this merge' });
     assert.deepEqual(mergeOffer({ ...p, mergeBlocked: 'The project is in observe mode.' }), { kind: 'github', blocked: null, hint: 'Merging from here is off: the project is in observe mode' });
     assert.equal(mergeOffer({ ...p, mayMerge: false })!.kind, 'github');
     assert.equal(mergeOffer({ ...p, approvedBy: 'me' }), null);

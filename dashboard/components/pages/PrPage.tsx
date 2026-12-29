@@ -105,7 +105,7 @@ export function PrPage() {
   // Approve here when the project allows it and this PR is ready; otherwise point to GitHub.
   const input = prInput(data, Boolean(session?.can.merge) && !data.mergeBlocked && !data.approvedBy);
   const status = prStatus(input);
-  const offer = mergeOffer({ open, verdict: d.verdict, ci: data.ci, mayMerge: Boolean(session?.can.merge), mergeBlocked: data.mergeBlocked, approvedBy: data.approvedBy, needsPerson: needsPerson(input), onGitHub: Boolean(gh) });
+  const offer = mergeOffer({ open, verdict: d.verdict, ci: data.ci, ciUnlisted: data.ciUnlisted, mayMerge: Boolean(session?.can.merge), mergeBlocked: data.mergeBlocked, approvedBy: data.approvedBy, needsPerson: needsPerson(input), onGitHub: Boolean(gh) });
   const primary =
     offer?.kind === 'here' ? (
       <Button type="button" size="lg" onClick={() => setConfirming(true)} disabled={offer.blocked !== null} className="w-full">
@@ -162,7 +162,7 @@ export function PrPage() {
       {note && <p className={`-mt-3 text-xs ${note.ok ? 'text-dim' : 'text-bad'}`}>{note.text}</p>}
       <ApproveMergeDialog
         project={data.project}
-        items={[{ pr, title: d.title, headSha: d.headSha, risk: risk.toLowerCase(), ...(data.branch.name && !data.branch.fromFork ? { branch: `Branch ${data.branch.name} will be ${data.branch.willDelete ? 'deleted' : 'kept'} after merge.` } : {}) }]}
+        items={[{ noCi: data.ciUnlisted, pr, title: d.title, headSha: d.headSha, risk: risk.toLowerCase(), ...(data.branch.name && !data.branch.fromFork ? { branch: `Branch ${data.branch.name} will be ${data.branch.willDelete ? 'deleted' : 'kept'} after merge.` } : {}) }]}
         open={confirming}
         onOpenChange={setConfirming}
       />
@@ -180,6 +180,11 @@ export function PrPage() {
                   On GitHub: <span className="text-ink">{outcomeText(data.outcome, true)}</span>
                 </span>
                 <span>{posted}</span>
+                {data.ciUnlisted && open && (
+                  <Link href={`/p/${enc}/settings`} className="mt-1 text-you underline underline-offset-2">
+                    No CI is listed. Set &quot;CI that must pass&quot; in settings.
+                  </Link>
+                )}
                 {mode === 'enforce' && open && needsPerson(input) && !data.approvedBy && (
                   <span className="mt-1 text-ink">
                     On GitHub the <code className="code">masna/gate</code> check spins until you approve here. It is waiting for you, not stuck.

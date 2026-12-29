@@ -48,7 +48,7 @@ export function ActionBar({ detail, pr, prError = null, onPrChanged, className =
   const open = pr ? !pr.outcome || pr.outcome.state === 'open' : false;
   const offer =
     pr && d && t.state === 'pr_open'
-      ? mergeOffer({ open, verdict: d.verdict, ci: pr.ci, mayMerge: Boolean(session?.can.merge), mergeBlocked: pr.mergeBlocked, approvedBy: pr.approvedBy, needsPerson: needsPerson(prInput(pr, false)), onGitHub: Boolean(gh) })
+      ? mergeOffer({ open, verdict: d.verdict, ci: pr.ci, ciUnlisted: pr.ciUnlisted, mayMerge: Boolean(session?.can.merge), mergeBlocked: pr.mergeBlocked, approvedBy: pr.approvedBy, needsPerson: needsPerson(prInput(pr, false)), onGitHub: Boolean(gh) })
       : null;
   const risk = d ? (RISK_LABEL[d.finalTier as keyof typeof RISK_LABEL] ?? d.finalTier) : '';
 
@@ -144,7 +144,7 @@ export function ActionBar({ detail, pr, prError = null, onPrChanged, className =
       {pr && d && t.prNumber && (
         <ApproveMergeDialog
           project={pr.project}
-          items={[{ pr: t.prNumber, title: d.title, headSha: d.headSha, risk: risk.toLowerCase(), ...(pr.branch.name && !pr.branch.fromFork ? { branch: `Branch ${pr.branch.name} will be ${pr.branch.willDelete ? 'deleted' : 'kept'} after merge.` } : {}) }]}
+          items={[{ noCi: pr.ciUnlisted, pr: t.prNumber, title: d.title, headSha: d.headSha, risk: risk.toLowerCase(), ...(pr.branch.name && !pr.branch.fromFork ? { branch: `Branch ${pr.branch.name} will be ${pr.branch.willDelete ? 'deleted' : 'kept'} after merge.` } : {}) }]}
           open={confirming}
           onOpenChange={setConfirming}
         />

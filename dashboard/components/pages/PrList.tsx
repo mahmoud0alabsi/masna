@@ -88,8 +88,8 @@ const COLS = 'md:grid-cols-[1.25rem_minmax(0,1.3fr)_minmax(0,1fr)_4rem_6rem_4.5r
 const BTN = 'relative z-10 inline-flex h-8 max-md:h-10 items-center rounded-md border border-line-2 bg-panel px-3 text-sm font-medium hover:bg-sunk';
 
 const isOpenRow = (r: PrRow) => !r.outcome || r.outcome.state === 'open';
-const blockedOf = (r: PrRow) => approveBlocked({ open: isOpenRow(r), verdict: r.decision.verdict, ci: r.ci });
-const itemOf = (r: PrRow): ApproveItem => ({ pr: r.decision.prNumber, title: r.decision.title, headSha: r.decision.headSha, risk: (RISK_LABEL[r.decision.finalTier as keyof typeof RISK_LABEL] ?? r.decision.finalTier).toLowerCase() });
+const blockedOf = (r: PrRow) => approveBlocked({ open: isOpenRow(r), verdict: r.decision.verdict, ci: r.ci, ciUnlisted: r.ciUnlisted });
+const itemOf = (r: PrRow): ApproveItem => ({ noCi: r.ciUnlisted, pr: r.decision.prNumber, title: r.decision.title, headSha: r.decision.headSha, risk: (RISK_LABEL[r.decision.finalTier as keyof typeof RISK_LABEL] ?? r.decision.finalTier).toLowerCase() });
 
 interface RowMerge {
   /** Merging from the dashboard is allowed in this project for this person. */

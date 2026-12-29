@@ -148,6 +148,8 @@ export interface PrRow {
   /** Read live from GitHub for open PRs; otherwise from the recorded verdict, or null when unknown. */
   ci: CiState;
   ciLive: boolean;
+  /** Masna merges this project's PRs but it lists no CI, so a person's approval is the only check. */
+  ciUnlisted: boolean;
   /** It will merge with no person once CI is green. */
   mergesAlone: boolean;
 }
@@ -177,6 +179,8 @@ export interface PrDetail {
   watch: MergeWatch | null;
   ci: CiState;
   ciLive: boolean;
+  /** Masna merges this project's PRs but it lists no CI, so a person's approval is the only check. */
+  ciUnlisted: boolean;
   /** Why this PR's project cannot merge from the dashboard, or null when it can. */
   mergeBlocked: string | null;
   /** The person who approved the current head in the dashboard, if anyone. */

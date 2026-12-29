@@ -78,7 +78,13 @@ masna enforce web     # every tier needs a person until it graduates
 ```
 
 Enforce mode needs at least one `--ci-check`: Masna never treats CI as green until every listed
-check has reported and passed. Paths with owners (the policy's `approvals` rules, `CODEOWNERS`) always
+check has reported and passed.
+
+The dashboard lets you save Enforce mode with no CI listed, for a project that has no CI yet. Masna
+then never merges on its own: each pull request waits for a person's approval, and the PR page says
+that no CI is listed. A check that GitHub reports as failing or still running holds the merge.
+
+Paths with owners (the policy's `approvals` rules, `CODEOWNERS`) always
 need those owners' approval, even when their tier auto-merges.
 
 Each tier (low, medium) needs a person until it **graduates**: 30 settled PRs it would have merged,

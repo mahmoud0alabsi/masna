@@ -26,13 +26,16 @@ export interface CiState {
   state: 'success' | 'pending' | 'failure';
   missing: string[];
   failed: string[];
-  /** No CI is listed for the project: never green, since nothing would wait for CI to register. */
+  /**
+   * No CI is listed for the project: never green, since nothing would wait for CI to register, so only
+   * a person can pass the PR. `failed` and `missing` then name the reported checks that fail or still run.
+   */
   unlisted?: boolean;
 }
 
 /** Green only when every listed check succeeded; a listed check not reported yet is pending. */
 export function ciState(ciChecks: string[], runs: CheckRunInfo[], statuses: StatusInfo[], pins: Record<string, number> = {}): CiState {
-  if (!ciChecks.length) return { state: 'pending', missing: [], failed: [], unlisted: true };
+  if (!ciChecks.length) return unlistedState(runs, statuses);
   const missing: string[] = [];
   const failed: string[] = [];
   let pending = false;
@@ -54,6 +57,27 @@ export function ciState(ciChecks: string[], runs: CheckRunInfo[], statuses: Stat
   if (ciChecks.includes(GATE_CHECK)) missing.push(GATE_CHECK);
   const state = failed.length ? 'failure' : pending || missing.length ? 'pending' : 'success';
   return { state, missing, failed };
+}
+
+function unlistedState(runs: CheckRunInfo[], statuses: StatusInfo[]): CiState {
+  const latest = new Map<string, CheckRunInfo>();
+  for (const r of [...runs].sort((a, b) => (a.id ?? 0) - (b.id ?? 0))) latest.set(r.name, r);
+  const failed = new Set<string>();
+  const running = new Set<string>();
+  for (const r of latest.values()) {
+    if (r.status !== 'completed') running.add(r.name);
+    else if (!['success', 'neutral', 'skipped'].includes(r.conclusion ?? '')) failed.add(r.name);
+  }
+  const seen = new Set<string>();
+  for (const s of statuses) {
+    if (seen.has(s.context)) continue; // the API lists the latest first
+    seen.add(s.context);
+    if (s.state === 'pending') running.add(s.context);
+    else if (s.state !== 'success') failed.add(s.context);
+  }
+  failed.delete(GATE_CHECK);
+  running.delete(GATE_CHECK);
+  return { state: failed.size ? 'failure' : 'pending', missing: [...running], failed: [...failed], unlisted: true };
 }
 
 export interface ReviewInfo {
@@ -167,21 +191,28 @@ export function computeCheck(i: CheckInput): CheckResult {
   });
 
   if (i.ci.state === 'failure') return out('failure', `CI failing: ${i.ci.failed.join(', ')}`, `Failing: ${i.ci.failed.join(', ')}. Listed CI checks must pass before anything merges.`);
-  if (i.ci.unlisted) return out('pending', 'no CI listed: Masna waits until the project lists the CI that must pass', 'Set it with: masna project set <project> --ci-check NAME');
-  if (i.ci.state === 'pending') return out('pending', `waiting for CI${i.ci.missing.length ? `: ${i.ci.missing.join(', ')} not reported yet` : ''}`);
+  // With no CI listed nothing says which checks to wait for, so nothing passes without a person.
+  const unlisted = i.ci.unlisted === true;
+  if (unlisted && i.ci.missing.length) return out('pending', `waiting for CI: ${i.ci.missing.join(', ')} still running`);
+  if (!unlisted && i.ci.state === 'pending') return out('pending', `waiting for CI${i.ci.missing.length ? `: ${i.ci.missing.join(', ')} not reported yet` : ''}`);
   if (d.verdict === 'not_ready' || d.facts.isDraft) return out('pending', 'draft: not ready');
   if (!i.intoDefault) return out('pending', 'not into the default branch: Masna does not act on it');
   if (i.approval.changesRequestedBy.length) return out('pending', `changes requested by ${i.approval.changesRequestedBy.join(', ')}`);
   // A verified revert puts the branch back where it passed: no tier needed, everything else still applies.
-  if (i.verifiedRevert && !i.killed && i.rulesOk && !i.approval.missing.length) {
+  if (i.verifiedRevert && !unlisted && !i.killed && i.rulesOk && !i.approval.missing.length) {
     return out('success', 'auto-merge: verified revert of a merge that broke the default branch', '', true);
   }
   // An auto tier never skips the owners of a path (policy approval rules, CODEOWNERS).
-  if (d.verdict === 'would_auto_merge' && i.tierOn && !i.heldRevert && !i.killed && i.rulesOk && !i.approval.missing.length) {
+  if (d.verdict === 'would_auto_merge' && !unlisted && i.tierOn && !i.heldRevert && !i.killed && i.rulesOk && !i.approval.missing.length) {
     return out('success', `auto-merge: ${d.finalTier} risk, tier enabled`, '', true);
   }
   if (i.approval.approved) return out('success', `approved by ${i.approval.approvers.join(', ')}`);
-  const why = i.heldRevert
+  const noCi = unlisted
+    ? 'No CI is listed for this project, so Masna never merges on its own: a person has to approve. To list it: masna project set <project> --ci-check NAME'
+    : '';
+  const why = noCi
+    ? noCi
+    : i.heldRevert
     ? 'This is a revert Masna opened for a person to merge: it never merges it on its own.'
     : i.killed
     ? 'The kill switch is on: every PR needs a person.'
@@ -195,5 +226,5 @@ export function computeCheck(i: CheckInput): CheckResult {
   if (i.approval.missing.length) return out('pending', `needs approval from ${people(i.approval.missing)}`, why);
   // GitHub shows a pending check with a spinner; say plainly that it waits for a person, not a stuck workflow.
   const waits = 'This check stays in progress until a person approves the PR in Masna (Approve and merge on its PR page). It is not a stuck workflow.';
-  return out('pending', 'waiting for your approval in Masna', [why, waits].filter(Boolean).join('\n\n'));
+  return out('pending', `waiting for your approval in Masna${unlisted ? ' (no CI listed)' : ''}`, [why, waits].filter(Boolean).join('\n\n'));
 }

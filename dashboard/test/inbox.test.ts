@@ -20,7 +20,7 @@ const prRow = (pr: number, o: { verdict?: string; tier?: string; taskId?: number
     reasons: o.reasons ?? [],
     taskId: o.taskId ?? null,
     ci: null,
-    ciLive: false,
+    ciLive: false, ciUnlisted: false,
     mergesAlone: o.mergesAlone ?? false,
   }) as unknown as PrRow;
 const src = (tasks: TaskRow[], items: CanvasItem[], prs?: PrRow[], agents: AgentNow[] = [], project = 'nest-egg'): InboxSource => ({ project, tasks, view: { items, agents }, ...(prs ? { prs } : {}) });
