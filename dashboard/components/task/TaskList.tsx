@@ -12,6 +12,7 @@ import { needsYouTotal } from '../../lib/nav';
 import { inboxHref, taskHref } from '../../lib/route';
 import { doing } from '../../lib/watch';
 import { InboxList } from '../home/InboxList';
+import { MemoryNotes } from '../workflow/MemoryNotes';
 import { InboxSkeleton } from '../home/InboxSkeleton';
 import { useProjects } from '../LiveProvider';
 import { State } from '../State';
@@ -67,6 +68,7 @@ export function TaskList({ project, current, loading = false, now, onWatch, onOp
   const inTask = (r: InboxRow) => (select && r.task !== undefined ? `${inboxHref(project)}?task=${r.num}` : r.href);
   return (
     <nav aria-label="Inbox" className="flex min-h-full flex-col px-2 pt-1.5 pb-3.5">
+      <MemoryNotes project={project} className="mb-2" />
       <InboxList
         inbox={inboxOf(sources, now)}
         needsYou={needsYouTotal(projects, project)}

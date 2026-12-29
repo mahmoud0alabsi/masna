@@ -31,7 +31,7 @@ const PRIMARY = 'h-9 rounded-md bg-masna px-4 text-sm font-semibold text-on-acce
 
 export const LABEL: Record<SettingKey, string> = {
   buildTasks: 'Build tasks', planMode: 'Plan', planApproval: 'Plan approval', review: 'Review', challenger: 'Challenger', fixRounds: 'Fix rounds',
-  blockAt: 'Blocks at', screenshots: 'Visual check', testFirst: 'Test first', testApproval: 'Approve the tests', guardTests: 'Guard existing tests', localCi: 'Local CI', memory: 'Shared memory', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review', maxTaskCost: 'Cost limit per task', models: 'Models', efforts: 'Effort', specialists: 'Specialist reviewers', specialistsEveryRound: 'Specialists every round',
+  blockAt: 'Blocks at', screenshots: 'Visual check', testFirst: 'Test first', testApproval: 'Approve the tests', guardTests: 'Guard existing tests', localCi: 'Local CI', memory: 'Shared memory', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review', maxTaskCost: 'Cost limit per task', models: 'Models', efforts: 'Effort', specialists: 'Specialist reviewers', specialistsEveryRound: 'Specialists every round', webAccess: 'Allow any site', webSites: 'Extra sites', memoryPr: 'Notes by pull request',
 };
 
 const PLAN_HINT: Record<Settings['planMode'], string> = {
@@ -46,6 +46,27 @@ const TEST_FIRST_HINT: Record<Settings['testFirst'], string> = {
   separate: 'Another agent writes the tests from your request and the plan. They must fail first, and the builder cannot change them.',
   hidden: 'As above, and some tests are kept from the builder and only run on the result.',
 };
+
+/** One site a line. Kept as typed until the field is left, so a half-written line is not cut. */
+function SiteList({ id, sites, set, disabled }: { id: string; sites: string[]; set: (v: string[]) => void; disabled: boolean }) {
+  const [text, setText] = useState<string | null>(null);
+  return (
+    <textarea
+      id={id}
+      rows={3}
+      value={text ?? sites.join('\n')}
+      disabled={disabled}
+      spellCheck={false}
+      placeholder="docs.example.com"
+      onChange={(e) => {
+        setText(e.target.value);
+        set(e.target.value.split(/[\s,]+/).filter(Boolean));
+      }}
+      onBlur={() => setText(null)}
+      className="w-full rounded-md border border-line bg-sunk px-2.5 py-2 font-mono text-xs disabled:opacity-50"
+    />
+  );
+}
 
 function Switch({ id, on, set, disabled, label }: { id: string; on: boolean; set: (v: boolean) => void; disabled: boolean; label?: string }) {
   return (
@@ -495,9 +516,14 @@ export function WorkflowEditor({
                 <Setting k="localCi" reset={back('localCi')} hint="Runs the repo’s own GitHub Actions jobs on this computer with act before the PR opens. A failing job goes back to be fixed. Needs act installed." changed={ch('localCi')} from={presetName} inline>
                   <Switch id="wf-localCi" on={s.localCi} set={(v) => set('localCi', v)} disabled={off} />
                 </Setting>
-                <Setting k="memory" reset={back('memory')} hint="Agents get the notes in .masna/memory.md. After a merged task that taught something, Masna proposes new notes in a pull request you merge." changed={ch('memory')} from={presetName} inline>
+                <Setting k="memory" reset={back('memory')} hint="Agents get short notes about this repo. After a merged task that taught something, Masna adds notes and lists them in your Inbox, where you can undo them. A note out of another person's comment waits for your yes." changed={ch('memory')} from={presetName} inline>
                   <Switch id="wf-memory" on={s.memory} set={(v) => set('memory', v)} disabled={off} />
                 </Setting>
+                {s.memory && (
+                  <Setting k="memoryPr" reset={back('memoryPr')} hint="New notes wait in a pull request to .masna/memory.md that you merge, so they live in the repository." changed={ch('memoryPr')} from={presetName} inline>
+                    <Switch id="wf-memoryPr" on={s.memoryPr} set={(v) => set('memoryPr', v)} disabled={off} />
+                  </Setting>
+                )}
                 <Setting k="fixPrComments" reset={back('fixPrComments')} hint="Check review comments on Masna’s PRs and fix the real ones." changed={ch('fixPrComments')} from={presetName} inline>
                   <Switch id="wf-fixPrComments" on={s.fixPrComments} set={(v) => set('fixPrComments', v)} disabled={off} />
                 </Setting>
@@ -607,6 +633,17 @@ export function WorkflowEditor({
               (Object.keys(view.policySpecialists?.byTier ?? {}).length > 0 || (view.policySpecialists?.byPath.length ?? 0) > 0) && (
                 <p className="px-4 py-3 text-sm text-you">Review is off, so no specialist reviewer runs, not even the ones your policy file requires.</p>
               )
+            )}
+          </Group>
+
+          <Group title="Web access">
+            <Setting k="webAccess" reset={back('webAccess')} hint="Off: the planner and reviewers open only package registries, official documentation, official GitHub and Docker pages, and the sites below. On: any page. They read your code, so a hostile page could try to get it sent out." changed={ch('webAccess')} from={presetName} inline>
+              <Switch id="wf-webAccess" on={s.webAccess === 'any'} set={(v) => set('webAccess', v ? 'any' : 'trusted')} disabled={off} />
+            </Setting>
+            {s.webAccess !== 'any' && (
+              <Setting k="webSites" reset={back('webSites')} hint="One per line: docs.example.com, or *.example.com for its subdomains. Add only sites that one owner controls." changed={ch('webSites')} from={presetName}>
+                <SiteList id="wf-webSites" sites={s.webSites} set={(v) => set('webSites', v)} disabled={off} />
+              </Setting>
             )}
           </Group>
 

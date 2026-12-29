@@ -12,6 +12,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { AgentResult, AgentRunner } from '../src/agents/runner.ts';
 import { buildHistory } from '../src/api/history.ts';
+import { effectiveMemory } from '../src/memory.ts';
 import { DEFAULT_LINEAR_STATES, projectWorkspace, type FactoryConfig, type ProjectConfig } from '../src/config.ts';
 import { SqliteDb } from '../src/db.ts';
 import { Ledger, type Outcome } from '../src/ledger.ts';
@@ -303,7 +304,7 @@ describe('task pipeline', () => {
     assert.deepEqual(s.learns, []);
 
     s.runner.scripts.review = [BLOCKING, CLEAN];
-    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: '' });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: '', workflow: resolveWorkflow({ preset: 'standard', overrides: { testFirst: 'off', memoryPr: true } }) });
     await s.runUntilIdle(t.id);
     await s.pipe.approve(t.id, { email: 'sara@example.com' }, (await s.store.get(t.id))!.planHash!);
     await s.runUntilIdle(t.id);
@@ -323,6 +324,27 @@ describe('task pipeline', () => {
     const runs = s.runner.calls.length;
     await s.pipe.learn(t.id);
     assert.equal(s.runner.calls.length, runs);
+  });
+
+  it('keeps a learned note itself: it applies at once, can be undone, and does not come back', async () => {
+    const s = await setup({ prState: 'merged', memory: '## Everywhere\n- Mine.\n' });
+    s.runner.scripts.review = [BLOCKING, CLEAN];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: '' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'sara@example.com' }, (await s.store.get(t.id))!.planHash!);
+    await s.runUntilIdle(t.id);
+    await s.pipe.merged('web', (await s.store.get(t.id))!.prNumber!);
+    s.runner.scripts.learn = ['```json\n{"add":[{"paths":null,"text":"Amounts are integer cents.","from":1}]}\n```'];
+    await s.pipe.learn(t.id);
+    const state = async () => JSON.parse((await s.store.getCursor('memory:web'))!);
+    assert.equal(s.memory.prs.length, 0);
+    assert.deepEqual((await state()).log.map((c: any) => [c.status, c.op.text]), [['applied', 'Amounts are integer cents.']]);
+    assert.match(effectiveMemory(s.memory.main!, await state())!, /Mine\.[\s\S]*Amounts are integer cents\./);
+
+    assert.equal(await s.pipe.memoryAct('web', 'c1', 'add'), false, 'it is not waiting');
+    assert.equal(await s.pipe.memoryAct('web', 'c1', 'undo'), true);
+    assert.equal(effectiveMemory(s.memory.main!, await state()), s.memory.main);
+    assert.deepEqual((await state()).rejected, ['Amounts are integer cents.']);
   });
 
   it('runs no agent when the rules cannot be read', async () => {
@@ -461,6 +483,8 @@ describe('task pipeline', () => {
     await s.runUntilIdle(t.id);
     const cur = (await s.store.get(t.id))!;
     assert.equal(cur.state, 'pr_open');
+    // The change was kept for the dashboard before the pull request existed.
+    assert.match(JSON.parse((await s.store.getCursor(`diff_snapshot:${t.id}`))!).patch, /export const csv/);
     assert.deepEqual(cur.findings.map((f) => [f.message, f.foundBy]), [['naming', 'General'], ['no login limit', 'Security'], ['empty file crashes', 'Edge cases']]);
     const reviews = s.runner.calls.filter((c) => c.role === 'review');
     assert.equal(reviews.length, 3);
@@ -1676,6 +1700,21 @@ describe('task pipeline under a workflow', () => {
     assert.deepEqual(open.findings, t.findings);
     // The count started over: the next failure gets its round again.
     assert.equal((await s.pipe.onCi(s.project, { number: t.prNumber!, headSha: 'h4' }, 'failure'))!.state, 'fixing');
+  });
+
+  it('a PR merged while CI findings stand drops them: the review findings are what is left', async () => {
+    const s = await setup();
+    const t = await openUnder(s, wf('fast'));
+    s.ci.push(FAILED);
+    s.setDiff(['package-lock.json']);
+    await s.pipe.onCi(s.project, { number: t.prNumber!, headSha: 'h1' }, 'failure');
+    await s.runUntilIdle(t.id);
+    await s.pipe.onCi(s.project, { number: t.prNumber!, headSha: 'h2' }, 'failure');
+    assert.deepEqual((await s.store.get(t.id))!.findings.map((f) => f.ci), ['check']);
+    await s.pipe.merged('web', t.prNumber!);
+    const done = (await s.store.get(t.id))!;
+    assert.equal(done.state, 'done');
+    assert.deepEqual(done.findings, t.findings);
   });
 
   it('only the factory\'s own PRs, and only when the workflow has CI fix rounds', async () => {

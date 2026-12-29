@@ -302,6 +302,7 @@ Give every finding a severity from P1 to P5:
 - P3 normal: a bug in an edge case, or a missing test for something that matters.
 - P2 minor: clarity, naming, small duplication.
 - P1 nitpick: style and taste.
+Describe each finding in three separate fields: "title" (a few words), "problem" (what goes wrong and when, without the remedy) and "fix" (what to change).
 Point at the code: "file", "lines" ([first, last] in the new file) and "evidence" (the lines or test output that show it). Say how sure you are in "confidence" (high, medium, low). Only report P4 or P5 when you can point at the code${screens?.shots.length ? ' or the picture' : ''} that proves it.
 ${UNCHECKED}
 ${past?.findings.length ? 'For every finding from earlier rounds, add an "earlier" entry: {"id": 7, "status": "fixed"} only when the code shows it is fixed, else "open". Do not list one of them again under "findings".\n' : ''}${steps.length ? `For every plan step, add a "checklist" entry: status "done", "partial", "not_done", or "changed" (only for steps listed as changed on purpose);
@@ -313,7 +314,7 @@ ${past?.findings.length ? 'For every finding from earlier rounds, add an "earlie
 End your answer with a fenced JSON block exactly like this:
 
 \`\`\`json
-{"summary": "one or two sentences", "purpose": "People can't take their transactions anywhere else. This adds a CSV download of what is on screen.", "changes": ["New Export CSV button on the transactions page"], "findings": [{"severity": "P4", "file": "src/a.ts", "lines": [12, 14], "evidence": "the code or output that shows it", "confidence": "high", "message": "what is wrong and how to fix it"}]${steps.length ? ', "checklist": [{"step": 1, "status": "done", "where": [{"file": "src/a.ts", "lines": [10, 24]}], "tests": ["exports history as CSV"]}]' : ''}${past?.findings.length ? ', "earlier": [{"id": 7, "status": "fixed"}]' : ''}}
+{"summary": "one or two sentences", "purpose": "People can't take their transactions anywhere else. This adds a CSV download of what is on screen.", "changes": ["New Export CSV button on the transactions page"], "findings": [{"severity": "P4", "file": "src/a.ts", "lines": [12, 14], "evidence": "the code or output that shows it", "confidence": "high", "title": "the problem in under ten words", "problem": "what goes wrong, and when", "fix": "what to change"}]${steps.length ? ', "checklist": [{"step": 1, "status": "done", "where": [{"file": "src/a.ts", "lines": [10, 24]}], "tests": ["exports history as CSV"]}]' : ''}${past?.findings.length ? ', "earlier": [{"id": 7, "status": "fixed"}]' : ''}}
 \`\`\``;
 }
 
@@ -361,13 +362,14 @@ Give every finding a severity from P1 to P5:
 - P3 normal: a problem in an edge case, or a missing test for something that matters.
 - P2 minor: clarity, naming, small duplication.
 - P1 nitpick: style and taste.
+Describe each finding in three separate fields: "title" (a few words), "problem" (what goes wrong and when, without the remedy) and "fix" (what to change).
 Point at the code: "file", "lines" ([first, last] in the new file) and "evidence". Say how sure you are in "confidence" (high, medium, low). Only report P4 or P5 when you can point at the code that proves it.
 ${UNCHECKED}
 
 End your answer with a fenced JSON block exactly like this:
 
 \`\`\`json
-{"summary": "one sentence", "findings": [{"severity": "P4", "file": "src/a.ts", "lines": [12, 14], "evidence": "the code that shows it", "confidence": "high", "message": "what is wrong and how to fix it"}]}
+{"summary": "one sentence", "findings": [{"severity": "P4", "file": "src/a.ts", "lines": [12, 14], "evidence": "the code that shows it", "confidence": "high", "title": "the problem in under ten words", "problem": "what goes wrong, and when", "fix": "what to change"}]}
 \`\`\``;
 }
 
@@ -569,13 +571,17 @@ function checklistOf(v: unknown): ChecklistClaim[] | null {
 }
 
 function earlierOf(list: any[]): Map<number, 'fixed' | 'open'> {
-  return new Map(list.flatMap((x): [number, 'fixed' | 'open'][] => (Number.isInteger(x?.id) && (x.status === 'fixed' || x.status === 'open') ? [[x.id, x.status]] : [])));
+  return new Map(list.flatMap((x): [number, 'fixed' | 'open'][] => {
+    // The prompt names them E1, E2: a reviewer answers with that or with the bare number.
+    const id = Number(/^\s*E?(\d+)\s*$/i.exec(String(x?.id))?.[1]);
+    return Number.isInteger(id) && (x.status === 'fixed' || x.status === 'open') ? [[id, x.status]] : [];
+  }));
 }
 
 export function parseReview(output: string): { summary: string; purpose?: string; changes?: string[]; findings: Finding[]; checklist: ChecklistClaim[] | null; earlier?: Map<number, 'fixed' | 'open'> } {
   const j = lastJson(output);
   const v = j?.value;
-  const ok = v && Array.isArray(v.findings) && v.findings.every((f: any) => priorityOf(f?.severity) !== null && typeof f.message === 'string');
+  const ok = v && Array.isArray(v.findings) && v.findings.every((f: any) => priorityOf(f?.severity) !== null && (typeof f.message === 'string' || Boolean(text(f.problem, 1))));
   if (!ok) throw new Error('no review JSON with valid findings');
   return {
     summary: String(v.summary ?? ''),
@@ -595,12 +601,25 @@ export function parseReview(output: string): { summary: string; purpose?: string
         ...(typeof f.evidence === 'string' && f.evidence.trim() ? { evidence: f.evidence.slice(0, 2000) } : {}),
         ...(['high', 'medium', 'low'].includes(f.confidence) ? { confidence: f.confidence } : {}),
         ...(f.verified === false ? { unverified: true } : {}),
-        message: f.message,
+        ...parts(f),
       };
     }),
     ...(Array.isArray(v.earlier) ? { earlier: earlierOf(v.earlier) } : {}),
     checklist: checklistOf(v.checklist),
   };
+}
+
+const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+
+/** A finding's words: its title, problem and fix when it gives them, and all of it as one message. */
+function parts(f: any): Pick<Finding, 'title' | 'problem' | 'fix' | 'message'> {
+  const problem = text(f.problem, 2000);
+  if (!problem) return { message: f.message };
+  const title = text(f.title, 200);
+  const fix = text(f.fix, 2000);
+  const sentence = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
+  const message = [title && sentence(title), sentence(problem), fix && `Fix: ${sentence(fix)}`].filter(Boolean).join(' ');
+  return { ...(title ? { title } : {}), problem, ...(fix ? { fix } : {}), message };
 }
 
 /** P1..P5 from "P3", "p3", 3, or the old "blocking" / "minor". Null when it is none of these. */
@@ -649,7 +668,7 @@ Then you may add findings the first reviewer missed, but only P4 or P5 ones you 
 End your answer with a fenced JSON block exactly like this:
 
 \`\`\`json
-{"verdicts": [{"finding": 1, "verdict": "refute", "reason": "why", "evidence": "the code that shows it"}], "added": [{"severity": "P5", "file": "src/a.ts", "lines": [3, 9], "evidence": "the code", "confidence": "high", "message": "what is wrong and how to fix it"}]}
+{"verdicts": [{"finding": 1, "verdict": "refute", "reason": "why", "evidence": "the code that shows it"}], "added": [{"severity": "P5", "file": "src/a.ts", "lines": [3, 9], "evidence": "the code", "confidence": "high", "title": "the problem in under ten words", "problem": "what goes wrong, and when", "fix": "what to change"}]}
 \`\`\``;
 }
 

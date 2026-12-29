@@ -382,6 +382,8 @@ export interface TaskDetail {
    * second round has run.
    */
   findingRounds?: FindingRound[];
+  /** The change can be read before its pull request exists: when the shown copy of it was saved. */
+  unpushed?: string;
   /**
    * What the person may ask of the agents on this task now: each is null when it can be asked, else
    * the sentence that says why not. `moreRounds`: for a stuck task whose rounds ran out, how many more a retry allows.
@@ -812,6 +814,24 @@ export interface MemoryView {
   notes: number;
   /** Masna's open pull request with new notes. */
   pr: { number: number; url: string } | null;
+  /** New notes come as a pull request; otherwise they apply at once and are listed in \`changes\`. */
+  byPr: boolean;
+  /** Learned changes that wait for your yes, then the recently applied ones you have not answered. */
+  changes: MemoryChangeView[];
+}
+
+export interface MemoryChangeView {
+  id: string;
+  at: string;
+  kind: 'add' | 'update' | 'remove';
+  text: string;
+  /** The note an update replaced. */
+  was?: string;
+  /** Where it came from: "review finding, task 2". */
+  source: string | null;
+  waiting: boolean;
+  /** Whose comment it came out of, when not yours. */
+  by?: string;
 }
 
 /** GET /api/projects/:id/rules: the repo's MASNA.md, which every agent reads and the reviewer enforces. */
@@ -890,8 +910,11 @@ export interface DiffFile {
 export interface DiffView {
   project: string;
   repo: string;
-  pr: number;
+  /** Null before the task has a pull request: the lines are then from the copy saved before its last review. */
+  pr: number | null;
   taskId: number | null;
+  /** When that copy was saved; present only while nothing is pushed. */
+  unpushed?: string;
   /** The commit the gate last judged, which the file list and the split are for; null before the first judgement. */
   headSha: string | null;
   /** The pull request on GitHub. */

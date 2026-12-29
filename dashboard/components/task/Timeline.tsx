@@ -331,7 +331,7 @@ function usePref(key: string, initial: string): [string, (v: string) => void] {
  * A card on top says what is happening now, what the task needs from you, or how it ended; the
  * buttons for that are on the page's action bar.
  */
-export function Timeline({ history, now: pageNow, head, upNext = [], live, onWatch, focus }: { history: HistoryStep[]; now: number; head: TimelineHead; upNext?: string[]; live?: LiveAgent; onWatch?: (run: number) => void; /** A step picked in the pipeline: its round opens and scrolls into view. `n` changes on every pick. */ focus?: { at: string; n: number } }) {
+export function Timeline({ history, now: pageNow, head, upNext = [], live, onWatch, focus, onFocused }: { history: HistoryStep[]; now: number; head: TimelineHead; upNext?: string[]; live?: LiveAgent; onWatch?: (run: number) => void; /** A step picked in the pipeline: its round opens and scrolls into view. `n` changes on every pick. */ focus?: { at: string; n: number }; /** The pick was shown: coming back to the tab must not jump to it again. */ onFocused?: () => void }) {
   // Live timers tick every second; the page itself re-reads the time less often.
   const tick = useNow(head.finished ? 60_000 : 1_000);
   const now = Math.max(pageNow, tick);
@@ -348,6 +348,7 @@ export function Timeline({ history, now: pageNow, head, upNext = [], live, onWat
       const row = box.current?.querySelector(`[data-at="${focus.at}"]`) ?? (g ? box.current?.querySelector(`[data-round="${g.key}"]`) : null);
       row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
       row?.animate([{ background: 'color-mix(in srgb, var(--masna) 18%, transparent)' }, { background: 'transparent' }], { duration: 1600 });
+      onFocused?.();
     }, 80);
     return () => clearTimeout(timer);
     // Only a new pick moves the view: the history changes while a task runs.

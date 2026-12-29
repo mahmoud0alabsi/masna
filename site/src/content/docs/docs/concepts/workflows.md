@@ -32,7 +32,8 @@ The settings, as written in `masna.yml` under a project's `workflow:`:
 | `block_at` | P3, P4, P5 | The lowest severity that blocks. Failing tests are always P5. |
 | `screenshots` | on/off | The [visual check](../../concepts/how-a-task-runs/#visual-check): open the changed screens before the review (also needs `proof.screenshots` in the policy). |
 | `local_ci` | on/off | Run the repo's GitHub Actions locally with act before review. |
-| `memory` | on/off (on by default) | [Shared memory](../../guides/rules/#shared-memory): give agents the notes in `.masna/memory.md` and propose new ones after a merge. |
+| `memory` | on/off (on by default) | [Shared memory](../../guides/rules/#shared-memory): give agents short notes about the repo and add new ones after a merge. |
+| `memory_pr` | on/off (off by default) | New notes come as a pull request to `.masna/memory.md` instead of applying at once with Undo. |
 | `fix_pr_comments` | on/off | Fix your comments on Masna's PRs (inline, reviews and the conversation), reply to each with the commit, and resolve fixed threads. |
 | `ci_fix_rounds` | 0 to 5 | Rounds of fixing failing CI (and conflicts) on Masna's PRs. |
 | `fix_own_pr_ci` | on/off | Also fix failing CI on PRs you open, pushing to your branch. |
@@ -40,6 +41,8 @@ The settings, as written in `masna.yml` under a project's `workflow:`:
 | `max_review_lines` | number or none | Bigger changes skip agent review and open as a draft for you. |
 | `max_task_cost` | USD, or empty for no limit (10 by default) | A task that has cost this much starts no new agent until you resume it. |
 | `specialists_every_round` | on/off (off by default) | Run the specialists again after every fix. Off, each reads the change once and the main reviewer checks their findings after a fix. |
+| `web_access` | `trusted` (default), `any` | Which pages the planner and reviewers may open. `trusted`: package registries, official documentation, official GitHub organisations' releases and files, Docker official images, and `web_sites`. `any`: every page. |
+| `web_sites` | list of sites | Added to the trusted ones: `docs.example.com`, or `*.example.com` for its subdomains. |
 | `specialists` | see below | [Specialist reviewers](#specialist-reviewers) added by risk tier. |
 
 Each task keeps the workflow it started with, and a project's workflow cannot change while any task is

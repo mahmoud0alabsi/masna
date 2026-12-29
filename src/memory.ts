@@ -1,9 +1,11 @@
-// Shared memory: short notes about a repo that earlier tasks learned, kept in .masna/memory.md on its
-// default branch. Every agent run is given the notes that match the files at hand.
+// Shared memory: short notes about a repo that earlier tasks learned. Every agent run is given the
+// notes that match the files at hand: those in .masna/memory.md on the default branch, with the changes
+// Masna keeps in its own storage laid over them.
 //
-// Only Masna writes the file, and only through one pull request of its own (branch masna/memory), rebuilt
-// from the default branch so it never conflicts. Merging it is the approval: agents read the merged file
-// and nothing else. You can edit or delete any line, and a line you delete does not come back.
+// By default a learned note applies at once and you can undo it; one that came out of another person's
+// comment waits for your yes. With the workflow's memory_pr, Masna writes the file instead, only through
+// one pull request of its own (branch masna/memory), rebuilt from the default branch so it never
+// conflicts, and merging it is the approval. Either way a note you undo or delete does not come back.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,6 +33,10 @@ const NOTE_RE = /^\s*-\s*\[(m\d+)\]\s*(.*?)(?:\s+\(([^()]*)\))?\s*$/;
 export interface Signal {
   kind: 'plan' | 'comment' | 'review' | 'ci';
   text: string;
+  /** Another person's words: their login. */
+  by?: string;
+  /** A comment you wrote. One without this or \`by\` is from before Masna noted it, and counts as another's. */
+  yours?: boolean;
 }
 
 export interface Note {
@@ -61,6 +67,70 @@ export interface MemoryState {
   seen: Note[];
   /** Notes you deleted or turned down, so they are not suggested again. */
   rejected: string[];
+  /** What Masna changed in its own storage, oldest first. */
+  log?: MemoryChange[];
+}
+
+export interface MemoryChange {
+  id: string;
+  at: string;
+  taskId: number;
+  op: MemoryOp;
+  /** The note an update replaced or a removal took out. */
+  was?: string;
+  status: 'applied' | 'waiting' | 'undone' | 'dismissed';
+  /** Whose comment it came out of, when not yours. */
+  by?: string;
+  /** You saw it and kept it: no longer listed. */
+  seen?: boolean;
+}
+
+export type MemoryAction = 'undo' | 'keep' | 'add' | 'dismiss';
+
+/** The notes agents get: the repo's file with Masna's own applied changes over it; null when there are none. */
+export function effectiveMemory(repo: string | null, state: Partial<MemoryState>): string | null {
+  let text = repo ?? '';
+  let changed = false;
+  for (const c of state.log ?? []) {
+    // A change to a line you have since edited is out of date: yours stands.
+    if (c.status !== 'applied' || (c.was !== undefined && notes(text).find((n) => n.id === c.op.id)?.text !== c.was)) continue;
+    const r = applyOps(text, [c.op]);
+    if (r.applied.length) (text = r.text), (changed = true);
+  }
+  if (!changed) return repo;
+  return notes(text).length || repo ? text.trim() : null;
+}
+
+/** Records what a task taught. Removals and notes out of another person's words wait for your yes. */
+export function record(state: MemoryState, current: string, ops: MemoryOp[], o: { taskId: number; at: string; by: (op: MemoryOp) => string | undefined }): MemoryState {
+  let text = current;
+  let count = state.log?.length ?? 0;
+  const added: MemoryChange[] = [];
+  for (const op of ops) {
+    const was = op.op === 'add' ? undefined : notes(text).find((n) => n.id === op.id)?.text;
+    // What would change nothing (no room left, a note that is gone) is not listed as learned.
+    const r = applyOps(text, [op]);
+    if (!r.applied.length) continue;
+    const by = o.by(op);
+    if (!by) text = r.text;
+    added.push({ id: `c${++count}`, at: o.at, taskId: o.taskId, op, ...(was ? { was } : {}), status: by ? 'waiting' : 'applied', ...(by ? { by } : {}) });
+  }
+  return { ...state, log: [...(state.log ?? []), ...added] };
+}
+
+/** Your answer to one change; null when there is no such change or the answer does not fit it. */
+export function actOn(state: MemoryState, id: string, action: MemoryAction): MemoryState | null {
+  const c = state.log?.find((x) => x.id === id);
+  if (!c) return null;
+  const fits = action === 'undo' || action === 'keep' ? c.status === 'applied' : c.status === 'waiting';
+  if (!fits) return null;
+  const next: MemoryChange = action === 'keep' ? { ...c, seen: true } : { ...c, status: action === 'undo' ? 'undone' : action === 'add' ? 'applied' : 'dismissed', ...(action === 'add' ? { seen: true } : {}) };
+  const turnedDown = (action === 'undo' || action === 'dismiss') && c.op.op !== 'remove';
+  return {
+    ...state,
+    log: state.log!.map((x) => (x.id === id ? next : x)),
+    ...(turnedDown ? { rejected: [...state.rejected, (c.op as { text: string }).text].slice(-200) } : {}),
+  };
 }
 
 export const emptyState = (): MemoryState => ({ next: 1, pending: [], pr: null, seen: [], rejected: [] });

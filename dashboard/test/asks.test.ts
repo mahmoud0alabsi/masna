@@ -170,6 +170,13 @@ describe('findings picked to fix together', () => {
   });
 });
 
+describe('a finding\'s priority', () => {
+  it('is kept on its row, for the badge', () => {
+    assert.equal(findingList([f({ priority: 3 })]).look[0]!.priority, 3);
+    assert.equal('priority' in findingList([f()]).look[0]!, false);
+  });
+});
+
 describe('findings by review round', () => {
   const f = (message: string, over: object = {}) => ({ severity: 'blocking' as const, priority: 4 as const, file: 'a.ts', message, key: message, ...over });
   const rounds = [
@@ -181,15 +188,24 @@ describe('findings by review round', () => {
     assert.deepEqual(groups.map((g) => [g.title, g.rows.map((r) => [r.title, r.status])]), [
       ['Not from a review round', [['escape commas', 'Still open']]],
       ['Review round 2', [['new', 'Still open']]],
-      ['Review round 1', [['slow', 'Still open'], ['leak', 'Fixed in round 2'], ['noise', 'Not a problem']]],
+      ['Review round 1', [['slow', 'Still open'], ['noise', 'Not a problem']]],
+      ['1 resolved', [['leak', 'Fixed in round 2']]],
     ]);
+    assert.deepEqual(groups.map((g) => Boolean(g.folded)), [false, false, false, true]);
   });
   it('shows one set aside in an earlier round as set aside, not as one to fix', () => {
     const [, one] = findingRounds(rounds, [f('slow'), f('new')]);
     assert.equal(one.rows.find((r) => r.title === 'noise')!.dismissed, true);
   });
   it('offers nothing to do on one that is fixed', () => {
-    const [, one] = findingRounds(rounds, [f('slow'), f('new')]);
-    assert.deepEqual(one.rows.map((r) => Boolean(r.key)), [true, false, true]);
+    const groups = findingRounds(rounds, [f('slow'), f('new')]);
+    assert.deepEqual(groups.at(-1)!.rows.map((r) => r.key), [undefined]);
+  });
+});
+
+describe('a finding given in parts', () => {
+  it('shows its title, problem and fix apart', () => {
+    const row = findingList([{ severity: 'blocking', title: 'Empty file crashes', problem: 'An empty upload throws.', fix: 'Return early.', message: 'all of it' }]).look[0];
+    assert.deepEqual([row.title, row.rest, row.problem, row.fix], ['Empty file crashes', '', 'An empty upload throws.', 'Return early.']);
   });
 });

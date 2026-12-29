@@ -185,7 +185,7 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
   const prProject = data.task.project;
   const prApi = useApi<PrDetail>(prNumber ? `/api/projects/${encodeURIComponent(prProject)}/prs/${prNumber}` : null, { project: prProject, pr: prNumber ?? undefined, jobs: true }, { keep: true });
   // Its diff and what to read of it, for the Review and Changes tabs. The same answer is kept while a refresh brings nothing new.
-  const diffApi = useApi<DiffView>(prNumber ? `/api/tasks/${id}/diff` : null, { task: id, project: prProject, pr: prNumber ?? undefined }, { keep: true });
+  const diffApi = useApi<DiffView>(prNumber || data.unpushed ? `/api/tasks/${id}/diff` : null, { task: id, project: prProject, pr: prNumber ?? undefined }, { keep: true });
   const lastDiff = useRef<{ stamp: string; diff: DiffView } | null>(null);
   const diff = useMemo(() => {
     if (!diffApi.data) return null;
@@ -268,7 +268,7 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
   const tabs = taskTabs({
     now: running && !finished,
     review: Boolean(data.proof || data.pr || data.tests || t.findings.length || t.state === 'stuck'),
-    changes: Boolean(data.pr),
+    changes: Boolean(data.pr || data.unpushed),
     proof: hasProof(data, t.state),
   });
   const mark = proofMark(data);
@@ -434,7 +434,7 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
               </header>
 
               {data.steps && (
-                <div className={`${PAD} max-w-[952px] pt-4`}>
+                <div className={`${PAD} pt-4`}>
                   <ManualSteps task={t.id} state={t.state} steps={data.steps} />
                 </div>
               )}
@@ -445,7 +445,7 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
                 </TabsContent>
               )}
               {tabs.includes('review') && (
-                <TabsContent value="review" className={`${BODY} max-w-[952px]`}>
+                <TabsContent value="review" className={BODY}>
                   <ReviewTab
                     d={data}
                     pr={pr}
@@ -477,11 +477,11 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
                 </TabsContent>
               )}
               {tabs.includes('proof') && (
-                <TabsContent value="proof" className={`${BODY} max-w-[952px]`}>
+                <TabsContent value="proof" className={BODY}>
                   <ProofTab d={data} />
                 </TabsContent>
               )}
-              <TabsContent value="timeline" className={`${BODY} max-w-[952px] !gap-4`}>
+              <TabsContent value="timeline" className={`${BODY} !gap-4`}>
                 {why && home === 'timeline' && <WhyBox why={why} ruleHref={ruleHref} />}
                 <section aria-label="Timeline">
                   <Timeline
@@ -491,6 +491,7 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
                     upNext={stages.filter((s) => s.state === 'todo' && !ON_DEMAND_STAGES.has(s.id)).map((s) => s.title)}
                     onWatch={watch}
                     focus={pickedStep}
+                    onFocused={() => setPickedStep(undefined)}
                     live={liveRun ? { runId: liveRun.id, text: liveText! } : undefined}
                   />
                 </section>
@@ -509,7 +510,7 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
                 {/* With an action bar the pull request's own facts open from its line; without one they close the timeline. */}
                 {data.pr && !barLine(data, pr) && <PullRequestGroup d={data} pr={pr} prError={prApi.error} onPrChanged={() => void prApi.reload()} />}
               </TabsContent>
-              <TabsContent value="plan" className={`${BODY} max-w-[952px]`}>
+              <TabsContent value="plan" className={BODY}>
                 {why && home === 'plan' && <WhyBox why={why} ruleHref={ruleHref} />}
                 <PlanAndRequest d={data} now={now} workflow={data.workflow ? { name: data.workflow.name, href: workflowHref(t.project) } : undefined} />
               </TabsContent>

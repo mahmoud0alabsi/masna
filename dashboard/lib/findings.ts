@@ -9,10 +9,15 @@ type Finding = TaskDetail['task']['findings'][number];
 
 export interface FindingRow {
   severity: 'Blocking' | 'Minor';
+  /** 1 (nitpick) to 5 (critical), when the reviewer gave one. */
+  priority?: number;
   /** The finding in one sentence. */
   title: string;
   /** Whatever the reviewer wrote after that sentence. */
   rest: string;
+  /** What goes wrong and what to change, when the reviewer gave them apart; \`rest\` is then empty. */
+  problem?: string;
+  fix?: string;
   /** Who raised it and who agreed: "Reviewer and challenger agree." */
   who: string;
   /** The challenger's reason, when it disagreed or rated it lower. */
@@ -64,12 +69,15 @@ function who(f: Finding): string {
 }
 
 function row(f: Finding): FindingRow {
-  const [title, rest] = sentences(f.message);
+  const [title, rest] = f.problem ? [f.title ?? sentences(f.problem)[0], ''] : sentences(f.message);
   const where = f.file ? `${f.file}${f.lines ? `:${f.lines[0]}${f.lines[1] !== f.lines[0] ? `-${f.lines[1]}` : ''}` : ''}` : undefined;
   return {
     severity: f.severity === 'blocking' ? 'Blocking' : 'Minor',
+    ...(f.priority ? { priority: f.priority } : {}),
     title,
     rest,
+    ...(f.problem ? { problem: f.problem } : {}),
+    ...(f.fix ? { fix: f.fix } : {}),
     who: who(f),
     ...(f.challenge ? { challenge: f.challenge } : {}),
     ...(where ? { where, file: f.file } : {}),
@@ -79,6 +87,9 @@ function row(f: Finding): FindingRow {
     ...(f.dismissed ? { dismissed: true } : {}),
   };
 }
+
+/** The badge on a finding: "P4 · Blocking". */
+export const severityLabel = (f: Pick<FindingRow, 'severity' | 'priority'>): string => (f.priority ? `P${f.priority} · ${f.severity}` : f.severity);
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -102,6 +113,8 @@ export interface RoundRow extends FindingRow {
 export interface RoundGroup {
   title: string;
   rows: RoundRow[];
+  /** The fixed ones: closed until asked for. */
+  folded?: boolean;
 }
 
 const RANK = (s: string) => (s === 'Still open' ? 0 : s === 'Not a problem' ? 2 : 1);
@@ -127,7 +140,10 @@ export function findingRounds(rounds: NonNullable<TaskDetail['findingRounds']>, 
     })),
   }));
   const other = current.filter((f) => !logged.has(f.key ?? '')).map((f) => ({ ...row(f), status: f.dismissed ? 'Not a problem' : 'Still open' }));
-  return [{ title: 'Not from a review round', rows: sorted(other) }, ...groups].filter((g) => g.rows.length);
+  const fixed = (r: RoundRow) => r.status.startsWith('Fixed');
+  const resolved = groups.flatMap((g) => g.rows.filter(fixed));
+  const open = [{ title: 'Not from a review round', rows: sorted(other) }, ...groups.map((g) => ({ ...g, rows: g.rows.filter((r) => !fixed(r)) }))];
+  return [...open, { title: `${resolved.length} resolved`, rows: resolved, folded: true }].filter((g) => g.rows.length);
 }
 
 /** A finding still asks for a look: blocking, or not talked down by the challenger, and not set aside by the person. */

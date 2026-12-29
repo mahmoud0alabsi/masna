@@ -483,6 +483,17 @@ export class Actions {
    * a hint, and setting a finding aside or bringing it back. The first three make an agent write code
    * and push to the task's branch, so they need what approving a plan needs: one known person.
    */
+  async memoryAsk(project: string, change: unknown, action: unknown): Promise<ActionResult> {
+    const { service, actor } = this.d;
+    const title = 'Not changed';
+    if (!service.tasks || !service.project(project)) return fail(404, 'Not found', 'No such project.');
+    if (service.cfg.deployment === 'team') return fail(403, title, 'The team dashboard cannot tell who you are yet, so it cannot take this from you.');
+    if (!actor) return fail(403, 'Who are you?', 'Set MASNA_USER to your email (or set git user.email) and restart Masna to do this here.');
+    if (action !== 'undo' && action !== 'keep' && action !== 'add' && action !== 'dismiss') return fail(400, title, 'Say undo, keep, add or dismiss.');
+    if (!(await service.tasks.pipeline.memoryAct(project, String(change), action))) return fail(409, title, 'That note has changed. Reload and try again.');
+    return this.done(ok({}));
+  }
+
   async taskAsk(id: number, what: TaskAskName, body: { keys?: unknown; key?: unknown; note?: unknown; rounds?: unknown; stop?: unknown }): Promise<ActionResult> {
     const { service, actor } = this.d;
     const tasks = service.tasks;

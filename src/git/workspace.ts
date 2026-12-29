@@ -88,10 +88,10 @@ export class Workspace {
 
   /** Files changed against HEAD and the full patch (including new files). */
   /** Staged and unstaged changes against `base` (default HEAD; the proof passes the commit the task started from). */
-  async diff(dir: string, base = 'HEAD'): Promise<{ files: string[]; patch: string }> {
+  async diff(dir: string, base = 'HEAD', context?: number): Promise<{ files: string[]; patch: string }> {
     await this.git(dir, ['add', '-A']);
     const names = await this.git(dir, ['diff', '--no-ext-diff', '--cached', '--name-only', base]);
-    const patch = await this.git(dir, ['diff', '--no-ext-diff', '--no-textconv', '--cached', base]);
+    const patch = await this.git(dir, ['diff', '--no-ext-diff', '--no-textconv', ...(context === undefined ? [] : [`-U${context}`]), '--cached', base]);
     return { files: names.split('\n').filter(Boolean), patch };
   }
 

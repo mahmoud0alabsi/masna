@@ -10,7 +10,7 @@ const base: Config = {
   board: null,
   workflow: {
     preset: 'standard', customized: [], hash: '000000000000',
-    settings: { buildTasks: true, planMode: 'write', planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, testFirst: 'off', testApproval: false, guardTests: true, specialistsEveryRound: false, localCi: false, memory: true, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, maxTaskCost: null, models: {}, efforts: {}, specialists: {} },
+    settings: { buildTasks: true, planMode: 'write', planApproval: 'always', review: 'single', challenger: null, fixRounds: 2, blockAt: 4, screenshots: true, testFirst: 'off', testApproval: false, guardTests: true, specialistsEveryRound: false, localCi: false, memory: true, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, maxTaskCost: null, models: {}, efforts: {}, specialists: {}, webAccess: 'trusted', webSites: [] as string[], memoryPr: false },
   },
 };
 

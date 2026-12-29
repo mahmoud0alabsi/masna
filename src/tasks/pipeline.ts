@@ -24,6 +24,8 @@ import { buildPrompt, parseDisputes, parsePlanTests, parseTestCases, parseTestCh
 import { debateSummary, mergeDebate } from './debate.ts';
 import { AGENT_KINDS, AGENT_NAME, isFreeOpenCodeModel } from '../agents/kinds.ts';
 import { hasSession, newSessionId, pruneSession, SESSION_MAX_AGE_MS, type SessionTotals, type SessionUse } from '../agents/sessions.ts';
+import { webNote } from '../agents/web.ts';
+import { diffSnapshotKey, snapshotOf } from './diff-snapshot.ts';
 import { agentSettings, enforceSettings, projectWorkspace, stepSetup, workflowOf, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
 
 import { blobUrl, commitUrl, proofImageUrl, type GitHubWriter } from '../hosts/github.ts';
@@ -56,7 +58,7 @@ import { rulesBlock } from '../rules.ts';
 import * as lock from './test-lock.ts';
 import { emptyTestState, type TestState } from './test-lock.ts';
 import { AGENT_CONFIG_PATHS, classifyFindings, locksTests, effortFor, modelFor, PRESET_INFO, type ModelStep } from '../workflow/workflow.ts';
-import { applyOps, emptyState, MAX_NOTES, memoryBlock, memorySnapshot, publishMemory, restoreMemory, selectNotes, toOps, type MemoryPrClient, type MemoryState, type Signal } from '../memory.ts';
+import { actOn, applyOps, effectiveMemory, emptyState, MAX_NOTES, memoryBlock, memorySnapshot, notes, publishMemory, record, restoreMemory, selectNotes, toOps, type MemoryAction, type MemoryOp, type MemoryPrClient, type MemoryState, type Signal } from '../memory.ts';
 import { AUTOMATIC_STATES, BUILD_SLOT_STATES, type AgentRole, type Deviation, type Finding, type PrComment, type Task, type TaskState, type UiView } from './types.ts';
 
 export const RETRY_DELAY_MS = 60_000;
@@ -211,6 +213,8 @@ export interface PipelineDeps {
   runnerFor: (p: ProjectConfig, role: AgentRole, kind?: AgentKind) => AgentRunner;
   /** .masna/memory.md on the default branch, or null. */
   loadMemory?: (p: ProjectConfig) => Promise<string | null>;
+  /** Your GitHub login: another person's comment teaches nothing without your yes. */
+  yourLogin?: (p: ProjectConfig) => string | null;
   /** What writes the memory PR; null without a token that can push. */
   memoryClient?: (p: ProjectConfig) => Promise<MemoryPrClient | null>;
   /** Queues `learn` for a task that just merged. */
@@ -508,7 +512,8 @@ export class Pipeline {
     const rules = await this.d.loadRules?.(p);
     // Notes are hints, so GitHub not answering never holds a step back. A specialist reviewer goes without.
     if (settings.memory && !label) {
-      const memory = await this.d.loadMemory?.(p).catch(() => null);
+      const repoNotes = await this.d.loadMemory?.(p).catch(() => null);
+      const memory = effectiveMemory(repoNotes ?? null, await this.memoryState(p.id));
       const selected = memory ? selectNotes(memory, task.planFiles ?? []) : '';
       if (selected) prompt = memoryBlock(selected) + prompt;
     }
@@ -569,7 +574,10 @@ export class Pipeline {
     }, CANCEL_WATCH_MS);
     watch.unref?.();
     const notes = TAKES_NOTES.includes(role) ? this.noteCarrier(p, task, known, obeyed, events) : null;
-    const r = await runner.run({ role, prompt, workdir: repo, timeoutMs: this.timeoutMs(p), readOnly, model, effort, onEvent, ...(images ? { images } : {}), ...(locked.length ? { locked } : {}), ...(session ? { session } : {}), ...(notes ? { live: notes.connect } : {}) }).finally(() => {
+    // The project's say as it is now, not as the task started with: it is about this computer's safety.
+    const { webAccess, webSites } = workflowOf(p).settings;
+    const web = readOnly ? { any: webAccess === 'any', sites: webSites } : undefined;
+    const r = await runner.run({ role, prompt: web ? prompt + webNote(web, runner.name === 'claude-code') : prompt, ...(web ? { web } : {}), workdir: repo, timeoutMs: this.timeoutMs(p), readOnly, model, effort, onEvent, ...(images ? { images } : {}), ...(locked.length ? { locked } : {}), ...(session ? { session } : {}), ...(notes ? { live: notes.connect } : {}) }).finally(() => {
       clearInterval(watch);
       notes?.close();
     });
@@ -1406,6 +1414,13 @@ export class Pipeline {
     const diff = await this.d.workspace.diff(repo);
     const baseSha = await this.d.store.getCursor(`proof_base:${task.id}`);
     const whole = baseSha ? await this.proofStep(p, task, 'whole diff', () => this.d.workspace.diff(repo, baseSha), diff) : diff;
+    // Until there is a pull request, the dashboard shows the change from this copy of it.
+    if (!task.prNumber) {
+      await this.proofStep(p, task, 'diff snapshot', async () => {
+        const full = await this.d.workspace.diff(repo, baseSha || 'HEAD', 100_000);
+        await this.d.store.setCursor(diffSnapshotKey(task.id), JSON.stringify(snapshotOf(whole.patch, full.patch, new Date().toISOString())));
+      }, undefined);
+    }
     const extras = await this.d.store.extras(task.id);
     const wf = await this.d.store.workflow(task.id);
     const local = wf.settings.localCi ? await this.runLocalCi(p, task, repo, baseSha) : null;
@@ -2464,7 +2479,7 @@ ${debateSummary(name, r.counts, note)}` };
     if (!t) return refuse(409, 'The task changed while you asked. Reload and try again.');
     if (note) await this.d.store.setCursor(notesKey(task.id), JSON.stringify(addNote(await this.personNotes(task.id), { by: check.who, at: t.updatedAt, text: note, kind: 'note' })));
     // What the person wanted changed is worth remembering, like a comment on the PR.
-    await this.signal(task.id, note ? 'comment' : 'review', note ? [note] : picked.map((f) => `${f!.file ? `${f!.file}: ` : ''}${f!.message}`));
+    await this.signal(task.id, note ? 'comment' : 'review', note ? [{ text: note, yours: true }] : picked.map((f) => ({ text: `${f!.file ? `${f!.file}: ` : ''}${f!.message}`, ...this.authorOf(p, f!.author) })));
     await this.moved(p, t);
     return { ok: true, task: t };
   }
@@ -2521,7 +2536,7 @@ ${debateSummary(name, r.counts, note)}` };
     if (!check.ok) return refuse(403, check.need.length ? `Only ${check.need.join(' or ')} can steer this task: its plan needs their approval.` : 'Masna could not tell who is asking.');
     await this.d.store.setCursor(notesKey(task.id), JSON.stringify(addNote(await this.personNotes(task.id), { by: check.who, at: new Date().toISOString(), text: note, kind: 'hint' })));
     await this.d.store.ledger.recordEvent(p.id, 'task.hint', { task: task.id, by: check.who, note, resume: task.resumeState });
-    await this.signal(task.id, 'comment', [note]);
+    await this.signal(task.id, 'comment', [{ text: note, yours: true }]);
     const t = await this.retry(task.id, check.who, Math.min(MAX_HINT_ROUNDS, Math.max(1, Math.floor(rounds) || 1)));
     return t ? { ok: true, task: t } : refuse(409, 'The task changed while you wrote. Reload and try again.');
   }
@@ -2545,7 +2560,7 @@ ${debateSummary(name, r.counts, note)}` };
     const sent: PersonNote = { by: check.who, at: new Date().toISOString(), text: note, kind: 'note', live: true, ...(stop ? { stop } : {}) };
     await (this.saving = this.saving.catch(() => {}).then(async () => this.d.store.setCursor(notesKey(task.id), JSON.stringify(addNote(await this.personNotes(task.id), sent)))));
     await this.d.store.ledger.recordEvent(p.id, 'task.note', { task: task.id, by: check.who, note, stop });
-    await this.signal(task.id, 'comment', [note]);
+    await this.signal(task.id, 'comment', [{ text: note, yours: true }]);
     // An agent in this process says whether it took it; one run elsewhere is known only by its run.
     const taken = await this.listening.get(task.id)?.(noteKey(sent));
     return { ok: true, task, heard: (taken ?? working) ? 'now' : 'next' };
@@ -2694,7 +2709,7 @@ ${debateSummary(name, r.counts, note)}` };
     });
     if (!t) return null;
     await this.d.store.setCursor(seenKey, JSON.stringify([...seen, ...all.map((c) => c.id)]));
-    await this.signal(task.id, 'comment', fresh.map((c) => `${c.file ? `on ${c.file}: ` : ''}${c.body}`));
+    await this.signal(task.id, 'comment', fresh.map((c) => ({ text: `${c.file ? `on ${c.file}: ` : ''}${c.body}`, ...this.authorOf(p, c.author) })));
     const short = fresh.map((c) => ({ ...c, body: c.body.trim().split('\n')[0].slice(0, 200) }));
     const doneKey = `pr_feedback_addressed:${task.id}`;
     const done: PrComment[] = JSON.parse((await this.d.store.getCursor(doneKey)) || '[]');
@@ -3100,7 +3115,9 @@ ${debateSummary(name, r.counts, note)}` };
   }
 
   private async settle(p: ProjectConfig | undefined, t: Task, to: 'done' | 'cancelled'): Promise<void> {
-    const moved = await this.d.store.transition(t.id, ['pr_open', 'stuck'], to, {}, { type: `task.${to}`, payload: { by: 'github', pr: t.prNumber } });
+    // A merged PR has no CI left to fix: what the reviewers said is what the task keeps.
+    const findings = to === 'done' && t.findings.some((f) => f.ci) ? (isCiFix(t) ? ((await this.ciState(t.id)).review ?? []) : t.findings.filter((f) => !f.ci)) : null;
+    const moved = await this.d.store.transition(t.id, ['pr_open', 'stuck'], to, findings ? { findings } : {}, { type: `task.${to}`, payload: { by: 'github', pr: t.prNumber } });
     if (moved && p) {
       await this.tellLinear(p, moved);
       this.dropSessions(p, t.id);
@@ -3114,11 +3131,12 @@ ${debateSummary(name, r.counts, note)}` };
     return JSON.parse((await this.d.store.getCursor(`memory_signals:${taskId}`)) || '[]');
   }
 
-  private async signal(taskId: number, kind: Signal['kind'], texts: string[]): Promise<void> {
+  private async signal(taskId: number, kind: Signal['kind'], texts: (string | { text: string; by?: string; yours?: boolean })[]): Promise<void> {
     const have = await this.signals(taskId);
     for (const t of texts) {
-      const text = t.replace(/\s+/g, ' ').trim().slice(0, 600);
-      if (text && !have.some((s) => s.text === text)) have.push({ kind, text });
+      const { text: raw, by, yours } = typeof t === 'string' ? { text: t, by: undefined, yours: undefined } : t;
+      const text = raw.replace(/\s+/g, ' ').trim().slice(0, 600);
+      if (text && !have.some((s) => s.text === text)) have.push({ kind, text, ...(by ? { by } : {}), ...(yours ? { yours } : {}) });
     }
     await this.d.store.setCursor(`memory_signals:${taskId}`, JSON.stringify(have.slice(-30)));
   }
@@ -3135,11 +3153,81 @@ ${debateSummary(name, r.counts, note)}` };
     await run;
   }
 
+  /** Whose words a signal is: yours, or the login of the person who wrote them. */
+  private authorOf(p: ProjectConfig, author: string | undefined): { by?: string; yours?: boolean } {
+    if (!author) return {};
+    return author.toLowerCase() === this.d.yourLogin?.(p)?.toLowerCase() ? { yours: true } : { by: author };
+  }
+
+  private async memoryState(projectId: string): Promise<MemoryState> {
+    return { ...emptyState(), ...JSON.parse((await this.d.store.getCursor(`memory:${projectId}`)) || '{}') };
+  }
+
+  private memoryWrites: Promise<unknown> = Promise.resolve();
+
+  /** One read and write of a project's memory at a time, so a click and a learn run never overwrite each other. */
+  private changeMemory<T>(projectId: string, change: (s: MemoryState) => { state?: MemoryState; result: T }): Promise<T> {
+    const run = this.memoryWrites.catch(() => {}).then(async () => {
+      const { state, result } = change(await this.memoryState(projectId));
+      if (state) await this.d.store.setCursor(`memory:${projectId}`, JSON.stringify(state));
+      return result;
+    });
+    this.memoryWrites = run;
+    return run;
+  }
+
+  /** Your Undo, Keep, Add or Dismiss on one learned note. */
+  memoryAct(projectId: string, change: string, action: MemoryAction): Promise<boolean> {
+    return this.changeMemory(projectId, (s) => {
+      const state = actOn(s, change, action);
+      return { ...(state ? { state } : {}), result: Boolean(state) };
+    });
+  }
+
+  private lessonOps(state: MemoryState, current: string, task: Task, signals: Signal[], output: string): { ops: MemoryOp[]; next: number } | null {
+    const lessons = parseLessons(output);
+    if (!lessons) return null;
+    const source = (from: number) => {
+      const s = signals[from - 1];
+      if (!s) return null;
+      const where = s.kind === 'comment' && task.prNumber ? `PR ${task.prNumber}` : `task ${task.id}`;
+      return `${{ plan: 'your plan note', comment: 'comment', review: 'review finding', ci: 'CI failure' }[s.kind]}, ${where}`;
+    };
+    return toOps(state, current, lessons, source);
+  }
+
+  /** Without a pull request: the lessons go into Masna's storage and apply at once, or wait for your yes. */
+  private async learnHere(p: ProjectConfig, task: Task): Promise<void> {
+    const signals = await this.signals(task.id);
+    if (!signals.length) return;
+    const repo = (await this.d.loadMemory?.(p)) ?? null;
+    const before = await this.memoryState(p.id);
+    const output = await this.learnRun(p, task, learnPrompt(task, signals, task.planFiles ?? [], selectNotes(effectiveMemory(repo, before) ?? '', []), MAX_NOTES));
+    // Read again: you may have answered an earlier note while the agent wrote.
+    await this.changeMemory(p.id, (stored) => {
+      // A line you deleted from the repository's file since the last look is not learned again.
+      const here = notes(repo ?? '');
+      const gone = stored.seen.filter((n) => !here.some((h) => h.id === n.id)).map((n) => n.text);
+      const state = { ...stored, seen: here, rejected: [...new Set([...stored.rejected, ...gone])].slice(-200) };
+      const current = effectiveMemory(repo, state) ?? '';
+      const waiting = (state.log ?? []).flatMap((c) => (c.status === 'waiting' && c.op.op !== 'remove' ? [c.op.text] : []));
+      const got = this.lessonOps({ ...state, rejected: [...state.rejected, ...waiting] }, current, task, signals, output);
+      if (!got) return { state, result: null };
+      // The agent read every signal, so with another person's words among them nothing it says applies by itself.
+      const other = signals.find((s) => s.by || (s.kind === 'comment' && !s.yours));
+      const by = () => (other ? (other.by ?? 'unknown') : undefined);
+      return { state: record({ ...state, next: got.next }, current, got.ops, { taskId: task.id, at: new Date().toISOString(), by }), result: null };
+    });
+    await this.d.store.setCursor(`memory_signals:${task.id}`, '[]');
+  }
+
   private async learnFrom(p: ProjectConfig, task: Task): Promise<void> {
+    if (!(await this.d.store.workflow(task.id)).settings.memoryPr) return this.learnHere(p, task);
     const client = await this.d.memoryClient?.(p);
     if (!client) return;
     const key = `memory:${p.id}`;
-    const save = (s: MemoryState) => this.d.store.setCursor(key, JSON.stringify(s));
+    // Your Undo, Add or Dismiss made while this runs is kept.
+    const save = (s: MemoryState) => this.changeMemory(p.id, (now) => ({ state: { ...s, log: now.log, rejected: [...new Set([...s.rejected, ...now.rejected])].slice(-200) }, result: undefined }));
     // First, what happened to the last memory PR: the agent has to see the file as it stands now.
     let state = await publishMemory(client, { ...emptyState(), ...JSON.parse((await this.d.store.getCursor(key)) || '{}') }, save);
     await save(state);
@@ -3147,16 +3235,9 @@ ${debateSummary(name, r.counts, note)}` };
     if (!signals.length) return;
     const current = applyOps((await client.fileAt(await client.defaultBranch(), MEMORY_FILE))?.text ?? '', state.pending).text;
     const output = await this.learnRun(p, task, learnPrompt(task, signals, task.planFiles ?? [], selectNotes(current, []), MAX_NOTES));
-    const lessons = parseLessons(output);
-    if (lessons) {
-      const source = (from: number) => {
-        const s = signals[from - 1];
-        if (!s) return null;
-        const where = s.kind === 'comment' && task.prNumber ? `PR ${task.prNumber}` : `task ${task.id}`;
-        return `${{ plan: 'your plan note', comment: 'comment', review: 'review finding', ci: 'CI failure' }[s.kind]}, ${where}`;
-      };
-      const { ops, next } = toOps(state, current, lessons, source);
-      state = { ...state, next, pending: [...state.pending, ...ops] };
+    const got = this.lessonOps(state, current, task, signals, output);
+    if (got) {
+      state = { ...state, next: got.next, pending: [...state.pending, ...got.ops] };
       await save(state);
     }
     await this.d.store.setCursor(`memory_signals:${task.id}`, '[]');

@@ -15,6 +15,7 @@ import { ProofStore, type Proof } from '../proof/store.ts';
 import type { FactoryService } from '../service.ts';
 import type { ProjectConfig } from '../config.ts';
 import { TaskStore } from '../tasks/store.ts';
+import { diffSnapshotKey, parseSnapshot, type DiffSnapshot } from '../tasks/diff-snapshot.ts';
 import { dismissedKey, findingKey, type Dismissed } from '../tasks/asks.ts';
 import { emptyTestState, type TestState } from '../tasks/test-lock.ts';
 import type { Task } from '../tasks/types.ts';
@@ -298,9 +299,9 @@ export async function readingInput(d: ApiDeps, p: ProjectConfig, files: ChangedF
 const STATUSES = new Set(['added', 'modified', 'removed', 'renamed']);
 const statusOf = (s: string): DiffFile['status'] => (STATUSES.has(s) ? (s as DiffFile['status']) : 'modified');
 
-async function build(d: ApiDeps, p: ProjectConfig, pr: number, task: Task | null, dec: StoredDecision | null): Promise<DiffView> {
+async function build(d: ApiDeps, p: ProjectConfig, pr: number | null, task: Task | null, dec: StoredDecision | null, saved?: DiffSnapshot): Promise<DiffView> {
   const recorded = dec ? ((await d.service.ledger.decisionFacts(dec.id))?.files ?? []) : [];
-  const read = await readDiff(d.service, p, pr, dec?.headSha ?? null, (d.now ?? Date.now)());
+  const read = saved ? readSaved(saved) : await readDiff(d.service, p, pr!, dec?.headSha ?? null, (d.now ?? Date.now)());
   // The list: the diff's own files when it was read, then whatever the gate recorded that the diff
   // (cut at the byte limit) did not reach. With no diff, the gate's record alone.
   const parsed = read.ok ? read.files : [];
@@ -342,6 +343,7 @@ async function build(d: ApiDeps, p: ProjectConfig, pr: number, task: Task | null
     repo: p.repo,
     pr,
     taskId: task?.id ?? null,
+    ...(saved ? { unpushed: saved.at } : {}),
     headSha: dec?.headSha ?? null,
     url: url && /^https?:\/\//i.test(url) ? url : null,
     files,
@@ -364,12 +366,55 @@ export async function prDiff(d: ApiDeps, project: string, pr: number): Promise<D
   return build(d, p, pr, task, dec);
 }
 
-/** The diff of a task's pull request; null when there is no such task or it has no pull request yet. */
+function readSaved(saved: DiffSnapshot): Read {
+  const parsed = parseUnifiedDiff(saved.patch, { truncated: saved.truncated });
+  return { ok: true, files: parsed.files, capped: parsed.capped, complete: !saved.truncated };
+}
+
+const storeOf = (d: ApiDeps): TaskStore => d.service.tasks?.store ?? new TaskStore(d.service.ledger);
+
+/** A task's change: its pull request's diff, else the copy saved before its last review; null when there is neither. */
 export async function taskDiff(d: ApiDeps, id: number): Promise<DiffView | null> {
-  const store = d.service.tasks?.store ?? new TaskStore(d.service.ledger);
+  const store = storeOf(d);
   const task = await store.get(id);
   const p = task ? d.service.project(task.project) : undefined;
-  if (!task || !p || !task.prNumber) return null;
+  if (!task || !p) return null;
+  if (!task.prNumber) {
+    const saved = parseSnapshot(await store.getCursor(diffSnapshotKey(task.id)));
+    return saved ? build(d, p, null, task, null, saved) : null;
+  }
   const dec = (await d.service.ledger.decisionHistory(p.id, task.prNumber))[0] ?? null;
   return build(d, p, task.prNumber, task, dec);
+}
+
+/** The most lines of one file sent to show around its changes. */
+const MAX_WHOLE_FILE = 20_000;
+
+/** Every line of a changed file as it is now, to show the unchanged ones; only for a file the diff names. */
+async function linesAt(d: ApiDeps, p: ProjectConfig, pr: number, path: string): Promise<{ lines: string[] } | null> {
+  const dec = (await d.service.ledger.decisionHistory(p.id, pr))[0] ?? null;
+  if (!dec?.headSha) return null;
+  const read = await readDiff(d.service, p, pr, dec.headSha, (d.now ?? Date.now)());
+  if (!read.ok || !read.files.some((f) => f.path === path && !f.binary && f.status !== 'removed')) return null;
+  const text = await d.service.hostOf(p).readFile(dec.headSha, path).catch(() => null);
+  // GitHub gives no content for a file over 1 MB.
+  if (!text) return null;
+  return { lines: text.replace(/\n$/, '').split('\n').slice(0, MAX_WHOLE_FILE).map((l) => l.replace(/\r$/, '')) };
+}
+
+export async function prFileLines(d: ApiDeps, project: string, pr: number, path: string): Promise<{ lines: string[] } | null> {
+  const p = d.service.project(project);
+  return p ? linesAt(d, p, pr, path) : null;
+}
+
+export async function taskFileLines(d: ApiDeps, id: number, path: string): Promise<{ lines: string[] } | null> {
+  const store = storeOf(d);
+  const task = await store.get(id);
+  const p = task ? d.service.project(task.project) : undefined;
+  if (!task || !p) return null;
+  if (task.prNumber) return linesAt(d, p, task.prNumber, path);
+  const full = parseSnapshot(await store.getCursor(diffSnapshotKey(task.id)))?.full;
+  if (!full) return null;
+  const file = parseUnifiedDiff(full, { maxFileLines: MAX_WHOLE_FILE, maxTotalLines: Infinity }).files.find((f) => f.path === path && !f.binary && f.status !== 'removed');
+  return file ? { lines: file.hunks.flatMap((h) => h.lines).flatMap((l) => (l.new === null ? [] : [l.text])) } : null;
 }

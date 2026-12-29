@@ -3,7 +3,7 @@
 // person has ticked as viewed. The split itself is decided by the engine (src/api/reading.ts);
 // everything here is how it is shown. Pure, so each rule is tested alone.
 
-import type { DiffFile, DiffLine, DiffView, ReadGroup, ReadSplit } from '@api/types.ts';
+import type { DiffFile, DiffHunk, DiffLine, DiffView, ReadGroup, ReadSplit } from '@api/types.ts';
 import type { FindingRow } from './findings';
 
 const n = (x: number) => x.toLocaleString('en-US');
@@ -114,6 +114,70 @@ export function treeRows(files: DiffFile[]): TreeRow[] {
   return rows;
 }
 
+/** The rows with everything inside a closed folder left out. */
+export function openRows(rows: TreeRow[], closed: (dirPath: string) => boolean): TreeRow[] {
+  let hidden: number | null = null;
+  return rows.filter((r) => {
+    if (hidden !== null && r.depth > hidden) return false;
+    hidden = r.kind === 'dir' && closed(r.path) ? r.depth : null;
+    return true;
+  });
+}
+
+/** The files the list is narrowed to: those whose path has every typed word, and with `flagged` only those with findings. */
+export function filterDiff<T extends Pick<DiffView, 'files' | 'toRead'>>(d: T, query: string, flagged: boolean): T {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length && !flagged) return d;
+  return { ...d, files: d.files.filter((f) => (!flagged || f.findings > 0) && words.every((w) => f.path.toLowerCase().includes(w))) };
+}
+
+/** The next file not ticked as viewed, after the open one and then from the top; null when all are. */
+export function nextUnviewed(order: DiffFile[], current: string, viewed: string[]): DiffFile | null {
+  const at = order.findIndex((f) => f.path === current);
+  return [...order.slice(at + 1), ...order.slice(0, Math.max(0, at))].find((f) => !viewed.includes(f.path)) ?? null;
+}
+
+/** How many unchanged lines the file has after its last hunk, when its whole length is `total`. */
+export function tailLines(hunks: DiffHunk[], total: number): number {
+  const h = hunks.at(-1);
+  return h ? Math.max(0, total - (newStartOf(h) + h.newLines) + 1) : 0;
+}
+
+// A side with no lines in a hunk is numbered by the line before it.
+const newStartOf = (h: DiffHunk) => (h.newLines ? h.newStart : h.newStart + 1);
+const oldStartOf = (h: DiffHunk) => (h.oldLines ? h.oldStart : h.oldStart + 1);
+
+/** The key of the gap after the last hunk; every other gap is keyed by the new line its hunk starts at. */
+export const TAIL = 0;
+
+/** The hunks with the opened gaps filled from the file's lines, neighbours joined into one. */
+export function fillGaps(hunks: DiffHunk[], lines: string[], open: ReadonlySet<number>): DiffHunk[] {
+  const context = (from: number, count: number, shift: number): DiffLine[] =>
+    lines.slice(from - 1, from - 1 + count).map((text, i) => ({ kind: 'ctx', old: from + i + shift, new: from + i, text }));
+  const out: DiffHunk[] = [];
+  let newEnd = 1;
+  for (const h of hunks) {
+    const start = newStartOf(h);
+    const before = open.has(h.newStart) ? context(newEnd, start - newEnd, oldStartOf(h) - start) : [];
+    if (before.length) {
+      const prev = out.at(-1);
+      const oldStart = oldStartOf(h) - before.length;
+      const newStart = start - before.length;
+      if (prev) {
+        out[out.length - 1] = { ...prev, oldLines: prev.oldLines + before.length + h.oldLines, newLines: prev.newLines + before.length + h.newLines, lines: [...prev.lines, ...before, ...h.lines] };
+      } else out.push({ ...h, oldStart, newStart, oldLines: before.length + h.oldLines, newLines: before.length + h.newLines, lines: [...before, ...h.lines] });
+    } else out.push(h);
+    newEnd = start + h.newLines;
+  }
+  const last = out.at(-1);
+  if (last && open.has(TAIL)) {
+    const start = newStartOf(last);
+    const after = context(start + last.newLines, tailLines(out, lines.length), oldStartOf(last) + last.oldLines - (start + last.newLines));
+    out[out.length - 1] = { ...last, oldLines: last.oldLines + after.length, newLines: last.newLines + after.length, lines: [...last.lines, ...after] };
+  }
+  return out;
+}
+
 /** How many files of a group that can be skimmed show before "N more". */
 export const TREE_LIMIT = 5;
 
@@ -160,7 +224,7 @@ export function stepFile(order: DiffFile[], current: string | null | undefined, 
 export type DiffRow =
   | { kind: 'line'; line: DiffLine; notes: FindingRow[] }
   /** Unchanged lines the diff does not carry, between two hunks or above the first. */
-  | { kind: 'gap'; lines: number; section?: string };
+  | { kind: 'gap'; lines: number; section?: string; before: number };
 
 /** The findings on one file, split into those that sit under a line of its diff and those that cannot. */
 export function placeNotes(file: Pick<DiffFile, 'path' | 'previousPath' | 'hunks'>, findings: FindingRow[]): { byLine: Map<number, FindingRow[]>; top: FindingRow[] } {
@@ -186,7 +250,7 @@ export function diffRows(file: Pick<DiffFile, 'path' | 'previousPath' | 'hunks'>
   for (const h of file.hunks) {
     // A new or emptied file starts at line 0: nothing is left out above it.
     const skipped = Math.max(0, (h.oldStart || 1) - oldEnd);
-    if (skipped > 0 || rows.length > 0) rows.push({ kind: 'gap', lines: skipped, ...(h.section ? { section: h.section } : {}) });
+    if (skipped > 0 || rows.length > 0) rows.push({ kind: 'gap', lines: skipped, before: h.newStart, ...(h.section ? { section: h.section } : {}) });
     for (const line of h.lines) rows.push({ kind: 'line', line, notes: line.new !== null ? (byLine.get(line.new) ?? []) : [] });
     oldEnd = (h.oldStart || 1) + h.oldLines;
   }
@@ -250,7 +314,13 @@ export function readingNote(r: { hasPr: boolean; diff: Pick<DiffView, 'split' | 
 }
 
 /** Where the ticked "Viewed" files of one pull request at one commit are kept, per browser. A new commit starts fresh. */
-export const viewedKey = (project: string, pr: number, head: string | null): string => `sf:viewed:${project}#${pr}@${head ?? ''}`;
+export const viewedKey = (project: string, pr: number | null, head: string | null): string => `sf:viewed:${project}#${pr ?? ''}@${head ?? ''}`;
+
+/** Where the unchanged lines of one file are read from. */
+export function fileLinesUrl(d: Pick<DiffView, 'project' | 'pr' | 'taskId'>, path: string): string {
+  const q = `?path=${encodeURIComponent(path)}`;
+  return d.pr ? `/api/projects/${encodeURIComponent(d.project)}/prs/${d.pr}/file${q}` : `/api/tasks/${d.taskId}/file${q}`;
+}
 
 /** The saved list of viewed paths; anything else that was stored reads as none. */
 export function readViewed(raw: string | null): string[] {
@@ -280,5 +350,5 @@ export const viewedCount = (files: { path: string }[], viewed: string[]): string
  */
 export function diffStamp(d: DiffView): string {
   const files = d.files.map((f) => [f.path, f.group, f.reason, f.findings, f.additions, f.deletions, f.missing ?? '', f.cut ?? 0, f.hunks.length].join('|'));
-  return [d.project, d.pr, d.headSha ?? '', d.error ?? '', d.capped ? 1 : 0, d.toRead.join(','), ...files].join('\n');
+  return [d.project, d.pr, d.unpushed ?? '', d.headSha ?? '', d.error ?? '', d.capped ? 1 : 0, d.toRead.join(','), ...files].join('\n');
 }

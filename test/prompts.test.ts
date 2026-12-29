@@ -174,6 +174,11 @@ describe('what the planner and reviewers are told about facts', () => {
     assert.equal(r.findings[0].unverified, true);
     assert.deepEqual([...r.earlier!], [[2, 'fixed'], [3, 'open']]);
   });
+  // The reviewer is shown them as E1, E2, and answers in kind.
+  it('reads an earlier finding named E7 as it reads 7', () => {
+    const r = parseReview('```json\n{"findings": [], "earlier": [{"id": "E1", "status": "fixed"}, {"id": "e2", "status": "open"}, {"id": "3", "status": "fixed"}, {"id": "E", "status": "fixed"}, {"id": "2x", "status": "fixed"}]}\n```');
+    assert.deepEqual([...r.earlier!], [[1, 'fixed'], [2, 'open'], [3, 'fixed']]);
+  });
   it('gives the reviewer the earlier findings to check, and what the last fix changed', () => {
     const p = reviewPrompt(t, 'diff --git a/a b/a\n', tests, [], [], undefined, '', { findings: [{ id: 7, finding: { severity: 'blocking', priority: 4, file: 'a.ts', message: 'leak' } }], fix: 'diff --git a/a.ts b/a.ts\n+closed\n' });
     assert.match(p, /## Findings from earlier rounds/);
@@ -181,5 +186,19 @@ describe('what the planner and reviewers are told about facts', () => {
     assert.match(p, /## What the last fix changed/);
     assert.match(p, /"earlier": \[/);
     assert.doesNotMatch(reviewPrompt(t, 'd', tests), /earlier rounds/);
+  });
+});
+
+describe('a finding in parts', () => {
+  const answer = (f: object) => '```json\n' + JSON.stringify({ summary: 's', findings: [f] }) + '\n```';
+
+  it('keeps title, problem and fix apart, and joins them into the message', () => {
+    const [f] = parseReview(answer({ severity: 'P4', title: 'Empty file crashes', problem: 'An empty upload throws', fix: 'Return early.' })).findings;
+    assert.deepEqual([f.title, f.problem, f.fix, f.message], ['Empty file crashes', 'An empty upload throws', 'Return early.', 'Empty file crashes. An empty upload throws. Fix: Return early.']);
+  });
+
+  it('still takes a finding with only a message', () => {
+    const [f] = parseReview(answer({ severity: 'P2', message: 'rename it' })).findings;
+    assert.deepEqual([f.message, f.problem], ['rename it', undefined]);
   });
 });

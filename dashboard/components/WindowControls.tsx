@@ -58,11 +58,23 @@ function useFoldKeys(): string {
 }
 
 /** Folds the sidebar to its strip of icons, or opens it again. */
-export function FoldButton({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+export function FoldButton({ collapsed, onToggle, onPeek }: { collapsed: boolean; onToggle: () => void; /** The pointer came to the button or left it: a folded sidebar shows itself meanwhile. */ onPeek?: (on: boolean) => void }) {
   const keys = useFoldKeys();
   const what = collapsed ? 'Open sidebar' : 'Collapse sidebar';
   return (
-    <button type="button" onClick={onToggle} aria-expanded={!collapsed} aria-label={what} title={`${what} ([ or ${keys})`} className={TOP_BUTTON}>
+    <button
+      type="button"
+      onClick={() => {
+        onPeek?.(false);
+        onToggle();
+      }}
+      onPointerEnter={(e) => collapsed && e.pointerType === 'mouse' && onPeek?.(true)}
+      onPointerLeave={() => onPeek?.(false)}
+      aria-expanded={!collapsed}
+      aria-label={what}
+      title={collapsed ? undefined : `${what} ([ or ${keys})`}
+      className={TOP_BUTTON}
+    >
       <PanelLeft aria-hidden className="size-4" />
     </button>
   );

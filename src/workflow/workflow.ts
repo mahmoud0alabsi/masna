@@ -69,8 +69,10 @@ export interface WorkflowSettings {
   screenshots: boolean;
   /** Run the repository's own CI jobs (GitHub Actions, with act) on this machine before the PR opens. */
   localCi: boolean;
-  /** Shared memory: agents get the notes in .masna/memory.md, and a merged task that taught something adds to them through a PR. */
+  /** Shared memory: agents get the notes about the repo, and a merged task that taught something adds to them. */
   memory: boolean;
+  /** New notes come as a pull request to .masna/memory.md instead of applying at once with Undo. */
+  memoryPr: boolean;
   /** After a factory PR opens, check review comments on it against the code, fix what is real and reply. */
   fixPrComments: boolean;
   /** When CI fails on a factory PR, rounds of reading the failed log and pushing a fix before a person takes over. 0 is off. */
@@ -91,6 +93,10 @@ export interface WorkflowSettings {
   specialistsEveryRound: boolean;
   /** Specialist reviewers added on top of what the repo policy asks for. */
   specialists: Specialists;
+  /** Pages the planner and reviewers may open: the trusted sites (and web_sites), or any site. */
+  webAccess: 'trusted' | 'any';
+  /** Sites added to the trusted ones: example.com, or *.example.com for its subdomains. */
+  webSites: string[];
 }
 
 /** Agent steps that can each run on their own model. */
@@ -279,6 +285,7 @@ const STANDARD: WorkflowSettings = {
   screenshots: true,
   localCi: false,
   memory: true,
+  memoryPr: false,
   fixPrComments: false,
   ciFixRounds: 2,
   fixOwnPrCi: false,
@@ -289,6 +296,8 @@ const STANDARD: WorkflowSettings = {
   efforts: {},
   specialistsEveryRound: false,
   specialists: {},
+  webAccess: 'trusted',
+  webSites: [],
 };
 
 export const PRESET_SETTINGS: Record<PresetName, WorkflowSettings> = {
@@ -337,6 +346,7 @@ export const YAML_KEYS: Record<keyof WorkflowSettings, string> = {
   screenshots: 'screenshots',
   localCi: 'local_ci',
   memory: 'memory',
+  memoryPr: 'memory_pr',
   fixPrComments: 'fix_pr_comments',
   ciFixRounds: 'ci_fix_rounds',
   fixOwnPrCi: 'fix_own_pr_ci',
@@ -347,6 +357,8 @@ export const YAML_KEYS: Record<keyof WorkflowSettings, string> = {
   efforts: 'efforts',
   specialistsEveryRound: 'specialists_every_round',
   specialists: 'specialists',
+  webAccess: 'web_access',
+  webSites: 'web_sites',
 };
 
 export class WorkflowError extends Error {}
@@ -363,6 +375,7 @@ export function checkSetting<K extends keyof WorkflowSettings>(key: K, v: unknow
     case 'screenshots':
     case 'localCi':
     case 'memory':
+    case 'memoryPr':
     case 'fixPrComments':
     case 'fixOwnPrCi':
     case 'reviewOwnPrs':
@@ -421,6 +434,18 @@ export function checkSetting<K extends keyof WorkflowSettings>(key: K, v: unknow
       return checkEfforts(v) as WorkflowSettings[K];
     case 'specialists':
       return checkSpecialists(v) as WorkflowSettings[K];
+    case 'webAccess':
+      if (v !== 'trusted' && v !== 'any') bad('trusted or any');
+      return v as WorkflowSettings[K];
+    case 'webSites': {
+      const list = typeof v === 'string' ? v.split(/[\s,]+/) : v === null ? [] : v;
+      if (!Array.isArray(list) || list.some((x) => typeof x !== 'string')) bad('a list of sites');
+      const sites = [...new Set((list as string[]).map((x) => x.trim().toLowerCase()).filter(Boolean))];
+      // A whole ending (*.com) would be any site under another name.
+      const wrong = sites.find((x) => !/^(\*\.)?([a-z0-9-]+\.)+[a-z]{2,}$/.test(x));
+      if (wrong) bad(`site names such as docs.example.com or *.example.com ("${wrong}" is not one; for every site set web_access to any)`);
+      return sites as WorkflowSettings[K];
+    }
   }
   throw new WorkflowError(`unknown workflow setting ${String(key)}`);
 }
@@ -453,7 +478,7 @@ export function workflowHash(preset: PresetName, s: WorkflowSettings): string {
   // Settings at their empty value are left out, so a workflow's hash stays the same when a new setting arrives.
   const empty = (v: object | undefined) => !Object.keys(v ?? {}).length;
   const unset = (k: keyof WorkflowSettings) =>
-    ((k === 'models' || k === 'efforts' || k === 'specialists') && empty(s[k])) || (k === 'testFirst' && s[k] === 'off') || (k === 'planMode' && s[k] === 'write') || (k === 'testApproval' && !s[k]) || (k === 'guardTests' && s[k]) || (k === 'specialistsEveryRound' && !s[k]);
+    ((k === 'models' || k === 'efforts' || k === 'specialists') && empty(s[k])) || (k === 'testFirst' && s[k] === 'off') || (k === 'planMode' && s[k] === 'write') || (k === 'testApproval' && !s[k]) || (k === 'guardTests' && s[k]) || (k === 'specialistsEveryRound' && !s[k]) || (k === 'webAccess' && s[k] === 'trusted') || (k === 'webSites' && !s.webSites.length) || (k === 'memoryPr' && !s[k]);
   const keys = SETTING_KEYS.filter((k) => !unset(k));
   const canonical = JSON.stringify([preset, ...keys.map((k) => [k, k === 'models' || k === 'efforts' ? Object.fromEntries(Object.entries(s[k]).sort()) : k === 'specialists' ? checkSpecialists(s.specialists) : s[k]])]);
   return crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 12);

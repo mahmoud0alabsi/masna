@@ -2,25 +2,48 @@
 
 import { workflowOf } from '../config.ts';
 import { blobUrl } from '../hosts/github.ts';
-import { selectNotes } from '../memory.ts';
+import { effectiveMemory, selectNotes, type MemoryState } from '../memory.ts';
 import { MEMORY_FILE } from '../names.ts';
 import type { FactoryService } from '../service.ts';
-import type { MemoryView } from './types.ts';
+import type { MemoryChangeView, MemoryView } from './types.ts';
+
+/** A change you have not answered is listed this long; it stays applied after that. */
+const SHOWN_MS = 7 * 24 * 60 * 60_000;
+
+function changesOf(state: Partial<MemoryState>, now: number): MemoryChangeView[] {
+  const open = (state.log ?? []).filter((c) => c.status === 'waiting' || (c.status === 'applied' && !c.seen && now - Date.parse(c.at) < SHOWN_MS));
+  return [...open]
+    .sort((a, b) => Number(b.status === 'waiting') - Number(a.status === 'waiting') || b.at.localeCompare(a.at))
+    .map((c) => ({
+      id: c.id,
+      at: c.at,
+      kind: c.op.op,
+      text: c.op.op === 'remove' ? (c.was ?? c.op.id) : c.op.text,
+      ...(c.op.op === 'update' && c.was ? { was: c.was } : {}),
+      source: c.op.op === 'remove' ? null : c.op.source,
+      waiting: c.status === 'waiting',
+      ...(c.by ? { by: c.by } : {}),
+    }));
+}
 
 export async function memoryView(service: FactoryService, id: string): Promise<MemoryView | null> {
   const p = service.project(id);
   if (!p) return null;
-  const v: MemoryView = { path: MEMORY_FILE, on: Boolean(p.pipeline) && workflowOf(p).settings.memory, state: 'unknown', url: null, notes: 0, pr: null };
+  const settings = workflowOf(p).settings;
+  const v: MemoryView = { path: MEMORY_FILE, on: Boolean(p.pipeline) && settings.memory, state: 'unknown', url: null, notes: 0, pr: null, byPr: settings.memoryPr, changes: [] };
   if (!v.on || !service.tasks) return v;
+  const state = JSON.parse((await service.tasks.store.getCursor(`memory:${p.id}`)) || '{}') as Partial<MemoryState>;
+  v.changes = changesOf(state, Date.now());
   try {
-    const stored = JSON.parse((await service.tasks.store.getCursor(`memory:${p.id}`)) || '{}').pr as { number: number; url: string } | undefined;
+    const stored = state.pr;
     const [found, open] = await Promise.all([service.memoryOf(p), stored ? service.prStateOf(p, stored.number).then((s) => s === 'open', () => false) : false]);
+    const text = effectiveMemory(found?.text ?? null, state);
     return {
       ...v,
-      state: found ? 'present' : 'none',
+      state: text ? 'present' : 'none',
       url: found ? blobUrl(p.apiUrl, p.repo, found.branch, MEMORY_FILE) : null,
       // What agents get: your own lines count too, not only the ones Masna numbered.
-      notes: found ? selectNotes(found.text, []).split('\n').filter((l) => /^\s*[-*]\s/.test(l)).length : 0,
+      notes: text ? selectNotes(text, []).split('\n').filter((l) => /^\s*[-*]\s/.test(l)).length : 0,
       pr: stored && open ? { number: stored.number, url: stored.url } : null,
     };
   } catch {

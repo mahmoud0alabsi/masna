@@ -15,7 +15,8 @@ import { FactoryService } from '../src/service.ts';
 import { TaskStore } from '../src/tasks/store.ts';
 import { dismissedKey, findingKey } from '../src/tasks/asks.ts';
 import type { ChangedFile } from '../src/types.ts';
-import { MAX_DIFF_BYTES, parseUnifiedDiff, prDiff, readDiff, taskDiff, testLockKey, testsForReading } from '../src/api/diff.ts';
+import { diffSnapshotKey, snapshotOf } from '../src/tasks/diff-snapshot.ts';
+import { MAX_DIFF_BYTES, parseUnifiedDiff, prDiff, readDiff, taskDiff, taskFileLines, testLockKey, testsForReading } from '../src/api/diff.ts';
 import { mechanicalRule, splitReading, testedStem } from '../src/api/reading.ts';
 import { taskRows, type ApiDeps } from '../src/api/views.ts';
 import { pr as prFacts, FakeHost, project } from './helpers.ts';
@@ -343,6 +344,18 @@ describe('the diff API', () => {
     assert.equal(await taskDiff(deps, 99), null);
     const noPr = await store.create({ project: 'web', source: 'dashboard', title: 'T', body: 'b' });
     assert.equal(await taskDiff(deps, noPr.id), null);
+  });
+
+  it('before the pull request, gives the copy saved for review, and every line of a file on asking', async () => {
+    const t = await store.create({ project: 'web', source: 'dashboard', title: 'T', body: 'b' });
+    const patch = 'diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -2 +2 @@\n-two\n+TWO\n';
+    const full = 'diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n';
+    await store.setCursor(diffSnapshotKey(t.id), JSON.stringify(snapshotOf(patch, full, '2026-12-29T10:00:00.000Z')));
+    const v = (await taskDiff(deps, t.id))!;
+    assert.deepEqual([v.pr, v.url, v.unpushed, v.files.map((x) => x.path), v.files[0].hunks.length], [null, null, '2026-12-29T10:00:00.000Z', ['a.ts'], 1]);
+    assert.equal(asked, 0);
+    assert.deepEqual(await taskFileLines(deps, t.id, 'a.ts'), { lines: ['one', 'TWO', 'three'] });
+    assert.equal(await taskFileLines(deps, t.id, '../etc/passwd'), null);
   });
 
   it('for a task, flags the files its reviewers named and covers what its locked tests prove', async () => {
