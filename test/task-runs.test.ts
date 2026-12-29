@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildHistory } from '../src/api/history.ts';
+import { SqliteDb } from '../src/db.ts';
+import { Ledger } from '../src/ledger.ts';
 import { settleRuns } from '../src/tasks/runs.ts';
+import { TaskStore } from '../src/tasks/store.ts';
 import type { AgentRun, Task } from '../src/tasks/types.ts';
 
 const run = (id: number, o: Partial<AgentRun> = {}): AgentRun => ({
@@ -28,5 +31,18 @@ describe('runs that never ended', () => {
     assert.ok(stopped);
     assert.equal(stopped.durationMs, undefined);
     assert.equal(steps.filter((s) => s.kind === 'now' && !s.current).length, 0);
+  });
+
+  it('ends the ones a closed engine left, when it starts again', async () => {
+    const ledger = await Ledger.open(new SqliteDb(':memory:'));
+    const store = new TaskStore(ledger);
+    const t = await store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
+    await store.startRun({ taskId: t.id, role: 'plan', runner: 'claude-code', startedAt: '2026-12-12T10:00:00.000Z' });
+    await ledger.closeLeftRuns();
+    const [run] = await store.runs(t.id);
+    assert.equal(run!.endedAt, run!.startedAt);
+    assert.equal(run!.ok, false);
+    assert.equal(settleRuns([run!])[0]!.stopped, true);
+    await ledger.db.close();
   });
 });

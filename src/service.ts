@@ -888,7 +888,9 @@ export class FactoryService {
   start(opts: { pollSeconds: number; concurrency?: number }): void {
     this.pollSeconds = opts.pollSeconds;
     // One machine runs one factory: whatever a previous run left 'running' is not running any more.
-    void this.ledger.requeueStale(this.cfg.deployment === 'individual' ? 0 : undefined);
+    // Closed before its job goes back to the queue, so no new run is mistaken for a left one.
+    const left = this.cfg.deployment === 'individual' ? this.ledger.closeLeftRuns() : Promise.resolve();
+    void left.then(() => this.ledger.requeueStale(this.cfg.deployment === 'individual' ? 0 : undefined));
     const tick = () => void this.drain(opts.concurrency);
     this.timers.push(setInterval(tick, 2_000));
     if (this.enforce) this.timers.push(setInterval(() => void this.watchSwitches().then(tick), 30_000));

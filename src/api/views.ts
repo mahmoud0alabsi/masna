@@ -852,7 +852,7 @@ export async function runFeed(d: ApiDeps, taskId: number, runId: number, after: 
   const store = tasksOf(d);
   const task = await store.get(taskId);
   if (!task) return null;
-  const run = (await store.runs(task.id)).find((r) => r.id === runId);
+  const run = settleRuns(await store.runs(task.id)).find((r) => r.id === runId);
   if (!run || !(run.runner in AGENT_NAME)) return null;
   const project = d.service.project(task.project);
   const file = runEventsFile(path.join(projectWorkspace(d.service.cfg, task.project), 'tasks', String(task.id), 'runs'), run.id);

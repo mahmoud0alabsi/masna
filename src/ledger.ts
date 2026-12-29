@@ -2,6 +2,7 @@
 // advisory reports posted to PRs, and a hash-chained event log so tampering
 // with history is detectable. Backed by SQLite (default) or Postgres (team).
 
+import { STOPPED } from './tasks/runs.ts';
 import crypto from 'node:crypto';
 import { SqliteDb, type Db } from './db.ts';
 import type { GateDecision } from './gate.ts';
@@ -511,6 +512,14 @@ export class Ledger {
   async openAgentRuns(): Promise<{ id: number; taskId: number; role: string; runner: string; startedAt: string }[]> {
     const rows = await this.db.query('SELECT id, task_id, role, runner, started_at FROM agent_runs r WHERE ended_at IS NULL AND NOT EXISTS (SELECT 1 FROM agent_runs l WHERE l.task_id = r.task_id AND l.id > r.id) ORDER BY started_at');
     return rows.map((r: any) => ({ id: Number(r.id), taskId: Number(r.task_id), role: r.role, runner: r.runner, startedAt: r.started_at }));
+  }
+
+  /**
+   * Ends the runs a closed or crashed engine left open, which would otherwise show as live for ever.
+   * How long they ran is not known, so they are given no time.
+   */
+  async closeLeftRuns(): Promise<void> {
+    await this.db.query('UPDATE agent_runs SET ended_at = started_at, ok = 0, summary = $1 WHERE ended_at IS NULL AND started_at < $2', [STOPPED, now()]);
   }
 
   async completeJob(id: number): Promise<void> {
