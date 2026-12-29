@@ -13,7 +13,7 @@ import { LINEAR_LABEL } from '../names.ts';
 import type { Policy } from '../policy.ts';
 import { ACT_IMAGE } from '../ci/local.ts';
 import type { Task, TaskState } from '../tasks/types.ts';
-import { autoMergeContext, identityOf, prBucket, type ApiDeps } from './views.ts';
+import { approvedToMerge, autoMergeContext, identityOf, prBucket, type ApiDeps } from './views.ts';
 import type { PipelineItem, PipelineStage, PipelineStageId, PipelineView, WorkflowView } from './types.ts';
 
 const DAY = 24 * 3600_000;
@@ -462,6 +462,8 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const openJudged = (await ledger.latestDecisions(p.id)).filter((x) => prBucket(x, mergeCtx) === 'pending' || prBucket(x, mergeCtx) === 'needs_you');
   const outcomeMap = await ledger.outcomes(p.id);
   const stillOpen = openJudged.filter((x) => outcomeMap.get(`${p.id}#${x.prNumber}`)?.state !== 'merged' && outcomeMap.get(`${p.id}#${x.prNumber}`)?.state !== 'closed');
+  const merging = new Set<number>();
+  for (const x of stillOpen) if (await approvedToMerge(d, p.id, x.prNumber, x.headSha)) merging.add(x.prNumber);
   stages.push({
     id: 'gate', title: 'Gate', path: 'both', actor: 'factory', on: true, off: null,
     does: `${mine ? `Your PRs and Masna's are judged (anyone else's is left to people)` : 'Every PR on the repository is judged'}: path rules, then content checks, then (if on) an AI risk read. The highest risk wins.`,
@@ -493,7 +495,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
       { label: 'Merge method', value: e?.mergeMethod ?? 'squash', edit: edit('cfg-merge') },
       { label: 'Branch after merge', value: p.deleteBranch ? 'deleted (each PR can keep it)' : 'kept (each PR can ask to delete it)', edit: edit('cfg-delete-branch') },
     ],
-    now: stillOpen.filter((x) => prBucket(x, mergeCtx) === 'needs_you').slice(0, 20).map((x) => ({ kind: 'pr' as const, ref: x.prNumber, title: x.title, since: x.createdAt, stuck: null, note: `${x.finalTier} risk: waiting for you` })),
+    now: stillOpen.filter((x) => prBucket(x, mergeCtx) === 'needs_you' && !merging.has(x.prNumber)).slice(0, 20).map((x) => ({ kind: 'pr' as const, ref: x.prNumber, title: x.title, since: x.createdAt, stuck: null, note: `${x.finalTier} risk: waiting for you` })),
     stats: { runs: outcomes.length, ok: outcomes.length, stuck: 0, medianMs: null, costUsd: null, label: 'PRs merged' },
     breakdown: [{ label: 'by Masna', n: mergedByFactory.length }, { label: 'by a person', n: outcomes.length - mergedByFactory.length }],
     recent: outcomes.sort((x, y) => (y.mergedAt ?? '').localeCompare(x.mergedAt ?? '')).slice(0, 6).map((o) => ({ kind: 'pr' as const, ref: o.prNumber, title: decisions.find((x) => x.prNumber === o.prNumber)?.title ?? `PR #${o.prNumber}`, at: o.mergedAt ?? '', ok: !o.reverted, note: auto.has(o.prNumber) ? 'factory' : 'person' })),

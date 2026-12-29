@@ -302,9 +302,10 @@ export async function orchestration(d: ApiDeps, project: string): Promise<Orches
       continue;
     }
     if (o?.state === 'closed' || dec.verdict === 'not_ready') continue;
-    const bucket = prBucket(dec, ctx);
+    const approved = await approvedToMerge(d, p.id, dec.prNumber, dec.headSha);
+    const bucket = approved ? null : prBucket(dec, ctx);
     const waits = (bucket === 'needs_you' || bucket === 'ci_failing') && !spokenFor.has(dec.prNumber);
-    const signal: Signal = waits ? 'needs_person' : busy.has(dec.prNumber) || bucket === 'pending' ? 'running' : 'idle';
+    const signal: Signal = waits ? 'needs_person' : approved || busy.has(dec.prNumber) || bucket === 'pending' ? 'running' : 'idle';
     items.push({ ...base, signal, subtitle: `${dec.verdict.replaceAll('_', ' ')} · ${dec.finalTier} risk`, updatedAt: dec.createdAt });
   }
 
@@ -550,11 +551,13 @@ export async function prList(d: ApiDeps, project: string, filter: string, actor:
   const outcomeOf = (dec: StoredDecision): Outcome | null => outcomes.get(`${p.id}#${dec.prNumber}`) ?? null;
   const now = nowOf(d);
   const ctx = await autoMergeContext(d, p);
+  const approved = new Set<number>();
+  for (const dec of decisions) if (isOpen(outcomeOf(dec)) && (await approvedToMerge(d, p.id, dec.prNumber, dec.headSha))) approved.add(dec.prNumber);
   const matches = (dec: StoredDecision, o: Outcome | null, key: PrFilter): boolean => {
     if (key === 'all') return true;
     if (key === 'merged_7d') return o?.state === 'merged' && Boolean(o.mergedAt) && now - Date.parse(o.mergedAt!) <= WEEK_MS;
     if (!isOpen(o)) return false;
-    return key === 'open' || prBucket(dec, ctx) === key;
+    return key === 'open' || (!approved.has(dec.prNumber) && prBucket(dec, ctx) === key);
   };
   const counts = Object.fromEntries(PR_FILTERS.map((k) => [k, decisions.filter((dec) => matches(dec, outcomeOf(dec), k)).length])) as Record<PrFilter, number>;
   const policy = await reasonsOf(d, p.id);
@@ -568,7 +571,7 @@ export async function prList(d: ApiDeps, project: string, filter: string, actor:
       const readLive = isOpen(outcome) && live++ < LIVE_CI_ROWS;
       const runs = readLive ? await d.service.checkRunsFor(p.id, dec.headSha, { pr: dec.prNumber }) : null;
       const alone = mergesAlone(dec, await autoMergeContext(d, p), await d.service.ledger.getReport(p.id, dec.prNumber, 'enforce'));
-      return { decision: dec, outcome, reasons: parseReasons(dec, policy), taskId: taskOfPr.get(dec.prNumber)?.id ?? null, taskNum: taskOfPr.get(dec.prNumber)?.num ?? null, mergesAlone: alone, ...ciFrom(runs, dec.verdict), ciUnlisted: noCiListed(p) };
+      return { decision: dec, outcome, reasons: parseReasons(dec, policy), taskId: taskOfPr.get(dec.prNumber)?.id ?? null, taskNum: taskOfPr.get(dec.prNumber)?.num ?? null, mergesAlone: alone, approved: approved.has(dec.prNumber), ...ciFrom(runs, dec.verdict), ciUnlisted: noCiListed(p) };
     }),
   );
   return { project: p.id, filter: f, counts, rows, report: buildReport(p.id, decisions, outcomes), health: await healthOf(d, p), mergeBlocked: await mergeBlocked(d.service, p, actor) };
@@ -635,6 +638,13 @@ async function refusedMerge(d: ApiDeps, project: string, pr: number, head: strin
 async function approvedBy(d: ApiDeps, project: string, pr: number, head: string): Promise<string | null> {
   const a = await d.service.enforce?.state.approval(project, pr);
   return a && a.sha === head ? a.by : null;
+}
+
+/** Approved at this head and not given up on: it is on its way in, so it waits for nobody. */
+export async function approvedToMerge(d: ApiDeps, project: string, pr: number, head: string): Promise<boolean> {
+  if (!(await approvedBy(d, project, pr, head))) return false;
+  const refused = await refusedMerge(d, project, pr, head);
+  return !refused || refused.retrying;
 }
 
 export async function taskDetail(d: ApiDeps, id: number, actor: string | null): Promise<TaskDetail | null> {
@@ -762,7 +772,7 @@ async function taskPr(d: ApiDeps, task: Task, decision: StoredDecision | null): 
     const ctx = await autoMergeContext(d, p);
     waiting = prBucket(decision, ctx);
     // Approved here: the factory merges it next. Held by the posted check: it is yours after all.
-    if ((await approvedBy(d, p.id, task.prNumber, decision.headSha)) && !(await refusedMerge(d, p.id, task.prNumber, decision.headSha))) waiting = 'approved';
+    if (await approvedToMerge(d, p.id, task.prNumber, decision.headSha)) waiting = 'approved';
     else if (waiting === 'auto_merging' && !mergesAlone(decision, ctx, await ledger.getReport(p.id, task.prNumber, 'enforce'))) waiting = 'needs_you';
   }
   return {

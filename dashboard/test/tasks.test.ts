@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { PipelineStage, PipelineStageId } from '@api/types.ts';
 import type { TaskRow } from '@api/types.ts';
 import { defaultTaskTab, doneSummary, inTaskView, matchesFilter, matchesSearch, stepProgress, taskViewCount, taskViewFrom, TASK_GROUPS, taskActions, taskGroup, whereItIs, withinWeek, TASK_TABS, taskTabFrom, taskTabs, whoMayApprove, workflowChips } from '../lib/tasks.ts';
-import { ACTION_BUSY, actionMark } from '../lib/tasks.ts';
+import { ACTION_BUSY, actionMark, whereItIs as where } from '../lib/tasks.ts';
 
 const all = { killOn: true, killOff: true, tiers: true, approve: true, merge: true, tasks: true, recheck: true, retryJobs: true, config: true };
 
@@ -227,5 +227,12 @@ describe('a pressed action button', () => {
   it('says what it is doing', () => {
     assert.equal(ACTION_BUSY.approve, 'Approving plan…');
     assert.equal(ACTION_BUSY.retry, 'Retrying…');
+  });
+});
+
+describe('a task whose pull request you approved', () => {
+  it('says it is merging', () => {
+    const t = { state: 'pr_open', prNumber: 7 } as never;
+    assert.deepEqual(where(t, new Set(), { decision: { verdict: 'needs_human' }, approved: true }), { label: 'Merging…', actor: 'masna', detail: 'PR #7' });
   });
 });

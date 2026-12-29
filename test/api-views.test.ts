@@ -641,9 +641,9 @@ describe('api views', () => {
     assert.deepEqual(v.counts, { open: 3, needs_you: 2, auto_merging: 0, ci_failing: 1, merged_7d: 1, all: 5 });
     assert.deepEqual(v.rows.map((r) => r.decision.prNumber), [2, 1]);
     (deps.service.project('web') as any).mode = 'enforce';
-    (deps.service as any).enforce = { state: { tiersOn: async () => new Set(['low']), killed: async () => ({ on: false }) } };
+    (deps.service as any).enforce = { state: { tiersOn: async () => new Set(['low']), killed: async () => ({ on: false }), approval: async () => null, refusal: async () => null } };
     assert.deepEqual((await prList(deps, 'web', 'needs_you'))!.counts, { open: 3, needs_you: 1, auto_merging: 1, ci_failing: 1, merged_7d: 1, all: 5 });
-    (deps.service as any).enforce = { state: { tiersOn: async () => new Set(['low']), killed: async () => ({ on: true }) } };
+    (deps.service as any).enforce = { state: { tiersOn: async () => new Set(['low']), killed: async () => ({ on: true }), approval: async () => null, refusal: async () => null } };
     assert.equal((await prList(deps, 'web', 'needs_you'))!.counts.needs_you, 2, 'the kill switch sends it back to a person');
     assert.equal((await prList(deps, 'web', 'bogus'))!.filter, 'open', 'every open PR by default');
     assert.deepEqual((await prList(deps, 'web', 'open'))!.rows.map((r) => r.decision.prNumber), [3, 2, 1]);
@@ -652,6 +652,23 @@ describe('api views', () => {
     assert.equal((await prList(deps, 'web', 'blocked'))!.filter, 'ci_failing');
     assert.equal((await prList(deps, 'web', 'pending'))!.filter, 'open');
     assert.deepEqual((await prList(deps, 'web', 'merged_7d'))!.rows.map((r) => r.decision.prNumber), [4]);
+  });
+
+  it('a PR you approved is merging, not waiting for you, until GitHub refuses for good', async () => {
+    await decide(1, 'needs_human');
+    await decide(2, 'needs_human');
+    let refusal: { sha: string; message: string; tries: number; retrying: boolean } | null = null;
+    (deps.service as any).enforce = { state: { tiersOn: async () => new Set(), killed: async () => ({ on: false }), approval: async (_: string, pr: number) => (pr === 1 ? { sha: 'h1', by: 'me', at: ago(0) } : null), refusal: async (_: string, pr: number) => (pr === 1 ? refusal : null) } };
+    const seen = async () => {
+      const list = (await prList(deps, 'web', 'all'))!;
+      const items = (await orchestration(deps, 'web'))!.items;
+      return { approved: list.rows.find((r) => r.decision.prNumber === 1)!.approved, needsYou: list.counts.needs_you, signal: items.find((i) => i.id === 'pr:1')!.signal };
+    };
+    assert.deepEqual(await seen(), { approved: true, needsYou: 1, signal: 'running' });
+    refusal = { sha: 'h1', message: 'busy', tries: 1, retrying: true };
+    assert.deepEqual(await seen(), { approved: true, needsYou: 1, signal: 'running' });
+    refusal = { sha: 'h1', message: 'conflict', tries: 4, retrying: false };
+    assert.deepEqual(await seen(), { approved: false, needsYou: 2, signal: 'needs_person' });
   });
 
   it('PR views say when an enforced project lists no CI', async () => {

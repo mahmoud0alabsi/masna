@@ -152,7 +152,7 @@ function projectInbox(src: InboxSource, nowMs: number): Inbox {
     if (i.kind !== 'pr' || i.signal !== 'running' || i.pr === undefined || taskOfPr.has(i.pr)) continue;
     out.working.push({
       key: `${project}:${i.id}`, project, ref: `PR #${i.pr}`, title: i.title, href: prHref(project, i.pr), at: i.updatedAt, risk: risk(i.pr),
-      kicker: prRow.get(i.pr)?.decision.verdict === 'pending' ? 'Waiting for CI' : 'Masna is checking it', actor: 'masna', icon: 'gate',
+      kicker: prRow.get(i.pr)?.approved ? 'Merging…' : prRow.get(i.pr)?.decision.verdict === 'pending' ? 'Waiting for CI' : 'Masna is checking it', actor: 'masna', icon: 'gate',
     });
   }
 

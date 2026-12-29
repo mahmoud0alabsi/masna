@@ -153,6 +153,8 @@ export interface PrRow {
   ciUnlisted: boolean;
   /** It will merge with no person once CI is green. */
   mergesAlone: boolean;
+  /** A person approved this head and Masna is merging it, or trying again. */
+  approved: boolean;
 }
 
 export interface PrListView {

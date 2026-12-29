@@ -21,6 +21,7 @@ import { useApi } from '../useApi';
 import { useNow } from '../useNow';
 import { useQueryParam } from '../useQuery';
 import { useRoute } from '../useRoute';
+import { Spinner } from '../LoadingLine';
 import { ApproveMergeDialog, type ApproveItem } from '../pr/ApproveMergeDialog';
 
 const FILTERS: { key: PrFilter; label: string }[] = [
@@ -88,7 +89,7 @@ const COLS = 'md:grid-cols-[1.25rem_minmax(0,1.3fr)_minmax(0,1fr)_4rem_6rem_4.5r
 const BTN = 'relative z-10 inline-flex h-8 max-md:h-10 items-center rounded-md border border-line-2 bg-panel px-3 text-sm font-medium hover:bg-sunk';
 
 const isOpenRow = (r: PrRow) => !r.outcome || r.outcome.state === 'open';
-const blockedOf = (r: PrRow) => approveBlocked({ open: isOpenRow(r), verdict: r.decision.verdict, ci: r.ci, ciUnlisted: r.ciUnlisted });
+const blockedOf = (r: PrRow) => r.approved ? 'You approved it. Masna is merging it.' : approveBlocked({ open: isOpenRow(r), verdict: r.decision.verdict, ci: r.ci, ciUnlisted: r.ciUnlisted });
 const itemOf = (r: PrRow): ApproveItem => ({ noCi: r.ciUnlisted, pr: r.decision.prNumber, title: r.decision.title, headSha: r.decision.headSha, risk: (RISK_LABEL[r.decision.finalTier as keyof typeof RISK_LABEL] ?? r.decision.finalTier).toLowerCase() });
 
 interface RowMerge {
@@ -135,7 +136,12 @@ function Row({ r, project, now, m }: { r: PrRow; project: string; now: number; m
       </div>
       <span className="truncate text-sm" title={all || undefined}>
         <span className="sr-only">Why: </span>
-        {open ? why : <StatusLight tone={s.tone} label={s.label} />}
+        {open && r.approved ? (
+          <span className="inline-flex items-center gap-1.5 text-masna">
+            <Spinner />
+            Approved, merging
+          </span>
+        ) : open ? why : <StatusLight tone={s.tone} label={s.label} />}
       </span>
       <span className="flex flex-wrap items-center gap-x-4 gap-y-1 md:contents">
         <span>
@@ -156,7 +162,11 @@ function Row({ r, project, now, m }: { r: PrRow; project: string; now: number; m
             Diff
           </a>
         )}
-        {m.on && open && (d.verdict === 'needs_human' || d.verdict === 'would_auto_merge') ? (
+        {open && r.approved ? (
+          <button type="button" disabled className={`${BTN} border-line text-dim`}>
+            Merging…
+          </button>
+        ) : m.on && open && (d.verdict === 'needs_human' || d.verdict === 'would_auto_merge') ? (
           <button type="button" onClick={m.approve} disabled={blocked !== null} title={blocked ?? 'Approve and merge'} className={`${BTN} border-you text-you hover:bg-you-bg disabled:cursor-not-allowed disabled:border-line disabled:text-dim disabled:hover:bg-panel`}>
             Approve
           </button>

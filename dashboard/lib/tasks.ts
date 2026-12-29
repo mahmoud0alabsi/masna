@@ -117,7 +117,7 @@ export const TASK_GROUPS: TaskGroup[] = ['needs', 'working', 'done', 'cancelled'
 
 type ListTask = Pick<TaskRow, 'state' | 'prNumber' | 'held'>;
 /** What the list of pull requests says about a task's pull request, when that list is loaded. */
-export type ListPr = { decision: { verdict: string; finalTier?: string }; mergesAlone?: boolean };
+export type ListPr = { decision: { verdict: string; finalTier?: string }; mergesAlone?: boolean; approved?: boolean };
 
 /**
  * Which group a task belongs to. A task needs you when its plan or its tests wait for approval,
@@ -246,6 +246,7 @@ export function whereItIs(
       return { label: 'Cancelled', actor: 'off', detail: prText };
     case 'pr_open': {
       const v = pr?.decision.verdict;
+      if (pr?.approved) return { label: 'Merging…', actor: 'masna', detail: prText };
       if (t.prNumber && waitingPrs.has(t.prNumber)) return v === 'blocked' ? { label: 'CI is failing', actor: 'bad', detail: prText } : { label: 'Your review', actor: 'you', detail: prText };
       if (v === 'would_auto_merge' && pr?.mergesAlone) return { label: 'Merging by your rules', actor: 'masna', detail: prText };
       if (v === 'pending') return { label: 'Waiting for CI', actor: 'masna', detail: prText };
