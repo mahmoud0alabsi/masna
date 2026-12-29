@@ -2151,17 +2151,6 @@ ${debateSummary(name, r.counts, note)}` };
 
   // --- human decisions --------------------------------------------------------
 
-  /** Who may approve this task's plan: a list, null for anyone, or the error that stopped the policy being read. */
-  async approversFor(task: Task): Promise<string[] | null | { error: string }> {
-    const p = this.d.cfg.projects.find((x) => x.id === task.project);
-    if (!p) return { error: `project ${task.project} is no longer configured` };
-    try {
-      return requiredApprovers((await this.d.loadPolicy(p)).policy, task.planFiles);
-    } catch (e) {
-      return { error: (e as Error).message };
-    }
-  }
-
   private async policyFor(p: ProjectConfig): Promise<Policy | { error: string }> {
     try {
       return (await this.d.loadPolicy(p)).policy;
