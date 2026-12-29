@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 
-import { applyOps, emptyState, MAX_NOTES, memorySnapshot, notes, publishMemory, restoreMemory, selectNotes, toOps, type MemoryOp, type MemoryState } from '../src/memory.ts';
+import { actOn, applyOps, effectiveMemory, record, emptyState, MAX_NOTES, memorySnapshot, notes, publishMemory, restoreMemory, selectNotes, toOps, type MemoryOp, type MemoryState } from '../src/memory.ts';
 import { learnPrompt, parseLessons } from '../src/agents/prompts.ts';
 import { SqliteDb } from '../src/db.ts';
 import { Ledger } from '../src/ledger.ts';
@@ -176,5 +176,31 @@ describe('the learn job', () => {
     await ledger.enqueue('web', 3, 'learn', 'task merged');
     assert.equal(await ledger.claimNext('jobs'), null);
     assert.equal((await ledger.claimNext('agents'))!.kind, 'learn');
+  });
+});
+
+describe('memory Masna keeps itself', () => {
+  const add = { op: 'add' as const, id: 'm1', paths: null, text: 'Use pnpm.', source: 'comment, PR 1' };
+  const by = (name?: string) => () => name;
+
+  it('holds back a note out of another person\'s words until you add it', () => {
+    let s = record(emptyState(), '', [add], { taskId: 1, at: '2026-01-01T00:00:00Z', by: by('mallory') });
+    assert.equal(effectiveMemory(null, s), null);
+    assert.equal(actOn(s, 'c1', 'undo'), null);
+    s = actOn(s, 'c1', 'add')!;
+    assert.match(effectiveMemory(null, s)!, /Use pnpm\./);
+  });
+
+  it('turns down a dismissed note for good', () => {
+    const s = actOn(record(emptyState(), '', [add], { taskId: 1, at: '', by: by('mallory') }), 'c1', 'dismiss')!;
+    assert.deepEqual([s.rejected, effectiveMemory('- x', s)], [['Use pnpm.'], '- x']);
+  });
+
+  it('undoes a removal by bringing the note back', () => {
+    const repo = '## Everywhere\n- [m1] One (x)';
+    const s = record(emptyState(), repo, [{ op: 'remove', id: 'm1' }], { taskId: 1, at: '', by: by() });
+    assert.equal(s.log![0].was, 'One');
+    assert.ok(!effectiveMemory(repo, s)!.includes('One'));
+    assert.equal(effectiveMemory(repo, actOn(s, 'c1', 'undo')!), repo);
   });
 });

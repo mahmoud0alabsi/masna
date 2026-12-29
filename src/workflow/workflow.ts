@@ -69,8 +69,10 @@ export interface WorkflowSettings {
   screenshots: boolean;
   /** Run the repository's own CI jobs (GitHub Actions, with act) on this machine before the PR opens. */
   localCi: boolean;
-  /** Shared memory: agents get the notes in .masna/memory.md, and a merged task that taught something adds to them through a PR. */
+  /** Shared memory: agents get the notes about the repo, and a merged task that taught something adds to them. */
   memory: boolean;
+  /** New notes come as a pull request to .masna/memory.md instead of applying at once with Undo. */
+  memoryPr: boolean;
   /** After a factory PR opens, check review comments on it against the code, fix what is real and reply. */
   fixPrComments: boolean;
   /** When CI fails on a factory PR, rounds of reading the failed log and pushing a fix before a person takes over. 0 is off. */
@@ -283,6 +285,7 @@ const STANDARD: WorkflowSettings = {
   screenshots: true,
   localCi: false,
   memory: true,
+  memoryPr: false,
   fixPrComments: false,
   ciFixRounds: 2,
   fixOwnPrCi: false,
@@ -343,6 +346,7 @@ export const YAML_KEYS: Record<keyof WorkflowSettings, string> = {
   screenshots: 'screenshots',
   localCi: 'local_ci',
   memory: 'memory',
+  memoryPr: 'memory_pr',
   fixPrComments: 'fix_pr_comments',
   ciFixRounds: 'ci_fix_rounds',
   fixOwnPrCi: 'fix_own_pr_ci',
@@ -371,6 +375,7 @@ export function checkSetting<K extends keyof WorkflowSettings>(key: K, v: unknow
     case 'screenshots':
     case 'localCi':
     case 'memory':
+    case 'memoryPr':
     case 'fixPrComments':
     case 'fixOwnPrCi':
     case 'reviewOwnPrs':
@@ -473,7 +478,7 @@ export function workflowHash(preset: PresetName, s: WorkflowSettings): string {
   // Settings at their empty value are left out, so a workflow's hash stays the same when a new setting arrives.
   const empty = (v: object | undefined) => !Object.keys(v ?? {}).length;
   const unset = (k: keyof WorkflowSettings) =>
-    ((k === 'models' || k === 'efforts' || k === 'specialists') && empty(s[k])) || (k === 'testFirst' && s[k] === 'off') || (k === 'planMode' && s[k] === 'write') || (k === 'testApproval' && !s[k]) || (k === 'guardTests' && s[k]) || (k === 'specialistsEveryRound' && !s[k]) || (k === 'webAccess' && s[k] === 'trusted') || (k === 'webSites' && !s.webSites.length);
+    ((k === 'models' || k === 'efforts' || k === 'specialists') && empty(s[k])) || (k === 'testFirst' && s[k] === 'off') || (k === 'planMode' && s[k] === 'write') || (k === 'testApproval' && !s[k]) || (k === 'guardTests' && s[k]) || (k === 'specialistsEveryRound' && !s[k]) || (k === 'webAccess' && s[k] === 'trusted') || (k === 'webSites' && !s.webSites.length) || (k === 'memoryPr' && !s[k]);
   const keys = SETTING_KEYS.filter((k) => !unset(k));
   const canonical = JSON.stringify([preset, ...keys.map((k) => [k, k === 'models' || k === 'efforts' ? Object.fromEntries(Object.entries(s[k]).sort()) : k === 'specialists' ? checkSpecialists(s.specialists) : s[k]])]);
   return crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 12);

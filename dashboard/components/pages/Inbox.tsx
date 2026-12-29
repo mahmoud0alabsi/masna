@@ -13,6 +13,7 @@ import { needsYouTotal } from '../../lib/nav';
 import { inboxHref, taskHref, tasksHref } from '../../lib/route';
 import { InboxList } from '../home/InboxList';
 import { InboxSkeleton } from '../home/InboxSkeleton';
+import { MemoryNotes } from '../workflow/MemoryNotes';
 import { useProjects } from '../LiveProvider';
 import { LoadingLine } from '../LoadingLine';
 import { State } from '../State';
@@ -156,6 +157,7 @@ export function Inbox() {
         <div className="sf-list w-[340px] shrink-0 overflow-y-auto border-r border-line">
           <div className="flex min-h-full flex-col px-2 pt-1.5 pb-3.5">
           {error && <State kind="error" text={error} />}
+          <MemoryNotes project={project} className="mb-2" />
           {list}
           {rest}
           </div>
@@ -167,6 +169,7 @@ export function Inbox() {
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-1" onClickCapture={(e) => rememberPlace(project, e)}>
       <h1 className="sr-only">Inbox for {project}</h1>
       {error && <State kind="error" text={error} />}
+      <MemoryNotes project={project} />
       {list}
       {rest}
     </div>

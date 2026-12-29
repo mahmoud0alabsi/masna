@@ -31,7 +31,7 @@ const PRIMARY = 'h-9 rounded-md bg-masna px-4 text-sm font-semibold text-on-acce
 
 export const LABEL: Record<SettingKey, string> = {
   buildTasks: 'Build tasks', planMode: 'Plan', planApproval: 'Plan approval', review: 'Review', challenger: 'Challenger', fixRounds: 'Fix rounds',
-  blockAt: 'Blocks at', screenshots: 'Visual check', testFirst: 'Test first', testApproval: 'Approve the tests', guardTests: 'Guard existing tests', localCi: 'Local CI', memory: 'Shared memory', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review', maxTaskCost: 'Cost limit per task', models: 'Models', efforts: 'Effort', specialists: 'Specialist reviewers', specialistsEveryRound: 'Specialists every round', webAccess: 'Allow any site', webSites: 'Extra sites',
+  blockAt: 'Blocks at', screenshots: 'Visual check', testFirst: 'Test first', testApproval: 'Approve the tests', guardTests: 'Guard existing tests', localCi: 'Local CI', memory: 'Shared memory', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review', maxTaskCost: 'Cost limit per task', models: 'Models', efforts: 'Effort', specialists: 'Specialist reviewers', specialistsEveryRound: 'Specialists every round', webAccess: 'Allow any site', webSites: 'Extra sites', memoryPr: 'Notes by pull request',
 };
 
 const PLAN_HINT: Record<Settings['planMode'], string> = {
@@ -516,9 +516,14 @@ export function WorkflowEditor({
                 <Setting k="localCi" reset={back('localCi')} hint="Runs the repo’s own GitHub Actions jobs on this computer with act before the PR opens. A failing job goes back to be fixed. Needs act installed." changed={ch('localCi')} from={presetName} inline>
                   <Switch id="wf-localCi" on={s.localCi} set={(v) => set('localCi', v)} disabled={off} />
                 </Setting>
-                <Setting k="memory" reset={back('memory')} hint="Agents get the notes in .masna/memory.md. After a merged task that taught something, Masna proposes new notes in a pull request you merge." changed={ch('memory')} from={presetName} inline>
+                <Setting k="memory" reset={back('memory')} hint="Agents get short notes about this repo. After a merged task that taught something, Masna adds notes and lists them in your Inbox, where you can undo them. A note out of another person's comment waits for your yes." changed={ch('memory')} from={presetName} inline>
                   <Switch id="wf-memory" on={s.memory} set={(v) => set('memory', v)} disabled={off} />
                 </Setting>
+                {s.memory && (
+                  <Setting k="memoryPr" reset={back('memoryPr')} hint="New notes wait in a pull request to .masna/memory.md that you merge, so they live in the repository." changed={ch('memoryPr')} from={presetName} inline>
+                    <Switch id="wf-memoryPr" on={s.memoryPr} set={(v) => set('memoryPr', v)} disabled={off} />
+                  </Setting>
+                )}
                 <Setting k="fixPrComments" reset={back('fixPrComments')} hint="Check review comments on Masna’s PRs and fix the real ones." changed={ch('fixPrComments')} from={presetName} inline>
                   <Switch id="wf-fixPrComments" on={s.fixPrComments} set={(v) => set('fixPrComments', v)} disabled={off} />
                 </Setting>

@@ -814,6 +814,24 @@ export interface MemoryView {
   notes: number;
   /** Masna's open pull request with new notes. */
   pr: { number: number; url: string } | null;
+  /** New notes come as a pull request; otherwise they apply at once and are listed in \`changes\`. */
+  byPr: boolean;
+  /** Learned changes that wait for your yes, then the recently applied ones you have not answered. */
+  changes: MemoryChangeView[];
+}
+
+export interface MemoryChangeView {
+  id: string;
+  at: string;
+  kind: 'add' | 'update' | 'remove';
+  text: string;
+  /** The note an update replaced. */
+  was?: string;
+  /** Where it came from: "review finding, task 2". */
+  source: string | null;
+  waiting: boolean;
+  /** Whose comment it came out of, when not yours. */
+  by?: string;
 }
 
 /** GET /api/projects/:id/rules: the repo's MASNA.md, which every agent reads and the reviewer enforces. */

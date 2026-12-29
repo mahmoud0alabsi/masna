@@ -32,7 +32,8 @@ The settings, as written in `masna.yml` under a project's `workflow:`:
 | `block_at` | P3, P4, P5 | The lowest severity that blocks. Failing tests are always P5. |
 | `screenshots` | on/off | The [visual check](../../concepts/how-a-task-runs/#visual-check): open the changed screens before the review (also needs `proof.screenshots` in the policy). |
 | `local_ci` | on/off | Run the repo's GitHub Actions locally with act before review. |
-| `memory` | on/off (on by default) | [Shared memory](../../guides/rules/#shared-memory): give agents the notes in `.masna/memory.md` and propose new ones after a merge. |
+| `memory` | on/off (on by default) | [Shared memory](../../guides/rules/#shared-memory): give agents short notes about the repo and add new ones after a merge. |
+| `memory_pr` | on/off (off by default) | New notes come as a pull request to `.masna/memory.md` instead of applying at once with Undo. |
 | `fix_pr_comments` | on/off | Fix your comments on Masna's PRs (inline, reviews and the conversation), reply to each with the commit, and resolve fixed threads. |
 | `ci_fix_rounds` | 0 to 5 | Rounds of fixing failing CI (and conflicts) on Masna's PRs. |
 | `fix_own_pr_ci` | on/off | Also fix failing CI on PRs you open, pushing to your branch. |
