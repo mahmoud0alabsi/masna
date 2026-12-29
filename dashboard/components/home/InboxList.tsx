@@ -180,8 +180,9 @@ export function InboxList({
   needsYou,
   doneLimit,
   keys = false,
+  columns = false,
   ...p
-}: { inbox: Inbox; needsYou: number; /** Show only this many finished rows, and say how many more there are. */ doneLimit?: number; keys?: boolean } & ListProps) {
+}: { inbox: Inbox; needsYou: number; /** Show only this many finished rows, and say how many more there are. */ doneLimit?: number; keys?: boolean; /** On a very wide window, what is finished stands beside what is open. */ columns?: boolean } & ListProps) {
   const router = useRouter();
   const route = useRoute();
   // The Inbox itself (every project's, one project's, or its list beside an open task) says what
@@ -221,11 +222,17 @@ export function InboxList({
   return (
     <div className="flex flex-1 flex-col gap-px">
       {onInbox && <SetupNotice />}
+      <div className={columns ? 'flex flex-col gap-px 2xl:grid 2xl:grid-cols-2 2xl:items-start 2xl:gap-8' : 'contents'}>
+      <div className={columns ? 'flex min-w-0 flex-col gap-px' : 'contents'}>
       <Group id="inbox-needs" title="Needs you" who="you" count={needsYou} rows={inbox.needs} empty="Nothing waits for you." {...p} />
       <Group id="inbox-working" title="Agents are working" who="agent" count={inbox.working.length} rows={inbox.working} empty="No agent is working right now." {...p} />
+      </div>
+      <div className={columns ? 'flex min-w-0 flex-col gap-px' : 'contents'}>
       {inbox.done.length > 0 && <Group id="inbox-done" title="Done this week" who="ok" count={inbox.done.length} rows={done} empty="" quiet {...p} />}
       {more > 0 && <p className="px-2.5 pl-[38px] text-xs text-faint">And {more} more. Each project’s Inbox lists them all.</p>}
       {inbox.cancelled.length > 0 && <CancelledGroup rows={inbox.cancelled} {...p} />}
+      </div>
+      </div>
       {keys && (
         <p className="mt-auto hidden items-center gap-1 px-2.5 pt-3.5 text-xs text-faint md:flex">
           Keys: <kbd className={KBD}>J</kbd>

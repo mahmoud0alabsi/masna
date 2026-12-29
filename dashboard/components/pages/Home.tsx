@@ -49,13 +49,13 @@ export function Home() {
   // Projects stand beside the list where the window has room (all of them), and above it otherwise
   // (the first few): under the whole list nobody would reach them.
   return (
-    <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:gap-8">
+    <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-3 xl:flex-row xl:items-start xl:justify-center xl:gap-8">
       <h1 className="sr-only">Inbox, all projects</h1>
       <ProjectsSection projects={projects} nowMs={nowMs} activity={inbox.sources ? lastActivity(inbox.sources) : {}} limit={wide ? undefined : 4} className="w-full max-w-3xl max-xl:border-b max-xl:border-line max-xl:pb-2 xl:sticky xl:top-0 xl:order-2 xl:w-[340px] xl:shrink-0" />
-      <section aria-label="Inbox" className="w-full max-w-3xl min-w-0 xl:flex-1">
+      <section aria-label="Inbox" className="w-full max-w-3xl min-w-0 xl:flex-1 2xl:max-w-none">
         {inbox.error && <State kind="error" text={inbox.error} />}
         {inbox.sources && !waits ? (
-          <InboxList inbox={inboxOf(inbox.sources, nowMs)} needsYou={needsYouTotal(projects)} now={nowMs} doneLimit={3} />
+          <InboxList inbox={inboxOf(inbox.sources, nowMs)} needsYou={needsYouTotal(projects)} now={nowMs} doneLimit={wide ? 8 : 3} columns />
         ) : (
           !inbox.error && <InboxSkeleton />
         )}
