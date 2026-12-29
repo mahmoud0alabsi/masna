@@ -106,7 +106,7 @@ export function findingList(findings: Finding[]): FindingList {
 }
 
 export interface RoundRow extends FindingRow {
-  /** "Fixed in round 2", "Still open" or "Not a problem". */
+  /** "Fixed in round 2", "Cleared by Masna's check in round 2", "Still open" or "Not a problem". */
   status: string;
 }
 
@@ -131,7 +131,7 @@ export function findingRounds(rounds: NonNullable<TaskDetail['findingRounds']>, 
   const groups = [...rounds].reverse().map((r) => ({
     title: `Review round ${r.n}`,
     rows: sorted(r.findings.map((f) => {
-      if (f.status === 'fixed') return { ...row(f), key: undefined, status: `Fixed in round ${f.closed}` };
+      if (f.status === 'fixed') return { ...row(f), key: undefined, status: `${f.check ? "Cleared by Masna's check" : 'Fixed'} in round ${f.closed}` };
       const live = now.get(f.key);
       const aside = f.status === 'dismissed' || Boolean(live?.dismissed);
       const shown = { ...row(live ?? f), ...(aside ? { dismissed: true } : {}) };
@@ -140,7 +140,7 @@ export function findingRounds(rounds: NonNullable<TaskDetail['findingRounds']>, 
     })),
   }));
   const other = current.filter((f) => !logged.has(f.key ?? '')).map((f) => ({ ...row(f), status: f.dismissed ? 'Not a problem' : 'Still open' }));
-  const fixed = (r: RoundRow) => r.status.startsWith('Fixed');
+  const fixed = (r: RoundRow) => /^(Fixed|Cleared)/.test(r.status);
   const resolved = groups.flatMap((g) => g.rows.filter(fixed));
   const open = [{ title: 'Not from a review round', rows: sorted(other) }, ...groups.map((g) => ({ ...g, rows: g.rows.filter((r) => !fixed(r)) }))];
   return [...open, { title: `${resolved.length} resolved`, rows: resolved, folded: true }].filter((g) => g.rows.length);

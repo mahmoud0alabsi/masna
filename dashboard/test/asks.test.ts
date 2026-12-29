@@ -180,7 +180,7 @@ describe('a finding\'s priority', () => {
 describe('findings by review round', () => {
   const f = (message: string, over: object = {}) => ({ severity: 'blocking' as const, priority: 4 as const, file: 'a.ts', message, key: message, ...over });
   const rounds = [
-    { n: 1, findings: [{ ...f('leak'), status: 'fixed' as const, closed: 2 }, { ...f('slow'), status: 'open' as const }, { ...f('noise'), status: 'dismissed' as const }] },
+    { n: 1, findings: [{ ...f('leak'), status: 'fixed' as const, closed: 2 }, { ...f('unproven'), status: 'fixed' as const, closed: 2, check: true }, { ...f('slow'), status: 'open' as const }, { ...f('noise'), status: 'dismissed' as const }] },
     { n: 2, findings: [{ ...f('new'), status: 'open' as const }] },
   ];
   it('lists the latest round first and says what became of each finding', () => {
@@ -189,7 +189,7 @@ describe('findings by review round', () => {
       ['Not from a review round', [['escape commas', 'Still open']]],
       ['Review round 2', [['new', 'Still open']]],
       ['Review round 1', [['slow', 'Still open'], ['noise', 'Not a problem']]],
-      ['1 resolved', [['leak', 'Fixed in round 2']]],
+      ['2 resolved', [['leak', 'Fixed in round 2'], ['unproven', "Cleared by Masna's check in round 2"]]],
     ]);
     assert.deepEqual(groups.map((g) => Boolean(g.folded)), [false, false, false, true]);
   });
@@ -199,7 +199,7 @@ describe('findings by review round', () => {
   });
   it('offers nothing to do on one that is fixed', () => {
     const groups = findingRounds(rounds, [f('slow'), f('new')]);
-    assert.deepEqual(groups.at(-1)!.rows.map((r) => r.key), [undefined]);
+    assert.deepEqual(groups.at(-1)!.rows.map((r) => r.key), [undefined, undefined]);
   });
 });
 
