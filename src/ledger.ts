@@ -27,6 +27,8 @@ export interface StoredDecision {
   title: string;
   url: string;
   author: string;
+  /** CI as it was when this was judged. */
+  checks?: PullRequestFacts['checks'];
 }
 
 export interface Outcome {
@@ -297,6 +299,7 @@ export class Ledger {
       title: facts.title,
       url: facts.url,
       author: facts.author,
+      checks: facts.checks,
     };
   }
 

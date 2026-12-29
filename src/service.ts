@@ -716,11 +716,13 @@ export class FactoryService {
           // In enforce mode the check can also wait for a listed check that has not reported yet.
           const report = this.enforce && project.mode === 'enforce' ? await this.ledger.getReport(project.id, d.prNumber, 'enforce') : null;
           const listed = report?.headSha === d.headSha && report.verdict.startsWith('pending||waiting for CI');
-          if (d.verdict !== 'pending' && !listed) continue;
+          // A PR a person has to approve still gets judged while CI runs: a stuck task reopens on green CI.
+          const running = d.verdict === 'pending' || d.checks === 'pending';
+          if (!running && !listed) continue;
           const host = this.deps.hostFor(project);
           let done = listed && (await this.enforce!.enforcer.ciNow(project, d.headSha, await host.getDefaultBranch())).state !== 'pending';
-          if (!done && d.verdict === 'pending' && host.listChecks) {
-            const runs = await host.listChecks(d.headSha);
+          if (!done && running && host.listChecks) {
+            const runs = (await host.listChecks(d.headSha)).filter((r) => r.name !== GATE_CHECK);
             done = runs.length > 0 && !runs.some((r) => r.state === 'pending');
           }
           const key = `${project.id}#${d.prNumber}@${d.headSha}`;
