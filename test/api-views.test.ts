@@ -59,7 +59,7 @@ describe('api views', () => {
     store = new TaskStore(ledger);
     reverts = new RevertStore(ledger.db);
     const cfg: FactoryConfig = { home: fs.mkdtempSync(path.join(os.tmpdir(), 'views-')), deployment: 'individual', projects: [project('web', { pipeline: true }), project('api')] };
-    const service = new FactoryService(cfg, ledger, { log: () => {}, tasks: { store, pipeline: { approversFor: async () => null, testView: async () => null, asksFor: async () => ({ fix: null, dismiss: null, hint: 'Only a stuck task takes a hint.', moreRounds: null }) } as any, trackerFor: () => null } });
+    const service = new FactoryService(cfg, ledger, { log: () => {}, tasks: { store, pipeline: { testView: async () => null, asksFor: async () => ({ fix: null, dismiss: null, hint: 'Only a stuck task takes a hint.', moreRounds: null }) } as any, trackerFor: () => null } });
     deps = { service, spend: new SpendStore(ledger.db), now: () => NOW };
   });
 
@@ -586,10 +586,34 @@ describe('api views', () => {
     assert.match(solo.approveNote, /MASNA_USER/);
     assert.equal((await taskDetail(deps, t, 'me@example.com'))!.canApproveHere, true);
     const teamCfg: FactoryConfig = { ...deps.service.cfg, deployment: 'team' };
-    const team = new FactoryService(teamCfg, ledger, { log: () => {}, tasks: { store, pipeline: { approversFor: async () => null, testView: async () => null, asksFor: async () => ({ fix: null, dismiss: null, hint: 'Only a stuck task takes a hint.', moreRounds: null }) } as any, trackerFor: () => null } });
+    const team = new FactoryService(teamCfg, ledger, { log: () => {}, tasks: { store, pipeline: { testView: async () => null, asksFor: async () => ({ fix: null, dismiss: null, hint: 'Only a stuck task takes a hint.', moreRounds: null }) } as any, trackerFor: () => null } });
     const d = (await taskDetail({ ...deps, service: team }, t, 'me@example.com'))!;
     assert.equal(d.canApproveHere, false);
     assert.match(d.approveNote, /Linear/);
+  });
+
+  it('taskDetail names the approvers from the kept policy, without waiting for GitHub', async () => {
+    const host = new FakeHost();
+    host.files.set('main:.masna/policy.yml', 'version: 1\npeople:\n  sara: { github: sara-x }\napprovals:\n  - paths: ["src/auth/**"]\n    approvers: [sara]\n');
+    deps.service.hostOf = () => host;
+    const t = await taskIn('guarded plan', ['planning', 'plan_review'], { plan: 'p', planHash: 'h', planFiles: ['src/auth/login.ts'] });
+    assert.deepEqual((await taskDetail(deps, t, null))!.need, ['sara']);
+    // GitHub stops answering: the page still opens at once.
+    host.getDefaultBranch = () => new Promise(() => {});
+    host.readFile = () => new Promise(() => {});
+    const started = Date.now();
+    assert.deepEqual((await taskDetail(deps, t, null))!.need, ['sara']);
+    assert.ok(Date.now() - started < 500);
+  });
+
+  it('taskDetail never says anyone may approve when the policy cannot be read', async () => {
+    const host = new FakeHost();
+    host.readFile = async () => {
+      throw new Error('GitHub 404 for /repos/acme/web');
+    };
+    deps.service.hostOf = () => host;
+    const t = await taskIn('no policy', ['planning', 'plan_review'], { plan: 'p', planHash: 'h', planFiles: ['src/a.ts'] });
+    assert.deepEqual((await taskDetail(deps, t, null))!.need, { error: 'GitHub 404 for /repos/acme/web' });
   });
 
   it('PR list rows carry reasons, task and CI', async () => {

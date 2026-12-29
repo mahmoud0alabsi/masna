@@ -17,6 +17,11 @@ export function affects(e: LiveEvent, s: Scope): boolean {
   return true;
 }
 
+/** A task changed state or content, as opposed to the steady news of runs, jobs and GitHub reads. */
+export function movesTask(m: LiveMessage): boolean {
+  return m !== 'reconnected' && m.type.startsWith('task.');
+}
+
 export interface SourceLike {
   /** 2 (CLOSED) after a non-200 answer: EventSource then never retries by itself. */
   readonly readyState?: number;

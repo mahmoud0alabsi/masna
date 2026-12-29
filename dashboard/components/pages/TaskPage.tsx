@@ -23,13 +23,13 @@ import { runTotals } from '../../lib/runs';
 import { inboxHref, taskHref, workflowHref } from '../../lib/route';
 import { barLine, headMeta, taskCrumb, taskWhy } from '../../lib/taskHead';
 import { taskLanes } from '../../lib/taskLanes';
-import { HOLD_MS, paneLoads, paneSlow, paneView, SLOW_MS } from '../../lib/taskPane';
+import { catchingUp, HOLD_MS, paneLoads, paneSlow, paneView, SAY_MS, SLOW_MS } from '../../lib/taskPane';
 import { stepDuration } from '../../lib/timeline';
 import { defaultTaskTab, TASK_TAB_LABELS, followAnchor, taskTabFrom, taskTabs, type TaskTab } from '../../lib/tasks';
 import { doing } from '../../lib/watch';
 import { externalLabel, plural, prUrl, safeHttp } from '../../lib/words';
 import { Chip } from '../Chip';
-import { LoadingLine, WAIT_DIM, WAIT_FADE } from '../LoadingLine';
+import { LoadingLine, Spinner, WAIT_DIM, WAIT_FADE } from '../LoadingLine';
 import { ChangesView } from '../diff/ChangesView';
 import { FindingActions, FixPicks, FixPicksBar } from '../task/Findings';
 import { ScrollHints, useKeepInView, useScrollEdges } from '../ScrollHints';
@@ -66,14 +66,15 @@ const WORD_INK: Record<ChipTone, string> = { you: 'text-you', agent: 'text-agent
 const n = (x: number) => x.toLocaleString('en-US');
 
 /** How long the pane has waited for the task named by `key`: 0, then each mark as it passes. */
-function useWaited(key: string, waiting: boolean): number {
+function useWaited(key: string, waiting: boolean, marks: number[] = [HOLD_MS, SLOW_MS]): number {
   const [ms, setMs] = useState(0);
   useEffect(() => {
     setMs(0);
     if (!waiting) return;
-    const timers = [HOLD_MS, SLOW_MS].map((at) => setTimeout(() => setMs(at), at));
+    const timers = marks.map((at) => setTimeout(() => setMs(at), at));
     return () => timers.forEach(clearTimeout);
-  }, [key, waiting]);
+    // The marks are constants of the caller, not something that changes.
+  }, [key, waiting]); // eslint-disable-line react-hooks/exhaustive-deps
   return ms;
 }
 
@@ -85,6 +86,18 @@ function StillLoading() {
   return (
     <p role="status" className="pointer-events-none absolute inset-x-0 top-[min(50%,40vh)] z-20 flex -translate-y-1/2 justify-center">
       <span className="rounded-full bg-panel px-3 py-1.5 text-[12.5px] text-dim shadow-card ring-1 ring-line-2 ring-inset">Still loading…</span>
+    </p>
+  );
+}
+
+/** Said at the top of an open task that has not caught up with its own news yet. */
+function CatchingUp({ text }: { text: string }) {
+  return (
+    <p role="status" className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-end px-4">
+      <span className="flex items-center gap-2 rounded-full bg-panel px-3 py-1.5 text-[12.5px] text-ink shadow-card ring-1 ring-line-2 ring-inset">
+        <Spinner className="text-masna" />
+        {text}
+      </span>
     </p>
   );
 }
@@ -102,13 +115,15 @@ export function TaskPage() {
   const at = useApi<{ id: number }>(route?.kind === 'task' ? `/api/projects/${encodeURIComponent(route.project)}/tasks/${route.task}` : null, { project: route?.kind === 'task' ? route.project : undefined }, { keep: true });
   const id = at.data?.id ?? null;
   const now = useNow(30_000);
-  const { data, error, refreshing } = useApi<TaskDetail>(id ? `/api/tasks/${id}` : null, { task: id ?? undefined, runs: true }, { keep: true });
+  const { data, error, refreshing, updating } = useApi<TaskDetail>(id ? `/api/tasks/${id}` : null, { task: id ?? undefined, runs: true }, { keep: true });
   // The task that was open last, kept on screen while the next one is read.
   const last = useRef<TaskDetail | null>(null);
   if (data) last.current = data;
   const previous = last.current;
   const failed = Boolean((error || at.error) && !data);
   const waitedMs = useWaited(String(num), (!data && !failed) || refreshing);
+  // The list shows a task's new state at once: the pane says so when it takes longer to follow.
+  const behindMs = useWaited(String(num), updating !== null, [HOLD_MS, SAY_MS, SLOW_MS]);
   const [runPanel, setRunPanel] = useState<RunPanel>('closed');
   // The open task's own way to watch a run, for the list's "watch the agent" line.
   const watchRun = useRef<((run: number) => void) | null>(null);
@@ -129,6 +144,8 @@ export function TaskPage() {
   const shown = view === 'task' ? data : view === 'held' || view === 'dimmed' ? previous : null;
   const loads = paneLoads({ view, refreshing, waitedMs });
   const slow = paneSlow({ view, waitedMs });
+  // Not over another task's dimmed page: that one is waiting for something else.
+  const caughtUp = view === 'task' ? catchingUp(updating, behindMs) : null;
   const listProject = (data ?? previous)?.task.project ?? route.project;
   // Beside an open agent run there is room for the list only on a very wide screen.
   const listAt = runPanel === 'full' ? '' : runPanel === 'side' ? '2xl:block' : 'xl:block';
@@ -141,8 +158,9 @@ export function TaskPage() {
       {shown ? (
         // The pane that waits: the line runs along its top edge, above the task that fades under it.
         <div className="relative flex min-w-0 flex-col xl:min-h-0 xl:flex-1">
-          <LoadingLine show={loads} label={`Loading task #${num}`} />
+          <LoadingLine show={loads || behindMs >= HOLD_MS} label={loads ? `Loading task #${num}` : `Updating task #${num}`} />
           <TaskBody key={shown.task.id} data={shown} stale={view !== 'task'} dimmed={view === 'dimmed'} onRunPanel={setRunPanel} watchRun={watchRun} />
+          {caughtUp && <CatchingUp text={caughtUp} />}
           {slow && <StillLoading />}
         </div>
       ) : view === 'empty' ? (

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { affects, LiveHub, type SourceLike } from '../lib/live.ts';
+import { affects, LiveHub, movesTask, type SourceLike } from '../lib/live.ts';
 
 class FakeSource implements SourceLike {
   handlers: Record<string, ((e: { data?: string }) => void)[]> = {};
@@ -18,6 +18,12 @@ class FakeSource implements SourceLike {
 }
 
 describe('live events', () => {
+  it('movesTask is true for a task event only, not the steady news', () => {
+    assert.equal(movesTask({ type: 'task.planned', project: 'web', task: 1 }), true);
+    for (const type of ['runs', 'jobs', 'github', 'gate.decision']) assert.equal(movesTask({ type, project: null }), false);
+    assert.equal(movesTask('reconnected'), false);
+  });
+
   it('affects matches project, pr, task and the runs/jobs kinds', () => {
     assert.equal(affects({ type: 'enforce.kill_on', project: null }, { project: 'web' }), true);
     assert.equal(affects({ type: 'gate.decision', project: 'api', pr: 3 }, { project: 'web' }), false);

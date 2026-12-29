@@ -19,6 +19,7 @@ import { agentSettings, projectWorkspace } from '../config.ts';
 import { editableOf } from './config-edit.ts';
 import { STACK_NAMES, STACKS } from '../agents/stacks.ts';
 import { appConfigured, appTokens } from '../hosts/identity.ts';
+import { requiredApprovers } from '../tasks/approvals.ts';
 import { enforceSettings, prScope, yourLogin, type EnforceSettings, type ProjectConfig } from '../config.ts';
 import { currentMonth, type SpendStore } from '../cost/spend.ts';
 import { EnforceState, graduationReport, type DropBack, type KillState } from '../enforce/state.ts';
@@ -656,7 +657,7 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
   const [runs, events, need, decisions, proof, wf] = await Promise.all([
     store.runs(task.id).then(settleRuns),
     ledger.taskEvents(task.project, task.id),
-    task.state === 'plan_review' && d.service.tasks ? d.service.tasks.pipeline.approversFor(task) : Promise.resolve(null),
+    task.state === 'plan_review' && d.service.tasks ? approversShown(d, task) : Promise.resolve(null),
     task.prNumber ? ledger.latestDecisions(task.project) : Promise.resolve([] as StoredDecision[]),
     new ProofStore(ledger.db).latest(task.id),
     store.workflow(task.id),
@@ -725,6 +726,20 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
     workflow: taskWorkflowView(wf),
     ...(steps.length ? { steps: steps.map(({ contents, before, ...s }) => s) } : {}),
   };
+}
+
+/**
+ * Who the page says may approve a task's plan, from the policy last read: the page does not wait for
+ * GitHub to show a plan. Approving reads the policy again (`Pipeline.approve`), so that rule decides.
+ */
+async function approversShown(d: ApiDeps, task: Task): Promise<TaskDetail['need']> {
+  const p = d.service.project(task.project);
+  if (!p) return { error: `project ${task.project} is no longer configured` };
+  try {
+    return requiredApprovers((await d.service.policyFor(p)).policy, task.planFiles);
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
 }
 
 const taskWorkflowView = (wf: { preset: PresetName; settings: WorkflowSettings }): TaskWorkflowView => ({
