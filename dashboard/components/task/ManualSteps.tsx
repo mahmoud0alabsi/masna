@@ -10,6 +10,7 @@ import { refusalText, taskStep } from '../../lib/api';
 import { codeRuns, stepParts } from '../../lib/steps';
 import { readStored, store } from '../../lib/stored';
 import { useSession } from '../LiveProvider';
+import { BusyButton } from '../Saving';
 import { Button } from '../ui/button';
 
 type Step = NonNullable<TaskDetail['steps']>[number];
@@ -127,13 +128,13 @@ function StepRow({ task, state, index, step }: { task: number; state: string; in
       )}
       <div className="flex flex-wrap gap-2 empty:hidden">
         {step.status === 'prepared' && open && (
-          <Button type="button" size="sm" disabled={busy} onClick={() => void act('approve')}>Approve and push</Button>
+          <BusyButton size="sm" busyText="Pushing…" disabled={busy} onClick={() => act('approve')}>Approve and push</BusyButton>
         )}
         {again && (
-          <Button type="button" variant="outline" size="sm" disabled={busy || !note.trim()} onClick={() => void act('redo')}>Ask for changes</Button>
+          <BusyButton variant="outline" size="sm" busyText="Asking…" disabled={busy || !note.trim()} onClick={() => act('redo')}>Ask for changes</BusyButton>
         )}
         {(step.status === 'prepared' || step.status === 'yours') && open && (
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void act('done')}>I did it myself</Button>
+          <BusyButton variant="outline" size="sm" disabled={busy} onClick={() => act('done')}>I did it myself</BusyButton>
         )}
       </div>
       {refused && <p role="alert" className="text-xs text-bad">{refused}</p>}

@@ -8,6 +8,7 @@
 import { Check, GitBranch, Trash2, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import type { BranchView } from '@api/types.ts';
+import { Spinner } from '../LoadingLine';
 import { postAction } from '../../lib/api';
 import { shortName } from '../../lib/prStatus';
 import { useSession } from '../LiveProvider';
@@ -63,12 +64,12 @@ export function BranchCard({ project, pr, open, b, gh, onDone }: { project: stri
     r?.status === 'deleted' && r.sha ? (
       can ? (
         <button type="button" disabled={busy} onClick={() => void act('branch/restore')} className={SMALL} title={`Put ${r.branch} back at ${r.sha.slice(0, 7)}`}>
-          <Undo2 aria-hidden className="size-3.5" /> {busy ? 'Restoring…' : 'Restore'}
+          {busy ? <Spinner /> : <Undo2 aria-hidden className="size-3.5" />} {busy ? 'Restoring…' : 'Restore'}
         </button>
       ) : null
     ) : can && !b.fromFork && r?.status !== 'gone' && r?.status !== 'deleted' && !r?.final ? (
       <button type="button" disabled={busy} onClick={() => void act('branch/delete')} className={`${SMALL} text-bad`}>
-        <Trash2 aria-hidden className="size-3.5" /> Delete branch
+        {busy ? <Spinner /> : <Trash2 aria-hidden className="size-3.5" />} {busy ? 'Deleting…' : 'Delete branch'}
       </button>
     ) : null;
 

@@ -11,6 +11,7 @@ import type { TaskDetail } from '@api/types.ts';
 import { refusalText, taskAsk } from '../../lib/api';
 import { findingLink, findingOffer, fixPickLabel, severityLabel, type FindingList, type FindingRow, type RoundGroup } from '../../lib/findings';
 import { useSession } from '../LiveProvider';
+import { SaveLabel } from '../Saving';
 import { InlineMarkdown } from '../Markdown';
 import { ProblemFix } from './ProblemFix';
 import { Button } from '../ui/button';
@@ -81,7 +82,7 @@ export function FixPicksBar({ className = '' }: { className?: string }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[13px] text-dim">{fixPickLabel(count)}</span>
         <Button type="button" size="sm" disabled={busy || !session} onClick={() => void send()}>
-          {busy ? 'Asking…' : count === 1 ? 'Ask agent to fix it' : `Ask agent to fix all ${count}`}
+          <SaveLabel busy={busy} busyText="Asking…" idle={count === 1 ? 'Ask agent to fix it' : `Ask agent to fix all ${count}`} />
         </Button>
         <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={picks.clear}>
           Clear
@@ -166,17 +167,17 @@ export function FindingActions({ task, state, finding, asks, settled, className 
             )}
             {offer.fix && !(picks && picks.keys.size > 0) && (
               <Button type="button" variant="outline" size="sm" disabled={busy !== null || offer.fix.blocked !== null || !session} aria-describedby={offer.fix.blocked ? `no-fix-${task}` : undefined} onClick={() => void run('fix')}>
-                {busy === 'fix' ? 'Asking…' : 'Ask agent to fix'}
+                <SaveLabel busy={busy === 'fix'} busyText="Asking…" idle="Ask agent to fix" />
               </Button>
             )}
             {offer.dismiss && (
               <Button type="button" variant="ghost" size="sm" disabled={busy !== null || !session} onClick={() => void run('dismiss')}>
-                {busy === 'dismiss' ? 'Saving…' : 'Not a problem'}
+                <SaveLabel busy={busy === 'dismiss'} idle="Not a problem" />
               </Button>
             )}
             {offer.restore && (
               <Button type="button" variant="ghost" size="sm" disabled={busy !== null || !session} onClick={() => void run('restore')}>
-                {busy === 'restore' ? 'Saving…' : 'Bring back'}
+                <SaveLabel busy={busy === 'restore'} idle="Bring back" />
               </Button>
             )}
           </>

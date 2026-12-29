@@ -26,6 +26,7 @@ import { useApi } from '../useApi';
 import { useHashTarget } from '../useHashTarget';
 import { useNow } from '../useNow';
 import { useRoute } from '../useRoute';
+import { BusyButton, SaveLabel } from '../Saving';
 
 const TIER_NAME = { low: 'Low risk', medium: 'Medium risk' } as const;
 
@@ -57,6 +58,7 @@ export function Settings() {
   // What the engine answered, kept at the row that asked.
   const [notes, setNotes] = useState<Record<string, Answer>>({});
   const [busy, setBusy] = useState(false);
+  const [sendingRow, setSendingRow] = useState<string | null>(null);
 
   if (!route) return <State kind="loading" layout="settings" />;
   if (error && !data) return <State kind="error" text={error} />;
@@ -72,8 +74,10 @@ export function Settings() {
   const send = async (row: string, path: string, body: object, okText: string) => {
     if (!session) return;
     setBusy(true);
+    setSendingRow(row);
     const r = await postAction(path, body, session.csrf);
     setBusy(false);
+    setSendingRow(null);
     setNotes((n) => ({ ...n, [row]: answerOf(r, okText) }));
   };
   const tierSwitch = (tier: 'low' | 'medium', on: boolean, force = false) =>
@@ -165,8 +169,7 @@ export function Settings() {
           {((h.failedJobs > 0 && can?.retryJobs) || (enforceToken && editable)) && (
             <span className="flex flex-wrap gap-2">
               {enforceToken && editable && (
-                <Button
-                  type="button"
+                <BusyButton
                   variant="outline"
                   disabled={busy}
                   onClick={async () => {
@@ -175,11 +178,10 @@ export function Settings() {
                   }}
                 >
                   Merge as Masna’s bot instead of {data.config.enforce.tokenEnv}
-                </Button>
+                </BusyButton>
               )}
               {h.failedJobs > 0 && can?.retryJobs && (
-                <Button
-                  type="button"
+                <BusyButton
                   variant="outline"
                   disabled={busy}
                   onClick={async () => {
@@ -188,7 +190,7 @@ export function Settings() {
                   }}
                 >
                   Retry the {plural(h.failedJobs, 'job')}
-                </Button>
+                </BusyButton>
               )}
             </span>
           )}
@@ -239,9 +241,9 @@ export function Settings() {
       >
         <Mark tone={summary[2].tone}>{summary[2].mark}</Mark>
         {k?.on && k.scope !== 'env' && can?.killOff && (
-          <Button type="button" variant="outline" disabled={busy} onClick={() => send('resume', '/api/kill', { project: k.scope === 'global' ? '*' : data.project, on: false }, 'Auto-merging resumed.')}>
+          <BusyButton variant="outline" disabled={busy} onClick={() => send('resume', '/api/kill', { project: k.scope === 'global' ? '*' : data.project, on: false }, 'Auto-merging resumed.')}>
             Resume auto-merging
-          </Button>
+          </BusyButton>
         )}
         {k?.on && k.scope !== 'env' && !can?.killOff && <Value>Set MASNA_DASHBOARD_PASSWORD to resume from the team dashboard, or run masna kill off</Value>}
       </SettingRow>
@@ -279,7 +281,7 @@ export function Settings() {
               <span className="flex flex-wrap gap-2 sm:justify-end">
                 {on ? (
                   <Button type="button" variant="outline" disabled={busy} onClick={() => tierSwitch(tier, false)}>
-                    Needs a person
+                    <SaveLabel busy={sendingRow === tier} idle="Needs a person" />
                   </Button>
                 ) : (
                   <>
@@ -289,7 +291,7 @@ export function Settings() {
                       </Button>
                     )}
                     <Button type="button" variant="outline" disabled={busy} onClick={() => tierSwitch(tier, true)}>
-                      Let it auto-merge
+                      <SaveLabel busy={sendingRow === tier} idle="Let it auto-merge" />
                     </Button>
                   </>
                 )}

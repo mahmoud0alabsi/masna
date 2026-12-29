@@ -4,10 +4,11 @@
 // data to come back, so the page never flashes the old values between the click and the update.
 
 import { CheckCircle2, Loader2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
+import { Button } from './ui/button';
 
 /** The button's label: a spinner and `busy` while saving, otherwise `idle`. */
-export function SaveLabel({ busy, idle, busyText = 'Saving…' }: { busy: boolean; idle: string; busyText?: string }) {
+export function SaveLabel({ busy, idle, busyText = 'Saving…' }: { busy: boolean; idle: ReactNode; busyText?: string }) {
   return busy ? (
     <span className="inline-flex items-center gap-2">
       <Loader2 aria-hidden className="size-4 motion-safe:animate-spin" />
@@ -15,6 +16,29 @@ export function SaveLabel({ busy, idle, busyText = 'Saving…' }: { busy: boolea
     </span>
   ) : (
     <>{idle}</>
+  );
+}
+
+/** A button that spins and says what it is doing until its request is done, so no press looks ignored. */
+export function BusyButton({ onClick, busyText = 'Saving…', disabled, children, ...props }: Omit<ComponentProps<typeof Button>, 'onClick' | 'asChild'> & { onClick: () => unknown; busyText?: string }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Button
+      type="button"
+      {...props}
+      disabled={disabled || busy}
+      aria-busy={busy || undefined}
+      onClick={async () => {
+        setBusy(true);
+        try {
+          await onClick();
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <SaveLabel busy={busy} idle={children} busyText={busyText} />
+    </Button>
   );
 }
 

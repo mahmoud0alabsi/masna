@@ -25,6 +25,7 @@ import { useApi } from '../useApi';
 import { useHashTarget } from '../useHashTarget';
 import { useNow } from '../useNow';
 import { QueueSection } from './Queue';
+import { BusyButton } from '../Saving';
 
 type Pending = { title: string; body: string; label: string; danger?: boolean; run: () => Promise<void> } | null;
 
@@ -517,9 +518,9 @@ export function FactorySettings() {
                 <Value>Set in MASNA_KILL_SWITCH</Value>
               ) : (
                 can?.killOff && (
-                  <Button type="button" variant="outline" disabled={busy} onClick={() => send('kill', '/api/kill', { project: '*', on: false }, 'Auto-merging resumed.')}>
+                  <BusyButton variant="outline" disabled={busy} onClick={() => send('kill', '/api/kill', { project: '*', on: false }, 'Auto-merging resumed.')}>
                     Resume auto-merging
-                  </Button>
+                  </BusyButton>
                 )
               )
             ) : (

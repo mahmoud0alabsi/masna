@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import type { PipelineStage, PipelineStageId } from '@api/types.ts';
 import type { TaskRow } from '@api/types.ts';
 import { defaultTaskTab, doneSummary, inTaskView, matchesFilter, matchesSearch, stepProgress, taskViewCount, taskViewFrom, TASK_GROUPS, taskActions, taskGroup, whereItIs, withinWeek, TASK_TABS, taskTabFrom, taskTabs, whoMayApprove, workflowChips } from '../lib/tasks.ts';
+import { ACTION_BUSY, actionMark } from '../lib/tasks.ts';
 
 const all = { killOn: true, killOff: true, tiers: true, approve: true, merge: true, tasks: true, recheck: true, retryJobs: true, config: true };
 
@@ -212,5 +213,19 @@ describe("a task's own Plan choice in New task", () => {
     assert.deepEqual(ids('task'), ['plan', 'build']);
     assert.deepEqual(ids('off'), ['build']);
     assert.deepEqual(ids('write', [st('plan', false), st('approve', false), st('build', true)]), ['plan', 'approve', 'build']);
+  });
+});
+
+describe('a pressed action button', () => {
+  const t = { state: 'plan_review', updatedAt: '2026-01-01', planHash: 'h' } as never;
+  it('stays busy until the task it was pressed on changes', () => {
+    assert.equal(actionMark(t), actionMark(t));
+    assert.notEqual(actionMark(t), actionMark({ ...(t as object), state: 'approved' } as never));
+    assert.notEqual(actionMark(t), actionMark({ ...(t as object), updatedAt: '2026-01-02' } as never));
+    assert.notEqual(actionMark(t), actionMark({ ...(t as object), held: { reason: 'paused' } } as never));
+  });
+  it('says what it is doing', () => {
+    assert.equal(ACTION_BUSY.approve, 'Approving plan…');
+    assert.equal(ACTION_BUSY.retry, 'Retrying…');
   });
 });

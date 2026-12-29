@@ -11,6 +11,7 @@ import { useSession } from './LiveProvider';
 import { SaveLabel } from './Saving';
 import { Button } from './ui/button';
 import { Feedback, FIELD, Group, SettingRow, Value } from './settings/parts';
+import { BusyButton } from './Saving';
 
 const FIELDS: { key: keyof WorkerSettingsView; label: string; hint: string; step: number; min: number; max: number; unit?: string; suggest?: 'jobs' | 'agents' }[] = [
   { key: 'jobs', label: 'Jobs at once', hint: 'Judging, merging, outcome checks and syncing. Quick, and mostly waiting on GitHub.', suggest: 'jobs', step: 1, min: 1, max: 32 },
@@ -82,9 +83,9 @@ export function WorkersSettings({ data, reload, editable }: { data: QueueView; r
             <SaveLabel busy={busy} idle="Save limits" />
           </Button>
           {suggestionDiffers && (
-            <Button type="button" variant="outline" disabled={busy} onClick={() => save(suggestion)}>
+            <BusyButton variant="outline" disabled={busy} onClick={() => save(suggestion)}>
               Use the suggestion ({data.suggested.jobs} jobs, {data.suggested.agents} agent{data.suggested.agents === 1 ? '' : 's'})
-            </Button>
+            </BusyButton>
           )}
           {note ? <Feedback note={note} className="ml-1" /> : <span className="ml-1 text-dim">Applies at once; work already running finishes first.</span>}
         </div>

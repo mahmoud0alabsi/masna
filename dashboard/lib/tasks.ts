@@ -100,6 +100,14 @@ export function defaultTaskTab(state: Task['state'], waiting?: string | null, ru
 
 export const ACTION_LABELS: Record<TaskAction, string> = { approve: 'Approve the plan', revise: 'Ask for changes', retry: 'Retry', accept: 'Accept and finish', pause: 'Pause', resume: 'Resume', cancel: 'Cancel task', 'tests-approve': 'Approve tests', 'tests-revise': 'Ask for other tests' };
 
+/** The same buttons while their request is on its way. */
+export const ACTION_BUSY: Record<TaskAction, string> = { approve: 'Approving plan…', revise: 'Sending back…', retry: 'Retrying…', accept: 'Finishing…', pause: 'Pausing…', resume: 'Resuming…', cancel: 'Cancelling…', 'tests-approve': 'Approving tests…', 'tests-revise': 'Sending back…' };
+
+/** What of a task a press changes: the button stays busy until this differs from what it was pressed on. */
+export function actionMark(t: Pick<TaskRow, 'state' | 'updatedAt' | 'planHash' | 'held'>): string {
+  return [t.state, t.updatedAt, t.planHash, t.held ? 'held' : ''].join('|');
+}
+
 /** Whose turn it is, which is also the colour: you, an agent, Masna's own rules, finished, broken, or nobody. */
 export type Actor = 'you' | 'agent' | 'masna' | 'ok' | 'bad' | 'off';
 

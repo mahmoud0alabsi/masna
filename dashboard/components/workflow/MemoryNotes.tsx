@@ -9,7 +9,7 @@ import { postAction, refusalText } from '../../lib/api';
 import { useSession } from '../LiveProvider';
 import { useApi } from '../useApi';
 import { InlineMarkdown } from '../Markdown';
-import { Button } from '../ui/button';
+import { BusyButton } from '../Saving';
 
 const HEAD: Record<MemoryChangeView['kind'], string> = { add: 'New note', update: 'Changed note', remove: 'Removed note' };
 
@@ -51,21 +51,21 @@ export function MemoryNotes({ project, className = '' }: { project: string; clas
             <div className="mt-1 flex gap-2">
               {c.waiting ? (
                 <>
-                  <Button type="button" size="sm" onClick={() => void act(c.id, 'add')}>
+                  <BusyButton size="sm" onClick={() => act(c.id, 'add')}>
                     {c.kind === 'remove' ? 'Remove it' : 'Add note'}
-                  </Button>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => void act(c.id, 'dismiss')}>
+                  </BusyButton>
+                  <BusyButton variant="ghost" size="sm" onClick={() => act(c.id, 'dismiss')}>
                     Dismiss
-                  </Button>
+                  </BusyButton>
                 </>
               ) : (
                 <>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => void act(c.id, 'undo')}>
+                  <BusyButton variant="ghost" size="sm" onClick={() => act(c.id, 'undo')}>
                     Undo
-                  </Button>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => void act(c.id, 'keep')}>
+                  </BusyButton>
+                  <BusyButton variant="ghost" size="sm" onClick={() => act(c.id, 'keep')}>
                     OK
-                  </Button>
+                  </BusyButton>
                 </>
               )}
             </div>

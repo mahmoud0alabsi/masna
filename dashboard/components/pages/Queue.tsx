@@ -17,6 +17,7 @@ import { SkeletonRows } from '../Skeleton';
 import { AgentUpdates } from '../AgentUpdates';
 import { Button } from '../ui/button';
 import { WorkersSettings } from '../WorkersSettings';
+import { BusyButton } from '../Saving';
 
 const LINK = 'underline decoration-line-2 underline-offset-2 hover:decoration-ink';
 const LIST = 'flex flex-col divide-y divide-line';
@@ -213,9 +214,9 @@ export function QueueSection({ data, error, reload, editable }: { data: QueueVie
           {(session?.can.retryJobs || note) && (
             <div className="flex flex-wrap items-center gap-3 py-3">
               {session?.can.retryJobs && (
-                <Button type="button" variant="outline" disabled={busy} onClick={() => retry()}>
+                <BusyButton variant="outline" disabled={busy} onClick={() => retry()}>
                   Retry all {data.counts.failed}
-                </Button>
+                </BusyButton>
               )}
               <Feedback note={note} />
             </div>

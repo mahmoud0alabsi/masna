@@ -7,6 +7,7 @@
 import { useId, useState, type RefObject } from 'react';
 import { refusalText, taskAsk } from '../../lib/api';
 import { useSession } from '../LiveProvider';
+import { SaveLabel } from '../Saving';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
 import { useQueryParam } from '../useQuery';
@@ -133,7 +134,7 @@ export function NoteDialog({ task, kind, pr, fixing, open, onOpenChange, returnF
               </Button>
             )}
             <Button type="submit" disabled={busy || !note.trim() || !session}>
-              {busy ? w.sending : w.send}
+              <SaveLabel busy={busy} busyText={w.sending} idle={w.send} />
             </Button>
           </div>
         </form>
