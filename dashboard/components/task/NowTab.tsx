@@ -28,7 +28,7 @@ export function NowTab({ detail, run, feed, running, onWatch }: {
 }) {
   const lines = run ? feedLines(feed, run.startedAt) : [];
   const todo = todoProgress(feed.todo);
-  const who = run ? `the ${ROLE[run.role] ?? run.role} agent` : running ? (running.runner === 'opencode' ? `the ${ROLE[running.role] ?? running.role} agent` : 'Masna') : 'the agent';
+  const who = run ? `the ${ROLE[run.role] ?? run.role} agent` : running ? 'Masna' : 'the agent';
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(260px,1fr)]">
       <section aria-labelledby="now-h" className={BLK}>
@@ -66,8 +66,6 @@ export function NowTab({ detail, run, feed, running, onWatch }: {
           <p className="border-t border-line py-2.5 text-[13px] text-dim">
             {run
               ? 'Waiting for its first step.'
-              : running?.runner === 'opencode'
-                ? 'OpenCode runs cannot be followed step by step yet. The result shows in the timeline when the run ends.'
                 : running
                   ? 'A check is running. Its result shows in the timeline when it ends.'
                   : 'Starting.'}

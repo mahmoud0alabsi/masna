@@ -329,9 +329,7 @@ export function WatchPanel({ d, runId, full, backTo, onClose, onFull, onRun }: {
         {!feed && !error && <Skeleton layout="lines" rows={5} label="Loading the run" />}
         {feed && !recorded && (
           <p className="rounded-lg border border-dashed border-line p-3 text-[13px] text-dim">
-            {meta.runner === 'opencode'
-              ? 'OpenCode runs cannot be watched yet. Its result shows here when it ends.'
-              : live
+            {live
                 ? 'Nothing recorded yet for this run.'
                 : 'This run ran before the watch view was added, so its steps were not recorded. Only its result is shown.'}
             {feed.run.logPath && <span className="mono mt-1 block break-all text-[11px]">{feed.run.logPath}</span>}

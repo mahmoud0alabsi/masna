@@ -202,3 +202,34 @@ export function codexEvents(): Translate {
     return out;
   };
 }
+
+const OPENCODE_TOOLS: Record<string, RunTool> = { shell: 'run', bash: 'run', read: 'read', edit: 'edit', write: 'edit', apply_patch: 'edit', patch: 'edit', glob: 'search', grep: 'search', websearch: 'search' };
+
+/** `opencode run --format json`: one line per part, a tool's once it has finished. */
+export function openCodeEvents(): Translate {
+  let tokens = 0;
+  return (line) => {
+    const m = json(line);
+    if (!m) return [];
+    if (m.type === 'error') return [{ type: 'error', text: String(m.error?.data?.message ?? m.error?.message ?? m.error?.name ?? 'OpenCode failed') }];
+    const part = m.part;
+    if (!part) return [];
+    if (m.type === 'text') return part.text ? [{ type: 'say', text: String(part.text) }] : [];
+    if (m.type === 'reasoning') return part.text ? [{ type: 'think', text: String(part.text) }] : [];
+    if (m.type === 'step_finish') {
+      const t = part.tokens ?? {};
+      tokens += (Number(t.input) || 0) + (Number(t.cache?.read) || 0) + (Number(t.cache?.write) || 0) + (Number(t.output) || 0) + (Number(t.reasoning) || 0);
+      // A step that ends in tool calls has more to come.
+      return part.reason === 'stop' ? [{ type: 'result', ok: true, ...(tokens ? { tokens } : {}) }] : [];
+    }
+    if (m.type !== 'tool_use') return [];
+    const id = String(part.id ?? part.partID);
+    const name = String(part.tool);
+    const input = part.state?.input ?? {};
+    const output = String(part.state?.output ?? part.state?.error ?? '');
+    return [
+      { type: 'tool', id, tool: OPENCODE_TOOLS[name] ?? 'other', name, target: rel(input.command ?? input.filePath ?? input.path ?? input.pattern ?? input.query ?? input.url) },
+      { type: 'tool_end', id, ok: part.state?.status !== 'error', ...(output ? { output, lines: linesOf(output).length } : {}) },
+    ];
+  };
+}

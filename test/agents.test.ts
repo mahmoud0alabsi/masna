@@ -326,6 +326,32 @@ describe('agent runners', () => {
     });
   });
 
+  it('runs OpenCode through the notes driver, shows its steps, and ends it when nothing more will run', async () => {
+    const sent: string[] = [];
+    const events: RunEventBody[] = [];
+    let agent!: AgentInput;
+    let ended = false;
+    const calls: Call[] = [];
+    const out = ['{"type":"step_start","part":{}}', '{"type":"tool_use","part":{"id":"c1","tool":"shell","state":{"status":"completed","input":{"command":"ls"},"output":"a"}}}', '{"type":"text","part":{"text":"done"}}', '{"type":"step_finish","part":{"reason":"stop","cost":0.1,"tokens":{"input":5,"output":7}}}', '{"type":"masna_done"}'];
+    const exec: Exec = async (cmd, args, opts = {}) => {
+      calls.push({ cmd, args, opts });
+      opts.stdin!({ write: (t) => void sent.push(t), end: () => void (ended = true) });
+      assert.equal(agent.send('use semicolons', true), true);
+      const stdout = `${out.join('\n')}\n`;
+      opts.onStdout!(stdout);
+      return { code: 0, stdout, stderr: '', timedOut: false };
+    };
+    const r = await new OpenCodeRunner(new Sandbox(exec, 'img:1'), 'K', { K: 'v' }).run({ role: 'build', prompt: 'build it', workdir: '/w', timeoutMs: 1, readOnly: false, model: 'a/b', onEvent: (e) => events.push(e), live: (x) => (agent = x) });
+    assert.ok(calls[0].args.includes('node') && !calls[0].args.includes('--standalone'));
+    const job = JSON.parse(calls[0].opts.input!);
+    assert.deepEqual([job.prompt, job.args], ['build it', ['--format', 'json', '--model', 'a/b', '--auto']]);
+    assert.match(job.session, /^ses_/);
+    assert.deepEqual([JSON.parse(sent[0]).stop, /stopped you[\s\S]*use semicolons/.test(JSON.parse(sent[0]).note)], [true, true]);
+    assert.deepEqual([ended, agent.send('too late', false)], [true, false]);
+    assert.deepEqual([r.ok, r.output, r.usage!.outputTokens], [true, 'done', 7]);
+    assert.deepEqual(events.map((e) => e.type), ['tool', 'tool_end', 'say', 'result']);
+  });
+
   describe('notes to a working Claude Code agent', () => {
     const result = (o: object) => `${JSON.stringify({ type: 'result', is_error: false, usage: { input_tokens: 1, output_tokens: 10 }, ...o })}\n`;
     /** Runs the agent with `during` acting while its container works; returns what went into its stdin. */

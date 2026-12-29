@@ -549,8 +549,8 @@ export class Pipeline {
     const { repo, runs } = this.dirs(p, task);
     const { role, readOnly, runner, model, effort, modelStep, images, label, known, obeyed } = spec;
     const runId = await this.d.store.startRun({ taskId: task.id, role, runner: runner.name, startedAt: new Date().toISOString() });
-    // What the agent does, saved as it happens so the dashboard can show it. OpenCode cannot be watched yet.
-    const events = runner.name === 'opencode' ? null : new RunRecorder(runEventsFile(runs, runId));
+    // What the agent does, saved as it happens so the dashboard can show it.
+    const events = new RunRecorder(runEventsFile(runs, runId));
     events?.add({ type: 'prompt', text: session?.resume ? `(Continuing this stage's earlier session.)\n\n${prompt}` : prompt });
     let ended = false;
     const onEvent = (e: RunEventBody) => {
