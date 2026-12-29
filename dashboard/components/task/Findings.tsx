@@ -256,8 +256,9 @@ export function Findings({ list, groups, repo, commit, rounds, task, state, asks
   return (
     <section id="findings" aria-labelledby="findings-h" className="@container/found scroll-mt-24">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h3 id="findings-h" className="text-[13px] font-[550]">
+        <h3 id="findings-h" className="flex items-center gap-2 text-[13px] font-[550]">
           What the reviewers found
+          {list.look.length > 0 && <span className="rounded-full bg-you-bg px-2 text-xs leading-5 font-semibold text-you tabular-nums">{list.look.length}</span>}
         </h3>
         <span className="text-xs text-dim">
           {list.count}
