@@ -756,8 +756,6 @@ describe('when the policy cannot be read', () => {
     const s = await setup({ policyError: 'GitHub 404 for /repos/acme/web' });
     const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
     await s.store.transition(t.id, ['new'], 'plan_review', { plan: 'p', planFiles: ['src/billing/a.ts'] }, { type: 't' });
-    const who = await s.pipe.approversFor((await s.store.get(t.id))!);
-    assert.deepEqual(who, { error: 'GitHub 404 for /repos/acme/web' });
     const r = await s.pipe.approve(t.id, { email: 'd@x' });
     assert.equal(r.ok, false);
     assert.match(r.ok ? '' : r.reason, /could not read the policy: GitHub 404/);

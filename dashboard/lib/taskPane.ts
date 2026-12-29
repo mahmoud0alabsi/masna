@@ -37,3 +37,16 @@ export function paneLoads(p: { view: PaneView; refreshing: boolean; waitedMs: nu
 export function paneSlow(p: { view: PaneView; waitedMs: number }): boolean {
   return (p.view === 'dimmed' || p.view === 'empty') && p.waitedMs >= SLOW_MS;
 }
+
+/** How long a task may trail its own news before the pane says so in words. */
+export const SAY_MS = 500;
+
+/**
+ * The words over an open task whose new state is on its way: the list shows it first, so a pane
+ * that takes a while says what it is doing. `event` is the news it has not caught up with yet.
+ * Null while there is none, or the wait is too short to read about.
+ */
+export function catchingUp(event: string | null, waitedMs: number): string | null {
+  if (!event || waitedMs < SAY_MS) return null;
+  return event === 'task.planned' ? 'Plan ready. Opening it…' : 'Updating this task…';
+}

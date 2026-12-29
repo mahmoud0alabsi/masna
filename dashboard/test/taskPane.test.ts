@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { HOLD_MS, paneLoads, paneSlow, paneView, SLOW_MS } from '../lib/taskPane.ts';
+import { catchingUp, HOLD_MS, paneLoads, paneSlow, paneView, SAY_MS, SLOW_MS } from '../lib/taskPane.ts';
 
 describe('the task pane while another task loads', () => {
   const p = { loaded: false, failed: false, previous: true, waitedMs: 0 };
@@ -48,5 +48,17 @@ describe('the task pane while another task loads', () => {
     assert.equal(paneSlow({ view: 'task', waitedMs: SLOW_MS }), false, 'a slow refresh of the task on screen stays quiet');
     assert.equal(paneSlow({ view: 'error', waitedMs: SLOW_MS }), false);
     assert.equal(paneSlow({ view: 'held', waitedMs: 0 }), false);
+  });
+});
+
+describe('catchingUp', () => {
+  it('says nothing for a short wait or with nothing new', () => {
+    assert.equal(catchingUp('task.planned', SAY_MS - 1), null);
+    assert.equal(catchingUp(null, 60_000), null);
+  });
+
+  it('names the plan when that is what is on its way', () => {
+    assert.equal(catchingUp('task.planned', SAY_MS), 'Plan ready. Opening it…');
+    assert.equal(catchingUp('task.approved', SAY_MS), 'Updating this task…');
   });
 });
