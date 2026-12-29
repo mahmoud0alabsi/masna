@@ -143,7 +143,7 @@ describe('the action bar', () => {
 
   it('says why GitHub refused the merge, and offers to check again', () => {
     const line = barLine(open('needs_you'), pr({ approvedBy: 'me@x.dev', refused: { message: 'Base branch was modified', retrying: false } }))!;
-    assert.deepEqual(line, { tone: 'bad', text: 'Not merged. GitHub refused: Base branch was modified. Fix the cause, then press “Check again”.', short: 'Not merged', recheck: true });
+    assert.deepEqual(line, { tone: 'bad', text: 'Not merged. GitHub refused: Base branch was modified.', short: 'Not merged', recheck: true });
   });
 
   it('shows the merge as it happens', () => {
@@ -166,7 +166,7 @@ describe('the action bar', () => {
       { kind: 'task', signal: 'needs_person', task: 4, num: 4, updatedAt: '2026-01-01' },
       { kind: 'task', signal: 'needs_person', task: 5, num: 5, updatedAt: '2026-01-02' },
     ] as never;
-    assert.deepEqual(nextWaiting(items, 6, 'web'), { label: 'Next: review #5', href: '/p/web/tasks/5' });
+    assert.deepEqual(nextWaiting(items, 6, 'web'), { label: 'Next: task #5', href: '/p/web/tasks/5' });
     assert.equal(nextWaiting([], 6, 'web'), null);
   });
 

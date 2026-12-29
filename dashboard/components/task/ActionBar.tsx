@@ -88,13 +88,16 @@ export function ActionBar({ detail, pr, prError = null, onPrChanged, className =
     if (!r.ok) {
       setSending(null);
       setRefusal({ task: t.id, text: r.error ?? 'Masna refused.' });
+    } else if (what === 'merge') {
+      // It may be merged before this page ever reads it as merging; the bar still sees it through.
+      setWatched(t.id);
     }
     onPrChanged?.();
   };
 
   const line: BarLine | null =
     sent === 'merge'
-      ? { tone: 'masna', text: 'Checking CI and recording your approval', short: 'Approving…' }
+      ? { tone: 'masna', text: 'Checking CI and recording your approval', short: 'Checking CI…' }
       : merged
         ? { tone: 'ok', text: 'Approved, merged and done.', short: 'Merged', steps: ['Approved', 'Merged', 'Done'].map((label) => ({ label, state: 'done' as const })) }
         : read;
@@ -194,7 +197,7 @@ export function ActionBar({ detail, pr, prError = null, onPrChanged, className =
             </Button>
           )}
           <TaskActions detail={detail} menu={['cancel']} quietRetry={note?.kind === 'hint'}>
-            {note && (
+            {note && !sent && (
               <Button ref={noteButton} type="button" variant={note.kind === 'hint' ? 'default' : 'outline'} onClick={() => setWriting(true)} disabled={note.blocked !== null} aria-label={note.label}>
                 <span className="@[540px]:hidden">{note.short}</span>
                 <span className="hidden @[540px]:inline">{note.label}</span>

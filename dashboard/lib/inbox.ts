@@ -7,7 +7,7 @@ import { whyItWaits } from './reasons.ts';
 import { prHref, taskHref } from './route.ts';
 import { stepProgress, taskGroup, whereItIs, withinWeek, type Actor } from './tasks.ts';
 
-export type InboxIcon = 'review' | 'plan' | 'stuck' | 'agent' | 'gate' | 'done' | 'cancelled';
+export type InboxIcon = 'review' | 'plan' | 'stuck' | 'agent' | 'gate' | 'merging' | 'done' | 'cancelled';
 
 export interface InboxRow {
   key: string;
@@ -142,9 +142,10 @@ function projectInbox(src: InboxSource, nowMs: number): Inbox {
     if (taskGroup(t, waiting) !== 'working') continue;
     const w = whereItIs(t, waiting, t.prNumber ? prRow.get(t.prNumber) : undefined);
     const agent = agentOf.get(t.id);
+    const merging = Boolean(t.prNumber && prRow.get(t.prNumber)?.approved);
     out.working.push({
       key: `${project}:task:${t.id}`, project, task: t.id, num: t.num ?? t.id, ref: `#${t.num ?? t.id}`, title: t.title, href: taskHref(project, t.num ?? t.id), at: t.updatedAt, risk: risk(t.prNumber),
-      kicker: w.label, actor: w.actor, icon: w.actor === 'agent' ? 'agent' : 'gate', ...stepChip(t), ...live(t),
+      kicker: w.label, actor: w.actor, icon: merging ? 'merging' : w.actor === 'agent' ? 'agent' : 'gate', ...(merging ? {} : stepChip(t)), ...live(t),
       ...(agent ? { runningSince: agent.startedAt, reason: ROLE_WORDS[agent.role] ?? `${agent.role} agent` } : w.detail ? { reason: w.detail } : {}),
     });
   }
@@ -152,7 +153,7 @@ function projectInbox(src: InboxSource, nowMs: number): Inbox {
     if (i.kind !== 'pr' || i.signal !== 'running' || i.pr === undefined || taskOfPr.has(i.pr)) continue;
     out.working.push({
       key: `${project}:${i.id}`, project, ref: `PR #${i.pr}`, title: i.title, href: prHref(project, i.pr), at: i.updatedAt, risk: risk(i.pr),
-      kicker: prRow.get(i.pr)?.approved ? 'Merging…' : prRow.get(i.pr)?.decision.verdict === 'pending' ? 'Waiting for CI' : 'Masna is checking it', actor: 'masna', icon: 'gate',
+      kicker: prRow.get(i.pr)?.approved ? 'Merging…' : prRow.get(i.pr)?.decision.verdict === 'pending' ? 'Waiting for CI' : 'Masna is checking it', actor: 'masna', icon: prRow.get(i.pr)?.approved ? 'merging' : 'gate',
     });
   }
 

@@ -4,7 +4,7 @@
 // each, in the colour of whoever acts; a row opens the task (or the pull request, when no task
 // opened it). The same list stands beside an open task, with that task's row marked.
 
-import { Ban, Check, ChevronRight, CircleAlert, FileText, GitPullRequest, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react';
+import { Ban, Check, ChevronRight, CircleAlert, FileText, GitPullRequest, ShieldCheck, Sparkles, type LucideIcon, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -25,7 +25,7 @@ import { KBD } from '../TopBar';
 
 const INK: Record<Actor, string> = { you: 'text-you', bad: 'text-bad', agent: 'text-agent', masna: 'text-masna', ok: 'text-ok', off: 'text-faint' };
 const DOT: Record<Actor, string> = { you: 'bg-you', bad: 'bg-bad', agent: 'bg-agent', masna: 'bg-masna', ok: 'bg-ok', off: 'bg-faint' };
-const ICON: Record<InboxIcon, LucideIcon> = { review: GitPullRequest, plan: FileText, stuck: CircleAlert, agent: Sparkles, gate: ShieldCheck, done: Check, cancelled: Ban };
+const ICON: Record<InboxIcon, LucideIcon> = { review: GitPullRequest, plan: FileText, stuck: CircleAlert, agent: Sparkles, gate: ShieldCheck, merging: Loader2, done: Check, cancelled: Ban };
 const RISK: Record<string, string> = { low: 'Low risk', medium: 'Medium risk', high: 'High risk' };
 
 const rowId = (r: InboxRow) => `inbox-row-${r.key.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
@@ -70,7 +70,7 @@ function Row({ r, quiet, on, busy, href, now, onOpen, extra }: RowProps) {
         className="flex items-start gap-2.5 rounded-lg px-2.5 py-[9px] focus-visible:-outline-offset-2"
       >
         <span aria-hidden className="mt-px grid size-[18px] shrink-0 place-items-center">
-          <Icon className={`size-[15px] ${INK[r.actor]}`} strokeWidth={1.75} />
+          <Icon className={`size-[15px] ${INK[r.actor]} ${r.icon === 'merging' ? 'motion-safe:animate-spin' : ''}`} strokeWidth={1.75} />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
           {!quiet && (
@@ -225,7 +225,7 @@ export function InboxList({
       <div className={columns ? 'flex flex-col gap-px 2xl:grid 2xl:grid-cols-2 2xl:items-start 2xl:gap-8' : 'contents'}>
       <div className={columns ? 'flex min-w-0 flex-col gap-px' : 'contents'}>
       <Group id="inbox-needs" title="Needs you" who="you" count={needsYou} rows={inbox.needs} empty="Nothing waits for you." {...p} />
-      <Group id="inbox-working" title="Agents are working" who="agent" count={inbox.working.length} rows={inbox.working} empty="No agent is working right now." {...p} />
+      <Group id="inbox-working" title="In progress" who="agent" count={inbox.working.length} rows={inbox.working} empty="No agent is working right now." {...p} />
       </div>
       <div className={columns ? 'flex min-w-0 flex-col gap-px' : 'contents'}>
       {inbox.done.length > 0 && <Group id="inbox-done" title="Done this week" who="ok" count={inbox.done.length} rows={done} empty="" quiet {...p} />}

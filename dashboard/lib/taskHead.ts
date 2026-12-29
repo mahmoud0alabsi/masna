@@ -196,7 +196,7 @@ export function barLine(d: Detail, pr?: PrDetail | null): BarLine | null {
   const head = prHeading(d as TaskDetail);
   if (head && pr?.refused) {
     if (pr.refused.retrying) return merging(t.prNumber!, true);
-    return { tone: 'bad', text: `Not merged. GitHub refused: ${pr.refused.message.replace(/\.?$/, '.')} Fix the cause, then press “Check again”.`, short: 'Not merged', recheck: true };
+    return { tone: 'bad', text: `Not merged. GitHub refused: ${pr.refused.message.replace(/\.?$/, '.')}`, short: 'Not merged', recheck: true };
   }
   if (head && d.pr?.waiting === 'approved') return merging(t.prNumber!, false);
   if (!head?.you) return null;
@@ -214,7 +214,7 @@ export function nextWaiting(items: Pick<CanvasItem, 'kind' | 'signal' | 'task' |
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
   if (!next) return null;
   const num = next.num ?? next.task!;
-  return { label: `Next: review #${num}`, href: taskHref(project, num) };
+  return { label: `Next: task #${num}`, href: taskHref(project, num) };
 }
 
 /**

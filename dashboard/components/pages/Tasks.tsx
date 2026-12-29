@@ -33,7 +33,7 @@ const INK: Record<Actor, string> = { you: 'text-you', bad: 'text-bad', agent: 't
 const DOT: Record<Actor, string> = { you: 'bg-you', bad: 'bg-bad', agent: 'bg-agent', masna: 'bg-masna', ok: 'bg-ok', off: 'bg-faint' };
 const GROUP: Record<TaskGroup, { title: string; who: Actor }> = {
   needs: { title: 'Needs you', who: 'you' },
-  working: { title: 'Agents are working', who: 'agent' },
+  working: { title: 'In progress', who: 'agent' },
   done: { title: 'Done', who: 'ok' },
   cancelled: { title: 'Cancelled', who: 'off' },
 };

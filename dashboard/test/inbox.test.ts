@@ -203,3 +203,11 @@ describe('inbox rows as the list draws them', () => {
     assert.equal(inboxOpens(inboxOf([src([], [])], NOW)), null);
   });
 });
+
+describe('a task whose pull request you approved', () => {
+  it('is merging: its own icon, and no step count', () => {
+    const src = { project: 'web', tasks: [{ id: 1, num: 1, title: 'T', state: 'pr_open', prNumber: 7, updatedAt: '2026-01-01T00:00:00Z' }], view: { items: [], agents: [] }, prs: [{ decision: { prNumber: 7, verdict: 'needs_human', finalTier: 'low' }, outcome: null, reasons: [], taskId: 1, approved: true }] } as never;
+    const row = inboxOf([src], Date.parse('2026-01-02')).working[0];
+    assert.deepEqual([row.kicker, row.icon, row.chip], ['Merging…', 'merging', undefined]);
+  });
+});
