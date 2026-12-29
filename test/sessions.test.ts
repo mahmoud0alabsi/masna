@@ -14,7 +14,7 @@ const folder = (files: string[]) => {
   }
   return dir;
 };
-const left = (dir: string) => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => !e.isDirectory()).map((e) => path.relative(dir, path.join(e.parentPath, e.name))).sort();
+const left = (dir: string) => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => !e.isDirectory()).map((e) => path.relative(dir, path.join(e.parentPath, e.name)).replaceAll(path.sep, '/')).sort();
 
 describe('agent sessions', () => {
   it('keeps the conversation and takes out what a run left beside it', () => {

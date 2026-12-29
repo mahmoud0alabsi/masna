@@ -18,6 +18,8 @@ async function call(...calls: [string, object][]): Promise<any[]> {
   return r.stdout.trim().split('\n').map((l) => JSON.parse(l).result);
 }
 const text = (r: any) => r.content[0].text as string;
+// The reader runs in a Linux container; run here on Windows, it lists paths with backslashes.
+const slashed = (r: any) => text(r).replaceAll(path.sep, '/');
 
 describe('the file reader given to a Codex reviewer', () => {
   it('lists, reads and searches the working copy, and nothing else', async () => {
@@ -26,9 +28,9 @@ describe('the file reader given to a Codex reviewer', () => {
       ['read_file', { path: '../etc/passwd' }], ['read_file', { path: 'out/hosts' }],
     );
     assert.deepEqual(tools.tools.map((t: any) => t.name), ['list_files', 'read_file', 'search']);
-    assert.match(text(list), /src\/a\.ts/);
+    assert.match(slashed(list), /src\/a\.ts/);
     assert.equal(text(part), '2: two');
-    assert.match(text(found), /src\/a\.ts:3: three/);
+    assert.match(slashed(found), /src\/a\.ts:3: three/);
     assert.ok(up.isError && link.isError, 'no way out of the working copy');
   });
 });
