@@ -29,14 +29,22 @@ export function Shell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const top = useWindowTop();
-  // A folded sidebar shown beside the rail while the pointer is on the fold button or on it.
+  // A folded sidebar shows itself, over the page, while the pointer is on its fold button or on it.
   const [peek, setPeek] = useState(false);
   const leaving = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const side = useRef<HTMLDivElement>(null);
   const onPeek = (on: boolean) => {
     clearTimeout(leaving.current);
-    // Long enough to cross from the button to the panel.
-    if (on) setPeek(true);
-    else leaving.current = setTimeout(() => setPeek(false), 250);
+    // Opens after a moment, so a click on the way past opens the sidebar for good; closes late enough to cross to it.
+    if (on) leaving.current = setTimeout(() => setPeek(true), 180);
+    else {
+      // A menu opened from it (the project switcher) is drawn outside it: it stays for as long as that is open.
+      const close = () => {
+        if (side.current?.querySelector('[aria-haspopup][aria-expanded="true"]')) leaving.current = setTimeout(close, 250);
+        else setPeek(false);
+      };
+      leaving.current = setTimeout(close, 250);
+    }
   };
   useEffect(() => () => clearTimeout(leaving.current), []);
 
@@ -95,6 +103,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   // A task's page pins its action bar to the panel's edges by the padding it knows; every other page gets the tighter one.
   const taskPad = route?.kind === 'task';
+  const shown = collapsed && peek;
 
   return (
     // From tablet width up the window itself does not scroll: the work panel does. Phones keep the
@@ -102,19 +111,19 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="flex min-h-screen md:h-screen md:min-h-0 md:overflow-hidden">
       <aside
         aria-label="Sidebar"
-        className={`hidden h-full shrink-0 motion-safe:transition-[width] motion-safe:duration-150 md:block ${collapsed ? 'w-14' : 'w-[212px]'}`}
+        className={`relative hidden h-full shrink-0 motion-safe:transition-[width] motion-safe:duration-150 md:block ${collapsed ? 'w-14' : 'w-[212px]'}`}
       >
-        <Sidebar route={route} project={shownProject} projects={projects} collapsed={collapsed} top={top} onToggle={toggle} onPeek={onPeek} />
-      </aside>
-      {collapsed && peek && (
+        {/* The one sidebar: shown by hover it widens over the page, which does not move. */}
         <div
-          onPointerEnter={() => onPeek(true)}
-          onPointerLeave={() => onPeek(false)}
-          className="fixed top-[58px] bottom-2.5 left-14 z-40 hidden w-[212px] overflow-hidden rounded-xl bg-panel shadow-pop md:block motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-left-2"
+          ref={side}
+          data-peek={shown || undefined}
+          onPointerEnter={() => collapsed && peek && onPeek(true)}
+          onPointerLeave={() => collapsed && onPeek(false)}
+          className={shown ? 'absolute inset-y-0 left-0 z-40 w-[212px] overflow-hidden bg-bg shadow-pop motion-safe:animate-in motion-safe:fade-in-0' : 'h-full'}
         >
-          <Sidebar route={route} project={shownProject} projects={projects} collapsed={false} top={top} onNavigate={() => setPeek(false)} />
+          <Sidebar route={route} project={shownProject} projects={projects} collapsed={collapsed && !peek} peeking={shown} top={top} onToggle={toggle} onPeek={onPeek} onNavigate={shown ? () => setPeek(false) : undefined} />
         </div>
-      )}
+      </aside>
       <Dialog open={drawer} onOpenChange={setDrawer}>
         <DialogContent
           showCloseButton={false}
@@ -126,9 +135,9 @@ export function Shell({ children }: { children: ReactNode }) {
       </Dialog>
       <div className="flex min-w-0 flex-1 flex-col md:min-h-0">
         <TopBar route={route} projects={projects} onMenu={() => setDrawer(true)} top={top} collapsed={collapsed} onToggle={toggle} onPeek={onPeek} />
-        {/* The one raised surface: its own fill sets it apart from the page, with no line around it. */}
+        {/* The one raised surface, as in the approved design: a hairline ring outside the panel and a soft shadow under it. */}
         <main
-          className={`relative mx-1.5 mb-1.5 flex-1 rounded-xl bg-panel bg-[radial-gradient(70%_320px_at_55%_-80px,var(--glow),transparent)] px-4 py-6 md:mr-2.5 md:mb-2.5 md:ml-0 md:min-h-0 md:overflow-y-auto ${taskPad ? 'md:px-8' : 'md:px-[26px] md:pt-[18px] md:pb-7'} ${
+          className={`relative mx-1.5 mb-1.5 flex-1 rounded-xl bg-panel bg-[radial-gradient(70%_320px_at_55%_-80px,var(--glow),transparent)] px-4 py-6 shadow-pop md:mr-2.5 md:mb-2.5 md:ml-0 md:min-h-0 md:overflow-y-auto ${taskPad ? 'md:px-8' : 'md:px-[26px] md:pt-[18px] md:pb-7'} ${
             bleed ? 'xl:flex xl:overflow-hidden xl:p-0' : ''
           }`}
         >
