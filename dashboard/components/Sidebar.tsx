@@ -44,7 +44,7 @@ function Item({ item, active, collapsed, onNavigate }: { item: NavItem; active: 
       onClick={onNavigate}
       aria-current={active ? 'page' : undefined}
       aria-label={collapsed ? `${item.label}${item.note ? `, ${item.note}` : ''}${item.badge ? `, ${item.badge} need${item.badge === 1 ? 's' : ''} you` : ''}${item.steps ? `, ${stepsLeftText(item)}` : ''}` : undefined}
-      className={`relative flex items-center rounded-[7px] text-[13px] font-[450] ${RING} ${collapsed ? 'h-8 w-[34px] justify-center' : 'gap-[9px] px-[9px] py-1.5 max-md:py-2.5'} ${
+      className={`relative flex h-8 shrink-0 items-center rounded-[7px] text-[13px] font-[450] ${RING} ${collapsed ? 'w-[34px] justify-center' : 'gap-[9px] px-[9px] max-md:h-10'} ${
         active ? 'bg-sunk text-ink' : 'text-dim hover:bg-sunk hover:text-ink'
       }`}
     >
@@ -85,7 +85,7 @@ function Item({ item, active, collapsed, onNavigate }: { item: NavItem; active: 
 
 function Pages({ items, active, collapsed, onNavigate }: { items: NavItem[]; active: NavKey | null; collapsed: boolean; onNavigate?: () => void }) {
   return (
-    <nav aria-label="Pages" className={`mt-1 flex flex-col ${collapsed ? 'w-full items-center gap-[3px]' : 'gap-px'}`}>
+    <nav aria-label="Pages" className={`mt-1 flex flex-col gap-[3px] ${collapsed ? 'w-full items-center' : ''}`}>
       {items.map((i) => (
         <Item key={i.key} item={i} active={active === i.key} collapsed={collapsed} onNavigate={onNavigate} />
       ))}
@@ -101,7 +101,7 @@ function NewTask({ href, collapsed, onNavigate }: { href: string; collapsed: boo
       onClick={onNavigate}
       aria-label={collapsed ? 'New task' : undefined}
       aria-keyshortcuts="N"
-      className={`flex shrink-0 items-center rounded-lg bg-sunk text-[13px] font-medium text-ink ring-1 ring-line ring-inset hover:ring-line-2 ${RING} ${collapsed ? 'h-8 w-[34px] justify-center' : 'gap-2 px-2.5 py-1.5 max-md:py-2.5'}`}
+      className={`flex h-8 shrink-0 items-center rounded-lg bg-sunk text-[13px] font-medium text-ink ring-1 ring-line ring-inset hover:ring-line-2 ${RING} ${collapsed ? 'w-[34px] justify-center' : 'gap-2 px-2.5 max-md:h-10'}`}
     >
       <Plus aria-hidden className="size-4 shrink-0" />
       {!collapsed && (
@@ -230,9 +230,9 @@ export function Sidebar({
   // folded strip is narrower than the window's buttons, so there the header has it.
   const fold = onToggle && topLayout(top.top, collapsed).controls !== 'header' ? <FoldButton collapsed={collapsed || peeking} onToggle={onToggle} onPeek={peeking ? undefined : onPeek} /> : null;
   return (
-    <div className={`flex h-full flex-col gap-2 overflow-y-auto ${collapsed ? 'items-center px-0 pb-3' : 'pr-2 pb-2.5 pl-2.5'}`}>
+    <div className={`flex h-full flex-col gap-2 overflow-y-auto ${collapsed ? 'items-center px-0 pb-3' : 'pr-2 pb-3 pl-2.5'}`}>
       {/* The sidebar's head reaches the window's edges: in the app on a Mac the window is moved by it. */}
-      <div className={`win-drag shrink-0 ${collapsed ? 'w-full pt-3.5 lights:pt-[57px]' : '-mr-2 -ml-2.5 pt-3.5 pr-2 pl-2.5 lights:pt-[13px]'}`}>
+      <div className={`win-drag shrink-0 ${collapsed ? 'w-full pt-3.5 lights:pt-[53px]' : '-mr-2 -ml-2.5 pt-3.5 pr-2 pl-2.5 lights:pt-[13px]'}`}>
         {/* The logo goes home; the button beside it (under it when folded) folds the sidebar. Where macOS
             draws the window's buttons over the page, the controls are a row of their own above the
             logo, at its right end, and the buttons have the left. */}
@@ -242,7 +242,7 @@ export function Sidebar({
             onClick={onNavigate}
             aria-label="Masna, all projects"
             title="All projects"
-            className={`sf-tap rounded-md ${RING} ${collapsed ? '' : 'lights:ml-2 lights:flex lights:h-7 lights:items-center lights:self-start'}`}
+            className={`sf-tap rounded-md ${RING} lights:flex lights:h-7 lights:items-center ${collapsed ? '' : 'lights:ml-2 lights:self-start'}`}
           >
             {collapsed ? <MasnaSymbol className="h-5 w-auto" /> : <MasnaLogo className="h-[20.25px] w-auto" />}
           </Link>
