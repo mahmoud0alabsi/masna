@@ -3100,7 +3100,9 @@ ${debateSummary(name, r.counts, note)}` };
   }
 
   private async settle(p: ProjectConfig | undefined, t: Task, to: 'done' | 'cancelled'): Promise<void> {
-    const moved = await this.d.store.transition(t.id, ['pr_open', 'stuck'], to, {}, { type: `task.${to}`, payload: { by: 'github', pr: t.prNumber } });
+    // A merged PR has no CI left to fix: what the reviewers said is what the task keeps.
+    const findings = to === 'done' && t.findings.some((f) => f.ci) ? (isCiFix(t) ? ((await this.ciState(t.id)).review ?? []) : t.findings.filter((f) => !f.ci)) : null;
+    const moved = await this.d.store.transition(t.id, ['pr_open', 'stuck'], to, findings ? { findings } : {}, { type: `task.${to}`, payload: { by: 'github', pr: t.prNumber } });
     if (moved && p) {
       await this.tellLinear(p, moved);
       this.dropSessions(p, t.id);

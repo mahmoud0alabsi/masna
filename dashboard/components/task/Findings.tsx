@@ -9,7 +9,7 @@ import { ArrowUpRight, ChevronRight } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { TaskDetail } from '@api/types.ts';
 import { refusalText, taskAsk } from '../../lib/api';
-import { findingLink, findingOffer, fixPickLabel, type FindingList, type FindingRow, type RoundGroup } from '../../lib/findings';
+import { findingLink, findingOffer, fixPickLabel, severityLabel, type FindingList, type FindingRow, type RoundGroup } from '../../lib/findings';
 import { useSession } from '../LiveProvider';
 import { InlineMarkdown } from '../Markdown';
 import { Button } from '../ui/button';
@@ -201,10 +201,12 @@ function Row({ f, href, task, state, asks, settled }: { f: FindingRow & { status
       </a>
     </Button>
   );
+  // Once merged, one nobody called fixed went in as it was.
+  const status = state === 'done' && (!f.status || f.status === 'Still open') ? 'Not fixed before merge' : f.status;
   const acts = 'col-start-2 sm:col-start-3 sm:max-w-[400px] sm:items-end sm:[&>div]:justify-end';
   return (
     <li className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 border-t border-line py-[11px] sm:grid-cols-[auto_minmax(0,1fr)_auto]">
-      <span className={`mt-px inline-flex h-5 items-center rounded-sm px-[7px] text-[11.5px] font-medium ${f.dismissed ? 'bg-sunk text-dim' : blocking ? 'bg-bad-bg text-bad' : 'bg-you-bg text-you'}`}>{f.severity}</span>
+      <span className={`mt-px inline-flex h-5 items-center rounded-sm px-[7px] text-[11.5px] font-medium ${f.dismissed ? 'bg-sunk text-dim' : blocking ? 'bg-bad-bg text-bad' : 'bg-you-bg text-you'}`}>{severityLabel(f)}</span>
       <div className="min-w-0 text-[13px] [overflow-wrap:anywhere]">
         <p className={`font-medium ${f.dismissed ? 'text-dim' : ''}`}>
           <InlineMarkdown text={f.title} />
@@ -216,7 +218,7 @@ function Row({ f, href, task, state, asks, settled }: { f: FindingRow & { status
         )}
         <p className="mt-0.5 text-[12.5px] text-dim">
           {f.dismissed && 'Dismissed by you. '}
-          {f.status && !f.dismissed && <span className={`font-medium ${f.status === 'Still open' ? 'text-ink' : 'text-dim'}`}>{f.status}. </span>}
+          {status && !f.dismissed && <span className={`font-medium ${status === f.status && status !== 'Still open' ? 'text-dim' : 'text-ink'}`}>{status}. </span>}
           {f.who} {f.where && <span className="code text-xs">{f.where}</span>}
         </p>
         {f.challenge && <p className="mt-0.5 text-[12.5px] text-dim">Challenger: {f.challenge}</p>}
@@ -265,16 +267,29 @@ export function Findings({ list, groups, repo, commit, rounds, task, state, asks
         </p>
       )}
       {groups ? (
-        groups.map((g) => (
-          <div key={g.title} className="mt-3 first-of-type:mt-0">
-            <h4 className="mb-1 text-xs font-[550] text-dim">{g.title}</h4>
+        groups.map((g) => {
+          const rows = (
             <ul>
               {g.rows.map((f, i) => (
                 <Row key={f.key ?? i} f={f} href={href(f)} task={task} state={state} asks={asks} />
               ))}
             </ul>
-          </div>
-        ))
+          );
+          return g.folded ? (
+            <details key={g.title} className="group mt-3 border-t border-line">
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 py-2.5 text-[13px] text-dim hover:text-ink [&::-webkit-details-marker]:hidden">
+                <ChevronRight aria-hidden className="size-3.5 transition-transform group-open:rotate-90" />
+                {g.title}
+              </summary>
+              {rows}
+            </details>
+          ) : (
+            <div key={g.title} className="mt-3 first-of-type:mt-0">
+              <h4 className="mb-1 text-xs font-[550] text-dim">{g.title}</h4>
+              {rows}
+            </div>
+          );
+        })
       ) : (
         <>
           {list.look.length > 0 ? (

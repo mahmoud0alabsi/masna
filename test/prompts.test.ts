@@ -174,6 +174,11 @@ describe('what the planner and reviewers are told about facts', () => {
     assert.equal(r.findings[0].unverified, true);
     assert.deepEqual([...r.earlier!], [[2, 'fixed'], [3, 'open']]);
   });
+  // The reviewer is shown them as E1, E2, and answers in kind.
+  it('reads an earlier finding named E7 as it reads 7', () => {
+    const r = parseReview('```json\n{"findings": [], "earlier": [{"id": "E1", "status": "fixed"}, {"id": "e2", "status": "open"}, {"id": "3", "status": "fixed"}, {"id": "E", "status": "fixed"}, {"id": "2x", "status": "fixed"}]}\n```');
+    assert.deepEqual([...r.earlier!], [[1, 'fixed'], [2, 'open'], [3, 'fixed']]);
+  });
   it('gives the reviewer the earlier findings to check, and what the last fix changed', () => {
     const p = reviewPrompt(t, 'diff --git a/a b/a\n', tests, [], [], undefined, '', { findings: [{ id: 7, finding: { severity: 'blocking', priority: 4, file: 'a.ts', message: 'leak' } }], fix: 'diff --git a/a.ts b/a.ts\n+closed\n' });
     assert.match(p, /## Findings from earlier rounds/);

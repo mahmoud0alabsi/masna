@@ -1678,6 +1678,21 @@ describe('task pipeline under a workflow', () => {
     assert.equal((await s.pipe.onCi(s.project, { number: t.prNumber!, headSha: 'h4' }, 'failure'))!.state, 'fixing');
   });
 
+  it('a PR merged while CI findings stand drops them: the review findings are what is left', async () => {
+    const s = await setup();
+    const t = await openUnder(s, wf('fast'));
+    s.ci.push(FAILED);
+    s.setDiff(['package-lock.json']);
+    await s.pipe.onCi(s.project, { number: t.prNumber!, headSha: 'h1' }, 'failure');
+    await s.runUntilIdle(t.id);
+    await s.pipe.onCi(s.project, { number: t.prNumber!, headSha: 'h2' }, 'failure');
+    assert.deepEqual((await s.store.get(t.id))!.findings.map((f) => f.ci), ['check']);
+    await s.pipe.merged('web', t.prNumber!);
+    const done = (await s.store.get(t.id))!;
+    assert.equal(done.state, 'done');
+    assert.deepEqual(done.findings, t.findings);
+  });
+
   it('only the factory\'s own PRs, and only when the workflow has CI fix rounds', async () => {
     const s = await setup();
     s.ci.push(FAILED);

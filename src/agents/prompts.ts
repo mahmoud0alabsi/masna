@@ -569,7 +569,11 @@ function checklistOf(v: unknown): ChecklistClaim[] | null {
 }
 
 function earlierOf(list: any[]): Map<number, 'fixed' | 'open'> {
-  return new Map(list.flatMap((x): [number, 'fixed' | 'open'][] => (Number.isInteger(x?.id) && (x.status === 'fixed' || x.status === 'open') ? [[x.id, x.status]] : [])));
+  return new Map(list.flatMap((x): [number, 'fixed' | 'open'][] => {
+    // The prompt names them E1, E2: a reviewer answers with that or with the bare number.
+    const id = Number(/^\s*E?(\d+)\s*$/i.exec(String(x?.id))?.[1]);
+    return Number.isInteger(id) && (x.status === 'fixed' || x.status === 'open') ? [[id, x.status]] : [];
+  }));
 }
 
 export function parseReview(output: string): { summary: string; purpose?: string; changes?: string[]; findings: Finding[]; checklist: ChecklistClaim[] | null; earlier?: Map<number, 'fixed' | 'open'> } {

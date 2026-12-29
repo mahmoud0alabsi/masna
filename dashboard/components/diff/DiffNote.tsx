@@ -5,7 +5,7 @@
 import { Sparkles } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { noteHeading } from '../../lib/diff';
-import type { FindingRow } from '../../lib/findings';
+import { severityLabel, type FindingRow } from '../../lib/findings';
 import { InlineMarkdown } from '../Markdown';
 
 export function DiffNote({ finding, actions, where, className = '' }: {
@@ -26,7 +26,7 @@ export function DiffNote({ finding, actions, where, className = '' }: {
       <div className="min-w-0 [overflow-wrap:anywhere]">
         <p className="text-[12.5px] font-semibold">
           {noteHeading(f.who)}
-          {f.severity === 'Blocking' && <span className="ml-2 font-medium text-bad">Blocking</span>}
+          <span className={`ml-2 font-medium ${f.severity === 'Blocking' ? 'text-bad' : 'text-you'}`}>{severityLabel(f)}</span>
           {where && <span className="ml-2 font-normal text-dim">{where}</span>}
         </p>
         <p className="mt-0.5">
