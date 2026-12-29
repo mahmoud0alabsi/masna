@@ -204,9 +204,10 @@ function Row({ f, href, task, state, asks, settled }: { f: FindingRow & { status
   );
   // Once merged, one nobody called fixed went in as it was.
   const status = state === 'done' && (!f.status || f.status === 'Still open') ? 'Not fixed before merge' : f.status;
-  const acts = 'col-start-2 sm:col-start-3 sm:max-w-[400px] sm:items-end sm:[&>div]:justify-end';
+  // Beside the text only where the list itself is wide: it is a column of its own on a wide screen.
+  const acts = 'col-start-2 @[620px]/found:col-start-3 @[620px]/found:max-w-[400px] @[620px]/found:items-end @[620px]/found:[&>div]:justify-end';
   return (
-    <li className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 border-t border-line py-[11px] sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+    <li className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 border-t border-line py-[11px] @[620px]/found:grid-cols-[auto_minmax(0,1fr)_auto]">
       <span className={`mt-px inline-flex h-5 items-center rounded-sm px-[7px] text-[11.5px] font-medium ${f.dismissed ? 'bg-sunk text-dim' : blocking ? 'bg-bad-bg text-bad' : 'bg-you-bg text-you'}`}>{severityLabel(f)}</span>
       <div className="min-w-0 text-[13px] [overflow-wrap:anywhere]">
         <p className={`font-medium ${f.dismissed ? 'text-dim' : ''}`}>
@@ -253,7 +254,7 @@ export function Findings({ list, groups, repo, commit, rounds, task, state, asks
   // One line says why the agent cannot be asked, instead of every row saying it.
   const noFix = state === 'pr_open' && asks?.fix && list.look.concat(list.settled).some((f) => f.key && !f.dismissed) ? asks.fix : null;
   return (
-    <section id="findings" aria-labelledby="findings-h" className="scroll-mt-24">
+    <section id="findings" aria-labelledby="findings-h" className="@container/found scroll-mt-24">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h3 id="findings-h" className="text-[13px] font-[550]">
           What the reviewers found

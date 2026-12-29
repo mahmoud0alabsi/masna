@@ -1,13 +1,13 @@
 'use client';
 
-// The "Plan and request" tab. The plan is the page: one column at reading width. The request is
-// the reference beside it (under it where there is no room), and the page's text only while there
-// is no plan to read.
+// The "Plan and request" tab. The plan is the page. The request is the reference beside it (under
+// it where there is no room), and the page's text only while there is no plan to read.
 
 import type { TaskDetail } from '@api/types.ts';
 import { StatusIcon } from './parts';
 import { PlanTab } from './PlanTab';
 import { RequestTab } from './RequestTab';
+import { Split } from '../ui/split';
 
 /** Why there is no plan to show, and what happens next. */
 function noPlan(t: TaskDetail['task'], mode?: string): { title: string; more: string; working: boolean } {
@@ -41,16 +41,9 @@ export function PlanAndRequest({ d, now, workflow }: { d: TaskDetail; now: numbe
     );
   }
   return (
-    <div className="@container/pr">
-      <div className="grid gap-x-9 gap-y-7 [&>*]:min-w-0 @[760px]/pr:grid-cols-[minmax(0,1fr)_minmax(210px,300px)]">
-        <div className="max-w-[860px]">
-          <PlanTab t={t} checklist={d.proof?.checklist ?? null} overlaps={d.overlaps} history={d.history} earlier={d.earlierPlans} now={now} />
-        </div>
-        {/* Beside the plan the request stays in view while the plan scrolls, and scrolls on its own when it is long. */}
-        <aside className="flex min-h-0 flex-col border-t border-line pt-5 @[760px]/pr:sticky @[760px]/pr:top-5 @[760px]/pr:max-h-[calc(100dvh-9.5rem)] @[760px]/pr:self-start @[760px]/pr:border-t-0 @[760px]/pr:pt-0 @[760px]/pr:pl-7 @[760px]/pr:shadow-[inset_1px_0_0_var(--line)]">
-          <RequestTab t={t} now={now} workflow={workflow} side />
-        </aside>
-      </div>
-    </div>
+    // Beside the plan the request stays in view while the plan scrolls, and scrolls on its own when it is long.
+    <Split id="plan" look="plan" initial={30} label="Width of your request" side={<aside className="flex min-h-0 flex-col"><RequestTab t={t} now={now} workflow={workflow} side /></aside>}>
+      <PlanTab t={t} checklist={d.proof?.checklist ?? null} overlaps={d.overlaps} history={d.history} earlier={d.earlierPlans} now={now} />
+    </Split>
   );
 }

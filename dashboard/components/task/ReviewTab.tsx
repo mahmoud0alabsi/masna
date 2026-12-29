@@ -2,8 +2,8 @@
 
 // The Review tab: what a person looks at and decides. It opens with the box that says why the
 // task needs them, or what happened to it, with how the gate decided folded under it, then what
-// to read of the change, then what the reviewers found (worth a look first, the settled ones
-// folded). A stuck task also says what still fails. The evidence behind it all (tests, pictures, the plan's steps) is on the Proof
+// to read of the change, and what the reviewers found (worth a look first, the settled ones
+// folded): beside the rest where the screen is wide, under it where it is not. A stuck task also says what still fails. The evidence behind it all (tests, pictures, the plan's steps) is on the Proof
 // tab; anything bad in it is said in the box here, with the way there. The button that approves
 // is on the action bar, not here.
 
@@ -19,6 +19,7 @@ import { GateDecision } from './GateDecision';
 import { TestsFirst } from './TestsFirst';
 import { WhatToRead, WhatToReadNote } from './WhatToRead';
 import { WhyBox } from './WhyBox';
+import { Split } from '../ui/split';
 
 const H = 'text-[13px] font-[550]';
 
@@ -78,16 +79,21 @@ export function ReviewTab({ d, pr, prError, now, ruleHref, diff, diffError, gh, 
   const t = d.task;
   const reviewed = d.history.some((s) => s.part === 'review' && s.kind !== 'now');
   const note = readingNote({ hasPr: Boolean(d.pr), diff, error: diffError });
-  return (
+  const read = (
     <div className="flex flex-col gap-6">
       <WhyBox why={reviewWhy(d, pr)} ruleHref={ruleHref} problems={proofProblems(d)} onProof={onProof} />
       <GateDecision d={d} pr={pr} prError={prError} now={now} />
       {note ? <WhatToReadNote text={note.text} loading={note.loading} gh={gh} /> : diff && <WhatToRead diff={diff} onOpen={onOpenFile} />}
       {t.state === 'stuck' && <Stuck d={d} />}
       {t.state === 'test_review' && <TestsFirst d={d} />}
-      {(t.findings.length > 0 || reviewed) && (
-        <Findings list={findingList(t.findings)} groups={d.findingRounds && findingRounds(d.findingRounds, t.findings)} repo={d.project?.repo} commit={d.proof?.commit ?? d.decision?.headSha} rounds={t.fixRounds > 0 ? plural(t.fixRounds, 'fix round') : undefined} task={t.id} state={t.state} asks={d.asks} />
-      )}
     </div>
+  );
+  if (t.findings.length === 0 && !reviewed) return read;
+  return (
+    <Split id="review" look="half" initial={45} label="Width of the findings" side={
+      <Findings list={findingList(t.findings)} groups={d.findingRounds && findingRounds(d.findingRounds, t.findings)} repo={d.project?.repo} commit={d.proof?.commit ?? d.decision?.headSha} rounds={t.fixRounds > 0 ? plural(t.fixRounds, 'fix round') : undefined} task={t.id} state={t.state} asks={d.asks} />
+    }>
+      {read}
+    </Split>
   );
 }

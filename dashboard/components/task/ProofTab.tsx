@@ -16,6 +16,7 @@ import { plural } from '../../lib/words';
 import { StatusLight } from '../StatusLight';
 import { Screens, Step } from './ProofParts';
 import { TestsFirstBody } from './TestsFirst';
+import { Split } from '../ui/split';
 
 const H = 'text-[13px] font-[550]';
 const LINE_INK: Record<ProofTone, string> = { ok: 'text-ok', bad: 'text-bad', you: 'text-you', dim: 'text-dim' };
@@ -119,8 +120,9 @@ export function ProofTab({ d }: { d: TaskDetail }) {
   const sum = proofSummary(d);
   const has = proofGroups(d, t.state);
   const s = p?.screenshots;
-  return (
-    <div id="proof" className="flex scroll-mt-24 flex-col gap-7">
+  const ran = Boolean(p || (tp && has.checks) || (d.tests && has.first) || s);
+  const evidence = (
+    <div className="flex flex-col gap-7">
       {p && (
         <Group id="tests" title="Tests" line={sum.tests}>
           <TestRun p={p} />
@@ -161,7 +163,9 @@ export function ProofTab({ d }: { d: TaskDetail }) {
           )}
         </Group>
       )}
-      {p && (
+    </div>
+  );
+  const steps = p && (
         <Group id="checklist" title="Plan, step by step" line={sum.plan}>
           {!p.hasSteps ? (
             <p className="border-t border-line py-[11px] text-[13px] text-dim">This task’s plan has no step list.</p>
@@ -175,6 +179,18 @@ export function ProofTab({ d }: { d: TaskDetail }) {
             </ol>
           )}
         </Group>
+  );
+  return (
+    <div id="proof" className="scroll-mt-24">
+      {ran && steps ? (
+        <Split id="proof" look="half" initial={50} label="Width of the plan’s steps" side={steps}>
+          {evidence}
+        </Split>
+      ) : (
+        <>
+          {evidence}
+          {steps}
+        </>
       )}
     </div>
   );

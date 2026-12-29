@@ -17,24 +17,10 @@ import { State } from '../State';
 import { Select } from '../ui/select';
 import { DiffNote } from './DiffNote';
 import { GroupSwatch } from './ReadBar';
+import { readStored, store } from '../../lib/stored';
 
 const n = (x: number) => x.toLocaleString('en-US');
 const clampTree = (w: number) => Math.min(520, Math.max(180, Math.round(w)));
-// A private window has no storage: the width then lasts until the page is left.
-const readStored = (k: string) => {
-  try {
-    return localStorage.getItem(k);
-  } catch {
-    return null;
-  }
-};
-const store = (k: string, v: string) => {
-  try {
-    localStorage.setItem(k, v);
-  } catch {
-    /* no storage */
-  }
-};
 const LINE_BG: Record<DiffLine['kind'], string> = { add: 'bg-ok-bg', del: 'bg-bad-bg', ctx: 'text-dim' };
 const MARK: Record<DiffLine['kind'], string> = { add: '+', del: '−', ctx: ' ' };
 const STATUS_WORD: Record<DiffFile['status'], string | null> = { added: 'New file', removed: 'Removed', renamed: 'Renamed', modified: null };
