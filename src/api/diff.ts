@@ -397,7 +397,8 @@ async function linesAt(d: ApiDeps, p: ProjectConfig, pr: number, path: string): 
   const read = await readDiff(d.service, p, pr, dec.headSha, (d.now ?? Date.now)());
   if (!read.ok || !read.files.some((f) => f.path === path && !f.binary && f.status !== 'removed')) return null;
   const text = await d.service.hostOf(p).readFile(dec.headSha, path).catch(() => null);
-  if (text === null) return null;
+  // GitHub gives no content for a file over 1 MB.
+  if (!text) return null;
   return { lines: text.replace(/\n$/, '').split('\n').slice(0, MAX_WHOLE_FILE).map((l) => l.replace(/\r$/, '')) };
 }
 

@@ -42,7 +42,7 @@ export function MemoryNotes({ project, className = '' }: { project: string; clas
             <p className="text-faint">
               {HEAD[c.kind]}
               {c.waiting ? ', waits for you' : ''}
-              {c.by ? `, from @${c.by}’s comment` : c.source ? `, ${c.source}` : ''}
+              {c.by ? (c.by === 'unknown' ? ', from an earlier comment' : `, after @${c.by}’s comment`) : c.source ? `, ${c.source}` : ''}
             </p>
             <p className="[overflow-wrap:anywhere] text-ink">
               <InlineMarkdown text={c.text} />

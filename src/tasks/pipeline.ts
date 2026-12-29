@@ -58,7 +58,7 @@ import { rulesBlock } from '../rules.ts';
 import * as lock from './test-lock.ts';
 import { emptyTestState, type TestState } from './test-lock.ts';
 import { AGENT_CONFIG_PATHS, classifyFindings, locksTests, effortFor, modelFor, PRESET_INFO, type ModelStep } from '../workflow/workflow.ts';
-import { actOn, applyOps, effectiveMemory, emptyState, MAX_NOTE_CHARS, MAX_NOTES, memoryBlock, memorySnapshot, publishMemory, record, restoreMemory, selectNotes, toOps, type MemoryAction, type MemoryOp, type MemoryPrClient, type MemoryState, type Signal } from '../memory.ts';
+import { actOn, applyOps, effectiveMemory, emptyState, MAX_NOTES, memoryBlock, memorySnapshot, notes, publishMemory, record, restoreMemory, selectNotes, toOps, type MemoryAction, type MemoryOp, type MemoryPrClient, type MemoryState, type Signal } from '../memory.ts';
 import { AUTOMATIC_STATES, BUILD_SLOT_STATES, type AgentRole, type Deviation, type Finding, type PrComment, type Task, type TaskState, type UiView } from './types.ts';
 
 export const RETRY_DELAY_MS = 60_000;
@@ -2479,7 +2479,7 @@ ${debateSummary(name, r.counts, note)}` };
     if (!t) return refuse(409, 'The task changed while you asked. Reload and try again.');
     if (note) await this.d.store.setCursor(notesKey(task.id), JSON.stringify(addNote(await this.personNotes(task.id), { by: check.who, at: t.updatedAt, text: note, kind: 'note' })));
     // What the person wanted changed is worth remembering, like a comment on the PR.
-    await this.signal(task.id, note ? 'comment' : 'review', note ? [note] : picked.map((f) => `${f!.file ? `${f!.file}: ` : ''}${f!.message}`));
+    await this.signal(task.id, note ? 'comment' : 'review', note ? [{ text: note, yours: true }] : picked.map((f) => ({ text: `${f!.file ? `${f!.file}: ` : ''}${f!.message}`, ...this.authorOf(p, f!.author) })));
     await this.moved(p, t);
     return { ok: true, task: t };
   }
@@ -2536,7 +2536,7 @@ ${debateSummary(name, r.counts, note)}` };
     if (!check.ok) return refuse(403, check.need.length ? `Only ${check.need.join(' or ')} can steer this task: its plan needs their approval.` : 'Masna could not tell who is asking.');
     await this.d.store.setCursor(notesKey(task.id), JSON.stringify(addNote(await this.personNotes(task.id), { by: check.who, at: new Date().toISOString(), text: note, kind: 'hint' })));
     await this.d.store.ledger.recordEvent(p.id, 'task.hint', { task: task.id, by: check.who, note, resume: task.resumeState });
-    await this.signal(task.id, 'comment', [note]);
+    await this.signal(task.id, 'comment', [{ text: note, yours: true }]);
     const t = await this.retry(task.id, check.who, Math.min(MAX_HINT_ROUNDS, Math.max(1, Math.floor(rounds) || 1)));
     return t ? { ok: true, task: t } : refuse(409, 'The task changed while you wrote. Reload and try again.');
   }
@@ -2560,7 +2560,7 @@ ${debateSummary(name, r.counts, note)}` };
     const sent: PersonNote = { by: check.who, at: new Date().toISOString(), text: note, kind: 'note', live: true, ...(stop ? { stop } : {}) };
     await (this.saving = this.saving.catch(() => {}).then(async () => this.d.store.setCursor(notesKey(task.id), JSON.stringify(addNote(await this.personNotes(task.id), sent)))));
     await this.d.store.ledger.recordEvent(p.id, 'task.note', { task: task.id, by: check.who, note, stop });
-    await this.signal(task.id, 'comment', [note]);
+    await this.signal(task.id, 'comment', [{ text: note, yours: true }]);
     // An agent in this process says whether it took it; one run elsewhere is known only by its run.
     const taken = await this.listening.get(task.id)?.(noteKey(sent));
     return { ok: true, task, heard: (taken ?? working) ? 'now' : 'next' };
@@ -2709,8 +2709,7 @@ ${debateSummary(name, r.counts, note)}` };
     });
     if (!t) return null;
     await this.d.store.setCursor(seenKey, JSON.stringify([...seen, ...all.map((c) => c.id)]));
-    const you = this.d.yourLogin?.(p)?.toLowerCase();
-    await this.signal(task.id, 'comment', fresh.map((c) => ({ text: `${c.file ? `on ${c.file}: ` : ''}${c.body}`, ...(c.author.toLowerCase() === you ? {} : { by: c.author }) })));
+    await this.signal(task.id, 'comment', fresh.map((c) => ({ text: `${c.file ? `on ${c.file}: ` : ''}${c.body}`, ...this.authorOf(p, c.author) })));
     const short = fresh.map((c) => ({ ...c, body: c.body.trim().split('\n')[0].slice(0, 200) }));
     const doneKey = `pr_feedback_addressed:${task.id}`;
     const done: PrComment[] = JSON.parse((await this.d.store.getCursor(doneKey)) || '[]');
@@ -3132,12 +3131,12 @@ ${debateSummary(name, r.counts, note)}` };
     return JSON.parse((await this.d.store.getCursor(`memory_signals:${taskId}`)) || '[]');
   }
 
-  private async signal(taskId: number, kind: Signal['kind'], texts: (string | { text: string; by?: string })[]): Promise<void> {
+  private async signal(taskId: number, kind: Signal['kind'], texts: (string | { text: string; by?: string; yours?: boolean })[]): Promise<void> {
     const have = await this.signals(taskId);
     for (const t of texts) {
-      const { text: raw, by } = typeof t === 'string' ? { text: t, by: undefined } : t;
+      const { text: raw, by, yours } = typeof t === 'string' ? { text: t, by: undefined, yours: undefined } : t;
       const text = raw.replace(/\s+/g, ' ').trim().slice(0, 600);
-      if (text && !have.some((s) => s.text === text)) have.push({ kind, text, ...(by ? { by } : {}) });
+      if (text && !have.some((s) => s.text === text)) have.push({ kind, text, ...(by ? { by } : {}), ...(yours ? { yours } : {}) });
     }
     await this.d.store.setCursor(`memory_signals:${taskId}`, JSON.stringify(have.slice(-30)));
   }
@@ -3152,6 +3151,12 @@ ${debateSummary(name, r.counts, note)}` };
     const run = (this.learning.get(p.id) ?? Promise.resolve()).catch(() => {}).then(() => this.learnFrom(p, task));
     this.learning.set(p.id, run);
     await run;
+  }
+
+  /** Whose words a signal is: yours, or the login of the person who wrote them. */
+  private authorOf(p: ProjectConfig, author: string | undefined): { by?: string; yours?: boolean } {
+    if (!author) return {};
+    return author.toLowerCase() === this.d.yourLogin?.(p)?.toLowerCase() ? { yours: true } : { by: author };
   }
 
   private async memoryState(projectId: string): Promise<MemoryState> {
@@ -3179,20 +3184,16 @@ ${debateSummary(name, r.counts, note)}` };
     });
   }
 
-  private lessonOps(state: MemoryState, current: string, task: Task, signals: Signal[], output: string): { ops: MemoryOp[]; next: number; from: Map<string, Signal> } | null {
+  private lessonOps(state: MemoryState, current: string, task: Task, signals: Signal[], output: string): { ops: MemoryOp[]; next: number } | null {
     const lessons = parseLessons(output);
     if (!lessons) return null;
-    const used: Signal[] = [];
     const source = (from: number) => {
       const s = signals[from - 1];
       if (!s) return null;
-      used.push(s);
       const where = s.kind === 'comment' && task.prNumber ? `PR ${task.prNumber}` : `task ${task.id}`;
       return `${{ plan: 'your plan note', comment: 'comment', review: 'review finding', ci: 'CI failure' }[s.kind]}, ${where}`;
     };
-    const from = new Map<string, Signal>();
-    for (const n of [...lessons.add, ...lessons.update]) if (signals[n.from - 1]) from.set(n.text.replace(/\s+/g, ' ').trim().slice(0, MAX_NOTE_CHARS), signals[n.from - 1]);
-    return { ...toOps(state, current, lessons, source), from };
+    return toOps(state, current, lessons, source);
   }
 
   /** Without a pull request: the lessons go into Masna's storage and apply at once, or wait for your yes. */
@@ -3203,13 +3204,18 @@ ${debateSummary(name, r.counts, note)}` };
     const before = await this.memoryState(p.id);
     const output = await this.learnRun(p, task, learnPrompt(task, signals, task.planFiles ?? [], selectNotes(effectiveMemory(repo, before) ?? '', []), MAX_NOTES));
     // Read again: you may have answered an earlier note while the agent wrote.
-    await this.changeMemory(p.id, (state) => {
+    await this.changeMemory(p.id, (stored) => {
+      // A line you deleted from the repository's file since the last look is not learned again.
+      const here = notes(repo ?? '');
+      const gone = stored.seen.filter((n) => !here.some((h) => h.id === n.id)).map((n) => n.text);
+      const state = { ...stored, seen: here, rejected: [...new Set([...stored.rejected, ...gone])].slice(-200) };
       const current = effectiveMemory(repo, state) ?? '';
       const waiting = (state.log ?? []).flatMap((c) => (c.status === 'waiting' && c.op.op !== 'remove' ? [c.op.text] : []));
       const got = this.lessonOps({ ...state, rejected: [...state.rejected, ...waiting] }, current, task, signals, output);
-      if (!got) return { result: null };
-      const other = signals.find((s) => s.by)?.by;
-      const by = (op: MemoryOp) => (op.op === 'remove' ? other : got.from.get(op.text)?.by);
+      if (!got) return { state, result: null };
+      // The agent read every signal, so with another person's words among them nothing it says applies by itself.
+      const other = signals.find((s) => s.by || (s.kind === 'comment' && !s.yours));
+      const by = () => (other ? (other.by ?? 'unknown') : undefined);
       return { state: record({ ...state, next: got.next }, current, got.ops, { taskId: task.id, at: new Date().toISOString(), by }), result: null };
     });
     await this.d.store.setCursor(`memory_signals:${task.id}`, '[]');
@@ -3220,7 +3226,8 @@ ${debateSummary(name, r.counts, note)}` };
     const client = await this.d.memoryClient?.(p);
     if (!client) return;
     const key = `memory:${p.id}`;
-    const save = (s: MemoryState) => this.d.store.setCursor(key, JSON.stringify(s));
+    // Your Undo, Add or Dismiss made while this runs is kept.
+    const save = (s: MemoryState) => this.changeMemory(p.id, (now) => ({ state: { ...s, log: now.log, rejected: [...new Set([...s.rejected, ...now.rejected])].slice(-200) }, result: undefined }));
     // First, what happened to the last memory PR: the agent has to see the file as it stands now.
     let state = await publishMemory(client, { ...emptyState(), ...JSON.parse((await this.d.store.getCursor(key)) || '{}') }, save);
     await save(state);

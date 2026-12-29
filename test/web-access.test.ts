@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
 import { describe, it } from 'node:test';
-import { codexDomains, GITHUB_OWNERS, officialPage, officialPagesHook, sitesOf, TRUSTED_SITES, webNote } from '../src/agents/web.ts';
+import { codexDomains, DOCS_ONLY, GITHUB_OWNERS, officialPage, officialPagesHook, sitesOf, TRUSTED_SITES, webNote } from '../src/agents/web.ts';
 import { checkSetting, resolveWorkflow } from '../src/workflow/workflow.ts';
 
 const ok = (u: string) => officialPage(u, GITHUB_OWNERS);
@@ -21,8 +21,17 @@ describe('official pages a site name cannot tell', () => {
       'https://github.com/actions/checkout/blob/0123456789abcdef0123456789abcdef01234567/x', 'https://github.com/actions/checkout/blob/refs/pull/1/head/x',
       'https://raw.githubusercontent.com/actions/checkout/abc1234/action.yml', 'https://raw.githubusercontent.com/someone/x/main/y',
       'https://github.com/actions/../someone/thing', 'https://github.com/actions%2f..%2fsomeone/x', 'https://github.com.evil.example/actions/x',
+      'https://raw.githubusercontent.com/actions/checkout/pull/1/head/x', 'https://raw.githubusercontent.com/actions/checkout/%72efs/pull/1/head/x',
+      'https://github.com/actions/checkout//pull/1', 'https://raw.githubusercontent.com/actions/checkout/%38ade135/x',
       'https://someone@github.com/actions/x', 'https://github.com:8443/actions/x', 'https://hub.docker.com/r/someone/image', 'file:///etc/passwd', 'nonsense',
     ]) assert.equal(ok(u), false, u);
+  });
+  it('opens only the documentation of a site others write on too', () => {
+    const at = (u: string) => officialPage(u, GITHUB_OWNERS, DOCS_ONLY);
+    assert.equal(at('https://www.postgresql.org/docs/18/sql.html'), true);
+    assert.equal(at('https://www.postgresql.org/message-id/abc'), false);
+    assert.equal(at('https://www.mongodb.com/community/forums/t/1'), false);
+    assert.ok(!sitesOf(undefined).includes('www.postgresql.org'));
   });
   it('runs as Claude Code\'s hook: allow for an official page, silence otherwise', () => {
     const run = (url: string) => execSync(officialPagesHook(), { input: JSON.stringify({ tool_name: 'WebFetch', tool_input: { url } }) }).toString();

@@ -35,6 +35,8 @@ export interface Signal {
   text: string;
   /** Another person's words: their login. */
   by?: string;
+  /** A comment you wrote. One without this or \`by\` is from before Masna noted it, and counts as another's. */
+  yours?: boolean;
 }
 
 export interface Note {
@@ -87,21 +89,32 @@ export type MemoryAction = 'undo' | 'keep' | 'add' | 'dismiss';
 
 /** The notes agents get: the repo's file with Masna's own applied changes over it; null when there are none. */
 export function effectiveMemory(repo: string | null, state: Partial<MemoryState>): string | null {
-  const ops = (state.log ?? []).filter((c) => c.status === 'applied').map((c) => c.op);
-  if (!ops.length) return repo;
-  const { text } = applyOps(repo ?? '', ops);
+  let text = repo ?? '';
+  let changed = false;
+  for (const c of state.log ?? []) {
+    // A change to a line you have since edited is out of date: yours stands.
+    if (c.status !== 'applied' || (c.was !== undefined && notes(text).find((n) => n.id === c.op.id)?.text !== c.was)) continue;
+    const r = applyOps(text, [c.op]);
+    if (r.applied.length) (text = r.text), (changed = true);
+  }
+  if (!changed) return repo;
   return notes(text).length || repo ? text.trim() : null;
 }
 
 /** Records what a task taught. Removals and notes out of another person's words wait for your yes. */
 export function record(state: MemoryState, current: string, ops: MemoryOp[], o: { taskId: number; at: string; by: (op: MemoryOp) => string | undefined }): MemoryState {
-  const have = new Map(notes(current).map((n) => [n.id, n.text]));
+  let text = current;
   let count = state.log?.length ?? 0;
-  const added: MemoryChange[] = ops.map((op) => {
+  const added: MemoryChange[] = [];
+  for (const op of ops) {
+    const was = op.op === 'add' ? undefined : notes(text).find((n) => n.id === op.id)?.text;
+    // What would change nothing (no room left, a note that is gone) is not listed as learned.
+    const r = applyOps(text, [op]);
+    if (!r.applied.length) continue;
     const by = o.by(op);
-    const was = op.op === 'add' ? undefined : have.get(op.id);
-    return { id: `c${++count}`, at: o.at, taskId: o.taskId, op, ...(was ? { was } : {}), status: by ? 'waiting' : 'applied', ...(by ? { by } : {}) };
-  });
+    if (!by) text = r.text;
+    added.push({ id: `c${++count}`, at: o.at, taskId: o.taskId, op, ...(was ? { was } : {}), status: by ? 'waiting' : 'applied', ...(by ? { by } : {}) });
+  }
   return { ...state, log: [...(state.log ?? []), ...added] };
 }
 

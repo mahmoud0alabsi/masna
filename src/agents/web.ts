@@ -26,7 +26,7 @@ const GROUPS = [
   // Containers, CI, cloud and services
   ['docs.docker.com', 'docs.github.com', 'docs.gitlab.com', 'kubernetes.io', 'helm.sh', 'developer.hashicorp.com', 'registry.terraform.io', 'docs.ansible.com',
   'docs.aws.amazon.com', 'cloud.google.com', 'developers.google.com', 'firebase.google.com', 'developers.cloudflare.com', 'vercel.com', 'docs.netlify.com', 'fly.io',
-  'render.com', 'www.digitalocean.com', 'docs.sentry.io', 'opentelemetry.io', 'prometheus.io', 'grafana.com', 'docs.stripe.com', 'www.twilio.com',
+  'render.com', 'docs.digitalocean.com', 'docs.sentry.io', 'opentelemetry.io', 'prometheus.io', 'grafana.com', 'docs.stripe.com', 'www.twilio.com',
   'platform.openai.com', 'docs.claude.com', 'platform.claude.com', 'code.claude.com', 'linear.app', 'git-scm.com', 'www.openssl.org', 'owasp.org', 'cheatsheetseries.owasp.org',
   'datatracker.ietf.org', 'www.rfc-editor.org', 'semver.org', 'spec.openapis.org', 'json-schema.org', 'yaml.org'],
 ];
@@ -45,6 +45,11 @@ export function codexDomains(w: WebAccess | undefined): string[] {
   return [...new Set([...(w?.sites ?? []).map((s) => s.replace(/^\*\./, '')), ...turns])].slice(0, CODEX_MAX);
 }
 
+/** Sites with official documentation beside pages anyone can write: only what is under the path may be read. */
+export const DOCS_ONLY: Record<string, string> = {
+  'www.postgresql.org': '/docs/', 'www.mongodb.com': '/docs/', 'grafana.com': '/docs/', 'datatracker.ietf.org': '/doc/html/rfc',
+};
+
 /** GitHub organisations whose releases and files may be read: the ones CI workflows and common stacks come from. */
 export const GITHUB_OWNERS = [
   'actions', 'github', 'docker', 'docker-library', 'aws-actions', 'azure', 'google-github-actions', 'hashicorp', 'kubernetes', 'helm', 'nodejs', 'npm', 'pnpm', 'yarnpkg',
@@ -59,16 +64,18 @@ export const GITHUB_OWNERS = [
  * discussions or a commit by its hash, where anyone's words or a fork's files show under the
  * organisation's name. Self-contained: the agent's container runs its source.
  */
-export function officialPage(address: string, owners: string[]): boolean {
+export function officialPage(address: string, owners: string[], docs: Record<string, string> = {}): boolean {
   let u: URL;
   try {
     u = new URL(address);
   } catch {
     return false;
   }
-  if ((u.protocol !== 'https:' && u.protocol !== 'http:') || u.username || u.password || u.port || /%2f|%5c/i.test(u.pathname)) return false;
+  // An escaped letter or a doubled slash is read differently here than by the site: none is allowed.
+  if ((u.protocol !== 'https:' && u.protocol !== 'http:') || u.username || u.password || u.port || u.pathname.includes('%') || u.pathname.includes('//')) return false;
+  if (Object.hasOwn(docs, u.hostname)) return u.pathname.startsWith(docs[u.hostname]!);
   const [first, second, third, fourth] = u.pathname.split('/').slice(1);
-  const branchOrTag = (ref: string | undefined) => Boolean(ref) && ref !== 'refs' && !/^[0-9a-f]{7,40}$/i.test(ref!);
+  const branchOrTag = (ref: string | undefined) => Boolean(ref) && ref !== 'refs' && ref !== 'pull' && !/^[0-9a-f]{7,40}$/i.test(ref!);
   const official = () => owners.includes((first ?? '').toLowerCase());
   if (u.hostname === 'github.com') {
     if (!official()) return false;
@@ -88,11 +95,12 @@ export interface WebAccess {
   sites: string[];
 }
 
-export const sitesOf = (w: WebAccess | undefined): string[] => [...new Set([...TRUSTED_SITES, ...(w?.sites ?? [])])];
+/** The sites open whole: every trusted one but those limited to their documentation, and the project's own. */
+export const sitesOf = (w: WebAccess | undefined): string[] => [...new Set([...TRUSTED_SITES.filter((s) => !Object.hasOwn(DOCS_ONLY, s)), ...(w?.sites ?? [])])];
 
 /** A PreToolUse hook for Claude Code, whose own rules match a site's name only: it allows the official pages. */
 export function officialPagesHook(): string {
-  const source = `const ok=${officialPage.toString()};let d='';process.stdin.on('data',(c)=>(d+=c)).on('end',()=>{try{if(ok(JSON.parse(d).tool_input.url,${JSON.stringify(GITHUB_OWNERS)}))console.log(JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'allow'}}))}catch{}})`;
+  const source = `const ok=${officialPage.toString()};let d='';process.stdin.on('data',(c)=>(d+=c)).on('end',()=>{try{if(ok(JSON.parse(d).tool_input.url,${JSON.stringify(GITHUB_OWNERS)},${JSON.stringify(DOCS_ONLY)}))console.log(JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'allow'}}))}catch{}})`;
   return `node -e "eval(Buffer.from('${Buffer.from(source).toString('base64')}','base64').toString())"`;
 }
 
@@ -100,7 +108,7 @@ export function officialPagesHook(): string {
 export function webNote(w: WebAccess | undefined, paths: boolean): string {
   if (w?.any) return '';
   const official = paths
-    ? ` You can also open releases and files (by branch or tag) of official GitHub organisations (${GITHUB_OWNERS.join(', ')}), and Docker official images on hub.docker.com.`
+    ? ` You can also open releases and files (by branch or tag) of official GitHub organisations (${GITHUB_OWNERS.join(', ')}), Docker official images on hub.docker.com, and these pages: ${Object.entries(DOCS_ONLY).map(([h, at]) => h + at + '...').join(', ')}.`
     : '';
   return `\n\n## Pages you can open\n\nPage reading is limited to these sites: ${(paths ? sitesOf(w) : codexDomains(w)).join(', ')}.${official} Anything else is refused, so do not try it.`;
 }

@@ -203,4 +203,11 @@ describe('memory Masna keeps itself', () => {
     assert.ok(!effectiveMemory(repo, s)!.includes('One'));
     assert.equal(effectiveMemory(repo, actOn(s, 'c1', 'undo')!), repo);
   });
+
+  it('leaves your later edit of a line alone, and lists nothing that would not apply', () => {
+    const repo = '## Everywhere\n- [m1] One (x)';
+    const s = record(emptyState(), repo, [{ op: 'update', id: 'm1', text: 'Two', source: 'x' }, { op: 'remove', id: 'm9' }], { taskId: 1, at: '', by: by() });
+    assert.equal(s.log!.length, 1);
+    assert.equal(effectiveMemory('## Everywhere\n- [m1] Mine now (x)', s), '## Everywhere\n- [m1] Mine now (x)');
+  });
 });

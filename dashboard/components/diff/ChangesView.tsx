@@ -156,7 +156,8 @@ export function ChangesView({ diff, error, findings, selected, onSelect, gh, not
 }) {
   const [open, setOpen] = useState<ReadonlySet<ReadGroup>>(new Set());
   const [viewed, setViewedList] = useState<string[]>([]);
-  const key = diff ? viewedKey(diff.project, diff.pr, diff.headSha) : null;
+  // Before the pull request, the ticks belong to this task's copy of the change.
+  const key = diff ? viewedKey(diff.project, diff.pr, diff.pr ? diff.headSha : `${diff.taskId}@${diff.unpushed}`) : null;
   useEffect(() => {
     if (!key) return;
     try {
