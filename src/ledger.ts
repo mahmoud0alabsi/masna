@@ -156,6 +156,11 @@ function schema(kind: Db['kind']): string {
       PRIMARY KEY (project, pr)
     );
     CREATE INDEX IF NOT EXISTS merge_watch_status ON merge_watch (status);
+    CREATE TABLE IF NOT EXISTS plan_limits (
+      id ${id},
+      runner TEXT NOT NULL, span TEXT NOT NULL, used INTEGER NOT NULL, resets_at TEXT NOT NULL, at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS plan_limits_runner_at ON plan_limits (runner, at);
     CREATE TABLE IF NOT EXISTS cursors (key TEXT PRIMARY KEY, value TEXT NOT NULL);`;
 }
 

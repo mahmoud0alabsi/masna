@@ -1,5 +1,5 @@
 import type { Policy, Tripwire } from '../policy.ts';
-import type { AgentDefaults } from '../agents/kinds.ts';
+import type { AgentDefaults, AgentKind } from '../agents/kinds.ts';
 import type { ReviewLensRules } from '../policy.ts';
 import type { Overlap } from '../tasks/overlap.ts';
 import type { PresetName, WorkflowSettings } from '../workflow/workflow.ts';
@@ -948,4 +948,22 @@ export interface RepoFileCheck {
 /** GET /api/projects/:id/skipped: labelled Linear issues left alone because they are not yours. */
 export interface SkippedView {
   issues: { key: string; title: string; url: string }[];
+}
+
+/** GET /api/usage: the agents in use and what is left of their plans. */
+export interface UsageView {
+  agents: UsageAgent[];
+}
+
+export interface UsageAgent {
+  id: AgentKind;
+  /** Only a subscription has windows to show; an API key is billed per use. */
+  plan: 'subscription' | 'api-key';
+  /** When a run last said what is left; null before the first one. */
+  readAt: string | null;
+  windows: { window: '5h' | 'week'; used: number; resetsAt: string }[];
+  /** The weekly window's readings since it last reset, oldest first. */
+  history: { at: string; used: number }[];
+  /** What Masna ran on this agent in the last 7 days, at API prices. */
+  week: { runs: number; usd: number };
 }

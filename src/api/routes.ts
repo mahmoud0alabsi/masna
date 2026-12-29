@@ -16,6 +16,7 @@ import { cachedMachine, queueCounts, queueView } from './queue.ts';
 import { pipelineView } from './pipeline.ts';
 import { realExec } from '../agents/runner.ts';
 import { insightsView } from './insights.ts';
+import { usageView } from './usage.ts';
 import { prDiff, taskDiff } from './diff.ts';
 import { ledgerView, orchestration, prDetail, prList, projectSummaries, runFeed, settingsView, spendView, taskDetail, taskAt, skippedView, taskRows, type ApiDeps } from './views.ts';
 
@@ -153,6 +154,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     return send(await queueCounts(deps.service)), true;
   }
   if (path === '/api/queue') return send(await queueView(deps.service, { machine: await (deps.machine ?? (() => cachedMachine(realExec)))() })), true;
+  if (path === '/api/usage') return send(await usageView(deps)), true;
   if (path === '/api/spend') return send(await spendView(deps)), true;
   if (path === '/api/insights') {
     const id = url.searchParams.get('project') || undefined;

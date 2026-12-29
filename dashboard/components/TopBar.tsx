@@ -11,6 +11,7 @@ import type { ProjectSummary } from '@api/types.ts';
 import { pageHead } from '../lib/crumbs';
 import type { Route } from '../lib/route';
 import { NO_TOP, topLayout, type WindowTop } from '../lib/windowTop';
+import { PlanChip } from './PlanUsage';
 import { BoardSync } from './BoardSync';
 import { QueueIndicator } from './QueueIndicator';
 import { openPalette } from './shellEvents';
@@ -75,6 +76,7 @@ export function TopBar({
         <strong className="shrink-0 text-xl leading-[29px] font-medium tracking-[-0.03em] text-ink">{head?.title}</strong>
         {head?.sub && <span className="hidden min-w-0 truncate text-sm leading-[1.45] tracking-[-0.078px] text-faint sm:block">{head.sub}</span>}
       </p>
+      <PlanChip />
       <BoardSync projects={projects} project={(route && 'project' in route ? route.project : null) || null} />
       <QueueIndicator projects={projects} />
       <button

@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import type { RunEventBody } from '../api/types.ts';
+import { claudeLimits, type LimitReading, type LimitWindow } from '../limits.ts';
 import { codexConversation, codexServerEvents } from './codex-server.ts';
 import { OPENCODE_DONE, OPENCODE_NOTES_DRIVER } from './opencode-driver.ts';
 import { claudeEvents, codexEvents, openCodeEvents, lineSplitter, redactor, type Translate } from './events.ts';
@@ -172,6 +173,8 @@ export interface AgentResult {
   exitCode: number;
   output: string;
   usage: Usage | null;
+  /** What the agent said is left of its subscription plan, when it said. */
+  limits?: LimitReading[];
   timedOut: boolean;
   /** A run in a session: the session's totals after it (`usage` is this run's own share). */
   sessionTotals?: SessionTotals;
@@ -310,6 +313,7 @@ export class ClaudeCodeRunner implements AgentRunner {
     // A run that takes messages can have several turns, each with its own token counts.
     let tokens = { input: 0, output: 0 };
     const session = sessionSandbox('claude-code', o.session);
+    const limits = new Map<LimitWindow, LimitReading>();
     const once = async (thinking: boolean) => {
       parsed = null;
       tokens = { input: 0, output: 0 };
@@ -335,6 +339,7 @@ export class ClaudeCodeRunner implements AgentRunner {
       let cut = false;
       const feed = follow(o, (line) => (cut ? [] : translate(line)), hide, (line) => {
         cut = false;
+        if (line.includes('"rate_limit_event"')) for (const l of claudeLimits(line)) limits.set(l.window, l);
         if (!line.includes('"result"')) return;
         try {
           const v = JSON.parse(line);
@@ -398,7 +403,7 @@ export class ClaudeCodeRunner implements AgentRunner {
       : null;
     const ok = r.code === 0 && !r.timedOut && parsed !== null && !parsed.is_error;
     const output = typeof parsed?.result === 'string' ? hide(parsed.result) : hide((r.stderr.trim() || r.stdout.trim()).slice(0, 2000));
-    return { ok, exitCode: r.code, output: String(output), usage, timedOut: r.timedOut, raw, ...(o.session && total !== undefined ? { sessionTotals: { costUsd: total } } : {}) };
+    return { ok, exitCode: r.code, output: String(output), usage, ...(limits.size ? { limits: [...limits.values()] } : {}), timedOut: r.timedOut, raw, ...(o.session && total !== undefined ? { sessionTotals: { costUsd: total } } : {}) };
   }
 }
 
