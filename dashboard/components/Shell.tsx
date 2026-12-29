@@ -59,8 +59,8 @@ export function Shell({ children }: { children: ReactNode }) {
   // How the page is being worked with, for the focus ring (app/globals.css).
   useEffect(() => {
     const root = document.documentElement;
-    const pointer = () => root.setAttribute('data-pointer', '');
-    const key = (e: KeyboardEvent) => /^(Tab|Arrow|Home|End)/.test(e.key) && root.removeAttribute('data-pointer');
+    const pointer = () => root.removeAttribute('data-keys');
+    const key = (e: KeyboardEvent) => e.key === 'Tab' && !e.metaKey && !e.ctrlKey && root.setAttribute('data-keys', '');
     window.addEventListener('pointerdown', pointer, true);
     window.addEventListener('keydown', key, true);
     return () => {
@@ -150,16 +150,6 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         </div>
       </aside>
-      {lights && (
-        <div
-          className="win-nodrag fixed top-[13px] left-[84px] z-50 hidden h-[26px] items-center gap-2 md:flex"
-          onPointerOver={() => collapsed && peek && onPeek(true)}
-          onPointerLeave={() => collapsed && onPeek(false)}
-        >
-          <FoldButton collapsed={collapsed} onToggle={toggle} onPeek={onPeek} />
-          <WindowArrows top={top} className="flex" />
-        </div>
-      )}
       <Dialog open={drawer} onOpenChange={setDrawer}>
         <DialogContent
           showCloseButton={false}
@@ -180,6 +170,17 @@ export function Shell({ children }: { children: ReactNode }) {
           {route?.kind === 'notFound' ? <NotFound /> : unknown ? <NotFound what={`No project called ${project}.`} /> : children}
         </main>
       </div>
+      {/* Last of the three in the page: a drag region later in the page takes back the clicks of what came before it. */}
+      {lights && (
+        <div
+          className="win-nodrag fixed top-[13px] left-[84px] z-50 hidden h-[26px] items-center gap-2 md:flex"
+          onPointerOver={() => collapsed && peek && onPeek(true)}
+          onPointerLeave={() => collapsed && onPeek(false)}
+        >
+          <FoldButton collapsed={collapsed} onToggle={toggle} onPeek={onPeek} />
+          <WindowArrows top={top} className="flex" />
+        </div>
+      )}
       <Palette />
     </div>
   );
