@@ -48,7 +48,8 @@ function Item({ item, active, collapsed, onNavigate }: { item: NavItem; active: 
         active ? 'bg-sunk text-ink' : 'text-dim hover:bg-sunk hover:text-ink'
       }`}
     >
-      <Icon aria-hidden className={`shrink-0 opacity-80 ${collapsed ? 'size-4' : 'size-[15px]'}`} />
+      {/* Every mark in the sidebar is one size, folded or open: nothing grows or shrinks as the edge moves. */}
+      <Icon aria-hidden className="size-4 shrink-0 opacity-80" />
       {!collapsed && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
       {!collapsed && item.note && <span className="shrink-0 text-[11.5px] font-medium text-faint">{item.note}</span>}
       {item.badge &&
@@ -102,7 +103,7 @@ function NewTask({ href, collapsed, onNavigate }: { href: string; collapsed: boo
       aria-keyshortcuts="N"
       className={`flex shrink-0 items-center rounded-lg bg-sunk text-[13px] font-medium text-ink ring-1 ring-line ring-inset hover:ring-line-2 ${RING} ${collapsed ? 'h-8 w-[34px] justify-center' : 'gap-2 px-2.5 py-1.5 max-md:py-2.5'}`}
     >
-      <Plus aria-hidden className={collapsed ? 'size-4' : 'size-[15px]'} />
+      <Plus aria-hidden className="size-4 shrink-0" />
       {!collapsed && (
         <>
           New task
@@ -153,9 +154,9 @@ function Person({ collapsed }: { collapsed: boolean }) {
       <DropdownMenuTrigger
         aria-label={`${name ?? 'You'}. Theme${signedIn ? ' and sign out' : ''}`}
         title={collapsed ? (name ?? 'Theme') : undefined}
-        className={`flex items-center rounded-lg text-left text-[13px] text-dim hover:bg-sunk hover:text-ink ${RING} ${collapsed ? 'p-1' : 'w-full gap-[9px] px-2.5 py-1.5 max-md:py-2.5'}`}
+        className={`flex items-center rounded-lg text-left text-[13px] text-dim hover:bg-sunk hover:text-ink ${RING} ${collapsed ? 'p-1' : 'w-full gap-[9px] px-[5px] py-1'}`}
       >
-        <span aria-hidden className={`grid shrink-0 place-items-center rounded-full bg-sunk font-semibold text-ink shadow-[inset_0_0_0_1px_var(--line-2)] ${collapsed ? 'size-[26px] text-xs' : 'size-5 text-[10.5px]'}`}>
+        <span aria-hidden className={`grid shrink-0 place-items-center rounded-full bg-sunk font-semibold text-ink shadow-[inset_0_0_0_1px_var(--line-2)] size-[26px] text-xs`}>
           {name ? name.slice(0, 1).toUpperCase() : <Icon className="size-3" />}
         </span>
         {!collapsed && <span className="min-w-0 flex-1 truncate">{name ?? 'Theme'}</span>}
@@ -243,7 +244,7 @@ export function Sidebar({
             title="All projects"
             className={`sf-tap rounded-md ${RING} ${collapsed ? '' : 'lights:ml-2 lights:flex lights:h-7 lights:items-center lights:self-start'}`}
           >
-            {collapsed ? <MasnaSymbol className="h-5 w-auto" /> : <MasnaLogo className="h-auto w-[84px]" />}
+            {collapsed ? <MasnaSymbol className="h-5 w-auto" /> : <MasnaLogo className="h-[20.25px] w-auto" />}
           </Link>
           {collapsed ? (
             fold

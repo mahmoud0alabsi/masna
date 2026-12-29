@@ -24,10 +24,10 @@ export function ProjectSwitcher({ project, projects, collapsed }: { project: str
     <DropdownMenu>
       <DropdownMenuTrigger
         title={collapsed ? (project ?? 'Choose a project') : undefined}
-        className={`flex items-center gap-[9px] rounded-lg text-left hover:bg-sunk focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-masna ${collapsed ? 'justify-center p-1' : 'w-full px-2 py-1.5'}`}
+        className={`flex items-center gap-[9px] rounded-lg text-left hover:bg-sunk focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-masna ${collapsed ? 'justify-center p-1' : 'w-full px-[5px] py-1'}`}
         aria-label={project ? `Project ${project}. Switch project` : 'Choose a project'}
       >
-        {project ? <Initial id={project} small={!collapsed} /> : <span aria-hidden className={`grid shrink-0 place-items-center rounded-md bg-sunk text-dim shadow-[inset_0_0_0_1px_var(--line-2)] ${collapsed ? 'size-[26px]' : 'size-5'}`}><FolderOpen className="size-3" /></span>}
+        {project ? <Initial id={project} /> : <span aria-hidden className={`grid shrink-0 place-items-center rounded-md bg-sunk text-dim shadow-[inset_0_0_0_1px_var(--line-2)] size-[26px]`}><FolderOpen className="size-3.5" /></span>}
         {!collapsed && (
           <>
             <span className="min-w-0 flex-1">
