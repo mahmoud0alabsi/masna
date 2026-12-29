@@ -37,6 +37,7 @@ describe('official pages a site name cannot tell', () => {
     const run = (url: string) => execSync(officialPagesHook(), { input: JSON.stringify({ tool_name: 'WebFetch', tool_input: { url } }) }).toString();
     assert.equal(JSON.parse(run('https://github.com/actions/checkout/releases')).hookSpecificOutput.permissionDecision, 'allow');
     assert.equal(run('https://github.com/someone/thing'), '');
+    assert.equal(JSON.parse(run('https://www.postgresql.org/message-id/abc')).hookSpecificOutput.permissionDecision, 'deny');
   });
 });
 

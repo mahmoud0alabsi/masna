@@ -98,9 +98,12 @@ export interface WebAccess {
 /** The sites open whole: every trusted one but those limited to their documentation, and the project's own. */
 export const sitesOf = (w: WebAccess | undefined): string[] => [...new Set([...TRUSTED_SITES.filter((s) => !Object.hasOwn(DOCS_ONLY, s)), ...(w?.sites ?? [])])];
 
-/** A PreToolUse hook for Claude Code, whose own rules match a site's name only: it allows the official pages. */
+/**
+ * A PreToolUse hook for Claude Code, whose own rules match a site's name only: it allows the official
+ * pages, and refuses the rest of a documentation-only site, some of which Claude Code would open unasked.
+ */
 export function officialPagesHook(): string {
-  const source = `const ok=${officialPage.toString()};let d='';process.stdin.on('data',(c)=>(d+=c)).on('end',()=>{try{if(ok(JSON.parse(d).tool_input.url,${JSON.stringify(GITHUB_OWNERS)},${JSON.stringify(DOCS_ONLY)}))console.log(JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'allow'}}))}catch{}})`;
+  const source = `const ok=${officialPage.toString()},docs=${JSON.stringify(DOCS_ONLY)};let d='';process.stdin.on('data',(c)=>(d+=c)).on('end',()=>{try{const u=JSON.parse(d).tool_input.url;const yes=ok(u,${JSON.stringify(GITHUB_OWNERS)},docs);if(yes||Object.hasOwn(docs,new URL(u).hostname))console.log(JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:yes?'allow':'deny'}}))}catch{}})`;
   return `node -e "eval(Buffer.from('${Buffer.from(source).toString('base64')}','base64').toString())"`;
 }
 
