@@ -65,6 +65,12 @@ Each step, in order:
    The test writer and the builder keep theirs too, for a rewrite or a run that was stopped. A session
    starts fresh after 55 minutes or with another agent, model or effort, and the builder's and fix
    agent's also when someone else changed the code. Reviewers start fresh every round.
+
+While an agent plans, writes tests, builds or fixes, you can **send it a note** from the task's page or
+with `masna task note <task> "..."`. A Claude Code agent reads it at its next step; **Stop and
+redirect** (`--stop`) interrupts it first. The note is kept like a hint, so later agents and the
+reviewers have it too. Codex and OpenCode agents do not take notes mid-run yet, and a note that
+arrives after an agent finished goes to the next one.
 10. **Pull request.** Masna pushes a `masna/*` branch and opens a PR as its bot, titled with the task's
    title. Its description puts what you need to decide first (see [The PR description](#the-pr-description)),
    with the plan, the full review and the **Proof of work** folded underneath: the test receipt, the

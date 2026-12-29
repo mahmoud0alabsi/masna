@@ -28,7 +28,7 @@ export type TaskActionName = 'approve' | 'revise' | 'retry' | 'cancel' | 'pause'
 /** The states in which a task's pull request is the person's to merge: it waits on them, or the task is over or handed back. */
 const MERGEABLE_TASK_STATES: string[] = ['pr_open', 'done', 'cancelled', 'stuck'];
 
-export type TaskAskName = 'fix' | 'send-back' | 'dismiss' | 'restore' | 'hint';
+export type TaskAskName = 'fix' | 'send-back' | 'dismiss' | 'restore' | 'hint' | 'note';
 
 export class Actions {
   /** Called after every successful action (the live stream nudges its watcher). */
@@ -468,7 +468,7 @@ export class Actions {
    * a hint, and setting a finding aside or bringing it back. The first three make an agent write code
    * and push to the task's branch, so they need what approving a plan needs: one known person.
    */
-  async taskAsk(id: number, what: TaskAskName, body: { keys?: unknown; key?: unknown; note?: unknown; rounds?: unknown }): Promise<ActionResult> {
+  async taskAsk(id: number, what: TaskAskName, body: { keys?: unknown; key?: unknown; note?: unknown; rounds?: unknown; stop?: unknown }): Promise<ActionResult> {
     const { service, actor } = this.d;
     const tasks = service.tasks;
     const task = tasks ? await tasks.store.get(id) : null;
@@ -478,6 +478,10 @@ export class Actions {
     if (!actor) return fail(403, 'Who are you?', 'Set MASNA_USER to your email (or set git user.email) and restart Masna to do this here.');
     const text = (v: unknown) => (typeof v === 'string' ? v : '');
     const who = { email: actor };
+    if (what === 'note') {
+      const sent = await tasks.pipeline.note(id, who, text(body.note), body.stop === true);
+      return sent.ok ? this.done(ok({ id, heard: sent.heard })) : fail(sent.status, 'Not sent', sent.reason);
+    }
     let r;
     if (what === 'fix') {
       const keys = Array.isArray(body.keys) ? body.keys.filter((k): k is string => typeof k === 'string').slice(0, 50) : [];

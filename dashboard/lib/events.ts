@@ -100,6 +100,9 @@ const LABELS: Record<string, string> = {
   'task.fix_requested': 'Fix asked of the agent',
   'task.sent_back': 'Pull request sent back with a note',
   'task.hint': 'Hint given to the agents',
+  'task.note': 'Note sent to the agents',
+  'task.note_delivered': 'The working agent got the note',
+  'task.note_missed': 'The note waits for the next agent',
   'task.finding_dismissed': 'Finding set aside',
   'task.finding_restored': 'Finding brought back',
   'task.findings_settled': 'Nothing left that blocks',
@@ -383,6 +386,12 @@ export function describeEvent(type: string, payload: unknown, me: string | null 
       return you(`Sent ${PR} back with a note${p.note ? `: “${cut(String(p.note), 90)}”` : ''}`, 'tasks');
     case 'task.hint':
       return you(`Gave the agents a hint${p.note ? `: “${cut(String(p.note), 90)}”` : ''}`, 'tasks');
+    case 'task.note':
+      return you(`${p.stop ? 'Stopped the agent' : 'Sent the agents a note'}${p.note ? `: “${cut(String(p.note), 90)}”` : ''}`, 'tasks');
+    case 'task.note_delivered':
+      return masna(p.stop ? 'The working agent stopped and read your words' : 'The working agent got your note', 'tasks');
+    case 'task.note_missed':
+      return masna('Your note waits for the next agent', 'tasks');
     case 'task.finding_dismissed': {
       const f = (p.finding ?? {}) as { message?: unknown };
       return you(`Said a finding is not a problem${f.message ? `: “${cut(String(f.message), 90)}”` : ''}`, 'tasks');

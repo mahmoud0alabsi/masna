@@ -21,7 +21,7 @@ import { Button } from '../ui/button';
 import { NoteDialog } from './NoteDialog';
 import { PullRequestDialog } from './PullRequest';
 
-const DOT: Record<BarTone, string> = { you: 'bg-you', bad: 'bg-bad', ok: 'bg-ok', masna: 'bg-masna', idle: 'bg-faint' };
+const DOT: Record<BarTone, string> = { you: 'bg-you', bad: 'bg-bad', ok: 'bg-ok', masna: 'bg-masna', agent: 'bg-agent', idle: 'bg-faint' };
 
 export function ActionBar({ detail, pr, prError = null, onPrChanged, className = '' }: {
   detail: TaskDetail;

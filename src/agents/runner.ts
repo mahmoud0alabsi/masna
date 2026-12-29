@@ -26,6 +26,12 @@ export interface ExecOpts {
   onStdout?: (chunk: string) => void;
   /** Ends the process when aborted. */
   signal?: AbortSignal;
+  /** Keeps stdin open after `input` and hands it over, to be written to and ended by the caller. */
+  stdin?: (pipe: StdinPipe) => void;
+}
+export interface StdinPipe {
+  write(text: string): void;
+  end(): void;
 }
 export interface ExecResult {
   code: number;
@@ -86,7 +92,9 @@ export const realExec: Exec = (cmd, args, opts = {}) =>
     });
     // A process may exit without reading its input; that EPIPE is not an error of ours (its exit code says what happened).
     child.stdin.on('error', () => {});
-    child.stdin.end(opts.input ?? '');
+    if (!opts.stdin) return void child.stdin.end(opts.input ?? '');
+    child.stdin.write(opts.input ?? '');
+    opts.stdin({ write: (text) => void (!child.stdin.writableEnded && child.stdin.write(text)), end: () => void child.stdin.end() });
   });
 
 export interface SandboxRun {
@@ -97,6 +105,8 @@ export interface SandboxRun {
   timeoutMs: number;
   network: boolean;
   input?: string;
+  /** Keeps stdin open after `input` (see ExecOpts.stdin). */
+  stdin?: (pipe: StdinPipe) => void;
   onStdout?: (chunk: string) => void;
   /** Another image for this run only (default: the sandbox's image). */
   image?: string;
@@ -149,7 +159,7 @@ export class Sandbox {
     for (const m of o.mounts ?? []) args.push('-v', `${m.host}:${m.container}${m.readOnly ? ':ro' : ''}`);
     for (const k of Object.keys(o.env)) args.push('-e', k);
     args.push(o.image ?? this.image, ...o.command);
-    const r = await whileRunning(name, () => this.exec('docker', args, { env: o.env, timeoutMs: o.timeoutMs, input: o.input, onStdout: o.onStdout }));
+    const r = await whileRunning(name, () => this.exec('docker', args, { env: o.env, timeoutMs: o.timeoutMs, input: o.input, onStdout: o.onStdout, ...(o.stdin ? { stdin: o.stdin } : {}) }));
     if (r.timedOut) await this.exec('docker', ['kill', name], { timeoutMs: 15_000 });
     return r;
   }
@@ -195,7 +205,21 @@ export interface RunOptions {
   onEvent?: (event: RunEventBody) => void;
   /** A saved conversation to start or continue. */
   session?: SessionUse;
+  /** Handed a way to reach the agent while it works. Only Claude Code takes it. */
+  live?: (agent: AgentInput) => void;
 }
+
+export interface AgentInput {
+  /** Gives the working agent what the person wrote; `stop` interrupts what it is doing first. False when its run is over. */
+  send(text: string, stop: boolean): boolean;
+}
+
+/** A person's message to a working agent. Its last answer is what Masna reads, so it must be a whole one. */
+const fromPerson = (text: string, stop: boolean) =>
+  `${stop ? 'The person stopped you to say this' : 'A note from the person, while you work'}:\n\n${text}\n\n${stop ? 'Do as they say, then' : 'Take it into account, then'} finish what you were asked to do and answer in full, in the form you were asked for (including any JSON block).`;
+
+/** One line of Claude Code's `--input-format stream-json`. */
+const userLine = (text: string) => `${JSON.stringify({ type: 'user', message: { role: 'user', content: text } })}\n`;
 
 /** The model that did most of a Claude Code run (by cost, then tokens), from its `modelUsage`. */
 export function mainModel(modelUsage: unknown): string | undefined {
@@ -272,9 +296,16 @@ export class ClaudeCodeRunner implements AgentRunner {
     const hide = redactor(Object.values(env));
     // The last `result` line, kept as it streams past: a long run can outgrow the captured output.
     let parsed: any = null;
+    // A run that takes messages can have several turns, each with its own token counts.
+    let tokens = { input: 0, output: 0 };
     const session = sessionSandbox('claude-code', o.session);
     const once = async (thinking: boolean) => {
+      parsed = null;
+      tokens = { input: 0, output: 0 };
+      let pipe: StdinPipe | null = null;
+      let stops = 0;
       const command = ['claude', '-p', '--output-format', 'stream-json', '--verbose'];
+      if (o.live) command.push('--input-format', 'stream-json');
       // Without this the newest models send their thinking blocks empty.
       if (thinking) command.push('--thinking-display', 'summarized');
       if (o.model) command.push('--model', o.model);
@@ -288,17 +319,48 @@ export class ClaudeCodeRunner implements AgentRunner {
         command.push('--tools', ['Read', 'Grep', 'Glob', ...(web ? ['WebSearch', 'WebFetch'] : [])].join(','));
         command.push('--allowedTools', ['Read', 'Grep', 'Glob', ...(web ? ['WebSearch', ...TRUSTED_SITES.map((s) => `WebFetch(domain:${s})`)] : [])].join(','));
       } else command.push('--permission-mode', 'bypassPermissions');
-      const feed = follow(o, claudeEvents(), hide, (line) => {
+      const translate = claudeEvents();
+      // The turn a stop cut short ends in an error that is not the run's.
+      let cut = false;
+      const feed = follow(o, (line) => (cut ? [] : translate(line)), hide, (line) => {
+        cut = false;
         if (!line.includes('"result"')) return;
         try {
           const v = JSON.parse(line);
-          if (v?.type === 'result') parsed = v;
+          if (v?.type !== 'result') return;
+          parsed = v;
+          tokens.input += Number(v.usage?.input_tokens) || 0;
+          tokens.output += Number(v.usage?.output_tokens) || 0;
+          cut = stops > 0 && v.subtype === 'error_during_execution';
+          stops = cut ? stops - 1 : 0;
+          // Claude Code still answers what it already received, then ends.
+          if (!cut) (pipe?.end(), (pipe = null));
         } catch {
           /* not JSON */
         }
       });
-      const r = await this.sb.run({ workdir: o.workdir, command, env: { ...env, ...cacheSettings(o), ...session.env }, timeoutMs: o.timeoutMs, network: true, input: o.prompt, onStdout: feed.onStdout, readOnlyWorkdir: o.readOnly, ...extraMounts(o, session) });
+      const live = o.live
+        ? {
+            input: userLine(o.prompt),
+            stdin: (opened: StdinPipe) => {
+              pipe = opened;
+              o.live!({
+                send: (text, stop) => {
+                  if (!pipe) return false;
+                  if (stop) {
+                    stops++;
+                    pipe.write(`${JSON.stringify({ type: 'control_request', request_id: `stop-${Date.now()}`, request: { subtype: 'interrupt' } })}\n`);
+                  }
+                  pipe.write(userLine(fromPerson(text, stop)));
+                  return true;
+                },
+              });
+            },
+          }
+        : { input: o.prompt };
+      const r = await this.sb.run({ workdir: o.workdir, command, env: { ...env, ...cacheSettings(o), ...session.env }, timeoutMs: o.timeoutMs, network: true, ...live, onStdout: feed.onStdout, readOnlyWorkdir: o.readOnly, ...extraMounts(o, session) });
       feed.done(r.stdout);
+      pipe = null;
       return r;
     };
     let r = await once(true);
@@ -318,8 +380,8 @@ export class ClaudeCodeRunner implements AgentRunner {
     const usage: Usage | null = parsed
       ? {
           ...(cost !== undefined ? { costUsd: cost } : {}),
-          ...(parsed.usage?.input_tokens !== undefined ? { inputTokens: parsed.usage.input_tokens } : {}),
-          ...(parsed.usage?.output_tokens !== undefined ? { outputTokens: parsed.usage.output_tokens } : {}),
+          ...(parsed.usage?.input_tokens !== undefined ? { inputTokens: tokens.input || parsed.usage.input_tokens } : {}),
+          ...(parsed.usage?.output_tokens !== undefined ? { outputTokens: tokens.output || parsed.usage.output_tokens } : {}),
           ...((mainModel(parsed.modelUsage) ?? o.model) ? { model: mainModel(parsed.modelUsage) ?? o.model! } : {}),
         }
       : null;

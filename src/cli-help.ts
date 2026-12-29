@@ -81,6 +81,7 @@ Tasks (a written task becomes a reviewed pull request):
   masna task list [project]
   masna task show|approve|retry|cancel <task>
   masna task revise <task> <notes>
+  masna task note <task> <note> [--stop]     tell the agent working now; --stop interrupts it
   masna task tests|tests-approve <task>
   masna task tests-revise <task> <notes>
   masna check <repo-dir> <branch> [<branch>...] [--base main]

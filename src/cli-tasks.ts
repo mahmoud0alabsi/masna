@@ -34,6 +34,7 @@ export const stateLabel = (s: TaskState): string => STATE_LABEL[s] ?? s;
 export type TaskCommand =
   | { kind: 'new'; project: string; title: string; body: string }
   | { kind: 'list'; project: string | undefined }
+  | { kind: 'note'; num: number; project?: string; notes: string }
   | { kind: 'show' | 'approve' | 'retry' | 'cancel' | 'tests' | 'tests-approve'; num: number; project?: string }
   | { kind: 'tests-revise'; num: number; project?: string; notes: string }
   | { kind: 'revise'; num: number; project?: string; notes: string };
@@ -41,6 +42,7 @@ export type TaskCommand =
 export const TASK_USAGE = `usage: masna task new <project> <title> [--body TEXT] [--test-first off|same-agent|separate|hidden] [--plan write|task|off]
        masna task list [project]
        masna task show|approve|retry|cancel <task>
+       masna task note <task> <note> [--stop]
        masna task revise <task> <notes>
        masna task tests|tests-approve <task>
        masna task tests-revise <task> <notes>`;
@@ -71,6 +73,12 @@ export function parseTaskCommand(sub: string | undefined, rest: string[], body =
       const notes = rest.slice(1).join(' ').trim();
       if (!notes) throw new Error('task tests-revise needs notes: what the tests should check differently');
       return { kind: 'tests-revise', ...t, notes };
+    }
+    case 'note': {
+      const t = task();
+      const notes = rest.slice(1).join(' ').trim();
+      if (!notes) throw new Error('task note needs the words: masna task note <task> <note> [--stop]');
+      return { kind: 'note', ...t, notes };
     }
     case 'revise': {
       const t = task();

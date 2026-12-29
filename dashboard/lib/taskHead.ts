@@ -139,7 +139,7 @@ export function reviewWhy(d: Detail, pr?: PrDetail | null): Why {
   return { tone: 'agent', heading: 'Nothing is asked of you yet', lead: [{ text: 'This task is still with the agents and the checks. It comes to you when there is something to decide.' }] };
 }
 
-export type BarTone = 'you' | 'bad' | 'ok' | 'masna' | 'idle';
+export type BarTone = 'you' | 'bad' | 'ok' | 'masna' | 'agent' | 'idle';
 
 export interface BarLine {
   tone: BarTone;
@@ -171,6 +171,7 @@ export function barLine(d: Detail, pr?: PrDetail | null): BarLine | null {
     const pushed = t.prNumber ? '' : 'Nothing was pushed to GitHub. ';
     return { tone: 'bad', text: `${pushed}${out ? 'The fix rounds are used up.' : 'Retry picks it up where it stopped.'}`, short: out ? 'Fix rounds used up' : 'Stuck, retry resumes it' };
   }
+  if (takesNote(d)) return { tone: 'agent', text: 'Agents are writing. A note reaches the one at work.', short: 'Agents at work' };
   const head = prHeading(d as TaskDetail);
   if (!head?.you) return null;
   if (d.pr?.waiting === 'ci_failing') return { tone: 'bad', text: 'CI is failing. It cannot merge until CI passes.', short: 'CI is failing' };
@@ -190,8 +191,11 @@ export function retryLabel(t: Pick<TaskDetail['task'], 'state' | 'resumeState' |
   return t.resumeState === 'fixing' && t.fixRounds >= t.fixGrant ? 'Allow more fix rounds' : 'Retry';
 }
 
+/** An agent is writing, or about to: you can send it a note. */
+const takesNote = (d: Detail): boolean => ['planning', 'approved', 'building', 'fixing'].includes(d.task.state) && d.task.source !== 'pr' && d.asks?.note === null;
+
 export interface NoteOffer {
-  kind: 'send-back' | 'hint';
+  kind: 'send-back' | 'hint' | 'note';
   /** The button's words, which are also the dialog's title. */
   label: string;
   /** The button's words where the bar has no room for them all. */
@@ -213,6 +217,7 @@ export function noteOffer(d: Detail, mayAsk: boolean): NoteOffer | null {
     if (t.resumeState !== 'building' && t.resumeState !== 'fixing') return null;
     return { kind: 'hint', label: 'Give the agents a hint', short: 'Give a hint', blocked: d.asks ? d.asks.hint : who };
   }
+  if (takesNote(d)) return { kind: 'note', label: 'Send a note', short: 'Note', blocked: who };
   if (t.state !== 'pr_open' || t.source === 'pr' || !t.prNumber) return null;
   if (!prHeading(d as TaskDetail)?.you) return null;
   return { kind: 'send-back', label: 'Send back with a note', short: 'Send back', blocked: d.asks ? d.asks.fix : who };

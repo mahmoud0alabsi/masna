@@ -19,6 +19,7 @@ import { githubAccess, type GitHubAccess, type TokenKind } from '../hosts/identi
 import fs from 'node:fs';
 import path from 'node:path';
 import { IMAGES_DIR, type AgentResult, type AgentRunner, type ExecResult, type SandboxRun } from '../agents/runner.ts';
+import type { AgentInput } from '../agents/runner.ts';
 import { buildPrompt, parseDisputes, parsePlanTests, parseTestCases, parseTestCheck, testCheckPrompt, testsPrompt, type TestRules, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseBlocked, parseDeviations, parsePlanLimits, planLimits, parseFinalCall, lensPrompt, learnPrompt, parseLessons, parsePlan, parseReview, parseTaskRead, parseViews, planPrompt, planFollowUp, CARRY_ON, fixFollowUp, testsFollowUp, finalCallFollowUp, readTaskPrompt, reviewPrompt, type PastRounds, taskPlan, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
 import { debateSummary, mergeDebate } from './debate.ts';
 import { AGENT_KINDS, AGENT_NAME, isFreeOpenCodeModel } from '../agents/kinds.ts';
@@ -82,6 +83,9 @@ interface AgentSpec {
   modelStep: ModelStep;
   images?: { dir: string; files: string[] };
   label: string;
+  /** The person's notes the prompt was written with, and the stops an earlier try of it already made. */
+  known: Set<string>;
+  obeyed: Set<string>;
 }
 
 /** What is kept about a stage's saved session: a follow-up continues it only while all of this still holds. */
@@ -103,6 +107,7 @@ interface SessionRecord {
   interrupted: boolean;
 }
 
+const noteKey = (n: PersonNote): string => `${n.at}|${n.text}`;
 const sessionKey = (taskId: number, stage: SessionStage) => `session:${taskId}:${stage}`;
 
 /** Review comments are picked up once the newest one is this old, so a person can finish writing. */
@@ -139,6 +144,11 @@ const isCiFix = (t: Pick<Task, 'findings'>): boolean => t.findings.length > 0 &&
 const isConflictFix = (t: Pick<Task, 'findings'>): boolean => t.findings.length > 0 && t.findings.every((f) => f.conflict);
 
 const CANCEL_WATCH_MS = 2000;
+const NOTE_WATCH_MS = 1000;
+/** The agents that write, which you can send a note to while they work. Reviewers judge the work and take none. */
+const TAKES_NOTES: AgentRole[] = ['plan', 'tests', 'build', 'fix'];
+/** A task in one of these states is being written, or is about to be. */
+const NOTABLE: TaskState[] = ['new', 'planning', 'approved', 'building', 'fixing'];
 const MAX_HINT_ROUNDS = 10;
 const ACCEPT_MARKER = '<!-- masna:accepted -->';
 
@@ -232,6 +242,9 @@ export interface PipelineDeps {
 
 /** What a person's request about a task's pull request came to: the task as it is now, or why it was refused. */
 export type AskResult = { ok: true; task: Task } | { ok: false; status: number; reason: string };
+
+/** `next`: no agent that takes notes mid-run is working, so the next one gets it. */
+export type NoteResult = { ok: true; task: Task; heard: 'now' | 'next' } | { ok: false; status: number; reason: string };
 
 /** A finding as a ledger event names it: enough to know which one, never its evidence. */
 const briefFinding = (f: Finding) => ({
@@ -373,6 +386,10 @@ export class Pipeline {
   }
 
   private agentCalls = new Map<number, Map<string, number>>();
+  /** For each task with a working agent that takes notes: passes on the ones waiting. */
+  private listening = new Map<number, (note: string) => Promise<boolean>>();
+  /** Notes are saved one after another, so two sent together are both kept. */
+  private saving: Promise<unknown> = Promise.resolve();
 
   private async moved(p: ProjectConfig, task: Task | null, opts: { plan?: boolean; comment?: string } = {}): Promise<Task | null> {
     // A task that now waits for a person has nothing to pause.
@@ -466,6 +483,11 @@ export class Pipeline {
     const name = `${role}|${label}|${kind ?? ''}`;
     calls.set(name, (calls.get(name) ?? 0) + 1);
     const call = `${name}|${calls.get(name)}`;
+    // What you had sent when this step was asked is in its prompt; anything later is passed on live.
+    const sentBefore = await this.personNotes(task.id);
+    const known = new Set(sentBefore.map(noteKey));
+    // A run that could not continue its session is run again, and is not stopped a second time.
+    const obeyed = new Set<string>();
     const saved = await this.savedRuns(task);
     const before = saved.replay ? saved.runs[call] : undefined;
     if (before && before.tree === (await this.d.workspace.treeHash(repo).catch(() => ''))) return before.output;
@@ -487,15 +509,20 @@ export class Pipeline {
       const selected = memory ? selectNotes(memory, task.planFiles ?? []) : '';
       if (selected) prompt = memoryBlock(selected) + prompt;
     }
+    // The planner and the test writer are not otherwise told what you sent an agent after the plan.
+    if (role === 'plan' || role === 'tests') {
+      const sent = sentBefore.filter((n) => n.live);
+      if (sent.length) prompt = `${prompt}\n${asksBlock(sent, [], 'writer')}`;
+    }
     if (rules) prompt = rulesBlock(rules, (role === 'review' || role === 'challenge') && !label) + prompt;
-    const spec: AgentSpec = { role, readOnly, runner, model, effort, modelStep, images, label };
+    const spec: AgentSpec = { role, readOnly, runner, model, effort, modelStep, images, label, known, obeyed };
     const kind_ = AGENT_KINDS.find((k) => k === runner.name);
     let session = keep && kind_ ? await this.openSession(p, task, kind_, model ?? null, effort ?? null, keep) : null;
     await keep?.prepare?.(Boolean(session?.use.resume));
     // A continued session is told only what is new, so what you said since it last ran goes with that.
-    if (session?.use.resume && keep!.stage !== 'plan') {
+    if (session?.use.resume) {
       const told = session.prompt!;
-      const said = (await this.personNotes(task.id)).filter((n) => Date.parse(n.at) > session!.since && !told.includes(n.text));
+      const said = sentBefore.filter((n) => Date.parse(n.at) > session!.since && !told.includes(n.text));
       if (said.length) session.prompt = `${told}\n${asksBlock(said, [], 'writer')}`;
     }
     let r = await this.runOnce(p, task, spec, session?.prompt ?? prompt, session?.use);
@@ -520,7 +547,7 @@ export class Pipeline {
   /** One agent run in the sandbox, recorded. */
   private async runOnce(p: ProjectConfig, task: Task, spec: AgentSpec, prompt: string, session?: SessionUse): Promise<{ result: AgentResult; summary: string }> {
     const { repo, runs } = this.dirs(p, task);
-    const { role, readOnly, runner, model, effort, modelStep, images, label } = spec;
+    const { role, readOnly, runner, model, effort, modelStep, images, label, known, obeyed } = spec;
     const runId = await this.d.store.startRun({ taskId: task.id, role, runner: runner.name, startedAt: new Date().toISOString() });
     // What the agent does, saved as it happens so the dashboard can show it. OpenCode cannot be watched yet.
     const events = runner.name === 'opencode' ? null : new RunRecorder(runEventsFile(runs, runId));
@@ -538,7 +565,13 @@ export class Pipeline {
       void this.d.store.get(task.id).then((t) => t?.state === 'cancelled' && this.stopAgents(task.id)).catch(() => {});
     }, CANCEL_WATCH_MS);
     watch.unref?.();
-    const r = await runner.run({ role, prompt, workdir: repo, timeoutMs: this.timeoutMs(p), readOnly, model, effort, onEvent, ...(images ? { images } : {}), ...(locked.length ? { locked } : {}), ...(session ? { session } : {}) }).finally(() => clearInterval(watch));
+    const notes = TAKES_NOTES.includes(role) ? this.noteCarrier(p, task, known, obeyed, events) : null;
+    const r = await runner.run({ role, prompt, workdir: repo, timeoutMs: this.timeoutMs(p), readOnly, model, effort, onEvent, ...(images ? { images } : {}), ...(locked.length ? { locked } : {}), ...(session ? { session } : {}), ...(notes ? { live: notes.connect } : {}) }).finally(() => {
+      clearInterval(watch);
+      notes?.close();
+    });
+    // One that came too late, or for an agent that takes none mid-run, is in the next agent's prompt.
+    if (notes && (await notes.pending()).length) await this.d.store.ledger.recordEvent(p.id, 'task.note_missed', { task: task.id });
     await this.holdLock(p, task);
     if (restoreMemory(repo, kept)) this.d.log(`[${p.id}] task ${task.id}: put ${MEMORY_FILE} back; only the memory pull request changes it`);
     if (r.timedOut) events?.add({ type: 'error', text: `Stopped: it ran past the ${agentSettings(p).timeoutMinutes} minute limit.` });
@@ -551,6 +584,42 @@ export class Pipeline {
     await this.d.store.finishRun(runId, { exitCode: r.exitCode, ok: r.ok, summary, usage, transcriptPath: transcript });
     if ((await this.d.store.get(task.id))?.state === 'cancelled') throw new HeldError('the task was cancelled');
     return { result: r, summary };
+  }
+
+  /** Passes what you send a task's working agent on to it, from this process or another. */
+  private noteCarrier(p: ProjectConfig, task: Task, known: Set<string>, obeyed: Set<string>, events: RunRecorder | null) {
+    let agent: AgentInput | null = null;
+    const told = new Set<string>();
+    const pending = async () => (await this.personNotes(task.id)).filter((n) => n.live && !known.has(noteKey(n)) && !told.has(noteKey(n)));
+    // One delivery at a time, so a note is not sent twice.
+    let turn: Promise<void> = Promise.resolve();
+    const deliver = () => (turn = turn.then(async () => {
+      for (const n of agent ? await pending() : []) {
+        const stop = Boolean(n.stop) && !obeyed.has(noteKey(n));
+        if (!agent?.send(n.text, stop)) return;
+        told.add(noteKey(n));
+        if (stop) obeyed.add(noteKey(n));
+        events?.add({ type: 'prompt', text: `${stop ? '(You stopped the agent.)' : '(Your note.)'}\n\n${n.text}` });
+        await this.d.store.ledger.recordEvent(p.id, 'task.note_delivered', { task: task.id, stop });
+      }
+    }).catch((e) => this.d.log(`[${p.id}] task ${task.id}: a note was not passed on: ${(e as Error).message}`)));
+    let timer: NodeJS.Timeout | undefined;
+    return {
+      connect: (input: AgentInput) => {
+        agent = input;
+        this.listening.set(task.id, async (note) => (await deliver(), told.has(note)));
+        clearInterval(timer);
+        timer = setInterval(() => void deliver(), NOTE_WATCH_MS);
+        timer.unref?.();
+        void deliver();
+      },
+      pending: async () => (await turn, pending()),
+      close: () => {
+        clearInterval(timer);
+        agent = null;
+        this.listening.delete(task.id);
+      },
+    };
   }
 
   private sessionDir(p: ProjectConfig, task: Task, stage: SessionStage): string {
@@ -2176,6 +2245,7 @@ ${debateSummary(name, r.counts, note)}` };
       fix: this.fixBlocked(task)?.reason ?? null,
       dismiss: waits ? null : 'Findings can be set aside only while the task waits for you.',
       hint: hintable ? null : task.state === 'stuck' ? 'A hint reaches the agents that build and fix. This task stopped earlier, so retry it instead.' : 'Only a stuck task takes a hint.',
+      ...(NOTABLE.includes(task.state) ? { note: null } : {}),
       accept: task.state !== 'stuck' ? 'Only a stuck task can be accepted as it is.' : task.source === 'pr' ? 'Masna did not open this pull request.'
         : task.prNumber || (await this.d.store.getCursor(lastReviewKey(task.id))) ? null : 'Nothing has been reviewed yet, so there is no pull request to ready.',
       moreRounds: await this.moreRounds(task),
@@ -2296,6 +2366,31 @@ ${debateSummary(name, r.counts, note)}` };
     await this.signal(task.id, 'comment', [note]);
     const t = await this.retry(task.id, check.who, Math.min(MAX_HINT_ROUNDS, Math.max(1, Math.floor(rounds) || 1)));
     return t ? { ok: true, task: t } : refuse(409, 'The task changed while you wrote. Reload and try again.');
+  }
+
+  /**
+   * A note to the agent writing now, or `stop` to interrupt it and redirect it. It is kept like a
+   * hint, so later agents and the reviewers have it too.
+   */
+  async note(taskId: number, actor: Actor, text: string, stop = false): Promise<NoteResult> {
+    const task = await this.d.store.get(taskId);
+    if (!task) return refuse(404, 'No such task.');
+    if (!NOTABLE.includes(task.state)) return refuse(409, `The task is ${task.state.replace('_', ' ')}. A note goes to a task that is being planned, built or fixed.`);
+    const note = text.trim().slice(0, MAX_NOTE);
+    if (!note) return refuse(400, 'Write the note first.');
+    const p = this.project(task);
+    const policy = await this.policyFor(p);
+    if ('error' in policy) return refuse(500, policy.error);
+    const check = checkApproval(policy, task.planFiles, actor);
+    if (!check.ok) return refuse(403, check.need.length ? `Only ${check.need.join(' or ')} can steer this task: its plan needs their approval.` : 'Masna could not tell who is asking.');
+    const working = (await this.d.store.runs(task.id)).some((r) => !r.endedAt && r.runner === 'claude-code' && TAKES_NOTES.includes(r.role as AgentRole));
+    const sent: PersonNote = { by: check.who, at: new Date().toISOString(), text: note, kind: 'note', live: true, ...(stop ? { stop } : {}) };
+    await (this.saving = this.saving.catch(() => {}).then(async () => this.d.store.setCursor(notesKey(task.id), JSON.stringify(addNote(await this.personNotes(task.id), sent)))));
+    await this.d.store.ledger.recordEvent(p.id, 'task.note', { task: task.id, by: check.who, note, stop });
+    await this.signal(task.id, 'comment', [note]);
+    // An agent in this process says whether it took it; one run elsewhere is known only by its run.
+    const taken = await this.listening.get(task.id)?.(noteKey(sent));
+    return { ok: true, task, heard: (taken ?? working) ? 'now' : 'next' };
   }
 
   async cancel(taskId: number, by = 'dashboard'): Promise<Task | null> {
