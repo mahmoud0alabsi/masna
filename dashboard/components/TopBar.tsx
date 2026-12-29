@@ -61,16 +61,17 @@ export function TopBar({
     // right of the window's buttons wherever they are over it: on a phone-wide window, and beside the
     // folded sidebar, which is narrower than they are.
     <header
-      className={`win-drag sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 bg-bg px-3 max-md:lights:pl-[78px] md:static md:h-[61px] md:bg-transparent md:pt-4 md:pr-4 md:pb-3 md:pl-1.5 ${place.gap === 'header' ? 'md:lights:pl-[22px]' : ''}`}
+      className={`win-drag sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 bg-bg px-3 max-md:lights:pl-[78px] md:static md:h-[61px] md:bg-transparent md:pt-4 md:pr-4 md:pb-3 md:pl-1.5 md:lights:h-[52px] md:lights:pt-[9px] md:lights:pb-[10px] ${place.gap === 'header' ? 'md:lights:pl-[28px]' : ''}`}
     >
       <button type="button" onClick={onMenu} aria-label="Open menu" className="grid size-10 shrink-0 place-items-center rounded-md text-dim hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-masna md:hidden">
         <Menu aria-hidden className="size-5" />
       </button>
-      {/* With the sidebar folded in that app, Back, Forward and the fold button are here, in line with the window's buttons. */}
+      {/* With the sidebar folded in that app, the fold button, Back and Forward are here, where the open sidebar has
+          them: on the line of the window's buttons, as is everything in this bar there. */}
       {place.controls === 'header' && onToggle && (
-        <div className="hidden shrink-0 items-center gap-0.5 md:flex lights:-mt-[3px] lights:mr-1 lights:self-start">
-          <WindowArrows top={top} className="flex" />
+        <div className="hidden shrink-0 items-center gap-2 md:flex lights:mr-2">
           <FoldButton collapsed={collapsed} onToggle={onToggle} onPeek={onPeek} />
+          <WindowArrows top={top} className="flex" />
         </div>
       )}
       {/* Each page has its own heading for screen readers; this is the same name for the eye. */}
@@ -78,8 +79,8 @@ export function TopBar({
         <strong className="shrink-0 text-xl leading-[29px] font-medium tracking-[-0.03em] text-ink">{head?.title}</strong>
         {head?.sub && <span className="hidden min-w-0 truncate text-sm leading-[1.45] tracking-[-0.078px] text-faint sm:block">{head.sub}</span>}
       </p>
-      <PlanChip />
       <BoardSync projects={projects} project={(route && 'project' in route ? route.project : null) || null} />
+      <PlanChip />
       <QueueIndicator projects={projects} />
       <button
         type="button"

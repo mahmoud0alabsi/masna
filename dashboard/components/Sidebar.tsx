@@ -202,6 +202,7 @@ export function Sidebar({
   top = NO_TOP,
   onToggle,
   onPeek,
+  peeking = false,
   onNavigate,
 }: {
   route: Route | null;
@@ -212,6 +213,8 @@ export function Sidebar({
   top?: WindowTop;
   onToggle?: () => void;
   onPeek?: (on: boolean) => void;
+  /** Folded, and shown open while the pointer is on it: the fold button then opens it for good. */
+  peeking?: boolean;
   onNavigate?: () => void;
 }) {
   const active = activeKey(route);
@@ -224,7 +227,7 @@ export function Sidebar({
   const newTask = project ? `/p/${encodeURIComponent(project)}/tasks/new` : '/tasks/new';
   // In a browser the fold button is beside the logo (under it when folded). In the app on a Mac the
   // folded strip is narrower than the window's buttons, so there the header has it.
-  const fold = onToggle && topLayout(top.top, collapsed).controls !== 'header' ? <FoldButton collapsed={collapsed} onToggle={onToggle} onPeek={onPeek} /> : null;
+  const fold = onToggle && topLayout(top.top, collapsed).controls !== 'header' ? <FoldButton collapsed={collapsed || peeking} onToggle={onToggle} onPeek={peeking ? undefined : onPeek} /> : null;
   return (
     <div className={`flex h-full flex-col gap-2 overflow-y-auto ${collapsed ? 'items-center px-0 pb-3' : 'pr-2 pb-2.5 pl-2.5'}`}>
       {/* The sidebar's head reaches the window's edges: in the app on a Mac the window is moved by it. */}
@@ -245,8 +248,9 @@ export function Sidebar({
           {collapsed ? (
             fold
           ) : (
-            <div className="flex shrink-0 items-center gap-0.5 lights:h-[26px] lights:justify-end">
-              <WindowArrows top={top} className="hidden mactop:flex" />
+            // Beside the window's buttons the fold button comes first, at the same place folded or not.
+            <div className="flex shrink-0 items-center gap-0.5 lights:h-[26px] lights:gap-2 lights:pl-[74px]">
+              <WindowArrows top={top} className="hidden mactop:flex lights:order-2" />
               {fold}
             </div>
           )}
