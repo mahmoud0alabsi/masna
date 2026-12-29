@@ -14,7 +14,7 @@ import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
 import { useRoute } from './useRoute';
-import { useWindowTop } from './WindowControls';
+import { FoldButton, useWindowTop, WindowArrows } from './WindowControls';
 
 import { keysBlocked, typing } from './shellEvents';
 
@@ -47,6 +47,27 @@ export function Shell({ children }: { children: ReactNode }) {
     }
   };
   useEffect(() => () => clearTimeout(leaving.current), []);
+  // Open for good or by hover. `wide` stays through the closing, so the content leaves with the width.
+  const open = !collapsed || peek;
+  const [lag, setLag] = useState(open);
+  useEffect(() => {
+    if (open) return setLag(true);
+    const t = setTimeout(() => setLag(false), 200);
+    return () => clearTimeout(t);
+  }, [open]);
+  const wide = open || lag;
+  // How the page is being worked with, for the focus ring (app/globals.css).
+  useEffect(() => {
+    const root = document.documentElement;
+    const pointer = () => root.setAttribute('data-pointer', '');
+    const key = (e: KeyboardEvent) => /^(Tab|Arrow|Home|End)/.test(e.key) && root.removeAttribute('data-pointer');
+    window.addEventListener('pointerdown', pointer, true);
+    window.addEventListener('keydown', key, true);
+    return () => {
+      window.removeEventListener('pointerdown', pointer, true);
+      window.removeEventListener('keydown', key, true);
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -103,7 +124,9 @@ export function Shell({ children }: { children: ReactNode }) {
 
   // A task's page pins its action bar to the panel's edges by the padding it knows; every other page gets the tighter one.
   const taskPad = route?.kind === 'task';
-  const shown = collapsed && peek;
+  const over = collapsed && wide;
+  // Over the Mac's window buttons' row: one set of controls that never moves, whether the sidebar is folded or not.
+  const lights = top.top === 'inset';
 
   return (
     // From tablet width up the window itself does not scroll: the work panel does. Phones keep the
@@ -111,19 +134,32 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="flex min-h-screen md:h-screen md:min-h-0 md:overflow-hidden">
       <aside
         aria-label="Sidebar"
-        className={`relative hidden h-full shrink-0 motion-safe:transition-[width] motion-safe:duration-150 md:block ${collapsed ? 'w-14' : 'w-[212px]'}`}
+        className={`relative hidden h-full shrink-0 motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out md:block ${collapsed ? 'w-14' : 'w-[212px]'}`}
       >
         {/* The one sidebar: shown by hover it widens over the page, which does not move. */}
         <div
           ref={side}
-          data-peek={shown || undefined}
+          data-peek={over || undefined}
           onPointerEnter={() => collapsed && peek && onPeek(true)}
           onPointerLeave={() => collapsed && onPeek(false)}
-          className={shown ? 'absolute inset-y-0 left-0 z-40 w-[212px] overflow-hidden bg-bg shadow-pop motion-safe:animate-in motion-safe:fade-in-0' : 'h-full'}
+          className={`absolute inset-y-0 left-0 z-40 overflow-hidden motion-safe:transition-[width,box-shadow] motion-safe:duration-200 motion-safe:ease-out ${open ? 'w-[212px]' : 'w-14'} ${over ? 'bg-bg' : ''} ${collapsed && peek ? 'shadow-pop' : ''}`}
         >
-          <Sidebar route={route} project={shownProject} projects={projects} collapsed={collapsed && !peek} peeking={shown} top={top} onToggle={toggle} onPeek={onPeek} onNavigate={shown ? () => setPeek(false) : undefined} />
+          {/* Laid out at its full width while the edge moves, so nothing inside wraps or jumps. */}
+          <div className={`h-full ${wide ? 'w-[212px]' : 'w-14'}`}>
+            <Sidebar route={route} project={shownProject} projects={projects} collapsed={!wide} peeking={over} top={top} onToggle={toggle} onPeek={onPeek} onNavigate={over ? () => setPeek(false) : undefined} />
+          </div>
         </div>
       </aside>
+      {lights && (
+        <div
+          className="win-nodrag fixed top-[13px] left-[84px] z-50 hidden h-[26px] items-center gap-2 md:flex"
+          onPointerOver={() => collapsed && peek && onPeek(true)}
+          onPointerLeave={() => collapsed && onPeek(false)}
+        >
+          <FoldButton collapsed={collapsed} onToggle={toggle} onPeek={onPeek} />
+          <WindowArrows top={top} className="flex" />
+        </div>
+      )}
       <Dialog open={drawer} onOpenChange={setDrawer}>
         <DialogContent
           showCloseButton={false}

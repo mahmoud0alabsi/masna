@@ -433,6 +433,11 @@ html[data-masna-top] :is([role='dialog'], [role='menu'], [role='listbox'], [role
   -webkit-app-region: no-drag;
 }
 
+/* The window's controls lie over the sidebar's head and the header: they keep their clicks. */
+html[data-masna-top] .win-nodrag {
+  -webkit-app-region: no-drag;
+}
+
 /* A sidebar shown by hover lies over the header, and a drag region hears no pointer: it moves nothing. */
 html[data-masna-top] [data-peek] .win-drag {
   -webkit-app-region: no-drag;
@@ -495,3 +500,10 @@ html[data-masna-top] [data-peek] .win-drag {
 :focus-visible:not(.bg-masna) {
   outline-color: var(--masna);
 }
+/* Working with the pointer draws no ring: a menu that opens or closes hands the focus on, and that
+   is not a reason to outline anything. Fields keep theirs. The first Tab or arrow brings rings back. */
+html[data-pointer] :focus-visible:not(input, textarea, select, [contenteditable='true']) {
+  outline: none !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+}
+
