@@ -8,6 +8,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
+import { Bone } from './Skeleton';
 import type { SettingsView } from '@api/types.ts';
 import { postAction } from '../lib/api';
 import { configChanges, configPatch, refusedRow, type Config } from '../lib/configPatch';
@@ -373,7 +374,12 @@ export function ProjectConfig({
           note={at('delete-branch')}
           hint="Each pull request can still keep its branch from its page. Forks, protected branches and branches other pull requests use are always kept."
           below={
-            data.repoDeletesBranches ? (
+            data.pending.includes('autoDelete') ? (
+              <span role="status" className="sf-skeleton flex h-4 items-center">
+                <span className="sr-only">Reading the repository’s settings on GitHub</span>
+                <Bone className="h-2 w-72" />
+              </span>
+            ) : data.repoDeletesBranches ? (
               <p className="text-dim">GitHub already deletes every merged branch on this repository (Settings, General, “Automatically delete head branches”), so “Keep it” on a pull request has no effect. Turn that off on GitHub to let Masna decide per pull request.</p>
             ) : undefined
           }

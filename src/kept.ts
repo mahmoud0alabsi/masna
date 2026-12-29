@@ -28,6 +28,9 @@ export interface KeptOptions<T> {
   now?: number;
 }
 
+/** Nothing is kept yet and GitHub has not answered; the pages are told when it does. */
+export class Late extends Error {}
+
 export type KeptAnswer<T> = { value: T } | { error: Error };
 
 interface Entry {
@@ -75,7 +78,7 @@ export class KeptReads {
     clearTimeout(timer);
     if (first === 'late') {
       e.owed = true;
-      return { error: new Error('GitHub did not answer in time') };
+      return { error: new Late('GitHub did not answer in time') };
     }
     return e.failed ? { error: e.failed.error } : { value: e.value!.v as T };
   }
@@ -132,6 +135,12 @@ export class KeptReads {
       } catch (error) {
         // Also a database closed under a late read: the answer is simply not kept.
         e.failed = { at: done(), error: error as Error };
+        // A page is waiting for a first answer: it asks again and is told why there is none. Not for
+        // reads that start again at once, which would then go round.
+        if (e.owed && !e.value && o.retryMs !== 0 && this.entries.get(key) === e) {
+          e.owed = false;
+          this.onChanged(o.about);
+        }
       } finally {
         e.pending = undefined;
       }

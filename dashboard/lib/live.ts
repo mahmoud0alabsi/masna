@@ -8,6 +8,8 @@ export function affects(e: LiveEvent, s: Scope): boolean {
   if (e.type === 'runs') return Boolean(s.runs);
   if (e.type === 'jobs') return Boolean(s.jobs);
   if (e.type === 'setup') return Boolean(s.setup);
+  // A late answer about one repository says nothing new about this computer's setup.
+  if (e.type === 'github' && s.setup && s.project === undefined) return false;
   if (e.project === null) return true;
   if (s.project !== undefined && s.project !== e.project) return false;
   if (s.pr !== undefined && e.pr !== undefined && e.pr !== s.pr) return false;

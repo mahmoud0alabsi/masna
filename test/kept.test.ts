@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { describe, it } from 'node:test';
 import { SqliteDb } from '../src/db.ts';
-import { KeptReads } from '../src/kept.ts';
+import { KeptReads, Late } from '../src/kept.ts';
 import { Ledger } from '../src/ledger.ts';
 import { createServer } from '../src/server.ts';
 import { FactoryService } from '../src/service.ts';
@@ -87,6 +87,28 @@ describe('kept reads', () => {
     value = 'two';
     await kept.forget('k');
     assert.deepEqual(await kept.get('k', async () => value, o(T + 1000)), { value: 'two' });
+  });
+});
+
+describe('a first read that is slow', () => {
+  it('is reported as late, and the pages are told whether it then answers or fails', async () => {
+    const kept = new KeptReads((await Ledger.open(new SqliteDb(':memory:'))).db);
+    const told: string[] = [];
+    kept.onChanged = (about) => told.push(about.project);
+    for (const fails of [false, true]) {
+      let land!: () => void;
+      const read = async () => {
+        await new Promise<void>((r) => (land = r));
+        if (fails) throw new Error('GitHub 502');
+        return 'ok';
+      };
+      const project = fails ? 'bad' : 'good';
+      const first = (await kept.get(project, read, { freshMs: 60_000, waitMs: 5, about: { project } })) as { error: Error };
+      assert.ok(first.error instanceof Late);
+      land();
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    assert.deepEqual(told, ['good', 'bad']);
   });
 });
 

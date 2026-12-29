@@ -13,7 +13,7 @@ import { LINEAR_LABEL } from '../names.ts';
 import type { Policy } from '../policy.ts';
 import { ACT_IMAGE } from '../ci/local.ts';
 import type { Task, TaskState } from '../tasks/types.ts';
-import { autoMergeContext, githubIdentityOf, prBucket, type ApiDeps } from './views.ts';
+import { autoMergeContext, identityOf, prBucket, type ApiDeps } from './views.ts';
 import type { PipelineItem, PipelineStage, PipelineStageId, PipelineView, WorkflowView } from './types.ts';
 
 const DAY = 24 * 3600_000;
@@ -77,7 +77,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const auto = d.service.enforce ? await d.service.enforce.state.autoMerged(p.id) : new Set<number>();
   const tiersOn = d.service.enforce ? await d.service.enforce.state.tiersOn(p.id) : new Set<string>();
   const watches = d.service.reverts ? (await d.service.reverts.store.recent(p.id, 200)).filter((w) => w.mergedAt >= since || w.status === 'watching') : [];
-  const identity = await githubIdentityOf(p);
+  const identity = await identityOf(d.service, p);
   const a = agentSettings(p);
   // The written list, plus what the tools in this project's agent image report.
   const found = detectedFor(d, p);

@@ -19,6 +19,7 @@ import { useSession } from '../LiveProvider';
 import { ProjectConfig } from '../ProjectConfig';
 import type { NavGroup } from '../SettingsNav';
 import { Command, DangerButton, Mark, More, Section, SettingRow, SettingsPage, TEXT_LINK, Value } from '../settings/parts';
+import { Bone } from '../Skeleton';
 import { State } from '../State';
 import { Button } from '../ui/button';
 import { useApi } from '../useApi';
@@ -29,6 +30,16 @@ import { useRoute } from '../useRoute';
 const TIER_NAME = { low: 'Low risk', medium: 'Medium risk' } as const;
 
 type Pending = { title: string; body: string; label: string; danger?: boolean; run: () => Promise<void> } | null;
+
+/** A value on its way from GitHub. */
+function Waiting({ w, label }: { w: string; label: string }) {
+  return (
+    <span role="status" className="sf-skeleton inline-flex h-4 items-center">
+      <span className="sr-only">{label}</span>
+      <Bone className={`h-2 ${w}`} />
+    </span>
+  );
+}
 
 export function Settings() {
   const route = useRoute();
@@ -81,6 +92,8 @@ export function Settings() {
   const e = data.enforce;
   const k = e?.killed;
   const h = data.health;
+  // Parts GitHub has not answered for yet: they show a placeholder until the page is told.
+  const waiting = new Set(data.pending);
   const gh = data.github;
   const warnings: string[] = [];
   if (h.poll && !h.poll.ok) warnings.push(`Could not read ${data.repo} from GitHub ${ago(h.poll.at, now)}: ${shortError(h.poll.error ?? '')}.${gh.via === 'app' ? '' : ` Check that ${data.tokenEnv} holds a token with read access to this repo.`}`);
@@ -109,6 +122,11 @@ export function Settings() {
         </SettingRow>
       ))}
       {/* Left out until the checks are in: the row never guesses. */}
+      {!setup.data && !setup.error && (
+        <SettingRow label="Connections" hint={<Waiting w="w-64" label="Checking the connections" />}>
+          <Waiting w="w-20" label="Checking the connections" />
+        </SettingRow>
+      )}
       {conn && (
         <SettingRow
           label="Connections"
@@ -214,6 +232,7 @@ export function Settings() {
                 </ul>
               </div>
             ) : null}
+ {(waiting.has('rules') || waiting.has('policy')) && <Waiting w="w-72" label="Checking the rules on GitHub" />}
             {!e && !editable && <Command>masna project set {data.project} --mode enforce</Command>}
           </>
         }
@@ -252,7 +271,9 @@ export function Settings() {
               </>
             }
           >
-            {policyHuman ? (
+            {waiting.has('policy') ? (
+              <Waiting w="w-28" label="Reading the policy" />
+            ) : policyHuman ? (
               <Value>Set in the repository’s rules</Value>
             ) : e && can?.tiers ? (
               <span className="flex flex-wrap gap-2 sm:justify-end">
@@ -303,6 +324,7 @@ export function Settings() {
         ) : (
           <Value>{policy.error ? 'Could not be read' : 'Checking…'}</Value>
         )}
+        {!policy.data && !policy.error && <Waiting w="w-24" label="Reading the policy file" />}
         {policyUrl && (
           <a href={policyUrl} target="_blank" rel="noreferrer" className={TEXT_LINK}>
             Open the file on GitHub
@@ -377,7 +399,11 @@ export function Settings() {
 
   const github = (
     <Section id="github" title="GitHub" about="Who Masna is on GitHub when it works on this repository.">
-      {gh.via === 'app' ? (
+      {waiting.has('github') ? (
+        <SettingRow label="Acts as" hint={<Waiting w="w-72" label="Checking Masna’s App" />}>
+          <Waiting w="w-32" label="Checking Masna’s App" />
+        </SettingRow>
+      ) : gh.via === 'app' ? (
         <SettingRow
           label="Acts as"
           hint={

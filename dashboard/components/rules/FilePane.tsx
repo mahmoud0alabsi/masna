@@ -34,7 +34,7 @@ const MODE_KEY = 'masna.rules.mode';
 export function FilePane({ project, file, tabs }: { project: string; file: RepoFileId; tabs: ReactNode }) {
   const { session } = useSession();
   const base = `/api/projects/${encodeURIComponent(project)}`;
-  const { data, error, reload } = useApi<RepoFileView>(`${base}/files/${file}`, { project }, { keep: false });
+  const { data, error, reload } = useApi<RepoFileView>(`${base}/files/${file}`, { project });
   const store = `masna.rules.${project}.${file}`;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [check, setCheck] = useState<RepoFileCheck | null>(null);
@@ -69,6 +69,13 @@ export function FilePane({ project, file, tabs }: { project: string; file: RepoF
     },
     [store],
   );
+
+  // An editor opened and not typed in follows the file: what shows first may be the last answer.
+  useEffect(() => {
+    if (!data || !draft || draft.text !== draft.from || draft.blob === data.blob) return;
+    const from = data.pending ?? data.text ?? data.starter;
+    keep({ text: from, from: data.state === 'missing' && !data.pending ? '' : from, blob: data.blob });
+  }, [data, draft, keep]);
 
   const ask = useCallback(
     async (text: string, op?: PolicyOp): Promise<RepoFileCheck | string> => {
@@ -127,7 +134,13 @@ export function FilePane({ project, file, tabs }: { project: string; file: RepoF
   };
 
   if (error && !data) return <State kind="error" text={error} />;
-  if (!data) return <State kind="loading" text="Reading the file from GitHub…" layout="settings" />;
+  if (!data)
+    return (
+      <>
+        <div className="flex flex-wrap items-center gap-3">{tabs}</div>
+        <State kind="loading" text="Reading the file from GitHub…" layout="lines" rows={8} />
+      </>
+    );
 
   const canSave = Boolean(session?.can.config);
   const onMain = data.text;

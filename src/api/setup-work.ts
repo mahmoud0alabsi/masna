@@ -142,7 +142,19 @@ export class SetupWork {
   async repoFile(project: string, file: RepoFileId): Promise<RepoFileView | Refusal> {
     const p = this.service.project(project);
     if (!p) return { status: 404, error: 'No such project.' };
-    return this.files.view(p, file);
+    // Three or four GitHub reads: shown from the last answer while they are made again.
+    const r = await this.service.kept.get(
+      `file:${p.repo}:${file}:${p.policyPath}`,
+      async () => {
+        const view = await this.files.view(p, file);
+        if ('status' in view || view.error) throw Object.assign(new Error(view.error ?? ''), { view });
+        return view;
+      },
+      // A refusal is never kept: what caused it may just have been put right.
+      { freshMs: 15_000, retryMs: 0, waitMs: 20_000, about: { project: p.id } },
+    );
+    if ('value' in r) return r.value;
+    return (r.error as Error & { view?: RepoFileView | Refusal }).view ?? { status: 502, error: r.error.message };
   }
 
   /** Saves a changed file as a pull request. */
@@ -153,6 +165,7 @@ export class SetupWork {
     if ('error' in r) return r;
     await this.service.ledger.recordEvent(p.id, 'config.file_pr_saved', { pr: r.pr, path: file === 'policy' ? p.policyPath : RULES_FILE, opened: r.opened, by });
     await this.service.forgetRules(p);
+    await this.service.kept.forget(`file:${p.repo}:${file}:${p.policyPath}`);
     this.onChange();
     return r;
   }

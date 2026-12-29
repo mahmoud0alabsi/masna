@@ -88,6 +88,19 @@ describe('api views', () => {
     assert.equal(await rulesView(await fresh(), 'nope'), null);
   });
 
+  it('answers the settings page without GitHub, naming what is still to come', async () => {
+    const host = new FakeHost();
+    host.readFile = () => new Promise(() => {});
+    const service = new FactoryService({ home: fs.mkdtempSync(path.join(os.tmpdir(), 'slow-')), deployment: 'individual', projects: [{ ...project('slow', { mode: 'enforce' }), repo: 'acme/slow' }] }, ledger, { hostFor: () => host, classifier: () => null, log: () => {}, tasks: null } as any);
+    host.getDefaultBranch = () => new Promise(() => {});
+    (service as any).enforceClient = () => ({ autoDeletesBranches: () => new Promise(() => {}) });
+    const started = Date.now();
+    const v = (await settingsView({ service, spend: new SpendStore(ledger.db) }, 'slow'))!;
+    assert.ok(Date.now() - started < 1500);
+    assert.deepEqual([...v.pending].sort(), ['autoDelete', 'policy', 'rules']);
+    assert.deepEqual([v.repo, v.enforce?.problems, v.enforce?.policyAuto, v.repoDeletesBranches], ['acme/slow', null, null, null]);
+  });
+
   it('signalOfWatch follows the broke-main rule', () => {
     assert.equal(signalOfWatch('watching', ago(1), NOW), 'running');
     assert.equal(signalOfWatch('rerun_requested', ago(1), NOW), 'running');

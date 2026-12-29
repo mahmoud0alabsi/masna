@@ -31,6 +31,8 @@ describe('live events', () => {
     assert.equal(affects({ type: 'jobs', project: null }, { runs: true }), false);
     assert.equal(affects({ type: 'setup', project: null }, { project: 'web' }), false);
     assert.equal(affects({ type: 'setup', project: null }, { setup: true }), true);
+    assert.equal(affects({ type: 'github', project: 'web' }, { setup: true }), false);
+    assert.equal(affects({ type: 'github', project: 'web' }, { project: 'web' }), true);
   });
 
   it('LiveHub delivers change events and emits reconnected after error then open', () => {

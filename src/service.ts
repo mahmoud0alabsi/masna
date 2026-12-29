@@ -22,7 +22,7 @@ import { afterMerge, deleteNow, restore, type BranchResult } from './enforce/bra
 import { enforceClientFor, type EnforceClient } from './hosts/github-enforce.ts';
 import { readRules } from './rules.ts';
 import { readMemory } from './memory.ts';
-import { KeptReads } from './kept.ts';
+import { KeptReads, Late } from './kept.ts';
 import { gateSpend, loadPolicy, runGate, type GateDecision, type LoadedPolicy } from './gate.ts';
 import { SpendStore } from './cost/spend.ts';
 import { GitHubHost } from './hosts/github.ts';
@@ -444,9 +444,11 @@ export class FactoryService {
   }
 
   /** The repository's own auto-delete setting, for the settings page; null when it cannot be read. */
-  async repoDeletesBranches(project: ProjectConfig): Promise<boolean | null> {
-    const r = await this.kept.get(`autodelete:${project.repo}`, async () => this.enforceClient(project).autoDeletesBranches(), { freshMs: 5 * 60_000, waitMs: this.readTimeoutMs, about: { project: project.id } });
-    return 'value' in r ? r.value : null;
+  async repoDeletesBranches(project: ProjectConfig, waitMs = this.readTimeoutMs, late?: () => void): Promise<boolean | null> {
+    const r = await this.kept.get(`autodelete:${project.repo}`, async () => this.enforceClient(project).autoDeletesBranches(), { freshMs: 5 * 60_000, waitMs, about: { project: project.id } });
+    if ('value' in r) return r.value;
+    if (r.error instanceof Late) late?.();
+    return null;
   }
 
   /**
@@ -784,25 +786,34 @@ export class FactoryService {
     return r.value;
   }
 
+  /** Where the branch rules on GitHub do not match how this project merges, as the dashboard shows it. */
+  async protectionProblemsFor(p: ProjectConfig, waitMs = this.viewTimeoutMs): Promise<string[]> {
+    const s = enforceSettings(p);
+    const key = `protection:${p.repo}:${s.style}:${s.identity}:${Boolean(p.allowUnprotectedBranch)}`;
+    const r = await this.kept.get(key, async () => (await this.enforce!.enforcer.rules(p, await this.defaultBranchFor(p))).problems, { freshMs: 60_000, waitMs, about: { project: p.id } });
+    if ('error' in r) throw r.error;
+    return r.value;
+  }
+
   /** How long a dashboard read waits on GitHub, when nothing is kept, before showing what it has without it. */
   readTimeoutMs = 3_000;
   /** The same for a page that is nothing without the read. */
   viewTimeoutMs = 15_000;
 
-  async defaultBranchFor(p: ProjectConfig): Promise<string> {
-    const r = await this.kept.get(`branch:${p.repo}`, () => this.hostOf(p).getDefaultBranch(), { freshMs: 5 * 60_000, waitMs: this.viewTimeoutMs, about: { project: p.id } });
+  async defaultBranchFor(p: ProjectConfig, waitMs = this.viewTimeoutMs): Promise<string> {
+    const r = await this.kept.get(`branch:${p.repo}`, () => this.hostOf(p).getDefaultBranch(), { freshMs: 5 * 60_000, waitMs, about: { project: p.id } });
     if ('error' in r) throw r.error;
     return r.value;
   }
 
   /** The policy as the dashboard shows it. What Masna decides reads it fresh with loadPolicy. */
-  async policyFor(p: ProjectConfig): Promise<LoadedPolicy> {
+  async policyFor(p: ProjectConfig, waitMs = this.viewTimeoutMs): Promise<LoadedPolicy> {
     if (p.localPolicy) return loadPolicy(p, this.hostOf(p));
     const r = await this.kept.get(`policy:${p.repo}:${p.policyPath}`, async () => {
       const host = this.hostOf(p);
       const branch = await host.getDefaultBranch();
       return { branch, text: await host.readFile(branch, p.policyPath) };
-    }, { freshMs: 30_000, waitMs: this.viewTimeoutMs, about: { project: p.id } });
+    }, { freshMs: 30_000, waitMs, about: { project: p.id } });
     if ('error' in r) throw r.error;
     const { branch, text } = r.value;
     return loadPolicy(p, { getDefaultBranch: async () => branch, readFile: async () => text } as unknown as GitHost);
