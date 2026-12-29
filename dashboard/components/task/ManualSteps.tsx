@@ -3,25 +3,52 @@
 // The steps agents could not make while building. Masna prepares the CI ones and shows the exact
 // change; nothing is pushed until you approve it. The others are listed for you to do.
 
+import { Check, CircleDashed, CircleUser, Eye } from 'lucide-react';
 import { useState } from 'react';
 import type { TaskDetail } from '@api/types.ts';
 import { refusalText, taskStep } from '../../lib/api';
+import { codeRuns, stepParts } from '../../lib/steps';
 import { useSession } from '../LiveProvider';
 import { Button } from '../ui/button';
 
 type Step = NonNullable<TaskDetail['steps']>[number];
 const STATE: Record<Step['status'], string> = { todo: 'Waiting to be prepared', prepared: 'Ready for your approval', done: 'Done', yours: 'Yours to do' };
+const LOOK: Record<Step['status'], { icon: typeof Check; ink: string }> = {
+  todo: { icon: CircleDashed, ink: 'text-dim ring-line-2' },
+  prepared: { icon: Eye, ink: 'bg-you-bg text-you ring-transparent' },
+  yours: { icon: CircleUser, ink: 'bg-you-bg text-you ring-transparent' },
+  done: { icon: Check, ink: 'text-ok ring-line-2' },
+};
 
 export function ManualSteps({ task, state, steps }: { task: number; state: string; steps: Step[] }) {
+  const done = steps.filter((s) => s.status === 'done').length;
+  const yours = steps.filter((s) => s.status === 'prepared' || s.status === 'yours').length;
   return (
-    <section aria-label="Manual steps" className="flex flex-col gap-3 rounded-[10px] p-3.5 ring-1 ring-line ring-inset">
-      <h2 className="text-sm font-semibold text-ink">Manual steps</h2>
-      <ol className="flex flex-col gap-3">
+    <section aria-label="Manual steps" className="rounded-[10px] ring-1 ring-line ring-inset">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 border-b border-line px-3.5 py-2.5">
+        <h2 className="text-sm font-semibold text-ink">Manual steps</h2>
+        <span className="text-xs text-dim">
+          {done} of {steps.length} done · {yours ? <span className="text-you">{yours} waiting for you</span> : done === steps.length ? 'all finished' : 'nothing for you yet'}
+        </span>
+      </div>
+      <ol className="divide-y divide-line">
         {steps.map((s, i) => (
           <StepRow key={i} task={task} state={state} index={i} step={s} />
         ))}
       </ol>
     </section>
+  );
+}
+
+function Marked({ text }: { text: string }) {
+  return codeRuns(text).map((r, i) =>
+    r.code ? (
+      <code key={i} className="rounded-[5px] bg-sunk px-1 py-px font-mono text-[11.5px] break-words text-ink ring-1 ring-line ring-inset">
+        {r.text}
+      </code>
+    ) : (
+      r.text
+    ),
   );
 }
 
@@ -44,11 +71,31 @@ function StepRow({ task, state, index, step }: { task: number; state: string; in
     setNote('');
   };
 
+  const { title, body } = stepParts(step.text);
+  const { icon: Icon, ink } = LOOK[step.status];
+
   return (
-    <li className="flex flex-col gap-2 text-[13px]">
-      <div className="flex flex-wrap items-baseline gap-x-2">
-        <span className="min-w-0 flex-1 text-ink">{index + 1}. {step.text}</span>
-        <span className={`text-xs font-semibold ${step.status === 'done' ? 'text-ok' : step.status === 'todo' ? 'text-dim' : 'text-you'}`}>{STATE[step.status]}</span>
+    <li className="flex gap-3 px-3.5 py-3 text-[13px]">
+      <span aria-hidden className={`grid size-[22px] shrink-0 place-items-center rounded-full text-xs ring-1 ring-inset ${step.status === 'done' ? 'text-ok ring-ok' : 'text-dim ring-line-2'}`}>
+        {step.status === 'done' ? <Check className="size-3.5" /> : index + 1}
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+      <div className="flex flex-col gap-1">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+          <span className="min-w-0 flex-1 basis-60 font-medium text-ink">
+            <span className="sr-only">Step {index + 1}: </span>
+            <Marked text={title} />
+          </span>
+          <span className={`flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11.5px] font-medium ring-1 ring-inset ${ink}`}>
+            <Icon aria-hidden className="size-3" />
+            {STATE[step.status]}
+          </span>
+        </div>
+        {body && (
+          <p className="max-w-[80ch] leading-[1.7] whitespace-pre-line text-dim">
+            <Marked text={body} />
+          </p>
+        )}
       </div>
       {step.note && <p className="text-xs text-dim">{step.note}</p>}
       {step.patch && step.status === 'prepared' && (
@@ -63,7 +110,7 @@ function StepRow({ task, state, index, step }: { task: number; state: string; in
           className="rounded-md bg-transparent px-2.5 py-1.5 text-xs text-ink ring-1 ring-line ring-inset"
         />
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 empty:hidden">
         {step.status === 'prepared' && open && (
           <Button type="button" size="sm" disabled={busy} onClick={() => void act('approve')}>Approve and push</Button>
         )}
@@ -75,6 +122,7 @@ function StepRow({ task, state, index, step }: { task: number; state: string; in
         )}
       </div>
       {refused && <p role="alert" className="text-xs text-bad">{refused}</p>}
+      </div>
     </li>
   );
 }
