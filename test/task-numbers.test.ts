@@ -36,7 +36,9 @@ describe('task numbers', () => {
     assert.equal((await upgraded.verify()).ok, true);
     const copy = `${file}.before-task-numbers`;
     assert.ok(fs.existsSync(copy));
-    const columns = await new SqliteDb(copy).query('SELECT name FROM pragma_table_info(\'tasks\')');
+    const kept = new SqliteDb(copy);
+    const columns = await kept.query('SELECT name FROM pragma_table_info(\'tasks\')');
+    await kept.close(); // Windows cannot delete an open file
     assert.ok(!columns.some((c) => c.name === 'num'));
     await upgraded.close();
 
