@@ -3,6 +3,7 @@
 // everything after the first round of PR comments goes on Fix PR comments. An agent run and the event it produced
 // (the build and "Built, changing 5 files") are one step. Pure, so it is tested without a database.
 
+import type { Hold } from '../tasks/holds.ts';
 import { NOTHING_RAN } from '../proof/receipt.ts';
 import { AGENT_NAME } from '../agents/kinds.ts';
 import type { LedgerEvent } from '../ledger.ts';
@@ -356,8 +357,18 @@ function current(task: Task, runs: AgentRun[]): HistoryStep | null {
   }
 }
 
+/**
+ * The top step of a paused task. Its state still says an agent has the task, but once the run that
+ * was going has ended, nothing happens until you resume.
+ */
+function paused(step: HistoryStep | null, task: Task, runs: AgentRun[], held: Hold | null): HistoryStep | null {
+  if (!held || step?.kind !== 'now' || runs.some((r) => r.taskId === task.id && !r.endedAt)) return step;
+  const why = held.reason === 'cost limit' ? 'Paused at its cost limit' : 'Paused';
+  return { ...step, at: held.at, kind: 'needs', text: `${why}. Resume to carry on.` };
+}
+
 /** The task's timeline, newest first. */
-export function buildHistory(task: Task, events: LedgerEvent[], runs: AgentRun[], viewer: string | null): HistoryStep[] {
+export function buildHistory(task: Task, events: LedgerEvent[], runs: AgentRun[], viewer: string | null, held: Hold | null = null): HistoryStep[] {
   const mine = events.filter((e) => e.payload?.task === task.id).sort((a, b) => a.seq - b.seq);
   const fromEvents: { e: LedgerEvent; s: HistoryStep }[] = [];
   let prev: StageId = 'request';
@@ -411,7 +422,7 @@ export function buildHistory(task: Task, events: LedgerEvent[], runs: AgentRun[]
   }
   const steps = [...fromEvents.map((x) => x.s), ...loose];
   steps.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  const now = current(task, runs);
+  const now = paused(current(task, runs), task, runs, held);
   const all = now ? [{ ...now, current: true as const }, ...steps] : steps;
   // Once PR comments came in, the fixing, testing, reviewing and challenging that follow are that round's work.
   const comments = mine.find((e) => e.type === 'task.pr_comments');

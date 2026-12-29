@@ -240,3 +240,20 @@ describe('what the person asked, in the timeline', () => {
     assert.equal(buildHistory(task({ state: 'fixing', fixRounds: 1, fixGrant: 2, findings: [{ severity: 'blocking', message: 'x' }] }), [], [], ME)[0].text, 'Fixing, round 2 of 2');
   });
 });
+
+describe('a paused task', () => {
+  const held = { reason: 'cost limit' as const, at: at(9), spent: 3.19, limit: 3 };
+  const fixing = () => task({ state: 'fixing', findings: [{ askedBy: 'me@x.com' } as never] });
+
+  it('with no agent running waits for you, and nothing shows as running', () => {
+    const h = buildHistory(fixing(), [], [], null, held);
+    assert.deepEqual([h[0].kind, h[0].text, h[0].at, h[0].part], ['needs', 'Paused at its cost limit. Resume to carry on.', at(9), 'fix']);
+    assert.ok(!h.some((s) => s.kind === 'now'));
+    assert.equal(buildHistory(fixing(), [], [], null, { reason: 'paused', at: at(9) })[0].text, 'Paused. Resume to carry on.');
+  });
+
+  it('still works while the agent that was running finishes', () => {
+    const h = buildHistory(fixing(), [], [run({ role: 'fix', endedAt: undefined })], null, { reason: 'paused', at: at(9) });
+    assert.deepEqual([h[0].kind, h[0].text], ['now', 'Fixing what you asked for']);
+  });
+});

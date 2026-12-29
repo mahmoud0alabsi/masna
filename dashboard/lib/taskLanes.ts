@@ -56,6 +56,8 @@ export interface LanesInput {
   testApproval?: boolean;
   /** An agent or a check is at work on the open PR, so for now it waits on nobody. */
   busy?: boolean;
+  /** Paused with no agent left running. */
+  paused?: boolean;
   /** How many findings the reviewers left on the task, for a review that passed with notes. */
   findings?: number;
   /** How long the run going on now has taken so far ("3m 40s"), for the step it belongs to. */
@@ -74,12 +76,12 @@ const STAGE_STEP: Record<string, LaneStepKey> = {
 };
 
 /** The checks Masna runs itself (tests, local CI, the visual check) as one step. */
-function checksStep(checks: Summary['checks'], stuck: boolean): Omit<LaneStep, 'lane' | 'col'> | null {
+function checksStep(checks: Summary['checks'], stuck: boolean, paused: boolean): Omit<LaneStep, 'lane' | 'col'> | null {
   const mine = checks.filter((c) => (MASNA_CHECKS as readonly string[]).includes(c.part));
   if (!mine.length) return null;
   let state = WORST.find((s) => mine.some((c) => c.state === s)) ?? 'todo';
   // Some ran and some have not: it is in the middle of them.
-  if (state === 'done' && mine.some((c) => c.state === 'todo')) state = 'now';
+  if (state === 'done' && mine.some((c) => c.state === 'todo')) state = paused ? 'needs' : 'now';
   if (state === 'bad' && stuck) state = 'stuck';
   const said = (c: RunStep) => c.fact || (c.state === 'done' ? 'passed' : c.state === 'todo' ? 'not yet' : c.state);
   // The step's own line is short ("179 pass", "2 fail"); the tooltip keeps the full words.
@@ -146,7 +148,7 @@ export function taskLanes(d: LanesInput): TaskLanes {
   add({ key: 'build', title: 'Build', lane: 'agent', under: afterTests, ...(d.taskState === 'test_review' ? { state: 'todo' as const, fact: '' } : run(build)) });
 
   const fixes = summary.loops.find((l) => l.kind === 'fix');
-  const checks = checksStep(summary.checks, stuck);
+  const checks = checksStep(summary.checks, stuck, Boolean(d.paused));
   const fix: Omit<LaneStep, 'col' | 'lane'> | null = fixes
     ? { key: 'fix', title: 'Fix', state: fixes.stuck ? 'stuck' : fixes.live ? 'now' : 'done', fact: plural(fixes.count, 'round'), at: fixes.at }
     : null;

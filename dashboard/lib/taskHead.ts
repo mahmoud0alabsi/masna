@@ -107,6 +107,8 @@ export function reviewWhy(d: Detail, pr?: PrDetail | null): Why {
   const asked = taskWhy(d, pr);
   if (asked) return asked;
   const t = d.task;
+  // Paused with no agent left running: nothing moves until Resume. Only here: the other tabs have the bar.
+  if (t.held && !d.runs.some((r) => !r.endedAt)) return { tone: 'you', heading: 'Why this one needs you', lead: [{ text: barLine(d)!.text }] };
   const read = pr?.history.length ? pr : null;
   const gate = d.pr?.gate;
   if (t.state === 'done' || d.pr?.state === 'merged') {

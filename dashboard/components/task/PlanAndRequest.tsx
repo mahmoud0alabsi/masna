@@ -10,7 +10,8 @@ import { RequestTab } from './RequestTab';
 import { Split } from '../ui/split';
 
 /** Why there is no plan to show, and what happens next. */
-function noPlan(t: TaskDetail['task'], mode?: string): { title: string; more: string; working: boolean } {
+function noPlan(t: TaskDetail['task'], running: boolean, mode?: string): { title: string; more: string; working: boolean } {
+  if (t.held && !running && t.state === 'planning') return { title: 'Paused', more: 'The plan is written once you resume.', working: false };
   if (mode === 'off' && t.source !== 'pr') return { title: 'No plan', more: 'Planning is off for this task, so it goes straight to the build.', working: false };
   if (mode === 'task' && t.state === 'planning') return { title: 'An agent is reading your task', more: 'Your task is the plan. The files and steps read from it show here shortly.', working: true };
   if (t.state === 'planning') return { title: 'An agent is writing the plan', more: 'It shows here as soon as it is written. This page updates on its own.', working: true };
@@ -22,7 +23,7 @@ function noPlan(t: TaskDetail['task'], mode?: string): { title: string; more: st
 export function PlanAndRequest({ d, now, workflow }: { d: TaskDetail; now: number; workflow?: { name: string; href: string } }) {
   const t = d.task;
   if (!t.plan) {
-    const say = noPlan(t, d.workflow?.settings.planMode);
+    const say = noPlan(t, d.runs.some((r) => !r.endedAt), d.workflow?.settings.planMode);
     return (
       <div className="flex max-w-[860px] flex-col gap-6">
         <section id="plan" aria-labelledby="plan-h" className="flex scroll-mt-20 items-start gap-2.5">

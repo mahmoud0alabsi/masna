@@ -1,7 +1,7 @@
 // Where a task is in its workflow's stages, how its timeline groups, what to call its outcome,
 // and which list filter it falls under. Pure, so every rule is unit-tested.
 
-import type { HistoryStep, StageId, Task, TaskRow, TaskState, TaskWorkflowView, WatchStatus } from '@api/types.ts';
+import type { HistoryStep, StageId, Task, TaskRow, TaskState, TaskWorkflowView, WatchStatus, HeldTask } from '@api/types.ts';
 import type { Tone } from './projects.ts';
 
 export type StageState = 'done' | 'now' | 'needs' | 'stuck' | 'skipped' | 'todo';
@@ -13,6 +13,9 @@ export interface Stage {
 }
 export type StageInput = Partial<Pick<Task, 'source'>> & Pick<Task, 'state' | 'resumeState' | 'fixRounds' | 'fixGrant' | 'prNumber' | 'linearKey' | 'approvedBy'> &
   Partial<Pick<Task, 'approvedVia'>> & {
+    /** Set while the task is held, and `liveRun` while an agent is still running (list rows). */
+    held?: HeldTask;
+    liveRun?: number;
     mergedBy?: 'factory' | 'person';
     watch?: { status: WatchStatus } | null;
     history?: HistoryStep[];
@@ -134,7 +137,9 @@ export function stagesFor(t: StageInput): Stage[] {
 
   const live = AT[t.state];
   if (live) {
-    const states = upTo(liveStage(t, live, order), t.state === 'plan_review' ? 'needs' : 'now');
+    // Paused with no agent left: the timeline's top step says so, or, on a list row, that no run is live.
+    const stopped = t.held && (t.history ? t.history[0]?.kind === 'needs' : !t.liveRun);
+    const states = upTo(liveStage(t, live, order), t.state === 'plan_review' || stopped ? 'needs' : 'now');
     // Fix PR comments and Fix failing CI only run when comments come in or CI fails: a PR that got neither passed them by.
     for (const id of ON_DEMAND) {
       const at = order.indexOf(id);

@@ -41,7 +41,7 @@ const isCheck = (p: RunPart | undefined) => Boolean(p && CHECK_PARTS.includes(p)
 const FINISHED = new Set(['done', 'cancelled']);
 
 export type RunInput = Pick<TaskDetail, 'history'> & {
-  task: Pick<TaskDetail['task'], 'state' | 'resumeState' | 'fixGrant' | 'prNumber'>;
+  task: Pick<TaskDetail['task'], 'state' | 'resumeState' | 'fixGrant' | 'prNumber' | 'held'>;
   settings?: TaskDetail['workflow']['settings'];
 };
 
@@ -172,7 +172,7 @@ export function runRounds(d: RunInput): Round[] {
   } else if (current?.part && !at.steps.some((s) => s.state === 'now')) {
     // Between runs, or waiting for you: the task's own state says where it is.
     const there = has(current.part);
-    if (current.kind === 'needs') put({ part: current.part, state: 'needs', fact: 'waiting for you', at: current.at });
+    if (current.kind === 'needs') put({ part: current.part, state: 'needs', fact: task.held ? 'paused' : 'waiting for you', at: current.at });
     else if (!there) put({ part: current.part, state: 'now', fact: 'starting', at: current.at });
   }
   // What this round still has to run. A round that is only a plan so far shows the build too.

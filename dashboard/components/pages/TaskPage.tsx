@@ -269,6 +269,7 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
     tests: data.tests,
     testApproval: data.workflow?.settings.testApproval,
     busy: running,
+    paused: Boolean(t.held) && !running,
     findings: t.findings.length,
     runningFor: lastRun ? stepDuration(Math.max(0, now - Date.parse(lastRun.startedAt))) : undefined,
   });

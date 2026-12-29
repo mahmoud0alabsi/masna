@@ -355,8 +355,13 @@ const DAY = 86_400_000;
 
 /** What the home page says a project did lately: active tasks, the week's merges and spend, merges per day. */
 async function recentOf(d: ApiDeps, p: ProjectConfig, tasks: Task[]): Promise<Pick<ProjectSummary, 'now' | 'week' | 'daily'>> {
+  // A paused task with no agent left running is not at work: it is counted with what waits for you.
+  const idle = new Set<number>();
+  for (const t of tasks) {
+    if (t.project === p.id && d.service.tasks && (await holdOf(d.service.tasks.store, t.id)) && !(await d.service.tasks.store.runs(t.id)).some((r) => !r.endedAt)) idle.add(t.id);
+  }
   const now = tasks
-    .filter((t) => t.project === p.id && NOW_ORDER[t.state])
+    .filter((t) => t.project === p.id && NOW_ORDER[t.state] && !idle.has(t.id))
     .map((t) => ({ kind: NOW_ORDER[t.state]!, taskId: t.id, num: t.num, since: t.updatedAt }))
     .sort((a, b) => NOW_RANK.indexOf(a.kind) - NOW_RANK.indexOf(b.kind) || a.taskId - b.taskId);
   const at = nowOf(d);
@@ -708,7 +713,7 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
     ...(unpushed?.patch ? { unpushed: unpushed.at } : {}),
     task: { ...task, findings, ...(held ? { held: heldView(held) } : {}) },
     asks: { fix: may.fix ?? unknown, dismiss: may.dismiss ?? unknown, hint: may.hint ?? unknown, accept: may.accept ?? unknown, ...(may.note === null ? { note: unknown } : {}), moreRounds: may.moreRounds },
-    history: buildHistory(task, events, runs, actor),
+    history: buildHistory(task, events, runs, actor, held),
     pr: await taskPr(d, task, decision),
     ...(priced.length ? { costUsd: priced.reduce((a, r) => a + (r.usage!.costUsd as number), 0) } : {}),
     elapsedMs: elapsedOf(task, nowOf(d)),
