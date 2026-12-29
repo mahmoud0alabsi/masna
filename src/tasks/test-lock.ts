@@ -163,7 +163,7 @@ export function isPlainFile(root: string, rel: string): boolean {
 }
 
 /** Writes a file without ever writing through a link: whatever stands in the way is removed first. */
-function place(root: string, rel: string, data: Buffer): void {
+export function place(root: string, rel: string, data: Buffer): void {
   const parts = path.relative(root, inside(root, rel)).split(path.sep);
   let at = root;
   fs.mkdirSync(root, { recursive: true });

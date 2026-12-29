@@ -108,6 +108,20 @@ describe('service: enforce mode', () => {
     assert.ok((await gates(s)).some(dueNow));
   });
 
+  it('looks again when CI finishes on a PR that already needs a person', async () => {
+    const s = await setup();
+    s.addPr(7, 'abc', '.github/workflows/ci.yml');
+    s.host.prs.get(7)!.checks = 'pending';
+    s.host.checks.set('abc', [{ name: 'test', state: 'pending' }]);
+    assert.equal((await s.svc.judge(s.p, 7))!.verdict, 'needs_human');
+    await s.svc.watchCi();
+    assert.ok(!(await gates(s)).some(dueNow), 'still running: nothing to do');
+    // Masna's own check stays pending until a person approves, and must not count as CI still running.
+    s.host.checks.set('abc', [{ name: 'test', state: 'success' }, { name: 'masna/gate', state: 'pending' }]);
+    await s.svc.watchCi();
+    assert.ok((await gates(s)).some(dueNow));
+  });
+
   it('records a merge right away, without waiting for the next poll', async () => {
     const s = await setup();
     await s.svc.enforce!.state.setTier('web', 'low', true, 'me', { graduates: true });

@@ -25,6 +25,8 @@ export const APP_PERMISSIONS = {
   administration: 'read',
   members: 'read',
   metadata: 'read',
+  // A manual step you approved may be a workflow file.
+  workflows: 'write',
 } as const;
 
 export const APP_EVENTS = ['pull_request', 'pull_request_review', 'check_run', 'check_suite', 'status', 'push', 'merge_group'];

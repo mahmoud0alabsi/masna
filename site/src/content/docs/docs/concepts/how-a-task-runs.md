@@ -16,8 +16,10 @@ Each step, in order:
    follows the task.
 2. **Plan.** An agent reads the repository and writes a plan with numbered steps and the files it will
    touch. Nothing is written yet. Agents cannot edit the policy file, CI configuration or secrets, so
-   the plan lists those changes as **Your manual steps** instead: reviewers do not block on them, and
-   the PR repeats them. Files the change deletes are listed too. A plan waiting for you names any unmerged task or PR that changes the same files. If
+   the plan lists those changes apart, and reviewers do not block on them. A step that only changes files
+   under `.github/` (your CI) is one Masna prepares once the PR is open: you see the exact change on the task's page,
+   and it is pushed only when you press **Approve and push**. Until then the PR does not merge on its own. The rest are
+   **Your manual steps**, which the PR repeats. Pushing a workflow file needs the GitHub App's **Workflows** permission. Files the change deletes are listed too. A plan waiting for you names any unmerged task or PR that changes the same files. If
    you ask for changes, your notes go back to the planner's own session, so it does not read the
    repository from the start again; the later agents see the notes too. It starts fresh, with its
    previous plan and all your notes, when the default branch has moved, when more than 55 minutes have

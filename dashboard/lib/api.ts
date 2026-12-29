@@ -29,6 +29,10 @@ export async function getJson<T>(path: string, f: Fetch = fetch): Promise<T> {
   return (await r.json()) as T;
 }
 
+/** A manual step: push the prepared version, prepare it again with a note, or mark it done. */
+export const taskStep = (task: number, index: number, what: 'approve' | 'redo' | 'done', body: { hash?: string; note?: string }, csrf: string, f: Fetch = fetch) =>
+  postAction(`/api/tasks/${task}/steps/${index}/${what}`, body, csrf, f);
+
 /** What a person asks of the agents on a task: each is one request the engine accepts or refuses with its reason. */
 export const taskAsk = {
   /** "Ask agent to fix" on the findings with these keys. */

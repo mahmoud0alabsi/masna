@@ -3,6 +3,7 @@
 // deployments; only the database and the front door differ.
 
 import { acceptedKey } from './tasks/holds.ts';
+import { stepsPending } from './tasks/manual-steps.ts';
 import { BOARD_CHECK_MS, boardWaitMs } from './board/pace.ts';
 import type { PullResult } from './board/sync.ts';
 import { githubAccess } from './hosts/identity.ts';
@@ -145,7 +146,7 @@ export class FactoryService {
       this.reverts = Object.assign(watcher, { store });
       const verifiedRevert = (p: ProjectConfig, pr: number, head: string, branch: string) => watcher.verifiedRevert(p, pr, head, branch);
       const heldRevert = (p: ProjectConfig, pr: number, head: string, branch: string) => watcher.heldRevert(p, pr, head, branch);
-      const acceptedOpen = async (p: ProjectConfig, pr: number) => Boolean(await state.cursor(acceptedKey(p.id, pr)));
+      const acceptedOpen = async (p: ProjectConfig, pr: number) => Boolean(await state.cursor(acceptedKey(p.id, pr))) || this.stepsOwed(p, pr);
       this.enforce = { state, enforcer: new Enforcer({ ledger, state, clientFor, log: this.deps.log, dashboardUrl: deps.dashboardUrl, verifiedRevert, heldRevert, acceptedOpen }) };
     } else {
       this.enforce = null;
@@ -699,6 +700,13 @@ export class FactoryService {
     }
   }
 
+  /** Whether a task still owes the person a manual step on this PR: until then it does not merge on its own. */
+  private async stepsOwed(p: ProjectConfig, pr: number): Promise<boolean> {
+    if (!this.tasks) return false;
+    const task = (await this.tasks.store.list(p.id)).find((t) => t.prNumber === pr && t.source !== 'pr');
+    return task ? stepsPending(await this.tasks.pipeline.manualSteps(task.id)) : false;
+  }
+
   /** Waits already ended, by project#pr@head: one CI result asks for one new decision. */
   private ciDone = new Set<string>();
 
@@ -716,11 +724,13 @@ export class FactoryService {
           // In enforce mode the check can also wait for a listed check that has not reported yet.
           const report = this.enforce && project.mode === 'enforce' ? await this.ledger.getReport(project.id, d.prNumber, 'enforce') : null;
           const listed = report?.headSha === d.headSha && report.verdict.startsWith('pending||waiting for CI');
-          if (d.verdict !== 'pending' && !listed) continue;
+          // A PR a person has to approve still gets judged while CI runs: a stuck task reopens on green CI.
+          const running = d.verdict === 'pending' || d.checks === 'pending';
+          if (!running && !listed) continue;
           const host = this.deps.hostFor(project);
           let done = listed && (await this.enforce!.enforcer.ciNow(project, d.headSha, await host.getDefaultBranch())).state !== 'pending';
-          if (!done && d.verdict === 'pending' && host.listChecks) {
-            const runs = await host.listChecks(d.headSha);
+          if (!done && running && host.listChecks) {
+            const runs = (await host.listChecks(d.headSha)).filter((r) => r.name !== GATE_CHECK);
             done = runs.length > 0 && !runs.some((r) => r.state === 'pending');
           }
           const key = `${project.id}#${d.prNumber}@${d.headSha}`;

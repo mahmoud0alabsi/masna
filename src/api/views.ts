@@ -1,3 +1,4 @@
+import { manualStepsKey, type ManualStep } from '../tasks/manual-steps.ts';
 import { holdOf, type Hold } from '../tasks/holds.ts';
 import { detectedFor } from './detected.ts';
 import type { AgentSignIns, Detected } from '../agents/catalog.ts';
@@ -221,6 +222,11 @@ export function eventText(e: LedgerEvent): string {
     'task.ci_failed': () => `CI failed on PR #${pl.pr}`,
     'task.ci_fixed': () => `CI fix pushed to PR #${pl.pr}`,
     'task.ci_green': () => `CI passes again on PR #${pl.pr}`,
+    'task.step_preparing': () => `Preparing manual step ${pl.step}`,
+    'task.step_prepared': () => (pl.ready ? `Manual step ${pl.step} is ready for your approval` : `Manual step ${pl.step} is yours to do`),
+    'task.step_pushed': () => `Manual step ${pl.step} approved by ${pl.by} and pushed`,
+    'task.step_redo': () => `Changes to manual step ${pl.step} asked for`,
+    'task.step_done': () => `Manual step ${pl.step} marked done`,
     'config.changed': () => 'Settings changed',
     'config.workers_changed': () => `Limits set to ${pl.jobs} jobs and ${pl.agents} agents at once`,
     'config.project_added': () => 'Project added',
@@ -656,6 +662,7 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
   const off = 'Tasks are turned off in this Masna.';
   const may = d.service.tasks ? await d.service.tasks.pipeline.asksFor(task) : { fix: off, dismiss: off, hint: off, accept: off, moreRounds: null };
   const held = await holdOf(store, task.id);
+  const steps: ManualStep[] = JSON.parse((await store.getCursor(manualStepsKey(task.id))) || '[]');
   const log: FindingLog = JSON.parse((await store.getCursor(findingLogKey(task.id))) || '{"rounds":[],"items":[]}');
   const findingRounds = log.rounds.length < 2 ? [] : log.rounds.map(({ n }) => ({
     n,
@@ -688,6 +695,7 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
     proof,
     ...(tests ? { tests } : {}),
     workflow: taskWorkflowView(wf),
+    ...(steps.length ? { steps: steps.map(({ contents, before, ...s }) => s) } : {}),
   };
 }
 

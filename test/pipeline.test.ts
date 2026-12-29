@@ -2681,3 +2681,79 @@ describe('pipeline: notes to a working agent', () => {
     assert.deepEqual([r.ok, !r.ok && r.status], [false, 409]);
   });
 });
+
+describe('task pipeline: manual steps', () => {
+  const WF = '.github/workflows/ci.yml';
+  const PLANNED = `### What will change\nAdd CSV export.\n## Steps\n1. Add CSV export\n\n${fence({
+    files: ['src/export.ts'], steps: ['Add CSV export'],
+    manual_steps: [{ step: 'Add the CI workflow.', files: [WF] }, 'Add the DEPLOY_KEY secret.'],
+  })}`;
+
+  async function opened() {
+    const s = await setup();
+    s.runner.scripts.plan = [PLANNED];
+    s.runner.during = async (role) => {
+      if (role !== 'fix') return;
+      const file = path.join(projectWorkspace({ home: s.home, deployment: 'individual', projects: [] }, 'web'), 'tasks', '1', 'repo', WF);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, `name: CI # ${s.runner.calls.filter((c) => c.role === 'fix').length}\n`);
+      s.setDiff([WF, 'src/other.ts']);
+    };
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CI', body: '' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'sara@example.com' }, (await s.store.get(t.id))!.planHash!);
+    await s.runUntilIdle(t.id);
+    // The fake workspace's reset leaves files behind; a real one removes what was not pushed.
+    fs.rmSync(path.join(projectWorkspace({ home: s.home, deployment: 'individual', projects: [] }, 'web'), 'tasks', '1', 'repo', '.github'), { recursive: true, force: true });
+    return { s, id: t.id };
+  }
+
+  it('after the PR opens, Masna prepares the file step and waits without pushing it', async () => {
+    const { s, id } = await opened();
+    assert.equal((await s.store.get(id))!.state, 'pr_open');
+    assert.equal(s.pushes.length, 1, 'only the change itself was pushed');
+    const [ci, secret] = await s.pipe.manualSteps(id);
+    assert.equal(ci.status, 'prepared');
+    assert.deepEqual(ci.contents, { [WF]: 'name: CI # 1\n' }, 'only the files of the step');
+    assert.equal(secret.status, 'yours');
+  });
+
+  it('approving pushes what was prepared, once, and only the version you saw', async () => {
+    const { s, id } = await opened();
+    const [ci] = await s.pipe.manualSteps(id);
+    assert.equal((await s.pipe.manualStep(id, 0, 'approve', { email: 'sara@example.com' }, { hash: 'stale' })).ok, false);
+    assert.equal(s.pushes.length, 1);
+    assert.equal((await s.pipe.manualStep(id, 0, 'approve', { email: 'sara@example.com' }, { hash: ci.hash })).ok, true);
+    assert.equal(s.pushes.length, 2);
+    assert.equal((await s.pipe.manualSteps(id))[0].status, 'done');
+    assert.equal((await s.pipe.manualStep(id, 0, 'approve', { email: 'sara@example.com' }, { hash: ci.hash })).ok, false);
+    assert.equal(s.pushes.length, 2);
+  });
+
+  it('asking for changes prepares it again with your note', async () => {
+    const { s, id } = await opened();
+    assert.equal((await s.pipe.manualStep(id, 0, 'redo', { email: 'sara@example.com' }, { note: 'Run lint too' })).ok, true);
+    await s.runUntilIdle(id);
+    assert.match(s.runner.calls.filter((c) => c.role === 'fix').at(-1)!.prompt, /Run lint too/);
+    assert.deepEqual((await s.pipe.manualSteps(id))[0].contents, { [WF]: 'name: CI # 2\n' });
+    assert.equal(s.pushes.length, 1);
+  });
+
+  it('a pushed step can be asked for again when CI failing on it left the task stuck', async () => {
+    const { s, id } = await opened();
+    const who = { email: 'sara@example.com' };
+    await s.pipe.manualStep(id, 0, 'approve', who, { hash: (await s.pipe.manualSteps(id))[0].hash });
+    await s.store.transition(id, ['pr_open'], 'stuck', { stuckReason: 'ci not fixed', resumeState: 'fixing' }, { type: 'task.stuck', payload: {} });
+    assert.equal((await s.pipe.manualStep(id, 0, 'redo', who, { note: 'The version does not exist' })).ok, true);
+    await s.runUntilIdle(id);
+    assert.equal((await s.store.get(id))!.stuckReason, null);
+    assert.equal((await s.pipe.manualSteps(id))[0].status, 'prepared');
+  });
+
+  it('a step you did yourself is marked done without a push', async () => {
+    const { s, id } = await opened();
+    assert.equal((await s.pipe.manualStep(id, 1, 'done', { email: 'sara@example.com' })).ok, true);
+    assert.equal((await s.pipe.manualSteps(id))[1].status, 'done');
+    assert.equal(s.pushes.length, 1);
+  });
+});

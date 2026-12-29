@@ -465,6 +465,19 @@ export class Actions {
     return this.done(ok({ id }));
   }
 
+  /** Approving a prepared step pushes to the task's branch, so it needs one known person, as approving a plan does. */
+  async taskStep(id: number, index: number, what: 'approve' | 'redo' | 'done', hash: string, note: string): Promise<ActionResult> {
+    const { service, actor } = this.d;
+    const tasks = service.tasks;
+    if (!tasks) return fail(404, 'Not found', 'No such task.');
+    if (service.cfg.deployment === 'team') return fail(403, 'Not done', 'The team dashboard cannot tell who you are yet, so it cannot take this from you.');
+    if (!actor) return fail(403, 'Who are you?', 'Set MASNA_USER to your email (or set git user.email) and restart Masna to do this here.');
+    const r = await tasks.pipeline.manualStep(id, index, what, { email: actor }, { hash, note });
+    if (!r.ok) return fail(r.status, 'Not done', r.reason);
+    void service.drain();
+    return this.done(ok({ id }));
+  }
+
   /**
    * Asking an agent to fix findings, sending the pull request back with a note, giving a stuck task
    * a hint, and setting a finding aside or bringing it back. The first three make an agent write code

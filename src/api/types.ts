@@ -1,3 +1,4 @@
+import type { ManualStep } from '../tasks/manual-steps.ts';
 import type { Policy, Tripwire } from '../policy.ts';
 import type { AgentDefaults, AgentKind } from '../agents/kinds.ts';
 import type { ReviewLensRules } from '../policy.ts';
@@ -366,6 +367,8 @@ export interface TaskDetail {
   tests?: TaskTests;
   /** The workflow this task runs under (not the project's current one, which may have changed since). */
   workflow: TaskWorkflowView;
+  /** The steps agents could not make while building: those Masna prepares for approval, and yours. */
+  steps?: Omit<ManualStep, 'contents' | 'before'>[];
   /** While the plan waits for you: unmerged tasks that touch the same files. Absent when there are none. */
   overlaps?: Overlap[];
   /**

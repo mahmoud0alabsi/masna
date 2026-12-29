@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { IMAGES_DIR, type AgentResult, type AgentRunner, type ExecResult, type SandboxRun } from '../agents/runner.ts';
 import type { AgentInput } from '../agents/runner.ts';
-import { buildPrompt, parseDisputes, parsePlanTests, parseTestCases, parseTestCheck, testCheckPrompt, testsPrompt, type TestRules, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseBlocked, parseDeviations, parsePlanLimits, planLimits, parseFinalCall, lensPrompt, learnPrompt, parseLessons, parsePlan, parseReview, parseTaskRead, parseViews, planPrompt, planFollowUp, CARRY_ON, fixFollowUp, testsFollowUp, finalCallFollowUp, readTaskPrompt, reviewPrompt, type PastRounds, taskPlan, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
+import { buildPrompt, parseDisputes, parsePlanTests, parseTestCases, parseTestCheck, testCheckPrompt, testsPrompt, type TestRules, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseBlocked, parseDeviations, parsePlanLimits, planLimits, stepPrompt, type PlanLimits, parseFinalCall, lensPrompt, learnPrompt, parseLessons, parsePlan, parseReview, parseTaskRead, parseViews, planPrompt, planFollowUp, CARRY_ON, fixFollowUp, testsFollowUp, finalCallFollowUp, readTaskPrompt, reviewPrompt, type PastRounds, taskPlan, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
 import { debateSummary, mergeDebate } from './debate.ts';
 import { AGENT_KINDS, AGENT_NAME, isFreeOpenCodeModel } from '../agents/kinds.ts';
 import { hasSession, newSessionId, pruneSession, SESSION_MAX_AGE_MS, type SessionTotals, type SessionUse } from '../agents/sessions.ts';
@@ -49,6 +49,7 @@ import { carriedOver, emptyLog, findingLogKey, recordRound, roundsBefore, type F
 import { addEarlierPlan, earlierPlansKey, lastNote, parseEarlierPlans, replacedWhy } from './earlier-plans.ts';
 import { checkApproval, planIsLowRisk, publicName, requiredApprovers, type Actor } from './approvals.ts';
 import { hashText, type TaskStore } from './store.ts';
+import { manualStepsKey, newSteps, preparable, stepHash, stepRunKey, type ManualStep } from './manual-steps.ts';
 import { acceptedKey, allowanceKey, HeldError, holdOf, ranKey, setHold, type Hold, type RanSteps } from './holds.ts';
 import { forTask, stopTaskContainers } from '../agents/running.ts';
 import { rulesBlock } from '../rules.ts';
@@ -233,6 +234,8 @@ export interface PipelineDeps {
   /** MASNA.md on the default branch, null when there is none (rules.ts). */
   loadRules?: (p: ProjectConfig) => Promise<string | null>;
   enqueue: (taskId: number, delayMs?: number) => Promise<void>;
+  /** Judges a PR again: CI may have finished while the task was preparing a manual step. */
+  recheckPr?: (projectId: string, pr: number) => Promise<void>;
   log: (m: string) => void;
   /** Where tokens are read from (default: process.env). */
   env?: Record<string, string | undefined>;
@@ -397,7 +400,7 @@ export class Pipeline {
     if (!task) return null;
     await this.tellLinear(p, task, opts);
     if (AUTOMATIC_STATES.includes(task.state)) await this.d.enqueue(task.id, 0);
-    return task;
+    return task.state === 'pr_open' ? this.nextStep(p, task) : task;
   }
 
   /** Moves the task forward by one step. Safe to call any number of times. */
@@ -927,8 +930,12 @@ export class Pipeline {
     payload: Record<string, unknown> = {},
     limits: ReturnType<typeof parsePlanLimits> = { manual: [], deletes: [] },
   ): Promise<Task | null> {
+    // A team dashboard cannot tell who approves a step, so there every step stays a person's.
+    if (this.d.cfg.deployment === 'team') limits = { manual: limits.manual, deletes: limits.deletes };
     plan = { ...plan, markdown: `${plan.markdown}${planLimits(limits)}` };
     await this.d.store.setCursor(limitsKey(task.id), JSON.stringify(limits));
+    await this.saveSteps(task.id, newSteps(limits));
+    await this.d.store.setCursor(stepRunKey(task.id), '');
     await this.d.store.setExtras(task.id, { planSteps: plan.steps, planPages: plan.pages, deviations: [] });
     // A new plan starts its tests over.
     await this.d.store.setCursor(`plan_tests:${task.id}`, JSON.stringify(tests));
@@ -1099,7 +1106,7 @@ export class Pipeline {
     return this.d.store.setCursor(`test_lock:${taskId}`, JSON.stringify(state));
   }
 
-  private async planLimitsOf(taskId: number): Promise<ReturnType<typeof parsePlanLimits>> {
+  private async planLimitsOf(taskId: number): Promise<PlanLimits> {
     const saved = await this.d.store.getCursor(limitsKey(taskId));
     return saved ? JSON.parse(saved) : { manual: [], deletes: [] };
   }
@@ -1877,6 +1884,7 @@ ${debateSummary(name, r.counts, note)}` };
   }
 
   private async fix(p: ProjectConfig, task: Task): Promise<void> {
+    if (await this.d.store.getCursor(stepRunKey(task.id))) return this.prepareStep(p, task);
     if (isCiFix(task)) return this.fixCi(p, task);
     if (isConflictFix(task)) return this.resolveConflict(p, task);
     await this.requireDocker();
@@ -1973,11 +1981,13 @@ ${debateSummary(name, r.counts, note)}` };
       const who = requiredApprovers(policy, guarded) ?? [];
       return [{ severity: 'minor', priority: 2, message: `The change touches guarded files and no plan was approved first: ${guarded.join(', ')}. Their approvers (${who.join(', ')}) should look at this PR.` }];
     }
+    // A step the person approved is signed off, whatever the plan listed.
+    const approved = new Set((await this.manualSteps(task.id)).filter((s) => s.status === 'done').flatMap((s) => s.files));
     const key = `drift:${task.id}`;
     const seen: string[] = JSON.parse((await this.d.store.getCursor(key)) || '[]');
     const state = await this.testState(task.id);
     const written = new Set([...Object.keys(state.files), ...Object.keys(state.hidden)]);
-    const all = [...new Set([...seen, ...files.filter((f) => !task.planFiles.includes(f) && !lockOfPlanned(f, task.planFiles))])].filter((f) => !written.has(f)).sort();
+    const all = [...new Set([...seen, ...files.filter((f) => !task.planFiles.includes(f) && !lockOfPlanned(f, task.planFiles))])].filter((f) => !written.has(f) && !approved.has(f)).sort();
     await this.d.store.setCursor(key, JSON.stringify(all));
     if (!all.length) return [];
     const guarded = all.filter((f) => requiredApprovers(policy, [f]) !== null);
@@ -2052,7 +2062,7 @@ ${debateSummary(name, r.counts, note)}` };
     const body = renderPrBody({
       task, approver: this.approverName(task), draft, review, findings, addressed, deviations: parts.deviations,
       planSteps: extras.planSteps.length, planFiles: task.planFiles.length, receipt: parts.receipt, testedCommit: commit,
-      shots: parts.shots, localCi: parts.localCi, proof, manual: (await this.planLimitsOf(task.id)).manual, testFirst: await this.writtenFirst(task.id, parts.receipt), blob: (f, lines) => blobUrl(p.apiUrl, p.repo, pushed, f, lines),
+      shots: parts.shots, localCi: parts.localCi, proof, manual: await this.personSteps(task.id), testFirst: await this.writtenFirst(task.id, parts.receipt), blob: (f, lines) => blobUrl(p.apiUrl, p.repo, pushed, f, lines),
     });
     if (task.prNumber) {
       await writer.updatePullRequest(task.prNumber, { body });
@@ -2168,6 +2178,152 @@ ${debateSummary(name, r.counts, note)}` };
     const r = await reviseTask(this.d.store, policy, task, notes, actor, 'dashboard', planHash);
     if (r.ok) await this.moved(p, r.task);
     return r;
+  }
+
+  // --- steps agents may not make while building ----------------------------------
+
+  async manualSteps(taskId: number): Promise<ManualStep[]> {
+    return JSON.parse((await this.d.store.getCursor(manualStepsKey(taskId))) || '[]');
+  }
+
+  /** The steps the PR tells the person about; a task planned before steps were kept has only the plan's list. */
+  private async personSteps(taskId: number): Promise<string[]> {
+    const steps = await this.manualSteps(taskId);
+    return steps.length ? steps.filter((s) => !s.files.length).map((s) => s.text) : (await this.planLimitsOf(taskId)).manual;
+  }
+
+  private async saveSteps(taskId: number, steps: ManualStep[]): Promise<void> {
+    await this.d.store.setCursor(manualStepsKey(taskId), JSON.stringify(steps));
+  }
+
+  /** With the PR open, sends the task to prepare its next step, one at a time: the next waits for this approval. */
+  private async nextStep(p: ProjectConfig, task: Task): Promise<Task> {
+    if (task.source === 'pr' || !task.branch || !task.prNumber) return task;
+    const steps = await this.manualSteps(task.id);
+    const i = steps.findIndex((s) => s.status === 'todo');
+    if (i < 0 || steps.some((s) => s.status === 'prepared')) return task;
+    await this.d.store.setCursor(stepRunKey(task.id), String(i));
+    const t = await this.d.store.transition(task.id, ['pr_open'], 'fixing', { attempts: 0 }, { type: 'task.step_preparing', payload: { step: i + 1 } });
+    if (!t) return task;
+    await this.tellLinear(p, t);
+    await this.d.enqueue(t.id, 0);
+    return t;
+  }
+
+  /** A clean copy of the task's branch as it is on GitHub. */
+  private async onBranch(p: ProjectConfig, task: Task): Promise<{ repo: string; token: string; remote: string; defaultBranch: string }> {
+    const token = await this.tokenOrStuck(p, 'push');
+    const { defaultBranch } = await this.d.loadPolicy(p);
+    const { repo } = this.dirs(p, task);
+    if (!fs.existsSync(repo)) {
+      fs.mkdirSync(path.dirname(repo), { recursive: true });
+      await this.d.workspace.clone({ apiUrl: p.apiUrl, repo: p.repo, branch: defaultBranch, token, dir: repo });
+    }
+    const remote = await this.d.workspace.fetchBranch({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch: task.branch!, token });
+    if (!remote) throw new StuckError(`the branch ${task.branch} is no longer on ${p.repo}`);
+    await this.d.workspace.resetTo(repo, remote);
+    return { repo, token, remote, defaultBranch };
+  }
+
+  private readStepFile(repo: string, file: string): string | null {
+    return lock.isPlainFile(repo, file) ? fs.readFileSync(path.join(repo, file), 'utf8') : null;
+  }
+
+  /** The agent writes the step's files; Masna keeps what they would become and pushes nothing. */
+  private async prepareStep(p: ProjectConfig, task: Task): Promise<void> {
+    await this.requireDocker();
+    const i = Number(await this.d.store.getCursor(stepRunKey(task.id)));
+    const steps = await this.manualSteps(task.id);
+    const step = steps[i];
+    if (step?.status === 'todo') {
+      const { repo, remote } = await this.onBranch(p, task);
+      const before = Object.fromEntries(step.files.map((f) => [f, this.readStepFile(repo, f)]));
+      const output = await this.agent(p, task, 'fix', stepPrompt(task, step), false, undefined, 'fix', undefined, `step ${i + 1}`, { stage: 'fix', fresh: true });
+      const touched = (await this.d.workspace.diff(repo)).files;
+      const outside = touched.filter((f) => !step.files.includes(f));
+      if (outside.length) await this.d.workspace.restorePaths(repo, remote, outside);
+      const contents = Object.fromEntries(step.files.map((f) => [f, this.readStepFile(repo, f)]));
+      if (step.files.every((f) => contents[f] === before[f])) {
+        steps[i] = { ...step, status: 'yours', note: `Masna could not prepare this: ${output.trim().slice(0, 600) || 'the agent changed nothing'}` };
+      } else {
+        const { patch } = await this.d.workspace.diff(repo);
+        steps[i] = { ...step, status: 'prepared', patch: patch.slice(0, 60_000), contents, before, hash: stepHash(contents) };
+      }
+      await this.d.workspace.resetTo(repo, remote);
+      await this.saveSteps(task.id, steps);
+    }
+    await this.d.store.setCursor(stepRunKey(task.id), '');
+    const t = await this.d.store.transition(task.id, ['fixing'], 'pr_open', { attempts: 0 }, {
+      type: 'task.step_prepared', payload: { step: i + 1, ready: steps[i]?.status === 'prepared' },
+    });
+    await this.moved(p, t);
+    await this.d.recheckPr?.(p.id, task.prNumber!);
+  }
+
+  /** What the person says about one step: push the prepared version, prepare it again, or that it is done. */
+  async manualStep(taskId: number, index: number, what: 'approve' | 'redo' | 'done', actor: Actor, o: { hash?: string; note?: string } = {}): Promise<AskResult> {
+    const refuse = (status: number, reason: string): AskResult => ({ ok: false, status, reason });
+    if (this.busy.has(taskId)) return refuse(409, 'Masna is working on this task. Try again when it is done.');
+    this.busy.add(taskId);
+    let moved: { p: ProjectConfig; task: Task };
+    try {
+      const task = await this.d.store.get(taskId);
+      const steps = await this.manualSteps(taskId);
+      const step = steps[index];
+      if (!task || !step) return refuse(404, 'No such step.');
+      const again = what === 'redo' && step.files.length > 0 && (task.state === 'pr_open' || task.state === 'stuck');
+      if (step.status === 'done' && !again) return refuse(409, 'This step is already done.');
+      if (task.state !== 'pr_open' && !again) return refuse(409, `The task is ${task.state.replace('_', ' ')}. Steps are handled while its pull request is open.`);
+      const p = this.project(task);
+      if (what === 'done') {
+        steps[index] = { text: step.text, files: step.files, status: 'done', note: 'Done by you.' };
+      } else if (what === 'redo') {
+        if (!step.files.length) return refuse(409, 'This step is yours to do: Masna writes only CI configuration.');
+        steps[index] = { text: step.text, files: step.files, status: 'todo', note: o.note?.trim().slice(0, 2000) || step.note };
+      } else {
+        if (step.status !== 'prepared' || !step.contents || !step.before) return refuse(409, 'There is nothing prepared to approve.');
+        if (o.hash !== step.hash) return refuse(409, 'This step changed after you looked. Look at it again, then approve.');
+        const { repo, token, remote, defaultBranch } = await this.onBranch(p, task);
+        if (step.files.some((f) => this.readStepFile(repo, f) !== step.before![f])) {
+          steps[index] = { text: step.text, files: step.files, status: 'todo' };
+          await this.saveSteps(taskId, steps);
+          await this.nextStep(p, task);
+          return refuse(409, 'The branch changed these files since Masna prepared them, so it is preparing them again.');
+        }
+        for (const [f, text] of Object.entries(step.contents)) {
+          if (!step.files.includes(f) || !preparable(f)) return refuse(409, `Masna does not write ${f}.`);
+          if (text === null) fs.rmSync(path.join(repo, f), { force: true });
+          else lock.place(repo, f, Buffer.from(text));
+        }
+        await this.requireProtected(p, task, this.d.writerFor(p, token), defaultBranch);
+        const author = await this.access(p).author().catch(() => undefined);
+        await this.d.workspace.commitAll(repo, `ci: ${step.text.slice(0, 60)}\n\nMasna task ${task.linearKey ?? `#${task.num}`}, a step approved in Masna.`, author);
+        try {
+          await this.d.workspace.push({ apiUrl: p.apiUrl, repo: p.repo, dir: repo, branch: task.branch!, token, expect: remote });
+        } catch (e) {
+          await this.d.workspace.resetTo(repo, remote);
+          const msg = (e as Error).message;
+          return refuse(502, /workflows? (permission|scope)/i.test(msg)
+            ? 'GitHub refused the push: the Masna GitHub App may not write workflow files yet. Give it the Workflows permission (read and write) in the App settings, accept it on the repository, then approve again.'
+            : `The push failed: ${msg.slice(0, 300)}`);
+        }
+        steps[index] = { text: step.text, files: step.files, status: 'done', note: 'Pushed by Masna after your approval.' };
+      }
+      await this.saveSteps(taskId, steps);
+      let now = task;
+      if (task.state === 'stuck') {
+        await this.setCiState(task.id, { ...(await this.ciState(task.id)), stuck: false });
+        now = (await this.d.store.transition(task.id, ['stuck'], 'pr_open', { stuckReason: null, resumeState: null, attempts: 0 }, { type: 'task.retried', payload: { by: actor.email, resume: 'pr_open' } })) ?? task;
+      }
+      await this.d.store.ledger.recordEvent(p.id, `task.step_${what === 'approve' ? 'pushed' : what === 'redo' ? 'redo' : 'done'}`, { task: taskId, step: index + 1, by: actor.email });
+      moved = { p, task: now };
+    } catch (e) {
+      return refuse(502, (e as Error).message);
+    } finally {
+      this.busy.delete(taskId);
+    }
+    await this.nextStep(moved.p, moved.task);
+    return { ok: true, task: (await this.d.store.get(taskId))! };
   }
 
   /** Resumes a stuck task. After the fix limit, a retry grants the workflow's fix rounds again (at least 1). */
@@ -2299,6 +2455,8 @@ ${debateSummary(name, r.counts, note)}` };
     const findings = note ? [noteFinding(note, check.who)] : picked.map((f) => ({ ...f!, askedBy: check.who }));
     const round = task.fixRounds + 1;
     // On a stuck task it is one round and no more; from an open pull request the workflow's rounds start again.
+    // A fix asked for now is a fix: a step that was being prepared waits for its turn again.
+    await this.d.store.setCursor(stepRunKey(task.id), '');
     const t = await this.d.store.transition(task.id, [task.state], 'fixing', { findings, attempts: 0, fixGrant: stuck ? round : round + wf.settings.fixRounds, stuckReason: null, resumeState: null }, {
       type: note ? 'task.sent_back' : 'task.fix_requested',
       payload: { by: check.who, pr, round, ...(note ? { note } : { findings: picked.map((f) => briefFinding(f!)) }) },

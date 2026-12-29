@@ -92,6 +92,11 @@ const LABELS: Record<string, string> = {
   'task.ci_failed': 'CI failed on GitHub',
   'task.ci_fixed': 'CI fix pushed',
   'task.ci_green': 'CI passes again',
+  'task.step_preparing': 'Preparing a manual step',
+  'task.step_prepared': 'Manual step ready',
+  'task.step_pushed': 'Manual step pushed',
+  'task.step_redo': 'Manual step sent back',
+  'task.step_done': 'Manual step done',
   'task.conflict': 'Conflict with the default branch',
   'task.conflict_resolved': 'Conflict resolved',
   'task.unprotected_push': 'Pushed without branch protection',
@@ -357,6 +362,16 @@ export function describeEvent(type: string, payload: unknown, me: string | null 
       return agent('fix', `Pushed a CI fix to ${PR}`);
     case 'task.ci_green':
       return github(`CI passes again on ${PR}`, 'tasks', { good: true });
+    case 'task.step_preparing':
+      return masna(`Preparing manual step ${p.step}`, 'tasks');
+    case 'task.step_prepared':
+      return agent('fix', p.ready ? `Manual step ${p.step} is ready for your approval` : `Manual step ${p.step} is yours to do`);
+    case 'task.step_pushed':
+      return you(`Approved manual step ${p.step}`, 'tasks');
+    case 'task.step_redo':
+      return you(`Asked for changes to manual step ${p.step}`, 'tasks');
+    case 'task.step_done':
+      return you(`Marked manual step ${p.step} done`, 'tasks');
     case 'task.conflict':
       return masna(`${PR} conflicts with the default branch: resolving, try ${Number(p.round ?? 1)} of ${Number(p.of ?? 1)}`, 'tasks');
     case 'task.conflict_resolved':

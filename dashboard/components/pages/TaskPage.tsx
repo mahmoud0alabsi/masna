@@ -47,6 +47,7 @@ import { TaskPipeline } from '../task/TaskPipeline';
 import { Timeline } from '../task/Timeline';
 import { isAgentRun, WatchPanel } from '../task/WatchPanel';
 import { WhyBox } from '../task/WhyBox';
+import { ManualSteps } from '../task/ManualSteps';
 import { useRunFeed } from '../task/useRunFeed';
 import { Button } from '../ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
@@ -431,6 +432,12 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
                   </TabsList>
                 </div>
               </header>
+
+              {data.steps && (
+                <div className={`${PAD} max-w-[952px] pt-4`}>
+                  <ManualSteps task={t.id} state={t.state} steps={data.steps} />
+                </div>
+              )}
 
               {tabs.includes('now') && (
                 <TabsContent value="now" className={BODY}>

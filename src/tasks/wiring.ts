@@ -113,6 +113,7 @@ export function createTaskSystem(
     loadRules: async (p) => (await readRules(p, opts.hostFor(p)))?.text ?? null,
     loadMemory: async (p) => (await readMemory(p, opts.hostFor(p)))?.text ?? null,
     memoryClient: (p) => filePrClientFor(p),
+    recheckPr: async (projectId, pr) => void (await ledger.enqueue(projectId, pr, 'gate', 'manual step')),
     enqueueLearn: async (projectId, taskId) => void (await ledger.enqueue(projectId, taskId, 'learn', 'task merged')),
     enqueue: async (taskId, delayMs = 0) => {
       const t = await store.get(taskId);
