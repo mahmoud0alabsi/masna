@@ -188,6 +188,8 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
     }
     case 'task.ci_fixed':
       return step('ci-fixes', `CI fix round ${Number(pl.round ?? 0)} pushed, commit ${String(pl.head ?? '').slice(0, 7)}`, { links: prLink, chip: 'Fix', part: 'fix', fact: 'pushed' });
+    case 'task.step_prepared':
+      return step('pr', pl.ready ? `Manual step ${Number(pl.step)} is ready for your approval` : `Manual step ${Number(pl.step)} is yours to do`, { links: prLink });
     case 'task.ci_green':
       return step('ci-fixes', 'CI passes again', { actor: 'GitHub', links: prLink });
     case 'task.pr_opened':

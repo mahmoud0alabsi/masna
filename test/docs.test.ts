@@ -80,6 +80,7 @@ describe('setup docs', () => {
       members: 'read',
       metadata: 'read',
       actions: 'write',
+      workflows: 'write',
     });
     for (const e of ['pull_request', 'pull_request_review', 'check_run', 'check_suite', 'status', 'push', 'merge_group']) assert.ok(m.default_events.includes(e), e);
     assert.equal(m.public, false);

@@ -3,6 +3,7 @@
 // deployments; only the database and the front door differ.
 
 import { acceptedKey } from './tasks/holds.ts';
+import { stepsPending } from './tasks/manual-steps.ts';
 import { BOARD_CHECK_MS, boardWaitMs } from './board/pace.ts';
 import type { PullResult } from './board/sync.ts';
 import { githubAccess } from './hosts/identity.ts';
@@ -145,7 +146,7 @@ export class FactoryService {
       this.reverts = Object.assign(watcher, { store });
       const verifiedRevert = (p: ProjectConfig, pr: number, head: string, branch: string) => watcher.verifiedRevert(p, pr, head, branch);
       const heldRevert = (p: ProjectConfig, pr: number, head: string, branch: string) => watcher.heldRevert(p, pr, head, branch);
-      const acceptedOpen = async (p: ProjectConfig, pr: number) => Boolean(await state.cursor(acceptedKey(p.id, pr)));
+      const acceptedOpen = async (p: ProjectConfig, pr: number) => Boolean(await state.cursor(acceptedKey(p.id, pr))) || this.stepsOwed(p, pr);
       this.enforce = { state, enforcer: new Enforcer({ ledger, state, clientFor, log: this.deps.log, dashboardUrl: deps.dashboardUrl, verifiedRevert, heldRevert, acceptedOpen }) };
     } else {
       this.enforce = null;
@@ -697,6 +698,13 @@ export class FactoryService {
         this.note(p.id, 0, `could not check the kill switch: ${(e as Error).message}`);
       }
     }
+  }
+
+  /** Whether a task still owes the person a manual step on this PR: until then it does not merge on its own. */
+  private async stepsOwed(p: ProjectConfig, pr: number): Promise<boolean> {
+    if (!this.tasks) return false;
+    const task = (await this.tasks.store.list(p.id)).find((t) => t.prNumber === pr && t.source !== 'pr');
+    return task ? stepsPending(await this.tasks.pipeline.manualSteps(task.id)) : false;
   }
 
   /** Waits already ended, by project#pr@head: one CI result asks for one new decision. */

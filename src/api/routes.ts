@@ -119,6 +119,8 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     if (m) return answer(await actions.tier(m[1], str(body.tier), body.on === true, body.force === true));
     m = /^\/api\/tasks\/(\d+)\/(approve|revise|retry|cancel|pause|resume|accept|tests-approve|tests-revise)$/.exec(path);
     if (m) return answer(await actions.taskAction(Number(m[1]), m[2] as TaskActionName, str(body.planHash), str(body.notes)));
+    m = /^\/api\/tasks\/(\d+)\/steps\/(\d+)\/(approve|redo|done)$/.exec(path);
+    if (m) return answer(await actions.taskStep(Number(m[1]), Number(m[2]), m[3] as 'approve' | 'redo' | 'done', str(body.hash), str(body.note)));
     m = /^\/api\/tasks\/(\d+)\/(send-back|hint|note)$/.exec(path);
     if (m) return answer(await actions.taskAsk(Number(m[1]), m[2] as TaskAskName, body));
     m = /^\/api\/tasks\/(\d+)\/findings\/(fix|dismiss|restore)$/.exec(path);

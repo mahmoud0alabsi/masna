@@ -12,7 +12,8 @@
     "administration": "read",
     "members": "read",
     "metadata": "read",
-    "actions": "write"
+    "actions": "write",
+    "workflows": "write"
   },
   "default_events": ["pull_request", "pull_request_review", "check_run", "check_suite", "status", "push", "merge_group"]
 }

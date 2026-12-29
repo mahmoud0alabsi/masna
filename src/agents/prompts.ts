@@ -6,6 +6,7 @@ import { reviewDiff } from './review-diff.ts';
 import { POLICY_PATH } from '../names.ts';
 import type { ChecklistClaim, Deviation, Finding, Task, UiStep, UiView } from '../tasks/types.ts';
 import { priorityOfOld } from '../workflow/workflow.ts';
+import { newSteps } from '../tasks/manual-steps.ts';
 
 /** Planners and reviewers may read and, on some agents, search the web; they never run anything. */
 const FACTS = 'You cannot run commands or edit files. If you have web search or page reading, use it to check facts about versions and APIs on official sites, and do not state as fact what you could not check.';
@@ -25,7 +26,9 @@ const notesBlock = (t: Task) =>
 
 /** What no agent may edit, so a plan never makes a step of it: that would block the task for good. */
 const limitsAsk = (policyPath: string) => `Agents cannot change the factory policy file (${policyPath}), CI configuration, or secrets. Never make a step or a listed file of such a change:
-put each one in "manual_steps" as one plain sentence telling the person what to change. List every file the change deletes in "deletes".`;
+put each one in "manual_steps" as one plain sentence telling the person what to change. When the step only creates or changes files under .github/
+(CI configuration), write it as {"step": "Add the CI workflow that ...", "files": [".github/workflows/ci.yml"]} instead, and say in the sentence everything
+the files must do: Masna prepares them after the pull request opens, and the person approves them. List every file the change deletes in "deletes".`;
 
 export function planPrompt(t: Task, notes: string | null, policyPath = POLICY_PATH): string {
   return `You are planning a change to the repository in the current directory. Do not edit any files: read and search only. ${FACTS}
@@ -121,22 +124,54 @@ export function parseTaskRead(output: string): TaskRead {
 }
 
 /** What the plan leaves to the person, and the files it deletes. */
-export function parsePlanLimits(output: string): { manual: string[]; deletes: string[] } {
+export function parsePlanLimits(output: string): PlanLimits {
   const v = lastJson(output)?.value;
   const list = (x: unknown): string[] => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string' && Boolean(s.trim())).map((s) => s.replace(/\s+/g, ' ').trim()) : []);
+  const steps = (Array.isArray(v?.manual_steps) ? v.manual_steps : [])
+    .map((x: any) => (typeof x === 'string' ? { step: x, files: [] } : { step: x?.step, files: list(x?.files).map((f) => f.replace(/^\.\//, '')) }))
+    .filter((x: { step: unknown }) => typeof x.step === 'string' && x.step.trim())
+    .slice(0, 10) as { step: string; files: string[] }[];
   return {
-    manual: list(v?.manual_steps).slice(0, 10).map((s) => s.slice(0, 600)),
+    manual: steps.map((x) => x.step.replace(/\s+/g, ' ').trim().slice(0, 600)),
+    manualFiles: steps.map((x) => [...new Set(x.files)].slice(0, 10)),
     deletes: [...new Set(list(v?.deletes).map((f) => f.replace(/^\.\//, '')))],
   };
 }
 
+export interface PlanLimits {
+  manual: string[];
+  /** For each manual step, the files it changes, when the plan named them. */
+  manualFiles?: string[][];
+  deletes: string[];
+}
+
 /** The sections a plan ends with for them: the person approves them, and every later agent reads them. */
-export function planLimits(limits: { manual: string[]; deletes: string[] }): string {
+export function planLimits(limits: PlanLimits): string {
   const bullets = (items: string[]) => items.map((x) => `- ${x}`).join('\n');
+  const steps = newSteps(limits);
+  const ours = steps.filter((s) => s.files.length).map((s) => `${s.text} (${s.files.map((f) => `\`${f}\``).join(', ')})`);
+  const theirs = steps.filter((s) => !s.files.length).map((s) => s.text);
   return [
     ...(limits.deletes.length ? [`### Files to delete\n\n${bullets(limits.deletes.map((f) => `\`${f}\``))}`] : []),
-    ...(limits.manual.length ? [`### Your manual steps\nAgents may not make these changes, so they are the person's: do not make them and do not report them as missing.\n\n${bullets(limits.manual)}`] : []),
+    ...(ours.length ? [`### Steps Masna prepares for your approval\nDo not make these changes while building and do not report them as missing: after the pull request opens, Masna prepares each one and the person approves it.\n\n${bullets(ours)}`] : []),
+    ...(theirs.length ? [`### Your manual steps\nAgents may not make these changes, so they are the person's: do not make them and do not report them as missing.\n\n${bullets(theirs)}`] : []),
   ].map((s) => `\n\n${s}`).join('');
+}
+
+/** Sent to the fix agent for one of those steps. */
+export function stepPrompt(t: Task, step: { text: string; files: string[]; note?: string }): string {
+  return `You are preparing one step of a task in the repository in the current directory. The change itself is already made and in a pull request.
+
+${taskBlock(t)}
+${planBlock(t)}
+## The step
+
+${step.text}
+${step.note ? `\n## What the person asked to change in your last version\n\n${step.note}\n` : ''}
+Write only these files: ${step.files.join(', ')}. Anything you change elsewhere is thrown away. The person reads your files and approves them before they are pushed.
+Read the repository to get names, versions and commands right. Never write a placeholder such as <version> or <sha>: a workflow with one fails. ${FACTS.replace(' or edit files', '')}
+Pin a GitHub Action to a full commit SHA only when you could check it; otherwise use its version tag. Do not put secrets in any file. Do not commit or push.
+Finish with a short summary. If you cannot write the files correctly, change nothing and say why.`;
 }
 
 /** The stored plan of a task that is its own plan: the task stays the spec, this is what was read out of it. */
