@@ -436,7 +436,11 @@ export interface EnforceViewJson {
   recent: LedgerEvent[];
 }
 
+/** What GitHub had not answered when the settings were read; the page is told when it has. */
+export type SettingsPart = 'rules' | 'policy' | 'autoDelete' | 'github';
+
 export interface SettingsView {
+  pending: SettingsPart[];
   /** What each agent runs when no model or effort is picked, once its tool has said. */
   defaults: AgentDefaults;
   project: string;

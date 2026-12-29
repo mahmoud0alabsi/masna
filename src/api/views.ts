@@ -1,4 +1,5 @@
 import { manualStepsKey, type ManualStep } from '../tasks/manual-steps.ts';
+import { Late } from '../kept.ts';
 import type { PlanReader } from '../limits-live.ts';
 import { holdOf, type Hold } from '../tasks/holds.ts';
 import { detectedFor } from './detected.ts';
@@ -45,7 +46,7 @@ import type {
   RunFeed,
   NowKind, CiState, PrFilter, PrRow, BranchView,
   AgentNow, CanvasEdge, CanvasItem, EnforceViewJson, FeedEntry, LedgerView, OrchestrationView, PrDetail, PrListView,
-  ProjectHealthView, ProjectSummary, SettingsView, GitHubIdentityView, Signal, SpendView, Stage, TaskDetail, TaskPr, TaskRow, TaskWorkflowView,
+  ProjectHealthView, ProjectSummary, SettingsView, GitHubIdentityView, SettingsPart, Signal, SpendView, Stage, TaskDetail, TaskPr, TaskRow, TaskWorkflowView,
   SkippedView, HeldTask } from './types.ts';
 
 /** Everything the Settings page shows about enforcement for one project. */
@@ -422,7 +423,10 @@ export async function healthOf(d: ApiDeps, p: ProjectConfig): Promise<ProjectHea
 }
 
 /** Everything the Enforcement panel shows for one project. GitHub reads are cached by the enforcer. */
-export async function enforceViewOf(service: FactoryService, p: ProjectConfig): Promise<EnforceView> {
+/** How long the settings page waits on one GitHub read before showing the rest without it. */
+const SOON_MS = 200;
+
+export async function enforceViewOf(service: FactoryService, p: ProjectConfig, pending?: Set<SettingsPart>): Promise<EnforceView> {
   const ledger = service.ledger;
   const st = service.enforce!.state;
   const view: EnforceView = {
@@ -436,19 +440,29 @@ export async function enforceViewOf(service: FactoryService, p: ProjectConfig): 
     dropBacks: await st.dropBacks(p.id),
     recent: (await ledger.events({ project: p.id, limit: 200 })).filter((e) => e.type.startsWith('enforce.')).slice(0, 10),
   };
-  try {
-    const policy = (await service.policyFor(p)).policy;
-    view.policyAuto = { low: policy.autoMerge.low, medium: policy.autoMerge.medium };
-  } catch {
-    // the panel then shows tiers without the policy ceiling; switching still checks it
-  }
-  if (p.mode === 'enforce') {
-    try {
-      view.problems = (await service.enforce!.enforcer.rules(p, await service.defaultBranchFor(p))).problems;
-    } catch (e) {
-      view.rulesError = (e as Error).message;
-    }
-  }
+  const wait = pending ? SOON_MS : undefined;
+  await Promise.all([
+    service.policyFor(p, wait).then(
+      ({ policy }) => {
+        view.policyAuto = { low: policy.autoMerge.low, medium: policy.autoMerge.medium };
+      },
+      (e: Error) => {
+        // Otherwise the panel shows tiers without the policy ceiling; switching still checks it.
+        if (e instanceof Late) pending?.add('policy');
+      },
+    ),
+    p.mode === 'enforce'
+      ? service.protectionProblemsFor(p, wait).then(
+          (problems) => {
+            view.problems = problems;
+          },
+          (e: Error) => {
+            if (e instanceof Late && pending) pending.add('rules');
+            else view.rulesError = e.message;
+          },
+        )
+      : null,
+  ]);
   return view;
 }
 
@@ -879,23 +893,40 @@ export async function settingsView(d: ApiDeps, project: string): Promise<Setting
   const p = d.service.project(project);
   if (!p) return null;
   const enforced = Boolean(d.service.enforce && (p.mode === 'enforce' || p.enforce));
+  // What GitHub has to say is asked for side by side, and the page does not wait long for any of it.
+  const pending = new Set<SettingsPart>();
+  const [enforce, repoDeletesBranches, github] = await Promise.all([
+    enforced ? enforceViewOf(d.service, p, pending) : null,
+    d.service.repoDeletesBranches(p, SOON_MS, () => pending.add('autoDelete')),
+    identityOf(d.service, p, SOON_MS, () => pending.add('github')),
+  ]);
   return {
+    pending: [...pending],
     project: p.id,
     repo: p.repo,
     mode: p.mode,
     tokenEnv: p.tokenEnv,
     writeTokenEnv: p.writeTokenEnv ?? null,
     health: await healthOf(d, p),
-    enforce: enforced ? enforceJson(await enforceViewOf(d.service, p)) : null,
+    enforce: enforce ? enforceJson(enforce) : null,
     graduation: d.service.enforce ? await graduationReport(d.service.ledger, d.service.enforce.state, p.id) : null,
     reverts: await revertsOf(d).recent(p.id, 10),
     config: editableOf(p),
     defaults: detectedFor(d, p)?.defaults ?? {},
-    repoDeletesBranches: await d.service.repoDeletesBranches(p),
+    repoDeletesBranches,
     prScope: { scope: prScope(d.service.cfg, p), login: yourLogin(d.service.cfg, p), bot: d.service.cfg.githubApp?.slug ? `${d.service.cfg.githubApp.slug}[bot]` : null },
-    github: await githubIdentityOf(p),
+    github,
     stacks: STACK_NAMES.map((name) => ({ name, tools: STACKS[name].tools, base: STACKS[name].base })),
   };
+}
+
+/** githubIdentityOf as the dashboard shows it: the last answer, while GitHub is asked again. */
+export async function identityOf(service: FactoryService, p: ProjectConfig, waitMs = service.viewTimeoutMs, late?: () => void): Promise<GitHubIdentityView> {
+  if (!appConfigured()) return githubIdentityOf(p);
+  const r = await service.kept.get(`identity:${p.repo}`, () => githubIdentityOf(p), { freshMs: 60_000, waitMs, about: { project: p.id } });
+  if ('value' in r) return r.value;
+  if (r.error instanceof Late) late?.();
+  return { via: 'app', bot: null, installed: null, installUrl: null, error: r.error instanceof Late ? null : r.error.message.slice(0, 200) };
 }
 
 /** Whether the factory acts as its App on this repo; never a token value. */

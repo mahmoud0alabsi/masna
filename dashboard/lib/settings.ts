@@ -72,12 +72,13 @@ const MAY: Record<string, string> = {
 const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? ''));
 
 /** What merges with no person, in one line. */
-export function mergesAlone(data: Pick<SettingsView, 'mode' | 'enforce'>): { value: string; tone: SummaryTone; mark: string } {
+export function mergesAlone(data: Pick<SettingsView, 'mode' | 'enforce'> & Partial<Pick<SettingsView, 'pending'>>): { value: string; tone: SummaryTone; mark: string } {
   const e = data.enforce;
   if (data.mode !== 'enforce' || !e) return { value: 'Nothing: every pull request needs a person', tone: 'off', mark: 'Off' };
   if (e.killed?.on) return { value: 'Nothing: auto-merging is stopped', tone: 'bad', mark: 'Stopped' };
   if (e.on.length === 0) return { value: 'Nothing yet: no risk level is switched on', tone: 'off', mark: 'Off' };
   if (e.rulesError || e.problems?.length) return { value: `Nothing until the branch rules are fixed (${list(e.on)} risk is switched on)`, tone: 'bad', mark: 'Held' };
+  if (data.pending?.includes('rules')) return { value: 'Checking the branch rules on GitHub…', tone: 'off', mark: 'Checking' };
   const risk = list(e.on);
   return { value: `${risk.charAt(0).toUpperCase()}${risk.slice(1)} risk pull requests, once their checks pass`, tone: 'ok', mark: 'On' };
 }
@@ -91,7 +92,7 @@ export function taskSource(c: Pick<SettingsView['config'], 'pipeline' | 'linear'
 }
 
 /** How a project is set up, as the lines its settings page opens with. */
-export function projectSummary(data: Pick<SettingsView, 'mode' | 'enforce' | 'config'>): SummaryLine[] {
+export function projectSummary(data: Pick<SettingsView, 'mode' | 'enforce' | 'config'> & Partial<Pick<SettingsView, 'pending'>>): SummaryLine[] {
   const merges = mergesAlone(data);
   const tasks = taskSource(data.config);
   return [
