@@ -10,7 +10,11 @@ import type { MemoryChangeView, MemoryView } from './types.ts';
 /** A change you have not answered is listed this long; it stays applied after that. */
 const SHOWN_MS = 7 * 24 * 60 * 60_000;
 
-function changesOf(state: Partial<MemoryState>, now: number): MemoryChangeView[] {
+/** Notes learned before tasks were named by number say the task's id: it is read as the number. */
+const byNumber = (source: string, taskId: number, nums: ReadonlyMap<number, number>): string =>
+  source.endsWith(`task ${taskId}`) && nums.has(taskId) ? `${source.slice(0, -String(taskId).length)}${nums.get(taskId)}` : source;
+
+function changesOf(state: Partial<MemoryState>, now: number, nums: ReadonlyMap<number, number>): MemoryChangeView[] {
   const open = (state.log ?? []).filter((c) => c.status === 'waiting' || (c.status === 'applied' && !c.seen && now - Date.parse(c.at) < SHOWN_MS));
   return [...open]
     .sort((a, b) => Number(b.status === 'waiting') - Number(a.status === 'waiting') || b.at.localeCompare(a.at))
@@ -20,7 +24,7 @@ function changesOf(state: Partial<MemoryState>, now: number): MemoryChangeView[]
       kind: c.op.op,
       text: c.op.op === 'remove' ? (c.was ?? c.op.id) : c.op.text,
       ...(c.op.op === 'update' && c.was ? { was: c.was } : {}),
-      source: c.op.op === 'remove' ? null : c.op.source,
+      source: c.op.op === 'remove' ? null : byNumber(c.op.source, c.taskId, nums),
       waiting: c.status === 'waiting',
       ...(c.by ? { by: c.by } : {}),
     }));
@@ -33,7 +37,8 @@ export async function memoryView(service: FactoryService, id: string): Promise<M
   const v: MemoryView = { path: MEMORY_FILE, on: Boolean(p.pipeline) && settings.memory, state: 'unknown', url: null, notes: 0, pr: null, byPr: settings.memoryPr, changes: [] };
   if (!v.on || !service.tasks) return v;
   const state = JSON.parse((await service.tasks.store.getCursor(`memory:${p.id}`)) || '{}') as Partial<MemoryState>;
-  v.changes = changesOf(state, Date.now());
+  const nums = new Map((await service.tasks.store.list(p.id)).map((t) => [t.id, t.num]));
+  v.changes = changesOf(state, Date.now(), nums);
   try {
     const stored = state.pr;
     const [found, open] = await Promise.all([service.memoryOf(p), stored ? service.prOpen(p, stored.number) : false]);

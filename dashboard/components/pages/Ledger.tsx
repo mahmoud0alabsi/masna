@@ -273,7 +273,7 @@ export function Ledger({ project: fixed = null }: { project?: string | null }) {
                     <td className="py-1.5 pr-3 text-xs">{j.project}</td>
                     <td className="py-1.5 pr-3 text-xs">
                       {KIND_LABEL[j.kind] ?? 'Job'}
-                      <span className="mono">{j.kind === 'gate' || j.kind === 'outcome' || j.kind === 'revert' ? ` #${j.prNumber}` : j.kind === 'task' || j.kind === 'learn' ? ` task #${j.prNumber}` : ''}</span>
+                      <span className="mono">{j.kind === 'gate' || j.kind === 'outcome' || j.kind === 'revert' ? ` #${j.prNumber}` : j.kind === 'task' || j.kind === 'learn' ? ` task #${data.taskNums[j.prNumber] ?? j.prNumber}` : ''}</span>
                     </td>
                     <td className="py-1.5 pr-3 text-xs text-dim">{j.reason}</td>
                     <td className={`py-1.5 pr-3 text-xs ${j.status === 'failed' ? 'text-bad' : j.status === 'running' ? 'text-masna' : 'text-dim'}`}>{JOB_STATUS[j.status] ?? 'Waiting'}</td>
@@ -296,9 +296,13 @@ export function Ledger({ project: fixed = null }: { project?: string | null }) {
               <li key={`${a.ts}-${i}`} className="flex gap-3">
                 <span className="mono w-20 shrink-0 text-xs text-dim">{ago(a.ts, now)}</span>
                 <span>
-                  <Link href={`${projectHref(a.project)}/prs/${a.pr}`} className={`mono text-xs ${LINK}`}>
-                    {a.project} #{a.pr}
-                  </Link>{' '}
+                  {a.pr ? (
+                    <Link href={`${projectHref(a.project)}/prs/${a.pr}`} className={`mono text-xs ${LINK}`}>
+                      {a.project} #{a.pr}
+                    </Link>
+                  ) : (
+                    <span className="mono text-xs">{a.project}</span>
+                  )}{' '}
                   {a.message}
                 </span>
               </li>

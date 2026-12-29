@@ -7,11 +7,12 @@ import { machineInfo, suggestWorkers, workerWarnings, type MachineInfo } from '.
 import type { FactoryService } from '../service.ts';
 import type { QueueCounts, QueueJobView, QueueView } from './types.ts';
 
-const jobView = (j: Job & { lastError?: string | null }): QueueJobView => ({
+const jobView = (j: Job & { lastError?: string | null }, nums: ReadonlyMap<number, number>): QueueJobView => ({
   id: j.id,
   project: j.project,
   kind: j.kind,
-  ref: j.prNumber,
+  // A task's job holds the task's id; what is shown and linked is its number.
+  ref: j.kind === 'task' || j.kind === 'learn' ? (nums.get(j.prNumber) ?? j.prNumber) : j.prNumber,
   reason: j.reason,
   attempts: j.attempts,
   lastError: j.lastError ?? null,
@@ -43,10 +44,11 @@ export async function queueView(service: FactoryService, o: { machine: MachineIn
   ]);
 
   const active = [...service.active.values()];
+  const nums = new Map(((await service.tasks?.store.list()) ?? []).map((t) => [t.id, t.num]));
   const slots: QueueView['slots'] = [];
   for (const lane of ['jobs', 'agents'] as const) {
     const mine = active.filter((a) => a.lane === lane);
-    for (const a of mine) slots.push({ lane, job: { ...jobView(a.job), startedAt: a.startedAt } });
+    for (const a of mine) slots.push({ lane, job: { ...jobView(a.job, nums), startedAt: a.startedAt } });
     for (let i = mine.length; i < w[lane]; i++) slots.push({ lane, job: null });
   }
 
@@ -62,7 +64,7 @@ export async function queueView(service: FactoryService, o: { machine: MachineIn
   for (const j of failed) {
     const cause = causeOf(j.lastError);
     const g = groups.get(cause) ?? { cause, jobs: [] };
-    g.jobs.push({ ...jobView(j), updatedAt: j.updatedAt });
+    g.jobs.push({ ...jobView(j, nums), updatedAt: j.updatedAt });
     groups.set(cause, g);
   }
 
@@ -75,7 +77,7 @@ export async function queueView(service: FactoryService, o: { machine: MachineIn
     warnings: workerWarnings(o.machine, w),
     slots,
     agents,
-    waiting: waiting.map((j) => ({ ...jobView(j), runAfter: j.runAfter })),
+    waiting: waiting.map((j) => ({ ...jobView(j, nums), runAfter: j.runAfter })),
     failed: [...groups.values()].sort((a, b) => b.jobs.length - a.jobs.length),
     last24h: stats,
     counts: { running: active.length, waiting: waiting.length, failed: failed.length },

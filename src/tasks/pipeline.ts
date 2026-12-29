@@ -388,7 +388,7 @@ export class Pipeline {
     try {
       await this.d.trackerFor(p)?.push(task, opts);
     } catch (e) {
-      this.d.log(`[${p.id}] task ${task.id}: tracker update failed: ${(e as Error).message}`);
+      this.d.log(`[${p.id}] task ${task.num}: tracker update failed: ${(e as Error).message}`);
     }
   }
 
@@ -419,7 +419,7 @@ export class Pipeline {
       try {
         p = this.project(task);
       } catch (e) {
-        this.d.log(`task ${task.id}: ${(e as Error).message}`);
+        this.d.log(`[${task.project}] task ${task.num}: ${(e as Error).message}`);
         return;
       }
       try {
@@ -447,7 +447,7 @@ export class Pipeline {
           try {
             t = (await this.d.trackerFor(p)?.createFor(t)) ?? t;
           } catch (e) {
-            this.d.log(`[${p.id}] task ${t.id}: could not create the Linear issue or board card: ${(e as Error).message}`);
+            this.d.log(`[${p.id}] task ${t.num}: could not create the Linear issue or board card: ${(e as Error).message}`);
           }
         }
         await this.moved(p, await s.transition(t.id, ['new'], 'planning', { attempts: 0 }, { type: 'task.planning' }));
@@ -584,7 +584,7 @@ export class Pipeline {
     // One that came too late, or for an agent that takes none mid-run, is in the next agent's prompt.
     if (notes && (await notes.pending()).length) await this.d.store.ledger.recordEvent(p.id, 'task.note_missed', { task: task.id });
     await this.holdLock(p, task);
-    if (restoreMemory(repo, kept)) this.d.log(`[${p.id}] task ${task.id}: put ${MEMORY_FILE} back; only the memory pull request changes it`);
+    if (restoreMemory(repo, kept)) this.d.log(`[${p.id}] task ${task.num}: put ${MEMORY_FILE} back; only the memory pull request changes it`);
     if (r.timedOut) events?.add({ type: 'error', text: `Stopped: it ran past the ${agentSettings(p).timeoutMinutes} minute limit.` });
     else if (!r.ok && !ended) events?.add({ type: 'error', text: r.output.slice(0, 2000) });
     const usage = r.usage || model || modelStep !== role ? { ...(r.usage ?? {}), ...(model && !r.usage?.model ? { model } : {}), ...(modelStep !== role ? { step: modelStep } : {}) } : null;
@@ -613,7 +613,7 @@ export class Pipeline {
         events?.add({ type: 'prompt', text: `${stop ? '(You stopped the agent.)' : '(Your note.)'}\n\n${n.text}` });
         await this.d.store.ledger.recordEvent(p.id, 'task.note_delivered', { task: task.id, stop });
       }
-    }).catch((e) => this.d.log(`[${p.id}] task ${task.id}: a note was not passed on: ${(e as Error).message}`)));
+    }).catch((e) => this.d.log(`[${p.id}] task ${task.num}: a note was not passed on: ${(e as Error).message}`)));
     let timer: NodeJS.Timeout | undefined;
     return {
       connect: (input: AgentInput) => {
@@ -983,7 +983,7 @@ export class Pipeline {
     const t = await this.savePlan(task, { markdown: taskPlan(read, tests, task.reviseNotes), files: read.files, steps: read.steps, pages: read.pages }, tests, { mode: 'task' }, parsePlanLimits(output));
     if (!t) return;
     if (wait) {
-      this.d.log(`[${p.id}] task ${task.id}: waits for approval (${wait})`);
+      this.d.log(`[${p.id}] task ${task.num}: waits for approval (${wait})`);
       await this.moved(p, t, { plan: true });
       return;
     }
@@ -1029,7 +1029,7 @@ export class Pipeline {
       await this.d.store.setCursor(earlierPlansKey(now.id), JSON.stringify(addEarlierPlan(list, entry)));
     } catch (e) {
       // A record for reading only: the new plan stands whether or not the old one could be kept.
-      this.d.log(`[${now.project}] task ${now.id}: could not keep the earlier plan (${(e as Error).message})`);
+      this.d.log(`[${now.project}] task ${now.num}: could not keep the earlier plan (${(e as Error).message})`);
     }
   }
 
@@ -1039,13 +1039,13 @@ export class Pipeline {
     if (wf.settings.planApproval !== 'skip-low-risk') return;
     const person = await this.d.store.getCursor(needsPersonKey(task.id));
     if (person) {
-      this.d.log(`[${p.id}] task ${task.id}: the plan waits for approval (${person})`);
+      this.d.log(`[${p.id}] task ${task.num}: the plan waits for approval (${person})`);
       return;
     }
     const { policy } = await this.d.loadPolicy(p);
     const risk = planIsLowRisk(policy, task.planFiles);
     if (!risk.ok) {
-      this.d.log(`[${p.id}] task ${task.id}: the plan waits for approval (${risk.why})`);
+      this.d.log(`[${p.id}] task ${task.num}: the plan waits for approval (${risk.why})`);
       return;
     }
     await this.startWithoutApproval(p, task, risk.why);
@@ -1073,7 +1073,7 @@ export class Pipeline {
       await this.d.workspace.resetTo(repo, sha);
       await this.d.store.setCursor(`proof_base:${task.id}`, sha);
     } catch (e) {
-      this.d.log(`[${p.id}] task ${task.id}: building from the copy the plan was written on (${(e as Error).message})`);
+      this.d.log(`[${p.id}] task ${task.num}: building from the copy the plan was written on (${(e as Error).message})`);
     }
   }
 
@@ -1132,7 +1132,7 @@ export class Pipeline {
     if (!fs.existsSync(repo)) return;
     const back = lock.restore(repo, vault, state.files);
     if (!back.length) return;
-    this.d.log(`[${p.id}] task ${task.id}: put locked tests back: ${back.join(', ')}`);
+    this.d.log(`[${p.id}] task ${task.num}: put locked tests back: ${back.join(', ')}`);
     await this.setTestState(task.id, { ...state, restored: [...new Set([...state.restored, ...back])] });
     await this.d.store.ledger.recordEvent(p.id, 'task.tests_restored', { task: task.id, files: back });
   }
@@ -1264,7 +1264,7 @@ export class Pipeline {
       return parseTestCheck(await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'challenge', testCheckPrompt(task, diff.patch, earlier), true, undefined, undefined, undefined, 'Test check: ')));
     } catch (e) {
       if (e instanceof HeldError) throw e;
-      this.d.log(`[${p.id}] task ${task.id}: the check of the tests failed: ${(e as Error).message}`);
+      this.d.log(`[${p.id}] task ${task.num}: the check of the tests failed: ${(e as Error).message}`);
       return [];
     } finally {
       const changed = await this.d.workspace.changedSince(repo, tree);
@@ -1705,7 +1705,7 @@ export class Pipeline {
     } catch (e) {
       if (e instanceof HeldError) throw e;
       const why = `The challenger did not give a usable answer (${(e as Error).message.slice(0, 200)}), so the reviewer's findings stand.`;
-      this.d.log(`[${p.id}] task ${task.id}: ${why}`);
+      this.d.log(`[${p.id}] task ${task.num}: ${why}`);
       return { ...review, summary: `${review.summary}
 
 ${why}` };
@@ -1722,7 +1722,7 @@ ${why}` };
         finalCall = new Map([...byContested].map(([i, d]) => [refuted[i - 1].finding, d]));
       } catch (e) {
         if (e instanceof HeldError) throw e;
-        this.d.log(`[${p.id}] task ${task.id}: the reviewer's final call failed (${(e as Error).message}); refuted findings stay, marked contested`);
+        this.d.log(`[${p.id}] task ${task.num}: the reviewer's final call failed (${(e as Error).message}); refuted findings stay, marked contested`);
       } finally {
         await this.d.workspace.reset(this.dirs(p, task).repo);
       }
@@ -1766,7 +1766,7 @@ ${debateSummary(name, r.counts, note)}` };
     try {
       return await f();
     } catch (e) {
-      this.d.log(`[${p.id}] task ${task.id}: proof (${what}) failed: ${(e as Error).message}`);
+      this.d.log(`[${p.id}] task ${task.num}: proof (${what}) failed: ${(e as Error).message}`);
       return fallback;
     }
   }
@@ -1857,7 +1857,7 @@ ${debateSummary(name, r.counts, note)}` };
     try {
       await this.publish({
         apiUrl: p.apiUrl, repo: p.repo, dir: this.proofDir(p, `task-${task.id}`), token,
-        add: Object.fromEntries(s.shots.map((x, i) => [shots[i].path, x.file])), remove: [`${task.id}/`], squash: false, message: `Proof for task ${task.id}`,
+        add: Object.fromEntries(s.shots.map((x, i) => [shots[i].path, x.file])), remove: [`${task.id}/`], squash: false, message: `Proof for task ${task.num}`,
       });
     } catch (e) {
       return { shots: [], problems, checked, notes: [...notes, `the pictures could not be published to ${PROOF_BRANCH}: ${(e as Error).message.slice(0, 200)}`] };
@@ -1875,9 +1875,9 @@ ${debateSummary(name, r.counts, note)}` };
     const token = await this.tokenOrNull(p, 'push');
     if (!token) return;
     try {
-      await this.publish({ apiUrl: p.apiUrl, repo: p.repo, dir: this.proofDir(p, `task-${taskId}`), token, add: {}, remove: [`${taskId}/`], squash: false, message: `Remove proof for task ${taskId}` });
+      await this.publish({ apiUrl: p.apiUrl, repo: p.repo, dir: this.proofDir(p, `task-${taskId}`), token, add: {}, remove: [`${taskId}/`], squash: false, message: `Remove proof for task ${task.num}` });
     } catch (e) {
-      this.d.log(`[${p.id}] task ${taskId}: could not remove its proof images: ${(e as Error).message}`);
+      this.d.log(`[${p.id}] task ${task.num}: could not remove its proof images: ${(e as Error).message}`);
     }
     fs.rmSync(path.join(this.d.cfg.home, 'proof', String(taskId)), { recursive: true, force: true });
   }
@@ -2026,7 +2026,7 @@ ${debateSummary(name, r.counts, note)}` };
 
   private async orphanedPr(task: Task, pr: Pick<Task, 'branch' | 'prNumber' | 'prUrl'>): Promise<void> {
     await this.d.store.update(task.id, pr, { type: 'task.pr_after_cancel', payload: { pr: pr.prNumber } });
-    this.d.log(`task ${task.id}: PR #${pr.prNumber} was opened just as the task was cancelled; close it on GitHub if it is not wanted`);
+    this.d.log(`[${task.project}] task ${task.num}: PR #${pr.prNumber} was opened just as the task was cancelled; close it on GitHub if it is not wanted`);
   }
 
   /** The approver as a PR names them: a username or a name, never an email address. */
@@ -2097,7 +2097,7 @@ ${debateSummary(name, r.counts, note)}` };
       throw new StuckError(`the default branch ${defaultBranch} of ${p.repo} is not protected. Protect it (require a pull request) or turn on “Push to an unprotected branch” in the project's settings, then press Retry.`);
     }
     // Testing allowance: go on, but keep a record that this push had no branch protection behind it.
-    this.d.log(`[${p.id}] task ${task.id}: ${defaultBranch} is not protected; pushing anyway (allow-unprotected-branch is on)`);
+    this.d.log(`[${p.id}] task ${task.num}: ${defaultBranch} is not protected; pushing anyway (allow-unprotected-branch is on)`);
     await this.d.store.ledger.recordEvent(p.id, 'task.unprotected_push', { taskId: task.id, defaultBranch });
   }
 
@@ -2132,7 +2132,7 @@ ${debateSummary(name, r.counts, note)}` };
 
   private async fail(p: ProjectConfig, task: Task, e: Error): Promise<void> {
     const msg = e.message.slice(0, 600);
-    this.d.log(`[${p.id}] task ${task.id} (${task.state}): ${msg}`);
+    this.d.log(`[${p.id}] task ${task.num} (${task.state}): ${msg}`);
     const s = this.d.store;
     // Cancel stops the agent, which then reads as a failed step of a task that is over.
     if ((await s.get(task.id))?.state === 'cancelled') return;
@@ -2675,7 +2675,7 @@ ${debateSummary(name, r.counts, note)}` };
     try {
       comments = await this.d.prFeedback(p, task.prNumber, token, (c) => (others = c));
     } catch (e) {
-      this.d.log(`[${p.id}] task ${task.id}: could not read review comments on PR #${task.prNumber}: ${(e as Error).message}`);
+      this.d.log(`[${p.id}] task ${task.num}: could not read review comments on PR #${task.prNumber}: ${(e as Error).message}`);
       return null;
     }
     await this.noteSkipped(p, task, others);
@@ -2937,7 +2937,7 @@ ${debateSummary(name, r.counts, note)}` };
       const token = await this.tokenOrStuck(p, 'push');
       await this.d.writerFor(p, token).upsertComment(task.prNumber, CI_FIX_MARKER, body);
     } catch (e) {
-      this.d.log(`[${p.id}] task ${task.id}: could not comment on PR #${task.prNumber}: ${(e as Error).message}`);
+      this.d.log(`[${p.id}] task ${task.num}: could not comment on PR #${task.prNumber}: ${(e as Error).message}`);
     }
   }
 
@@ -2964,7 +2964,7 @@ ${debateSummary(name, r.counts, note)}` };
     try {
       mergeable = await this.d.prMergeable(p, task.prNumber);
     } catch (e) {
-      this.d.log(`[${p.id}] task ${task.id}: could not read whether PR #${task.prNumber} conflicts: ${(e as Error).message}`);
+      this.d.log(`[${p.id}] task ${task.num}: could not read whether PR #${task.prNumber} conflicts: ${(e as Error).message}`);
       return false;
     }
     const st = await this.conflictState(task.id);
@@ -3071,7 +3071,7 @@ ${debateSummary(name, r.counts, note)}` };
       const token = await this.tokenOrStuck(p, 'push');
       await this.d.writerFor(p, token).upsertComment(task.prNumber, CONFLICT_MARKER, body);
     } catch (e) {
-      this.d.log(`[${p.id}] task ${task.id}: could not comment on PR #${task.prNumber}: ${(e as Error).message}`);
+      this.d.log(`[${p.id}] task ${task.num}: could not comment on PR #${task.prNumber}: ${(e as Error).message}`);
     }
   }
 
@@ -3085,7 +3085,7 @@ ${debateSummary(name, r.counts, note)}` };
         try {
           state = await this.d.prState(p, t.prNumber!);
         } catch (e) {
-          this.d.log(`[${projectId}] task ${t.id}: could not read PR #${t.prNumber}: ${(e as Error).message}`);
+          this.d.log(`[${projectId}] task ${t.num}: could not read PR #${t.prNumber}: ${(e as Error).message}`);
         }
       }
       if (!state || state === 'open') {
@@ -3179,7 +3179,7 @@ ${debateSummary(name, r.counts, note)}` };
     const source = (from: number) => {
       const s = signals[from - 1];
       if (!s) return null;
-      const where = s.kind === 'comment' && task.prNumber ? `PR ${task.prNumber}` : `task ${task.id}`;
+      const where = s.kind === 'comment' && task.prNumber ? `PR ${task.prNumber}` : `task ${task.num}`;
       return `${{ plan: 'your plan note', comment: 'comment', review: 'review finding', ci: 'CI failure' }[s.kind]}, ${where}`;
     };
     return toOps(state, current, lessons, source);

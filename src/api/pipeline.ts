@@ -153,7 +153,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
       { label: 'Linear', n: created.filter((t) => t.source === 'linear').length },
       { label: 'GitHub board', n: created.filter((t) => t.source === 'github').length },
     ],
-    recent: created.slice(0, 6).map((t) => ({ kind: 'task', ref: t.id, title: t.title, at: t.createdAt, ok: null, note: t.source })),
+    recent: created.slice(0, 6).map((t) => ({ kind: 'task', ref: t.num, title: t.title, at: t.createdAt, ok: null, note: t.source })),
   });
 
   const plan = runStats(['plan']);

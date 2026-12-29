@@ -15,7 +15,7 @@ export interface QueueAnswer {
 }
 export interface ItemsAnswer {
   project: string;
-  items: { id: string; kind: string; signal: string; title: string; subtitle: string; pr?: number; task?: number }[];
+  items: { id: string; kind: string; signal: string; title: string; subtitle: string; pr?: number; task?: number; num?: number }[];
 }
 
 /** Something waiting for the person, and the dashboard page that shows it. */
@@ -56,7 +56,7 @@ export function needsOf(v: ItemsAnswer): Need[] {
     const key = `${v.project} ${i.id} ${i.signal} ${i.subtitle}`;
     if (i.kind === 'task' && i.task !== undefined) {
       const text = i.subtitle.startsWith('stuck') ? `Stuck: ${i.title}` : `Approve the plan: ${i.title}`;
-      out.push({ key, project: v.project, text, path: page(v.project, 'tasks', i.task) });
+      out.push({ key, project: v.project, text, path: page(v.project, 'tasks', i.num ?? i.task) });
     } else if (i.pr !== undefined) {
       const text = i.signal === 'broke_main' ? `Broke main: ${i.title}` : `Look at PR #${i.pr}: ${i.title}`;
       out.push({ key, project: v.project, text, path: page(v.project, 'prs', i.pr) });

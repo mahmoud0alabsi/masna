@@ -280,7 +280,7 @@ export class LinearSync {
         await this.createFor(t);
       } catch (e) {
         // Said once per new reason, not on every poll.
-        if ((e as Error).message.slice(0, 300) !== before) this.log(`[${this.p.id}] task ${t.id}: could not create the Linear issue: ${(e as Error).message}`);
+        if ((e as Error).message.slice(0, 300) !== before) this.log(`[${this.p.id}] task ${t.num}: could not create the Linear issue: ${(e as Error).message}`);
       }
     }
   }
@@ -555,7 +555,7 @@ export class LinearSync {
       type: 'task.linked',
       payload: { linear: issue.identifier },
     });
-    this.log(`[${this.p.id}] task ${task.id} linked to ${issue.identifier}`);
+    this.log(`[${this.p.id}] task ${task.num} linked to ${issue.identifier}`);
     return t ?? task;
   }
 }

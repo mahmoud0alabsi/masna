@@ -111,7 +111,7 @@ export class BoardSync {
     for (const task of await this.store.list(this.p.id)) {
       if (!isBoardCard(task.linearId) || CLOSED.includes(task.state)) continue;
       // Removed from the board or unreadable: say so once, and leave the task alone.
-      if (!seen.has(task.linearId!)) await this.logOnce(`board:gone:${task.id}`, 'gone', `task ${task.id}: its card is not on the board any more; cancel the task here if you removed it on purpose`);
+      if (!seen.has(task.linearId!)) await this.logOnce(`board:gone:${task.id}`, 'gone', `[${this.p.id}] task ${task.num}: its card is not on the board any more; cancel the task here if you removed it on purpose`);
       // A plan that could not be shown on the board when it was written.
       else if (task.state === 'plan_review' && (await this.store.getCursor(this.shownKey(task.id))) !== (task.planHash ?? 'plan')) await this.push(task, { plan: true });
     }
@@ -228,7 +228,7 @@ export class BoardSync {
       try {
         await this.createFor(t);
       } catch (e) {
-        if ((e as Error).message.slice(0, 300) !== before) this.log(`[${this.p.id}] task ${t.id}: could not add the board card: ${(e as Error).message}`);
+        if ((e as Error).message.slice(0, 300) !== before) this.log(`[${this.p.id}] task ${t.num}: could not add the board card: ${(e as Error).message}`);
       }
     }
   }
@@ -248,7 +248,7 @@ export class BoardSync {
     await this.store.setCursor(errKey, '');
     // Linked before it is moved into the pickup column, so a check running now does not take the card as new work.
     const t = (await this.store.update(task.id, { linearId: item.id, linearUrl: item.url }, { type: 'task.linked', payload: { board: true } })) ?? task;
-    this.log(`[${this.p.id}] task ${task.id} added to the board`);
+    this.log(`[${this.p.id}] task ${task.num} added to the board`);
     await this.push(t, { force: true });
     return t;
   }
@@ -265,7 +265,7 @@ export class BoardSync {
         await this.api.setStatus(board.id, task.linearId!, board.statusFieldId, col.id);
         await this.store.setCursor(this.stateKey(task.id), name);
       } else if (!col) {
-        await this.logOnce(`board:missing:${task.id}`, task.state, `task ${task.id}: the board has no "${name}" column, so its card stays where it is`);
+        await this.logOnce(`board:missing:${task.id}`, task.state, `[${this.p.id}] task ${task.num}: the board has no "${name}" column, so its card stays where it is`);
       }
     }
     if (opts.plan) await this.store.setCursor(this.shownKey(task.id), task.planHash ?? 'plan');
@@ -298,7 +298,7 @@ export class BoardSync {
     const item = await this.api.item(task.linearId!);
     if (!item?.draftId) {
       // An issue card: its text is the issue's, which Masna does not edit.
-      if (comment) this.log(`[${this.p.id}] task ${task.id}: ${comment}`);
+      if (comment) this.log(`[${this.p.id}] task ${task.num}: ${comment}`);
     } else {
       const text = cardText(item.body);
       await this.api.editDraft(item.draftId, text ? `${text}\n\n${block}` : block);

@@ -182,7 +182,15 @@ export class FactoryService {
   private note(project: string, pr: number, message: string): void {
     this.activity.unshift({ ts: new Date().toISOString(), project, pr, message });
     this.activity.length = Math.min(this.activity.length, 200);
-    this.deps.log(`[${project} #${pr}] ${message}`);
+    this.deps.log(pr ? `[${project} #${pr}] ${message}` : `[${project}] ${message}`);
+  }
+
+  /** A task's job holds the task's id, not a pull request: the note names its number and links its PR, if any. */
+  private async noteFailedJob(job: Job, error: string): Promise<void> {
+    const forTask = job.kind === 'task' || job.kind === 'learn';
+    const task = forTask ? await this.tasks?.store.get(job.prNumber).catch(() => null) : null;
+    const message = `job ${job.kind} failed (attempt ${job.attempts}): ${error}`;
+    this.note(job.project, forTask ? (task?.prNumber ?? 0) : job.prNumber, task ? `task ${task.num}: ${message}` : message);
   }
 
   /** Judges one PR now, records it, and posts advisory output if enabled. */
@@ -246,7 +254,7 @@ export class FactoryService {
       try {
         const f = d.facts;
         const t = await this.tasks.pipeline.reviewOwnPr(project, { number: pr, headSha: d.headSha, title: f.title, url: f.url, isDraft: f.isDraft });
-        if (t) this.note(project.id, pr, `agent review queued (task ${t.id})`);
+        if (t) this.note(project.id, pr, `agent review queued (task ${t.num})`);
       } catch (e) {
         this.note(project.id, pr, `agent review not queued: ${(e as Error).message}`);
       }
@@ -254,7 +262,7 @@ export class FactoryService {
       try {
         const f = d.facts;
         const t = await this.tasks.pipeline.onCi(project, { number: pr, headSha: d.headSha, author: f.author, headRef: f.headRef, headRepo: f.headRepo, title: f.title, url: f.url }, f.checks);
-        if (t) this.note(project.id, pr, t.state === 'fixing' ? `CI failed: task ${t.id} is fixing it` : `CI: task ${t.id} is ${t.state.replace('_', ' ')}`);
+        if (t) this.note(project.id, pr, t.state === 'fixing' ? `CI failed: task ${t.num} is fixing it` : `CI: task ${t.num} is ${t.state.replace('_', ' ')}`);
       } catch (e) {
         this.note(project.id, pr, `CI fix not started: ${(e as Error).message}`);
       }
@@ -506,7 +514,7 @@ export class FactoryService {
         void this.runJob(job)
           .then(() => this.ledger.completeJob(job.id))
           .catch(async (e) => {
-            this.note(job.project, job.prNumber, `job ${job.kind} failed (attempt ${job.attempts}): ${(e as Error).message}`);
+            await this.noteFailedJob(job, (e as Error).message);
             await this.ledger.failJob(job, (e as Error).message);
           })
           .finally(() => {

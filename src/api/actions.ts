@@ -122,7 +122,7 @@ export class Actions {
     if (blocked) return fail(403, 'Not merged', blocked);
     // Agents at work on the task behind this PR are about to push to it: what was read is not what would land.
     const atWork = service.tasks ? (await service.tasks.store.list(p.id)).find((t) => t.prNumber === pr && t.source !== 'pr' && !MERGEABLE_TASK_STATES.includes(t.state)) : undefined;
-    if (atWork) return fail(409, 'Not merged', `Agents are working on this pull request again (task #${atWork.id}). It comes back to you when they are done.`);
+    if (atWork) return fail(409, 'Not merged', `Agents are working on this pull request again (task #${atWork.num}). It comes back to you when they are done.`);
     const [d] = await service.ledger.decisionHistory(p.id, pr);
     if (!d) return fail(404, 'Not found', 'The gate has not judged this PR yet.');
     if (!headSha || d.headSha !== headSha) return fail(409, 'Not merged', 'A newer commit arrived after you looked. Look at it again, then approve.');
