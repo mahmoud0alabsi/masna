@@ -338,6 +338,8 @@ export interface FindingRound {
     status: 'open' | 'fixed' | 'dismissed';
     /** The round that found it fixed. */
     closed?: number;
+    /** Raised by one of Masna's own checks, not by a reviewer. */
+    check?: boolean;
   })[];
 }
 

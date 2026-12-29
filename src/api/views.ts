@@ -673,7 +673,7 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
     findings: log.items.filter((i) => i.raised === n).map((i) => {
       const key = findingKey(i.finding);
       const status = i.status === 'open' && dismissed.has(key) ? ('dismissed' as const) : i.status;
-      return { ...i.finding, key, status, ...(i.closed !== undefined ? { closed: i.closed } : {}) };
+      return { ...i.finding, key, status, ...(i.closed !== undefined ? { closed: i.closed } : {}), ...(i.by === 'check' ? { check: true } : {}) };
     }),
   }));
   const unpushed = task.prNumber || ['new', 'planning', 'plan_review', 'done', 'cancelled'].includes(task.state) ? null : parseSnapshot(await store.getCursor(diffSnapshotKey(task.id)));
