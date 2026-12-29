@@ -164,7 +164,8 @@ function schema(kind: Db['kind']): string {
       runner TEXT NOT NULL, span TEXT NOT NULL, used INTEGER NOT NULL, resets_at TEXT NOT NULL, at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS plan_limits_runner_at ON plan_limits (runner, at);
-    CREATE TABLE IF NOT EXISTS cursors (key TEXT PRIMARY KEY, value TEXT NOT NULL);`;
+    CREATE TABLE IF NOT EXISTS cursors (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS kept_reads (key TEXT PRIMARY KEY, value TEXT NOT NULL, at TEXT NOT NULL);`;
 }
 
 const now = () => new Date().toISOString();

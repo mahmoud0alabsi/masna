@@ -22,7 +22,8 @@ import { afterMerge, deleteNow, restore, type BranchResult } from './enforce/bra
 import { enforceClientFor, type EnforceClient } from './hosts/github-enforce.ts';
 import { readRules } from './rules.ts';
 import { readMemory } from './memory.ts';
-import { gateSpend, loadPolicy, runGate, type GateDecision } from './gate.ts';
+import { KeptReads } from './kept.ts';
+import { gateSpend, loadPolicy, runGate, type GateDecision, type LoadedPolicy } from './gate.ts';
 import { SpendStore } from './cost/spend.ts';
 import { GitHubHost } from './hosts/github.ts';
 import type { FailingCheck, GitHost, PullRequestSummary } from './hosts/host.ts';
@@ -106,6 +107,8 @@ export class FactoryService {
   readonly pollStatus = new Map<string, PollStatus>();
   /** How often GitHub is polled, in seconds; 0 when polling is off. */
   pollSeconds = 0;
+  /** What the dashboard reads from GitHub. */
+  readonly kept: KeptReads;
 
   constructor(cfg: FactoryConfig, ledger: Ledger, deps: ServiceDeps = {}) {
     this.cfg = cfg;
@@ -113,6 +116,7 @@ export class FactoryService {
     containerLimits.cpus = this.workerCfg.containerCpus;
     containerLimits.memoryGb = this.workerCfg.containerMemoryGb;
     this.ledger = ledger;
+    this.kept = new KeptReads(ledger.db);
     this.deps = {
       hostFor: deps.hostFor ?? defaultHost,
       reporterFor: deps.reporterFor ?? defaultReporter,
@@ -219,7 +223,7 @@ export class FactoryService {
     if (spent) await new SpendStore(this.ledger.db).tryRecord(spent, pricesOf(this.cfg), this.deps.log);
     const recorded = await this.ledger.recordDecision(d);
     // The dashboard must not show checks older than the ones this decision was made on.
-    this.checkCache.delete(`${project.id}:${d.headSha}`);
+    if (recorded) await this.kept.forget(`checks:${project.repo}:${d.headSha}`);
     this.note(project.id, pr, `${recorded ? 'judged' : 'unchanged'}: ${d.verdict} (${d.finalTier}) @ ${d.headSha.slice(0, 8)}`);
 
     if (project.mode === 'advisory') {
@@ -441,36 +445,21 @@ export class FactoryService {
 
   /** The repository's own auto-delete setting, for the settings page; null when it cannot be read. */
   async repoDeletesBranches(project: ProjectConfig): Promise<boolean | null> {
-    const hit = this.autoDeleteSeen.get(project.id);
-    if (hit && Date.now() - hit.at < 5 * 60_000) return hit.on;
-    let on: boolean | null = null;
-    try {
-      on = await this.enforceClient(project).autoDeletesBranches();
-    } catch {
-      on = null;
-    }
-    this.autoDeleteSeen.set(project.id, { at: Date.now(), on });
-    return on;
+    const r = await this.kept.get(`autodelete:${project.repo}`, async () => this.enforceClient(project).autoDeletesBranches(), { freshMs: 5 * 60_000, waitMs: this.readTimeoutMs, about: { project: project.id } });
+    return 'value' in r ? r.value : null;
   }
-  private autoDeleteSeen = new Map<string, { at: number; on: boolean | null }>();
 
   /**
-   * A PR's head branch read from GitHub, for PRs judged before Masna stored branch names. Kept in
-   * memory (a PR's head branch never changes); null when GitHub cannot be asked.
+   * A PR's head branch read from GitHub, for PRs judged before Masna stored branch names. A PR's head
+   * branch never changes; null when GitHub cannot be asked.
    */
   async prBranchName(project: ProjectConfig, pr: number): Promise<{ name: string; fromFork: boolean } | null> {
-    const key = `${project.id}#${pr}`;
-    if (this.branchNames.has(key)) return this.branchNames.get(key)!;
-    try {
+    const r = await this.kept.get(`head:${project.repo}#${pr}`, async () => {
       const b = await this.enforceClient(project).prBranch(pr);
-      const v = b.head ? { name: b.head, fromFork: b.fromFork } : null;
-      this.branchNames.set(key, v);
-      return v;
-    } catch {
-      return null;
-    }
+      return b.head ? { name: b.head, fromFork: b.fromFork } : null;
+    }, { freshMs: Infinity, retryMs: 0, waitMs: this.readTimeoutMs, final: () => true, about: { project: project.id, pr } });
+    return 'value' in r ? r.value : null;
   }
-  private branchNames = new Map<string, { name: string; fromFork: boolean } | null>();
 
   /** "Restore" from the PR page: the branch Masna deleted comes back at its last commit. */
   async restoreBranchNow(project: ProjectConfig, pr: number, by: string) {
@@ -765,51 +754,58 @@ export class FactoryService {
     }
   }
 
-  private memoryCache = new Map<string, { at: number; found: ReturnType<typeof readMemory> }>();
-
-  /** The repo's shared memory for the dashboard, kept for 30 s. Agent runs read it fresh (tasks/wiring.ts). */
-  memoryOf(p: ProjectConfig): ReturnType<typeof readMemory> {
-    const hit = this.memoryCache.get(p.id);
-    if (hit && Date.now() - hit.at < 30_000) return hit.found;
-    const found = (async () => readMemory(p, this.hostOf(p)))();
-    this.memoryCache.set(p.id, { at: Date.now(), found });
-    found.catch(() => this.memoryCache.delete(p.id));
-    return found;
+  /** Whether a pull request is still open, for the dashboard; false when GitHub cannot say. */
+  async prOpen(p: ProjectConfig, pr: number): Promise<boolean> {
+    const r = await this.kept.get(`state:${p.repo}#${pr}`, () => this.prStateOf(p, pr), { freshMs: 30_000, waitMs: this.viewTimeoutMs, about: { project: p.id } });
+    return 'value' in r && r.value === 'open';
   }
 
   async prStateOf(p: ProjectConfig, pr: number): Promise<string> {
     return (await this.hostOf(p).getPullRequest(pr)).state;
   }
 
-  private rulesCache = new Map<string, { at: number; found: ReturnType<typeof readRules> }>();
-
-  forgetRules(p: ProjectConfig): void {
-    this.rulesCache.delete(p.id);
+  /** The repo's shared memory for the dashboard. Agent runs read it fresh (tasks/wiring.ts). */
+  memoryOf(p: ProjectConfig): ReturnType<typeof readMemory> {
+    return this.keptFile(p, 'memory', () => readMemory(p, this.hostOf(p)));
   }
 
-  /** The repo's MASNA.md for the dashboard, kept for 30 s. Agent runs read it fresh (tasks/wiring.ts). */
+  /** The repo's MASNA.md for the dashboard. Agent runs read it fresh (tasks/wiring.ts). */
   rulesOf(p: ProjectConfig): ReturnType<typeof readRules> {
-    const hit = this.rulesCache.get(p.id);
-    if (hit && Date.now() - hit.at < 30_000) return hit.found;
-    const found = (async () => readRules(p, this.hostOf(p)))();
-    this.rulesCache.set(p.id, { at: Date.now(), found });
-    found.catch(() => this.rulesCache.delete(p.id));
-    return found;
+    return this.keptFile(p, 'rules', () => readRules(p, this.hostOf(p)));
   }
 
-  private checkCache = new Map<string, { at: number; runs: Promise<{ name: string; state: CheckState }[] | null> }>();
-  private reasonCache = new Map<string, { at: number; ttl: number; value: Promise<Record<string, string>> }>();
-  /** How long a dashboard read waits on GitHub before showing what it has without it. */
-  readTimeoutMs = 3_000;
+  async forgetRules(p: ProjectConfig): Promise<void> {
+    await this.kept.forget(`rules:${p.repo}`);
+  }
 
-  /** Waits for `p` at most readTimeoutMs; on timeout gives `fallback` (the read carries on and fills the cache). */
-  private withTimeout<T>(p: Promise<T>, fallback: T): Promise<T> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<T>((resolve) => {
-      timer = setTimeout(() => resolve(fallback), this.readTimeoutMs);
-      timer.unref?.();
-    });
-    return Promise.race([p, late]).finally(() => clearTimeout(timer));
+  private async keptFile<T>(p: ProjectConfig, what: string, read: () => Promise<T>): Promise<T> {
+    const r = await this.kept.get(`${what}:${p.repo}`, read, { freshMs: 30_000, waitMs: this.viewTimeoutMs, about: { project: p.id } });
+    if ('error' in r) throw r.error;
+    return r.value;
+  }
+
+  /** How long a dashboard read waits on GitHub, when nothing is kept, before showing what it has without it. */
+  readTimeoutMs = 3_000;
+  /** The same for a page that is nothing without the read. */
+  viewTimeoutMs = 15_000;
+
+  async defaultBranchFor(p: ProjectConfig): Promise<string> {
+    const r = await this.kept.get(`branch:${p.repo}`, () => this.hostOf(p).getDefaultBranch(), { freshMs: 5 * 60_000, waitMs: this.viewTimeoutMs, about: { project: p.id } });
+    if ('error' in r) throw r.error;
+    return r.value;
+  }
+
+  /** The policy as the dashboard shows it. What Masna decides reads it fresh with loadPolicy. */
+  async policyFor(p: ProjectConfig): Promise<LoadedPolicy> {
+    if (p.localPolicy) return loadPolicy(p, this.hostOf(p));
+    const r = await this.kept.get(`policy:${p.repo}:${p.policyPath}`, async () => {
+      const host = this.hostOf(p);
+      const branch = await host.getDefaultBranch();
+      return { branch, text: await host.readFile(branch, p.policyPath) };
+    }, { freshMs: 30_000, waitMs: this.viewTimeoutMs, about: { project: p.id } });
+    if ('error' in r) throw r.error;
+    const { branch, text } = r.value;
+    return loadPolicy(p, { getDefaultBranch: async () => branch, readFile: async () => text } as unknown as GitHost);
   }
 
   private builtinReasons(): Record<string, string> {
@@ -819,70 +815,47 @@ export class FactoryService {
   }
 
   /**
-   * Tripwire name → the reason its policy gives, kept for 5 minutes; built-ins only when the policy cannot be
-   * read or GitHub is slow. Callers share a read already in flight.
+   * Tripwire name → the reason its policy gives; built-ins only when the policy cannot be read or GitHub is slow.
    */
   async tripwireReasons(projectId: string): Promise<Record<string, string>> {
-    const hit = this.reasonCache.get(projectId);
-    if (!hit || Date.now() - hit.at >= hit.ttl) {
-      const entry = { at: Date.now(), ttl: 300_000, value: Promise.resolve({} as Record<string, string>) };
-      // A failed read is tried again after a minute, not five.
-      entry.value = this.readReasons(projectId, () => (entry.ttl = 60_000));
-      this.reasonCache.set(projectId, entry);
-    }
-    return this.withTimeout(this.reasonCache.get(projectId)!.value, this.builtinReasons());
-  }
-
-  private async readReasons(projectId: string, onFail: () => void): Promise<Record<string, string>> {
     const value = this.builtinReasons();
     const project = this.project(projectId);
-    if (project) {
-      try {
-        const { policy } = await loadPolicy(project, this.hostOf(project));
-        for (const t of [...policy.tripwires, ...policy.contentTripwires]) if (t.reason) value[t.name] = t.reason;
-      } catch {
-        onFail(); // unreadable policy: the dashboard falls back to tripwire names
-      }
-    }
-    return value;
+    if (!project) return value;
+    const r = await this.kept.get(`reasons:${project.repo}:${project.policyPath}`, async () => {
+      const { policy } = await loadPolicy(project, this.hostOf(project));
+      return Object.fromEntries([...policy.tripwires, ...policy.contentTripwires].filter((t) => t.reason).map((t) => [t.name, t.reason!]));
+    }, { freshMs: 300_000, waitMs: this.readTimeoutMs, about: { project: projectId } });
+    return 'value' in r ? { ...value, ...r.value } : value;
   }
 
-  /** A commit's check runs, read live from GitHub and kept for 60 s; null when they cannot be read (also kept, so a failing GitHub is not asked again on every refresh). */
-  async checkRunsFor(projectId: string, sha: string): Promise<{ name: string; state: CheckState }[] | null> {
+  /**
+   * A commit's check runs, read from GitHub again after 60 s; null when they cannot be read. With
+   * `finished` (the PR is merged or closed), runs that are all done are never read again.
+   */
+  async checkRunsFor(projectId: string, sha: string, about: { pr?: number; finished?: boolean } = {}): Promise<{ name: string; state: CheckState }[] | null> {
     const project = this.project(projectId);
     if (!project) return null;
-    const key = `${projectId}:${sha}`;
-    const hit = this.checkCache.get(key);
-    if (!hit || Date.now() - hit.at >= 60_000) {
-      for (const [k, v] of this.checkCache) if (Date.now() - v.at >= 60_000) this.checkCache.delete(k);
-      const read = (async () => {
-        try {
-          const host = this.hostOf(project);
-          return host.listChecks ? await host.listChecks(sha) : null;
-        } catch {
-          return null;
-        }
-      })();
-      this.checkCache.set(key, { at: Date.now(), runs: read });
-    }
-    return this.withTimeout(this.checkCache.get(key)!.runs, null);
-  }
-
-  private failCache = new Map<string, { at: number; runs: Promise<FailingCheck[] | null> }>();
-
-  /** Why a commit's CI failed (failed step and first error lines), read from GitHub and kept for 2 minutes; null when it cannot be read. */
-  async failingChecksFor(projectId: string, sha: string): Promise<FailingCheck[] | null> {
-    const project = this.project(projectId);
-    if (!project) return null;
-    const key = `${projectId}:${sha}`;
-    const hit = this.failCache.get(key);
-    if (!hit || Date.now() - hit.at >= 120_000) {
-      for (const [k, v] of this.failCache) if (Date.now() - v.at >= 120_000) this.failCache.delete(k);
+    const r = await this.kept.get(`checks:${project.repo}:${sha}`, async () => {
       const host = this.hostOf(project);
-      const read = host.failingChecks ? host.failingChecks(sha).catch(() => null) : Promise.resolve(null);
-      this.failCache.set(key, { at: Date.now(), runs: read });
-    }
-    return this.withTimeout(this.failCache.get(key)!.runs, null);
+      return host.listChecks ? await host.listChecks(sha) : null;
+    }, {
+      freshMs: 60_000,
+      waitMs: this.readTimeoutMs,
+      final: about.finished ? (runs) => Boolean(runs?.every((c) => c.state !== 'pending')) : undefined,
+      about: { project: projectId, pr: about.pr },
+    });
+    return 'value' in r ? r.value : null;
+  }
+
+  /** Why a commit's CI failed (failed step and first error lines); null when it cannot be read. */
+  async failingChecksFor(projectId: string, sha: string, pr?: number): Promise<FailingCheck[] | null> {
+    const project = this.project(projectId);
+    if (!project) return null;
+    const r = await this.kept.get(`failing:${project.repo}:${sha}`, async () => {
+      const host = this.hostOf(project);
+      return host.failingChecks ? host.failingChecks(sha) : null;
+    }, { freshMs: 120_000, waitMs: this.readTimeoutMs, about: { project: projectId, pr } });
+    return 'value' in r ? r.value : null;
   }
 
   start(opts: { pollSeconds: number; concurrency?: number }): void {

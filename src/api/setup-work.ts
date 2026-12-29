@@ -152,7 +152,7 @@ export class SetupWork {
     const r = await this.files.save(p, file, text, blob, title);
     if ('error' in r) return r;
     await this.service.ledger.recordEvent(p.id, 'config.file_pr_saved', { pr: r.pr, path: file === 'policy' ? p.policyPath : RULES_FILE, opened: r.opened, by });
-    this.service.forgetRules(p);
+    await this.service.forgetRules(p);
     this.onChange();
     return r;
   }

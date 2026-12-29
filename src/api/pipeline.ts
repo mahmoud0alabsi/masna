@@ -8,7 +8,6 @@ import { AGENT_EFFORTS, AGENT_KINDS, AGENT_NAME, isAgentKind } from '../agents/k
 import { agentFor, agentSettings, stepSetup, enforceSettings, prScope, workerSettings, workflowOf, yourLogin, type ProjectConfig } from '../config.ts';
 import { MODEL_CHOICES, PRESET_INFO, PRESET_SETTINGS, PRESETS, stagesOf, workflowLockReason, type ModelStep } from '../workflow/workflow.ts';
 import { IN_FLIGHT_STATES } from '../tasks/types.ts';
-import { loadPolicy } from '../gate.ts';
 import { BUILTIN_LENSES } from '../lens-names.ts';
 import { LINEAR_LABEL } from '../names.ts';
 import type { Policy } from '../policy.ts';
@@ -54,11 +53,10 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
   const mine = prScope(d.service.cfg, p) === 'mine' && yourLogin(d.service.cfg, p) !== null;
   const { ledger } = d.service;
   const since = new Date(now.getTime() - PIPELINE_DAYS * DAY).toISOString();
-  const host = d.service.hostOf(p);
   let policy: Policy | null = null;
   let policyError: string | null = null;
   try {
-    policy = (await loadPolicy(p, host)).policy;
+    policy = (await d.service.policyFor(p)).policy;
   } catch (e) {
     policyError = (e as Error).message;
   }

@@ -3,6 +3,7 @@
 import { createContext, useCallback, useEffect, useRef, useState } from 'react';
 import type { OrchestrationView, PrListView, TaskRow } from '@api/types.ts';
 import { getJson } from '../lib/api';
+import { remember } from '../lib/fetched';
 import type { InboxSource } from '../lib/inbox';
 import { affects, type Scope } from '../lib/live';
 import { useLive } from './LiveProvider';
@@ -38,6 +39,9 @@ async function load(project: string): Promise<InboxSource> {
   return { project, tasks, view, ...(prs ? { prs: prs.rows } : {}) };
 }
 
+/** The lists last shown for a set of projects, so the page shows them at once when opened again. */
+const kept = new Map<string, InboxSource[]>();
+
 /**
  * The lists behind the Inbox and the Tasks table for the given projects: three requests a project,
  * none per row. Refetched when a live event concerns one of them.
@@ -53,6 +57,7 @@ export function useInbox(projects: string[] | null): { sources: InboxSource[] | 
     const mine = ++seq.current;
     Promise.all((JSON.parse(key) as string[]).map(load)).then(
       (sources) => {
+        remember(kept, key, sources, 12);
         if (mine === seq.current) setStored({ key, sources, error: null });
       },
       (e: Error) => {
@@ -80,5 +85,5 @@ export function useInbox(projects: string[] | null): { sources: InboxSource[] | 
     };
   }, [hub, key, reload]);
 
-  return stored.key === key ? { sources: stored.sources, error: stored.error } : { sources: null, error: null };
+  return stored.key === key ? { sources: stored.sources, error: stored.error } : { sources: (key && kept.get(key)) || null, error: null };
 }

@@ -3,7 +3,7 @@
 // The limits in Queue and limits: how many jobs and agents run at once, and how big each agent
 // container is. They save together from their own button, and take effect at once.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { QueueView, WorkerSettingsView } from '@api/types.ts';
 import { postAction } from '../lib/api';
 import { answerOf, type Answer } from '../lib/settings';
@@ -24,6 +24,9 @@ export function WorkersSettings({ data, reload, editable }: { data: QueueView; r
   const [form, setForm] = useState<WorkerSettingsView>(data.settings);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<Answer | null>(null);
+  // What is shown first may be the last answer: take the settings again when they turn out different.
+  const stored = JSON.stringify(data.settings);
+  useEffect(() => setForm(data.settings), [stored]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const m = data.machine;
   const changed = FIELDS.some((f) => form[f.key] !== data.settings[f.key]);

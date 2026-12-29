@@ -84,3 +84,33 @@ describe('service reads for the dashboard', () => {
     assert.equal((await service.tripwireReasons('web')).database, 'schema and data changes');
   });
 });
+
+describe('checks of finished work', () => {
+  const make = async () => {
+    const ledger = await Ledger.open(new SqliteDb(':memory:'));
+    const cfg: FactoryConfig = { home: '/tmp', deployment: 'individual', projects: [project('web')] };
+    const host = new FakeHost();
+    let calls = 0;
+    let state = 'pending';
+    (host as any).listChecks = async () => (calls++, [{ name: 'ci', state }]);
+    const service = () => new FactoryService(cfg, ledger, { hostFor: () => host, log: () => {}, tasks: null } as any);
+    return { service, calls: () => calls, done: () => (state = 'success') };
+  };
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+
+  it('are read again while one is still running, then kept for good', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+    const m = await make();
+    const s = m.service();
+    await s.checkRunsFor('web', 'abc', { finished: true });
+    m.done();
+    t.mock.timers.tick(61_000);
+    await s.checkRunsFor('web', 'abc', { finished: true });
+    await tick();
+    assert.equal(m.calls(), 2);
+    t.mock.timers.tick(3600_000);
+    assert.deepEqual(await m.service().checkRunsFor('web', 'abc', { finished: true }), [{ name: 'ci', state: 'success' }]);
+    await tick();
+    assert.equal(m.calls(), 2);
+  });
+});
