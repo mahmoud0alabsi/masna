@@ -2,11 +2,12 @@
 // the "why it needs you" box, and the one line on the action bar. Each is a sentence or two from
 // what the app already knows about the task and its pull request. Pure, so each case is unit-tested.
 
-import type { PrDetail, TaskDetail } from '@api/types.ts';
+import type { CanvasItem, PrDetail, TaskDetail } from '@api/types.ts';
 import { riskChip, type ChipTone } from './chip.ts';
 import { taskOutcome } from './pipeline.ts';
 import { prHeading } from './prHeading.ts';
 import { prInput, shortName, summary, whatAndWhy, type Seg } from './prStatus.ts';
+import { taskHref } from './route.ts';
 import { whoMayApprove } from './tasks.ts';
 
 type Detail = Pick<TaskDetail, 'task' | 'pr' | 'runs' | 'tests' | 'need' | 'canApproveHere' | 'approveNote'> & { asks?: TaskDetail['asks'] };
@@ -147,11 +148,30 @@ export interface BarLine {
   text: string;
   /** The same in a few words, for a bar with no room for a sentence: a phone, the Inbox's split view. */
   short: string;
+  /** What is happening after a press, in order; the bar draws these instead of the sentence. */
+  steps?: BarStep[];
+  /** The bar offers "Check again": GitHub refused the merge. */
+  recheck?: boolean;
 }
 
+export interface BarStep {
+  label: string;
+  state: 'done' | 'now' | 'next';
+}
+
+const steps = (first: string, now: string, next: string): BarStep[] => [{ label: first, state: 'done' }, { label: now, state: 'now' }, { label: next, state: 'next' }];
+
+/** An approved pull request on its way in: GitHub takes a moment, sometimes after trying again. */
+const merging = (number: number, retrying: boolean): BarLine => ({
+  tone: 'masna',
+  text: retrying ? 'Approved. GitHub refused the merge for now, and Masna tries again shortly.' : `Approved. Merging PR #${number}.`,
+  short: retrying ? 'Retrying…' : 'Merging…',
+  steps: steps('Approved', retrying ? 'Retrying the merge' : `Merging PR #${number}`, 'Done'),
+});
+
 /**
- * The action bar's one line, for a task that waits for the person or is stuck; null when nothing is
- * asked of them, and then there is no bar. What happens to the branch is not said here: the pull
+ * The action bar's one line, for a task that waits for the person, is stuck, or is moving on from
+ * something they just approved; null otherwise, and then there is no bar. What happens to the branch is not said here: the pull
  * request's panel, which the line opens, and the question before merging both say it.
  */
 export function barLine(d: Detail, pr?: PrDetail | null): BarLine | null {
@@ -171,14 +191,30 @@ export function barLine(d: Detail, pr?: PrDetail | null): BarLine | null {
     const pushed = t.prNumber ? '' : 'Nothing was pushed to GitHub. ';
     return { tone: 'bad', text: `${pushed}${out ? 'The fix rounds are used up.' : 'Retry picks it up where it stopped.'}`, short: out ? 'Fix rounds used up' : 'Stuck, retry resumes it' };
   }
+  if (t.state === 'approved') return { tone: 'agent', text: 'Plan approved. Preparing the workspace.', short: 'Preparing…', steps: steps('Plan approved', 'Preparing the workspace', 'Building') };
   if (takesNote(d)) return { tone: 'agent', text: 'Agents are writing. A note reaches the one at work.', short: 'Agents at work' };
   const head = prHeading(d as TaskDetail);
+  if (head && pr?.refused) {
+    if (pr.refused.retrying) return merging(t.prNumber!, true);
+    return { tone: 'bad', text: `Not merged. GitHub refused: ${pr.refused.message.replace(/\.?$/, '.')} Fix the cause, then press “Check again”.`, short: 'Not merged', recheck: true };
+  }
+  if (head && d.pr?.waiting === 'approved') return merging(t.prNumber!, false);
   if (!head?.you) return null;
   if (d.pr?.waiting === 'ci_failing') return { tone: 'bad', text: 'CI is failing. It cannot merge until CI passes.', short: 'CI is failing' };
   if (!pr) return { tone: 'you', text: head.text, short: 'Waits for your review' };
   if (pr.ci === 'passing') return { tone: 'ok', text: 'Checks passed.', short: 'Checks passed' };
   if (pr.ci === 'failing') return { tone: 'bad', text: 'CI is failing.', short: 'CI is failing' };
   return pr.ci === 'running' ? { tone: 'you', text: 'Checks are still running.', short: 'Checks running' } : { tone: 'you', text: 'No checks reported yet.', short: 'No checks yet' };
+}
+
+/** After a merge: the newest other task that waits for you, so the bar can take you on; null when none does. */
+export function nextWaiting(items: Pick<CanvasItem, 'kind' | 'signal' | 'task' | 'num' | 'updatedAt'>[], current: number, project: string): { label: string; href: string } | null {
+  const next = items
+    .filter((i) => i.kind === 'task' && i.signal === 'needs_person' && i.task !== current)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+  if (!next) return null;
+  const num = next.num ?? next.task!;
+  return { label: `Next: review #${num}`, href: taskHref(project, num) };
 }
 
 /**

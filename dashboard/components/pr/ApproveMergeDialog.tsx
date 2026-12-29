@@ -24,7 +24,7 @@ type Result = { state: 'sending' } | { state: 'ok' } | { state: 'refused'; why: 
  * Confirms, then approves each PR at the commit the person saw. Masna merges each one
  * itself, after checking it again; this dialog only reports what it accepted.
  */
-export function ApproveMergeDialog({ project, items, open, onOpenChange, onDone }: { project: string; items: ApproveItem[]; open: boolean; onOpenChange: (o: boolean) => void; onDone?: (accepted: number[]) => void }) {
+export function ApproveMergeDialog({ project, items, open, onOpenChange, onDone, onSend }: { project: string; items: ApproveItem[]; open: boolean; onOpenChange: (o: boolean) => void; onDone?: (accepted: number[]) => void; /** With one PR: close on confirm, and the page behind shows the approval going through. */ onSend?: (item: ApproveItem) => void }) {
   const { session } = useSession();
   const [results, setResults] = useState<Record<number, Result>>({});
   const started = Object.keys(results).length > 0;
@@ -33,6 +33,11 @@ export function ApproveMergeDialog({ project, items, open, onOpenChange, onDone 
 
   const run = async () => {
     if (!session) return;
+    if (onSend) {
+      onOpenChange(false);
+      onSend(items[0]);
+      return;
+    }
     const accepted: number[] = [];
     for (const it of items) {
       setResults((r) => ({ ...r, [it.pr]: { state: 'sending' } }));

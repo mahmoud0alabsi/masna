@@ -4,17 +4,23 @@
 // about it. It is there only while the task waits for the person or is stuck (lib/taskHead.ts
 // decides, and writes the line); the buttons are the task's own actions and, for an open pull
 // request, sending it back to the agent with a note or approving and merging it. A stuck task
-// offers more rounds and a hint for the agents.
+// offers more rounds and a hint for the agents. After an approval the bar stays and shows each step
+// until it is over, and a refused merge says why with a way to check again.
 
-import { ArrowUpRight, ChevronUp } from 'lucide-react';
-import { useRef, useState } from 'react';
-import type { PrDetail, TaskDetail } from '@api/types.ts';
+import { ArrowUpRight, Check, ChevronUp } from 'lucide-react';
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
+import type { OrchestrationView, PrDetail, TaskDetail } from '@api/types.ts';
+import { postAction } from '../../lib/api';
 import { mergeOffer } from '../../lib/approve';
 import { needsPerson, prInput } from '../../lib/prStatus';
 import { RISK_LABEL } from '../../lib/reasons';
-import { barLine, noteOffer, type BarTone } from '../../lib/taskHead';
+import { barLine, nextWaiting, noteOffer, type BarLine, type BarTone } from '../../lib/taskHead';
 import { prUrl, safeHttp } from '../../lib/words';
 import { useSession } from '../LiveProvider';
+import { Spinner } from '../LoadingLine';
+import { SaveLabel } from '../Saving';
+import { useApi } from '../useApi';
 import { ApproveMergeDialog } from '../pr/ApproveMergeDialog';
 import { TaskActions } from '../TaskActions';
 import { Button } from '../ui/button';
@@ -22,6 +28,22 @@ import { NoteDialog } from './NoteDialog';
 import { PullRequestDialog } from './PullRequest';
 
 const DOT: Record<BarTone, string> = { you: 'bg-you', bad: 'bg-bad', ok: 'bg-ok', masna: 'bg-masna', agent: 'bg-agent', idle: 'bg-faint' };
+
+/** What happened and what is still to come, left to right. */
+function Steps({ steps }: { steps: NonNullable<BarLine['steps']> }) {
+  return (
+    <ol className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+      {steps.map((s, i) => (
+        <li key={s.label} aria-current={s.state === 'now' ? 'step' : undefined} className={`inline-flex items-center gap-1.5 ${s.state === 'done' ? 'text-ok' : s.state === 'now' ? 'font-medium text-ink' : 'text-faint max-[540px]:hidden'}`}>
+          {i > 0 && <span aria-hidden className="mr-1 text-faint">→</span>}
+          {s.state === 'done' && <Check aria-hidden className="size-3.5" />}
+          {s.state === 'now' && <Spinner className="text-masna" />}
+          {s.label}
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 export function ActionBar({ detail, pr, prError = null, onPrChanged, className = '' }: {
   detail: TaskDetail;
@@ -38,11 +60,48 @@ export function ActionBar({ detail, pr, prError = null, onPrChanged, className =
   const [writing, setWriting] = useState(false);
   const [showingPr, setShowingPr] = useState(false);
   const noteButton = useRef<HTMLButtonElement>(null);
-  const line = barLine(detail, pr);
+  const t = detail.task;
+  // What this bar sent and has not yet seen come back, so it never looks idle between the two.
+  const [sending, setSending] = useState<{ task: number; what: 'merge' | 'recheck' } | null>(null);
+  const [refusal, setRefusal] = useState<{ task: number; text: string } | null>(null);
+  /** The task whose merge went through while it was on screen. */
+  const [watched, setWatched] = useState<number | null>(null);
+  const read = barLine(detail, pr);
+  const inMerge = t.state === 'pr_open' && Boolean(read?.steps);
+  const merged = watched === t.id && t.state === 'done';
+  const landed = sending?.what === 'merge' ? Boolean(pr?.approvedBy) || inMerge || t.state !== 'pr_open' : !read?.recheck;
+  useEffect(() => {
+    if (inMerge) setWatched(t.id);
+  }, [inMerge, t.id]);
+  useEffect(() => {
+    if (sending && landed) setSending(null);
+  }, [sending, landed]);
+  const after = useApi<OrchestrationView>(merged ? `/api/projects/${encodeURIComponent(t.project)}/orchestration` : null, { project: t.project });
+  const sent = sending?.task === t.id && !landed ? sending.what : null;
+
+  const send = async (what: 'merge' | 'recheck', headSha?: string) => {
+    if (!session || !t.prNumber) return;
+    setSending({ task: t.id, what });
+    setRefusal(null);
+    const url = `/api/projects/${encodeURIComponent(t.project)}/prs/${t.prNumber}/${what}`;
+    const r = await postAction(url, what === 'merge' ? { headSha } : {}, session.csrf);
+    if (!r.ok) {
+      setSending(null);
+      setRefusal({ task: t.id, text: r.error ?? 'Masna refused.' });
+    }
+    onPrChanged?.();
+  };
+
+  const line: BarLine | null =
+    sent === 'merge'
+      ? { tone: 'masna', text: 'Checking CI and recording your approval', short: 'Approving…' }
+      : merged
+        ? { tone: 'ok', text: 'Approved, merged and done.', short: 'Merged', steps: ['Approved', 'Merged', 'Done'].map((label) => ({ label, state: 'done' as const })) }
+        : read;
   if (!line) return null;
+  const next = merged ? nextWaiting(after.data?.items ?? [], t.id, t.project) : null;
   const note = noteOffer(detail, Boolean(session?.can.approve));
 
-  const t = detail.task;
   const d = pr?.history[0];
   const gh = pr && t.prNumber ? (safeHttp(d?.url) ?? prUrl(pr.repo, t.prNumber)) : safeHttp(t.prUrl);
   const open = pr ? !pr.outcome || pr.outcome.state === 'open' : false;
@@ -60,17 +119,29 @@ export function ActionBar({ detail, pr, prError = null, onPrChanged, className =
   // bar's own width, not the window's.
   const words = (
     <>
-      <span aria-hidden className={`size-2 shrink-0 rounded-full ${DOT[line.tone]}`} />
-      <span className="min-w-0 flex-1 truncate @3xl:hidden">{line.short}</span>
-      <span className="hidden min-w-0 @3xl:line-clamp-2">
-        {line.text}
-        {(hint || off) && (
-          <span className="text-faint">
-            {hint}
-            {off}
-          </span>
-        )}
-      </span>
+      {line.steps ? (
+        <Steps steps={line.steps} />
+      ) : (
+        <>
+          {sent === 'merge' ? <Spinner className="text-masna" /> : <span aria-hidden className={`size-2 shrink-0 rounded-full ${DOT[line.tone]}`} />}
+          {refusal?.task === t.id ? (
+            <span role="alert" className="min-w-0 flex-1 text-bad">{refusal.text}</span>
+          ) : (
+            <>
+              <span className="min-w-0 flex-1 truncate @3xl:hidden">{line.short}</span>
+              <span className="hidden min-w-0 @3xl:line-clamp-2">
+                {line.text}
+                {(hint || off) && (
+                  <span className="text-faint">
+                    {hint}
+                    {off}
+                  </span>
+                )}
+              </span>
+            </>
+          )}
+        </>
+      )}
     </>
   );
   const said = `${line.text}${hint}${off}`;
@@ -116,6 +187,12 @@ export function ActionBar({ detail, pr, prError = null, onPrChanged, className =
             </Button>
           )}
           {/* Stopping the task is always possible, from the menu beside the buttons. */}
+          {line.steps && line.short === 'Merging…' && <span className="text-xs text-faint max-@[540px]:hidden">usually 10 to 15 seconds</span>}
+          {next && (
+            <Button asChild>
+              <Link href={next.href}>{next.label}</Link>
+            </Button>
+          )}
           <TaskActions detail={detail} menu={['cancel']} quietRetry={note?.kind === 'hint'}>
             {note && (
               <Button ref={noteButton} type="button" variant={note.kind === 'hint' ? 'default' : 'outline'} onClick={() => setWriting(true)} disabled={note.blocked !== null} aria-label={note.label}>
@@ -123,9 +200,14 @@ export function ActionBar({ detail, pr, prError = null, onPrChanged, className =
                 <span className="hidden @[540px]:inline">{note.label}</span>
               </Button>
             )}
-            {offer?.kind === 'here' && (
-              <Button type="button" onClick={() => setConfirming(true)} disabled={offer.blocked !== null} title={offer.blocked ?? undefined}>
-                Approve and merge
+            {(offer?.kind === 'here' || sent === 'merge') && (
+              <Button type="button" onClick={() => setConfirming(true)} disabled={sent !== null || offer?.blocked !== null} title={offer?.blocked ?? undefined}>
+                <SaveLabel busy={sent === 'merge'} idle="Approve and merge" busyText="Approving…" />
+              </Button>
+            )}
+            {line.recheck && session?.can.recheck && (
+              <Button type="button" onClick={() => void send('recheck')} disabled={sent !== null}>
+                <SaveLabel busy={sent === 'recheck'} idle="Check again" busyText="Checking…" />
               </Button>
             )}
             {offer?.kind === 'github' && gh && (
@@ -147,6 +229,7 @@ export function ActionBar({ detail, pr, prError = null, onPrChanged, className =
           items={[{ noCi: pr.ciUnlisted, pr: t.prNumber, title: d.title, headSha: d.headSha, risk: risk.toLowerCase(), ...(pr.branch.name && !pr.branch.fromFork ? { branch: `Branch ${pr.branch.name} will be ${pr.branch.willDelete ? 'deleted' : 'kept'} after merge.` } : {}) }]}
           open={confirming}
           onOpenChange={setConfirming}
+          onSend={(it) => void send('merge', it.headSha)}
         />
       )}
     </div>

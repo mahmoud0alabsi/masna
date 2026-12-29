@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { mergeOffer } from '../lib/approve.ts';
 import { findingLink, findingList } from '../lib/findings.ts';
-import { agentTimeText, barLine, noteOffer, failingTests, headMeta, policyWords, retryLabel, stateChip, stillFailing, stuckHelp, taskCrumb, reviewWhy, taskWhy } from '../lib/taskHead.ts';
+import { agentTimeText, barLine, nextWaiting, noteOffer, failingTests, headMeta, policyWords, retryLabel, stateChip, stillFailing, stuckHelp, taskCrumb, reviewWhy, taskWhy } from '../lib/taskHead.ts';
 
 const task = (o: object = {}) => ({ state: 'building', prNumber: null, stuckReason: null, resumeState: null, fixRounds: 0, fixGrant: 3, ...o });
 const detail = (t: object = {}, o: object = {}) => ({ task: task(t), pr: null, runs: [], need: null, canApproveHere: true, approveNote: '', ...o }) as never;
@@ -117,7 +117,7 @@ describe('why it needs you', () => {
 
 describe('the action bar', () => {
   it('is there only when the task waits for you or is stuck', () => {
-    for (const state of ['new', 'planning', 'building', 'reviewing', 'fixing', 'done', 'cancelled', 'approved']) assert.equal(barLine(detail({ state })), null, state);
+    for (const state of ['new', 'planning', 'building', 'reviewing', 'fixing', 'done', 'cancelled']) assert.equal(barLine(detail({ state })), null, state);
     assert.equal(barLine(open('auto_merging'), pr()), null);
     assert.equal(barLine(open('pending'), pr()), null);
     assert.equal(barLine(detail({ state: 'plan_review' }))!.tone, 'you');
@@ -139,6 +139,35 @@ describe('the action bar', () => {
     assert.deepEqual(barLine(open('needs_you'), pr({ ci: 'failing' })), { tone: 'bad', text: 'CI is failing.', short: 'CI is failing' });
     assert.equal(barLine(open('needs_you'))!.short, 'Waits for your review', 'before the pull request is read');
     assert.equal(barLine(open('ci_failing'), pr())!.tone, 'bad');
+  });
+
+  it('says why GitHub refused the merge, and offers to check again', () => {
+    const line = barLine(open('needs_you'), pr({ approvedBy: 'me@x.dev', refused: { message: 'Base branch was modified', retrying: false } }))!;
+    assert.deepEqual(line, { tone: 'bad', text: 'Not merged. GitHub refused: Base branch was modified. Fix the cause, then press “Check again”.', short: 'Not merged', recheck: true });
+  });
+
+  it('shows the merge as it happens', () => {
+    const line = barLine(open('approved'), pr({ approvedBy: 'me@x.dev', refused: null }))!;
+    assert.deepEqual(line.steps, [{ label: 'Approved', state: 'done' }, { label: 'Merging PR #31', state: 'now' }, { label: 'Done', state: 'next' }]);
+    assert.equal(line.short, 'Merging…');
+    assert.deepEqual(barLine(open('approved'))!.steps, line.steps, 'before the pull request is read');
+    const again = barLine(open('needs_you'), pr({ approvedBy: 'me@x.dev', refused: { message: 'Busy', retrying: true } }))!;
+    assert.equal(again.steps![1].label, 'Retrying the merge');
+  });
+
+  it('shows what comes after an approved plan', () => {
+    assert.deepEqual(barLine(detail({ state: 'approved' }))!.steps, [{ label: 'Plan approved', state: 'done' }, { label: 'Preparing the workspace', state: 'now' }, { label: 'Building', state: 'next' }]);
+  });
+
+  it('points to the next thing that waits for you once a merge is done', () => {
+    const items = [
+      { kind: 'task', signal: 'running', task: 8, num: 8, updatedAt: '2026-01-03' },
+      { kind: 'task', signal: 'needs_person', task: 6, num: 6, updatedAt: '2026-01-04' },
+      { kind: 'task', signal: 'needs_person', task: 4, num: 4, updatedAt: '2026-01-01' },
+      { kind: 'task', signal: 'needs_person', task: 5, num: 5, updatedAt: '2026-01-02' },
+    ] as never;
+    assert.deepEqual(nextWaiting(items, 6, 'web'), { label: 'Next: review #5', href: '/p/web/tasks/5' });
+    assert.equal(nextWaiting([], 6, 'web'), null);
   });
 
   it('says what a retry does for a stuck task', () => {
