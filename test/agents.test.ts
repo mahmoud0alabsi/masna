@@ -132,7 +132,7 @@ describe('agent runners', () => {
   });
 
   const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
-  const sent = async (make: (sb: Sandbox) => AgentRunner, o: { role: 'plan' | 'review' | 'challenge' | 'learn' | 'build'; readOnly: boolean }) => {
+  const sent = async (make: (sb: Sandbox) => AgentRunner, o: { role: 'plan' | 'review' | 'challenge' | 'learn' | 'build'; readOnly: boolean; web?: { any: boolean; sites: string[] } }) => {
     const calls: Call[] = [];
     await make(new Sandbox(fakeExec(calls), 'img:1')).run({ prompt: 'p', workdir: '/w', timeoutMs: 1, ...o });
     return calls[0].args;
@@ -410,6 +410,16 @@ describe('agent runners', () => {
     const learn = await sent(claude, { role: 'learn', readOnly: true });
     assert.equal(after(learn, '--tools'), 'Read,Grep,Glob', 'only the planner and reviewers go on the web');
   });
+
+  it('looks at the address for official pages, unless the project allows any site', async () => {
+    const trusted = await sent(claude, { role: 'plan', readOnly: true, web: { any: false, sites: ['docs.acme.dev'] } });
+    assert.ok(after(trusted, '--allowedTools').split(',').includes('WebFetch(domain:docs.acme.dev)'));
+    assert.equal(JSON.parse(after(trusted, '--settings')).hooks.PreToolUse[0].matcher, 'WebFetch');
+    const open = await sent(claude, { role: 'plan', readOnly: true, web: { any: true, sites: [] } });
+    assert.ok(after(open, '--allowedTools').split(',').includes('WebFetch'));
+    assert.ok(!open.includes('--settings'));
+  });
+
 
   it('takes Codex\'s shell away from a planner or reviewer, and gives it a file reader instead', async () => {
     const args = await sent(codex, { role: 'review', readOnly: true });

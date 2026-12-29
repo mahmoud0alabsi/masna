@@ -167,7 +167,8 @@ code. The task’s **Proof** tab on the dashboard shows the same. Proof never ch
 
 They read the code and cannot change it: the working copy is mounted read-only, and they have no way to
 run commands. To check a version or an API before saying so, Claude Code and Codex can also search the
-web. Page reading is limited to package registries and official documentation. A finding that rests on a
+web. Page reading is limited to package registries and official documentation, unless the workflow's
+[`web_access` or `web_sites`](../workflows/) say otherwise. A finding that rests on a
 fact the reviewer could not check does not block.
 
 | Agent | Web search | Page reading |

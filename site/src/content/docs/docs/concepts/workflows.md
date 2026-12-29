@@ -40,6 +40,8 @@ The settings, as written in `masna.yml` under a project's `workflow:`:
 | `max_review_lines` | number or none | Bigger changes skip agent review and open as a draft for you. |
 | `max_task_cost` | USD, or empty for no limit (10 by default) | A task that has cost this much starts no new agent until you resume it. |
 | `specialists_every_round` | on/off (off by default) | Run the specialists again after every fix. Off, each reads the change once and the main reviewer checks their findings after a fix. |
+| `web_access` | `trusted` (default), `any` | Which pages the planner and reviewers may open. `trusted`: package registries, official documentation, official GitHub organisations' releases and files, Docker official images, and `web_sites`. `any`: every page. |
+| `web_sites` | list of sites | Added to the trusted ones: `docs.example.com`, or `*.example.com` for its subdomains. |
 | `specialists` | see below | [Specialist reviewers](#specialist-reviewers) added by risk tier. |
 
 Each task keeps the workflow it started with, and a project's workflow cannot change while any task is

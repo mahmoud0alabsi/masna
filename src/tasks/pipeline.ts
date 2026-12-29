@@ -24,6 +24,7 @@ import { buildPrompt, parseDisputes, parsePlanTests, parseTestCases, parseTestCh
 import { debateSummary, mergeDebate } from './debate.ts';
 import { AGENT_KINDS, AGENT_NAME, isFreeOpenCodeModel } from '../agents/kinds.ts';
 import { hasSession, newSessionId, pruneSession, SESSION_MAX_AGE_MS, type SessionTotals, type SessionUse } from '../agents/sessions.ts';
+import { webNote } from '../agents/web.ts';
 import { agentSettings, enforceSettings, projectWorkspace, stepSetup, workflowOf, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
 
 import { blobUrl, commitUrl, proofImageUrl, type GitHubWriter } from '../hosts/github.ts';
@@ -569,7 +570,10 @@ export class Pipeline {
     }, CANCEL_WATCH_MS);
     watch.unref?.();
     const notes = TAKES_NOTES.includes(role) ? this.noteCarrier(p, task, known, obeyed, events) : null;
-    const r = await runner.run({ role, prompt, workdir: repo, timeoutMs: this.timeoutMs(p), readOnly, model, effort, onEvent, ...(images ? { images } : {}), ...(locked.length ? { locked } : {}), ...(session ? { session } : {}), ...(notes ? { live: notes.connect } : {}) }).finally(() => {
+    // The project's say as it is now, not as the task started with: it is about this computer's safety.
+    const { webAccess, webSites } = workflowOf(p).settings;
+    const web = readOnly ? { any: webAccess === 'any', sites: webSites } : undefined;
+    const r = await runner.run({ role, prompt: web ? prompt + webNote(web, runner.name === 'claude-code') : prompt, ...(web ? { web } : {}), workdir: repo, timeoutMs: this.timeoutMs(p), readOnly, model, effort, onEvent, ...(images ? { images } : {}), ...(locked.length ? { locked } : {}), ...(session ? { session } : {}), ...(notes ? { live: notes.connect } : {}) }).finally(() => {
       clearInterval(watch);
       notes?.close();
     });

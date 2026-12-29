@@ -26,7 +26,7 @@ describe('workflows', () => {
     assert.deepEqual(w.settings, {
       buildTasks: true, planMode: 'write', planApproval: 'always', review: 'single', challenger: null, testFirst: 'off', testApproval: false, guardTests: true, fixRounds: 2, blockAt: 4,
       screenshots: true, localCi: false, memory: true, fixPrComments: false, ciFixRounds: 2, fixOwnPrCi: false, reviewOwnPrs: false, maxReviewLines: null, maxTaskCost: 10, models: {}, efforts: {},
-      specialistsEveryRound: false, specialists: {},
+      specialistsEveryRound: false, specialists: {}, webAccess: 'trusted', webSites: [],
     });
   });
 

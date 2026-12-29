@@ -15,7 +15,7 @@ import { whileRunning } from './running.ts';
 import { isFreeOpenCodeModel } from './kinds.ts';
 import { sessionSandbox, type SessionTotals, type SessionUse, newSessionId } from './sessions.ts';
 import { READ_FILES_SERVER } from './read-files.ts';
-import { TRUSTED_SITES } from './web.ts';
+import { codexDomains, officialPagesHook, sitesOf, type WebAccess } from './web.ts';
 import type { AgentRole, Usage } from '../tasks/types.ts';
 
 export interface ExecOpts {
@@ -208,6 +208,8 @@ export interface RunOptions {
   locked?: { host: string; container: string; readOnly: true }[];
   /** Told what the agent is doing while it works (secrets already blanked). */
   onEvent?: (event: RunEventBody) => void;
+  /** The project's say on page reading; absent: the trusted sites only. */
+  web?: WebAccess;
   /** A saved conversation to start or continue. */
   session?: SessionUse;
   /** Handed a way to reach the agent while it works. Every agent takes it. */
@@ -332,7 +334,9 @@ export class ClaudeCodeRunner implements AgentRunner {
         const web = onTheWeb(o);
         command.push('--permission-mode', 'dontAsk', '--strict-mcp-config');
         command.push('--tools', ['Read', 'Grep', 'Glob', ...(web ? ['WebSearch', 'WebFetch'] : [])].join(','));
-        command.push('--allowedTools', ['Read', 'Grep', 'Glob', ...(web ? ['WebSearch', ...TRUSTED_SITES.map((s) => `WebFetch(domain:${s})`)] : [])].join(','));
+        command.push('--allowedTools', ['Read', 'Grep', 'Glob', ...(web ? ['WebSearch', ...(o.web?.any ? ['WebFetch'] : sitesOf(o.web).map((s) => `WebFetch(domain:${s})`))] : [])].join(','));
+        // A rule names a whole site: official GitHub and Docker Hub pages are allowed by looking at the address.
+        if (web && !o.web?.any) command.push('--settings', JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'WebFetch', hooks: [{ type: 'command', command: officialPagesHook() }] }] } }));
       } else command.push('--permission-mode', 'bypassPermissions');
       const translate = claudeEvents();
       // The turn a stop cut short ends in an error that is not the run's.
@@ -415,11 +419,11 @@ const CODEX_READING = 'You have no shell here. Read and search the repository wi
  * tools that run code are switched off, files are read through Masna's reader (the working copy is
  * mounted read-only too), and web search, when it has it, stays on the trusted sites.
  */
-function codexReadOnly(web: boolean): string[] {
+function codexReadOnly(web: boolean, access?: WebAccess): string[] {
   const config = [
     'features.shell_tool=false', 'features.unified_exec=false', 'features.code_mode_host=false', 'features.multi_agent=false',
     'mcp_servers.files.command="node"', `mcp_servers.files.args=${JSON.stringify(['-e', READ_FILES_SERVER, '/work'])}`,
-    ...(web ? ['web_search="live"', `tools.web_search={allowed_domains=${JSON.stringify(TRUSTED_SITES)}}`] : ['web_search="disabled"']),
+    ...(web ? ['web_search="live"', ...(access?.any ? [] : [`tools.web_search={allowed_domains=${JSON.stringify(codexDomains(access))}}`])] : ['web_search="disabled"']),
   ];
   return config.flatMap((c) => ['-c', c]);
 }
@@ -444,7 +448,7 @@ export class CodexRunner implements AgentRunner {
     // The container is the sandbox; Codex's own sandbox does not work inside Docker.
     const session = sessionSandbox('codex', o.session);
     const resume = o.session?.resume ? ['resume'] : [];
-    const command = ['codex', 'exec', ...resume, '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', ...(o.readOnly ? codexReadOnly(onTheWeb(o)) : []), ...(o.model ? ['--model', o.model] : []), ...(o.effort ? ['-c', `model_reasoning_effort="${o.effort}"`] : []), ...(o.images?.files ?? []).map((f) => `--image=${IMAGES_DIR}/${f}`), ...(o.session?.resume ? [o.session.id] : []), '-'];
+    const command = ['codex', 'exec', ...resume, '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', ...(o.readOnly ? codexReadOnly(onTheWeb(o), o.web) : []), ...(o.model ? ['--model', o.model] : []), ...(o.effort ? ['-c', `model_reasoning_effort="${o.effort}"`] : []), ...(o.images?.files ?? []).map((f) => `--image=${IMAGES_DIR}/${f}`), ...(o.session?.resume ? [o.session.id] : []), '-'];
     const env = codexCredential(this.credentialEnv, this.source);
     const hide = redactor(Object.values(env));
     if (o.live) return this.converse(o, env, hide, session);
@@ -476,7 +480,7 @@ export class CodexRunner implements AgentRunner {
   }
 
   private async converse(o: RunOptions, env: Record<string, string>, hide: (t: string) => string, session: ReturnType<typeof sessionSandbox>): Promise<AgentResult> {
-    const command = ['codex', 'app-server', ...(o.readOnly ? codexReadOnly(onTheWeb(o)) : []), ...(o.effort ? ['-c', `model_reasoning_effort="${o.effort}"`] : [])];
+    const command = ['codex', 'app-server', ...(o.readOnly ? codexReadOnly(onTheWeb(o), o.web) : []), ...(o.effort ? ['-c', `model_reasoning_effort="${o.effort}"`] : [])];
     const talk = codexConversation({
       prompt: o.readOnly ? `${CODEX_READING}\n\n${o.prompt}` : o.prompt,
       images: (o.images?.files ?? []).map((f) => `${IMAGES_DIR}/${f}`),

@@ -357,6 +357,8 @@ export const WORKFLOW_FLAGS: Record<string, keyof WorkflowSettings> = {
   'review-own-prs': 'reviewOwnPrs',
   'max-review-lines': 'maxReviewLines',
   'max-task-cost': 'maxTaskCost',
+  'web-access': 'webAccess',
+  'web-sites': 'webSites',
 };
 
 /**
