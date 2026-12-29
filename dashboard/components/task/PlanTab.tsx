@@ -1,11 +1,11 @@
 'use client';
 
 // The plan, laid out for the one read it gets before it is approved: its opening sentence first,
-// then the parts a reviewer checks (risks and questions, steps, files, tests), then the detail.
+// then the parts a reviewer checks (open questions, risks, steps, files, tests), then the detail.
 // A plan that does not follow the planner's headings is shown as written.
 
 import type { TaskDetail } from '@api/types.ts';
-import { ArrowLeft, ChevronRight, CircleAlert, FilePen, GitCompareArrows, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ChevronRight, CircleAlert, CircleHelp, FilePen, GitCompareArrows, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useRef, useState, type ReactNode, type Ref } from 'react';
 import { ago } from '../../lib/format';
@@ -162,8 +162,8 @@ function readPlan(markdown: string, planFiles: string[], checklist: Row[] | null
 }
 
 /**
- * The plan itself: its opening, what the planner is unsure of, then steps, files, tests and the
- * rest. `reading`: it waits for a decision, so its risks are marked. `all`: nothing is folded, as
+ * The plan itself: its opening, what the planner asks you and what could go wrong, then steps, files,
+ * tests and the rest. `reading`: it waits for a decision, so its questions and risks are marked. `all`: nothing is folded, as
  * for a plan read on its own. The current plan and an earlier one are the same parts.
  */
 function PlanBody({ markdown, files: planFiles, checklist, reading, all = false }: { markdown: string; files: string[]; checklist: Row[] | null; reading: boolean; all?: boolean }) {
@@ -193,9 +193,21 @@ function PlanBody({ markdown, files: planFiles, checklist, reading, all = false 
         </>
       )}
 
-      {/* What the planner is unsure of is what most needs reading: it is the one tinted part. */}
+      {/* What the planner asks you is what most needs reading: it is the one tinted part. */}
       {plan.questions.map((x, i) => (
-        <section key={`${x.title}-${i}`} id={i === 0 ? 'plan-risks' : undefined} aria-label={x.title} className="scroll-mt-4 rounded-[10px] bg-sunk px-4 py-3.5 ring-1 ring-line-2 ring-inset">
+        <section key={`${x.title}-${i}`} id={i === 0 ? 'plan-questions' : undefined} aria-label={x.title} className="scroll-mt-4 rounded-[10px] bg-sunk px-4 py-3.5 ring-1 ring-line-2 ring-inset">
+          <h4 className={`flex items-center gap-2 ${H}`}>
+            <CircleHelp aria-hidden className={`size-[15px] ${reading ? 'text-you' : 'text-dim'}`} strokeWidth={1.9} />
+            {x.title}
+            {countItems(x.body) > 0 && <span className={COUNT}>{countItems(x.body)}</span>}
+          </h4>
+          {reading && <p className="mt-1 text-[12.5px] text-dim">Approving goes ahead with what the plan assumes. To answer differently, ask for changes.</p>}
+          <PlanProse text={x.body} className="mt-2.5" />
+        </section>
+      ))}
+
+      {plan.risks.map((x, i) => (
+        <section key={`${x.title}-${i}`} id={i === 0 ? 'plan-risks' : undefined} aria-label={x.title} className="scroll-mt-4 border-t border-line pt-3.5">
           <h4 className={`flex items-center gap-2 ${H}`}>
             <CircleAlert aria-hidden className={`size-[15px] ${reading ? 'text-you' : 'text-dim'}`} strokeWidth={1.9} />
             {x.title}
@@ -340,7 +352,11 @@ export function PlanTab({ t, checklist, overlaps, history, earlier = [], now }: 
   const reading = t.state === 'plan_review';
   const story = planStory(history);
   const { plan, files, steps, tests } = readPlan(t.plan, t.planFiles, checklist);
-  const risks = plan.questions.reduce((n, x) => n + countItems(x.body), 0);
+  const total = (parts: { body: string }[]) => parts.reduce((n, x) => n + countItems(x.body), 0);
+  const questions = total(plan.questions);
+  const risks = total(plan.risks);
+  // An earlier plan's one part for both keeps both words.
+  const combined = plan.risks.some((x) => /question/i.test(x.title));
   const news = files.rows.filter((r) => r.isNew).length;
   const before = earlierSummary(story, earlier);
 
@@ -351,11 +367,12 @@ export function PlanTab({ t, checklist, overlaps, history, earlier = [], now }: 
   };
   // What the plan holds, in numbers, each a way to that part.
   const glance = [
-    plan.questions.length > 0 && { id: 'plan-risks', n: risks, word: risks === 1 ? 'risk or question' : 'risks and questions', mark: true },
+    plan.questions.length > 0 && { id: 'plan-questions', n: questions, word: questions === 1 ? 'open question' : 'open questions', mark: CircleHelp },
+    plan.risks.length > 0 && { id: 'plan-risks', n: risks, word: combined ? (risks === 1 ? 'risk or question' : 'risks and questions') : risks === 1 ? 'risk' : 'risks', mark: CircleAlert },
     steps && { id: 'plan-steps', n: steps.length, word: steps.length === 1 ? 'step' : 'steps' },
     files.rows.length > 0 && { id: 'plan-files', n: files.rows.length, word: `${files.rows.length === 1 ? 'file' : 'files'}${news ? `, ${news} new` : ''}` },
     tests > 0 && { id: 'plan-tests', n: tests, word: tests === 1 ? 'test' : 'tests' },
-  ].filter((x): x is { id: string; n: number; word: string; mark?: boolean } => Boolean(x));
+  ].filter((x): x is { id: string; n: number; word: string; mark?: LucideIcon } => Boolean(x));
 
   return (
     <section ref={top} id="plan" aria-labelledby="plan-h" className="@container flex scroll-mt-20 flex-col gap-4">
@@ -380,7 +397,7 @@ export function PlanTab({ t, checklist, overlaps, history, earlier = [], now }: 
         <nav aria-label="Plan at a glance" className="flex flex-wrap gap-x-5 gap-y-1 text-[12.5px] text-dim">
           {glance.map((g) => (
             <button key={g.id} type="button" onClick={() => go(g.id)} className="sf-tap group/g flex items-center gap-1.5 rounded-sm hover:text-ink">
-              {g.mark && <CircleAlert aria-hidden className={`size-3.5 ${reading ? 'text-you' : 'text-dim'}`} strokeWidth={1.9} />}
+              {g.mark && <g.mark aria-hidden className={`size-3.5 ${reading ? 'text-you' : 'text-dim'}`} strokeWidth={1.9} />}
               <span className="mono text-ink">{g.n}</span>
               <span className="underline-offset-2 group-hover/g:underline">{g.word}</span>
             </button>

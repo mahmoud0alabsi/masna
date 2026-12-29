@@ -42,14 +42,18 @@ Write a short plan a teammate can approve in two minutes, in Markdown with these
 ### Tests
 In plain words, one bullet per behaviour a test will check, and the names the code must expose for those tests
 (functions, routes, button labels), so a test written before the code can call them.
-### Risks and open questions
+### Risks
+What could go wrong, the limits of the change and what you could not check, one bullet each. Leave the section out when there is none.
+### Open questions
+Only what the person has to decide: one bullet each, the question first, then what this plan does unless they say otherwise. Do not repeat a
+risk here. Leave the section out when there is none.
 ## Steps
 A numbered list of 1 to 12 short steps (one line each) that together make the change. The reviewer will check each one.
 
 Keep it concrete: name real files and functions you found in the repository.
 ${limitsAsk(policyPath)}
 Where the task already says how to do something (a design, names, an interface, steps, cases to handle), keep it as written:
-plan around it, do not redesign or shorten it. If it cannot work as written, say so under Risks and open questions.
+plan around it, do not redesign or shorten it. If it cannot work as written, say so under Open questions.
 End your answer with a fenced JSON block listing every file you expect to create or change, the same steps word for word,
 and (only if the change is visible in the app's UI) up to 6 app paths a person would open to see it. "tests" lists the behaviours to test, one short line each;
 when the change needs no new test (docs, styling, config, a pure refactor), leave it empty and say why in "no_tests". "changes_tests" lists existing
@@ -179,7 +183,7 @@ export function taskPlan(read: TaskRead, tests: { cases: string[]; noTests?: str
   const bullets = (items: string[]) => items.map((x) => `- ${x}`).join('\n');
   return [
     'Your task is the plan, and it is built as written. Masna only read out what its checks need: where anything below differs from the task, the task wins.',
-    ...(read.conflicts.length ? [`### Risks and open questions\nThe task and the code disagree here:\n\n${bullets(read.conflicts)}`] : []),
+    ...(read.conflicts.length ? [`### Open questions\nThe task and the code disagree here:\n\n${bullets(read.conflicts)}`] : []),
     ...(notes ? [`### Your notes since\nNewer than the task: where they differ, they win.\n\n${notes}`] : []),
     `### Files\n${bullets(read.files.map((f) => `\`${f}\``))}`,
     `### Tests\n${tests.cases.length ? bullets(tests.cases) : tests.noTests ? `No new tests: ${tests.noTests}` : 'None listed.'}`,

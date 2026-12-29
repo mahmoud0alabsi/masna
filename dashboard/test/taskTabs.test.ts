@@ -69,7 +69,7 @@ describe('proof tab', () => {
 describe('plan and request tabs', () => {
   it('splits a plan at its headings, not at ones inside code', () => {
     const p = planParts('### What will change and why\nA.\n```\n# not a heading\n```\n## Risks and open questions\n- b\n## Steps\n1. c');
-    assert.deepEqual(p.map((x) => planRole(x.title)), ['summary', 'questions', 'steps']);
+    assert.deepEqual(p.map((x) => planRole(x.title)), ['summary', 'risks', 'steps']);
     assert.match(p[0].body, /# not a heading/);
     assert.deepEqual(planParts('just text'), [{ title: '', body: 'just text' }]);
   });

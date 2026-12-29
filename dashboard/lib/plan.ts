@@ -27,11 +27,14 @@ export function planParts(markdown: string): PlanPart[] {
   return parts;
 }
 
-export type PlanRole = 'summary' | 'questions' | 'steps' | 'files' | 'tests' | 'scope' | 'other';
+export type PlanRole = 'summary' | 'questions' | 'risks' | 'steps' | 'files' | 'tests' | 'scope' | 'other';
 
 export function planRole(title: string): PlanRole {
   if (/^what (will )?chang|^summary|^overview/i.test(title)) return 'summary';
-  if (/open question|risks/i.test(title)) return 'questions';
+  // Plans written before the two had a part each say "Risks and open questions": nothing tells which
+  // line is which, so it is read as risks and keeps its own title.
+  if (/\brisks?\b/i.test(title)) return 'risks';
+  if (/open questions?|^questions\b/i.test(title)) return 'questions';
   if (/^steps$/i.test(title)) return 'steps';
   if (/^files\b/i.test(title)) return 'files';
   if (/^tests?\b/i.test(title)) return 'tests';
@@ -147,7 +150,9 @@ export interface PlanLayout {
   /** Text before the first heading. */
   intro: string;
   summary: PlanPart | null;
+  /** What the planner needs the person to decide. */
   questions: PlanPart[];
+  risks: PlanPart[];
   steps: PlanPart | null;
   files: PlanPart | null;
   tests: PlanPart | null;
@@ -161,12 +166,13 @@ export function planLayout(markdown: string): PlanLayout {
   const of = (role: PlanRole) => parts.filter((x) => x.title && planRole(x.title) === role);
   // A second part of a kind that has one place (two "Steps") stays where the planner put it, among the others.
   const one = (role: PlanRole) => of(role)[0] ?? null;
-  const taken = new Set<PlanPart>([one('summary'), one('steps'), one('files'), one('tests'), ...of('questions'), ...of('scope')].filter((x): x is PlanPart => Boolean(x)));
+  const taken = new Set<PlanPart>([one('summary'), one('steps'), one('files'), one('tests'), ...of('questions'), ...of('risks'), ...of('scope')].filter((x): x is PlanPart => Boolean(x)));
   return {
     shaped: taken.size > 0,
     intro: parts.filter((x) => !x.title).map((x) => x.body).join('\n\n'),
     summary: one('summary'),
     questions: of('questions'),
+    risks: of('risks'),
     steps: one('steps'),
     files: one('files'),
     tests: one('tests'),
