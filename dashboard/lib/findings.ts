@@ -15,6 +15,9 @@ export interface FindingRow {
   title: string;
   /** Whatever the reviewer wrote after that sentence. */
   rest: string;
+  /** What goes wrong and what to change, when the reviewer gave them apart; \`rest\` is then empty. */
+  problem?: string;
+  fix?: string;
   /** Who raised it and who agreed: "Reviewer and challenger agree." */
   who: string;
   /** The challenger's reason, when it disagreed or rated it lower. */
@@ -66,13 +69,15 @@ function who(f: Finding): string {
 }
 
 function row(f: Finding): FindingRow {
-  const [title, rest] = sentences(f.message);
+  const [title, rest] = f.problem ? [f.title ?? sentences(f.problem)[0], ''] : sentences(f.message);
   const where = f.file ? `${f.file}${f.lines ? `:${f.lines[0]}${f.lines[1] !== f.lines[0] ? `-${f.lines[1]}` : ''}` : ''}` : undefined;
   return {
     severity: f.severity === 'blocking' ? 'Blocking' : 'Minor',
     ...(f.priority ? { priority: f.priority } : {}),
     title,
     rest,
+    ...(f.problem ? { problem: f.problem } : {}),
+    ...(f.fix ? { fix: f.fix } : {}),
     who: who(f),
     ...(f.challenge ? { challenge: f.challenge } : {}),
     ...(where ? { where, file: f.file } : {}),

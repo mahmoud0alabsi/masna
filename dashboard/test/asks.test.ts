@@ -202,3 +202,10 @@ describe('findings by review round', () => {
     assert.deepEqual(groups.at(-1)!.rows.map((r) => r.key), [undefined]);
   });
 });
+
+describe('a finding given in parts', () => {
+  it('shows its title, problem and fix apart', () => {
+    const row = findingList([{ severity: 'blocking', title: 'Empty file crashes', problem: 'An empty upload throws.', fix: 'Return early.', message: 'all of it' }]).look[0];
+    assert.deepEqual([row.title, row.rest, row.problem, row.fix], ['Empty file crashes', '', 'An empty upload throws.', 'Return early.']);
+  });
+});

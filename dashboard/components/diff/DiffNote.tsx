@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { noteHeading } from '../../lib/diff';
 import { severityLabel, type FindingRow } from '../../lib/findings';
 import { InlineMarkdown } from '../Markdown';
+import { ProblemFix } from '../task/ProblemFix';
 
 export function DiffNote({ finding, actions, where, className = '' }: {
   finding: FindingRow;
@@ -29,9 +30,10 @@ export function DiffNote({ finding, actions, where, className = '' }: {
           <span className={`ml-2 font-medium ${f.severity === 'Blocking' ? 'text-bad' : 'text-you'}`}>{severityLabel(f)}</span>
           {where && <span className="ml-2 font-normal text-dim">{where}</span>}
         </p>
-        <p className="mt-0.5">
+        <p className={`mt-0.5 ${f.problem ? 'font-medium' : ''}`}>
           <InlineMarkdown text={f.rest ? `${f.title} ${f.rest}` : f.title} />
         </p>
+        {f.problem && <ProblemFix problem={f.problem} fix={f.fix} />}
         {f.challenge && <p className="mt-1 text-[12.5px] text-dim">Challenger: {f.challenge}</p>}
         {acts && <div className="mt-2.5 flex flex-wrap items-center gap-2">{acts}</div>}
       </div>

@@ -12,6 +12,7 @@ import { refusalText, taskAsk } from '../../lib/api';
 import { findingLink, findingOffer, fixPickLabel, severityLabel, type FindingList, type FindingRow, type RoundGroup } from '../../lib/findings';
 import { useSession } from '../LiveProvider';
 import { InlineMarkdown } from '../Markdown';
+import { ProblemFix } from './ProblemFix';
 import { Button } from '../ui/button';
 import { useQueryParam } from '../useQuery';
 
@@ -211,6 +212,7 @@ function Row({ f, href, task, state, asks, settled }: { f: FindingRow & { status
         <p className={`font-medium ${f.dismissed ? 'text-dim' : ''}`}>
           <InlineMarkdown text={f.title} />
         </p>
+        {f.problem && <ProblemFix problem={f.problem} fix={f.fix} />}
         {f.rest && (
           <p className="mt-0.5 line-clamp-3 text-dim" title={f.rest}>
             <InlineMarkdown text={f.rest} />

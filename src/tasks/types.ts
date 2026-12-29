@@ -66,6 +66,10 @@ export interface Finding {
   severity: 'blocking' | 'minor';
   /** P1 (a nitpick) to P5 (critical). Findings recorded before priorities existed have none. */
   priority?: 1 | 2 | 3 | 4 | 5;
+  /** The problem in a few words, what goes wrong, and how to fix it. Reviewers since these fields give all three; \`message\` then holds them joined. */
+  title?: string;
+  problem?: string;
+  fix?: string;
   file?: string;
   /** First and last line in the new file. */
   lines?: [number, number];

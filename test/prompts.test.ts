@@ -188,3 +188,17 @@ describe('what the planner and reviewers are told about facts', () => {
     assert.doesNotMatch(reviewPrompt(t, 'd', tests), /earlier rounds/);
   });
 });
+
+describe('a finding in parts', () => {
+  const answer = (f: object) => '```json\n' + JSON.stringify({ summary: 's', findings: [f] }) + '\n```';
+
+  it('keeps title, problem and fix apart, and joins them into the message', () => {
+    const [f] = parseReview(answer({ severity: 'P4', title: 'Empty file crashes', problem: 'An empty upload throws', fix: 'Return early.' })).findings;
+    assert.deepEqual([f.title, f.problem, f.fix, f.message], ['Empty file crashes', 'An empty upload throws', 'Return early.', 'Empty file crashes. An empty upload throws. Fix: Return early.']);
+  });
+
+  it('still takes a finding with only a message', () => {
+    const [f] = parseReview(answer({ severity: 'P2', message: 'rename it' })).findings;
+    assert.deepEqual([f.message, f.problem], ['rename it', undefined]);
+  });
+});
