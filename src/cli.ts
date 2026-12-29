@@ -40,6 +40,7 @@ import { Ledger } from './ledger.ts';
 import { buildReport, syncOutcomes } from './outcomes.ts';
 import { parsePolicy } from './policy.ts';
 import { createServer } from './server.ts';
+import { planReader } from './limits-live.ts';
 import { FactoryService } from './service.ts';
 import { realExec, Sandbox } from './agents/runner.ts';
 import { buildImage, wantedImages } from './agents/build-image.ts';
@@ -375,7 +376,7 @@ async function main(): Promise<void> {
       }
       const actor = cfg.deployment === 'individual' ? localActor() : undefined;
       const localKey = settings.dashboardPassword ? undefined : dashboardKey(cfg.home);
-      const server = createServer({ ...settings, service, dbKind: db.kind, secureCookies: publicUrl?.startsWith('https://'), actor, localKey });
+      const server = createServer({ ...settings, service, dbKind: db.kind, secureCookies: publicUrl?.startsWith('https://'), actor, localKey, plan: cfg.deployment === 'individual' ? planReader() : undefined });
       server.listen(settings.port, settings.host, () => {
         const shown = settings.host === '0.0.0.0' ? 'localhost' : settings.host;
         const row = (label: string, value: string) => console.log(`  ${out.dim(label.padEnd(10))}${value}`);
