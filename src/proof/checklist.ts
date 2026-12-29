@@ -103,13 +103,15 @@ export function verifyChecklist(
       return { file: w.file, lines: [lo, hi] as [number, number], check };
     });
     const tests = c.tests.map((name) => ({ name, check: ctx.testNameExists(name) ? OK : ({ ok: false, reason: `test "${name}" not found` } as Check) }));
-    // Done is shown as done only on evidence: something checked out and nothing failed.
+    // Done is shown as done only on evidence: every place claimed is a changed one, and a step that names
+    // tests has a real one. One wrong name beside a real one (a fixture, say) is shown but does not fail it.
     const checks = [...where.map((w) => w.check), ...tests.map((t) => t.check)];
+    const proven = checks.some((x) => x.ok) && where.every((w) => w.check.ok) && (!tests.length || tests.some((t) => t.check.ok));
     // A "run the tests" step: the factory's own passing run of that command is the evidence.
     if (status === 'done' && !checks.length && stepRunByFactory(text, ctx.ran)) {
       return { step, text, status, reason: `Masna ran \`${ctx.ran!.command}\` and it passed.`, where, tests };
     }
-    if (status === 'done' && !(checks.some((x) => x.ok) && checks.every((x) => x.ok))) status = 'unverified';
+    if (status === 'done' && !proven) status = 'unverified';
     return { step, text, status, ...(status === 'changed' && deviation ? { reason: deviation.reason } : c.note ? { reason: c.note } : {}), where, tests };
   });
 }

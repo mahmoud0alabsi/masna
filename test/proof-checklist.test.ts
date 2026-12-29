@@ -108,6 +108,16 @@ describe('proof: checklist', () => {
     assert.deepEqual(checklistFindings(rows).map((f) => f.severity), ['minor', 'minor']);
   });
 
+  it('one unknown test name beside a real one does not undo a step, though wrong lines do', () => {
+    const rows = verifyChecklist(steps, [
+      claim({ step: 1, where: [{ file: 'src/a.ts', lines: [1, 2] }], tests: ['generated', 'exports CSV'] }),
+      claim({ step: 2, tests: ['generated', 'exports CSV'] }),
+      claim({ step: 3, where: [{ file: 'src/b.ts', lines: [1, 2] }], tests: ['exports CSV'] }),
+    ], [], ctx)!;
+    assert.deepEqual(rows.map((r) => r.status), ['done', 'done', 'unverified']);
+    assert.equal(rows[0].tests[0].check.ok, false, 'the wrong name is still shown as not found');
+  });
+
   it('a not-done step the builder changed on purpose is shown as changed', () => {
     const rows = verifyChecklist(steps, [claim({ step: 2, status: 'not_done' })], [{ step: 2, reason: 'not needed' }], ctx)!;
     assert.equal(rows[1].status, 'changed');
