@@ -38,6 +38,7 @@ import { buildHistory } from './history.ts';
 import { settleRuns } from '../tasks/runs.ts';
 import { parseReasons } from './reasons.ts';
 import { readingInput } from './diff.ts';
+import { diffSnapshotKey, parseSnapshot } from '../tasks/diff-snapshot.ts';
 import { splitReading } from './reading.ts';
 import type { AgentRun, Task, TaskState } from '../tasks/types.ts';
 import type {
@@ -672,11 +673,13 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
       return { ...i.finding, key, status, ...(i.closed !== undefined ? { closed: i.closed } : {}) };
     }),
   }));
+  const unpushed = task.prNumber || ['new', 'planning', 'plan_review', 'done', 'cancelled'].includes(task.state) ? null : parseSnapshot(await store.getCursor(diffSnapshotKey(task.id)));
   const earlierPlans = parseEarlierPlans(await store.getCursor(earlierPlansKey(task.id)));
   return {
     ...(overlaps.length ? { overlaps } : {}),
     ...(earlierPlans.length ? { earlierPlans } : {}),
     ...(findingRounds.length ? { findingRounds } : {}),
+    ...(unpushed?.patch ? { unpushed: unpushed.at } : {}),
     task: { ...task, findings, ...(held ? { held: heldView(held) } : {}) },
     asks: { fix: may.fix ?? unknown, dismiss: may.dismiss ?? unknown, hint: may.hint ?? unknown, accept: may.accept ?? unknown, ...(may.note === null ? { note: unknown } : {}), moreRounds: may.moreRounds },
     history: buildHistory(task, events, runs, actor),

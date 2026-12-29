@@ -382,6 +382,8 @@ export interface TaskDetail {
    * second round has run.
    */
   findingRounds?: FindingRound[];
+  /** The change can be read before its pull request exists: when the shown copy of it was saved. */
+  unpushed?: string;
   /**
    * What the person may ask of the agents on this task now: each is null when it can be asked, else
    * the sentence that says why not. `moreRounds`: for a stuck task whose rounds ran out, how many more a retry allows.
@@ -890,8 +892,11 @@ export interface DiffFile {
 export interface DiffView {
   project: string;
   repo: string;
-  pr: number;
+  /** Null before the task has a pull request: the lines are then from the copy saved before its last review. */
+  pr: number | null;
   taskId: number | null;
+  /** When that copy was saved; present only while nothing is pushed. */
+  unpushed?: string;
   /** The commit the gate last judged, which the file list and the split are for; null before the first judgement. */
   headSha: string | null;
   /** The pull request on GitHub. */

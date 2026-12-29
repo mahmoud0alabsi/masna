@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { DiffFile, DiffHunk, DiffView, ReadGroup } from '../../src/api/types.ts';
 import {
+  fillGaps, filterDiff, nextUnviewed, openRows, TAIL, tailLines, treeRows,
   barParts, diffErrorText, diffRows, diffStamp, fileOrder, fileTree, gapText, lineCounts, missingText, noteHeading, noteWhere, pickFile, placeNotes,
   readBarText, readCount, readingNote, readLegend, readViewed, setViewed, splitPath, stepFile, viewedCount, viewedKey,
 } from '../lib/diff.ts';
@@ -220,5 +221,38 @@ describe('the Review tab when there is no split to draw', () => {
     assert.deepEqual(readingNote({ hasPr: true, diff: null, error: 'HTTP 502' }), { text: 'The diff could not be loaded just now, so there is no reading split to show.' });
     assert.deepEqual(readingNote({ hasPr: true, diff: { ...split(0), error: 'unreachable' }, error: null }), { text: 'Masna could not get the diff from GitHub just now. There is no reading split to show.' });
     assert.match(readingNote({ hasPr: true, diff: split(0), error: null })!.text, /has not read this pull request’s files yet/);
+  });
+});
+
+describe('the file list and the unchanged lines', () => {
+  const file = (path: string, findings = 0) => ({ path, findings, group: 'read' }) as any;
+
+  it('hides what is inside a closed folder, and narrows to typed words or findings', () => {
+    const rows = treeRows([file('src/a/one.ts'), file('src/a/two.ts'), file('src/b/three.ts'), file('readme.md')]);
+    assert.deepEqual(openRows(rows, (p) => p === 'src/a/').map((r) => r.name), ['src', 'a', 'b', 'three.ts', 'readme.md']);
+    const d = { files: [file('src/a/one.ts', 1), file('src/b/two.ts')], toRead: [] };
+    assert.deepEqual(filterDiff(d, 'b two', false).files.map((f) => f.path), ['src/b/two.ts']);
+    assert.deepEqual(filterDiff(d, '', true).files.map((f) => f.path), ['src/a/one.ts']);
+    assert.equal(filterDiff(d, ' ', false), d);
+  });
+
+  it('finds the next file not viewed, going round to the top', () => {
+    const order = [file('a'), file('b'), file('c')];
+    assert.equal(nextUnviewed(order, 'b', ['c'])!.path, 'a');
+    assert.equal(nextUnviewed(order, 'b', ['a', 'c']), null);
+  });
+
+  it('fills an opened gap from the file, with both line numbers, and joins the hunks', () => {
+    const lines = Array.from({ length: 9 }, (_, i) => `line ${i + 1}`);
+    const hunks = [
+      { oldStart: 3, oldLines: 1, newStart: 3, newLines: 2, lines: [{ kind: 'ctx', old: 3, new: 3, text: 'line 3' }, { kind: 'add', old: null, new: 4, text: 'line 4' }] },
+      { oldStart: 6, oldLines: 1, newStart: 7, newLines: 1, lines: [{ kind: 'ctx', old: 6, new: 7, text: 'line 7' }] },
+    ] as any;
+    const [only, ...rest] = fillGaps(hunks, lines, new Set([3, 7, TAIL]));
+    assert.equal(rest.length, 0);
+    assert.deepEqual(only.lines.map((l) => [l.old, l.new]), [[1, 1], [2, 2], [3, 3], [null, 4], [4, 5], [5, 6], [6, 7], [7, 8], [8, 9]]);
+    assert.deepEqual([only.oldStart, only.oldLines, only.newStart, only.newLines], [1, 8, 1, 9]);
+    assert.equal(tailLines(hunks, 9), 2);
+    assert.equal(fillGaps(hunks, lines, new Set()).length, 2);
   });
 });

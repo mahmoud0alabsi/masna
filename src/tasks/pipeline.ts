@@ -25,6 +25,7 @@ import { debateSummary, mergeDebate } from './debate.ts';
 import { AGENT_KINDS, AGENT_NAME, isFreeOpenCodeModel } from '../agents/kinds.ts';
 import { hasSession, newSessionId, pruneSession, SESSION_MAX_AGE_MS, type SessionTotals, type SessionUse } from '../agents/sessions.ts';
 import { webNote } from '../agents/web.ts';
+import { diffSnapshotKey, snapshotOf } from './diff-snapshot.ts';
 import { agentSettings, enforceSettings, projectWorkspace, stepSetup, workflowOf, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
 
 import { blobUrl, commitUrl, proofImageUrl, type GitHubWriter } from '../hosts/github.ts';
@@ -1410,6 +1411,13 @@ export class Pipeline {
     const diff = await this.d.workspace.diff(repo);
     const baseSha = await this.d.store.getCursor(`proof_base:${task.id}`);
     const whole = baseSha ? await this.proofStep(p, task, 'whole diff', () => this.d.workspace.diff(repo, baseSha), diff) : diff;
+    // Until there is a pull request, the dashboard shows the change from this copy of it.
+    if (!task.prNumber) {
+      await this.proofStep(p, task, 'diff snapshot', async () => {
+        const full = await this.d.workspace.diff(repo, baseSha || 'HEAD', 100_000);
+        await this.d.store.setCursor(diffSnapshotKey(task.id), JSON.stringify(snapshotOf(whole.patch, full.patch, new Date().toISOString())));
+      }, undefined);
+    }
     const extras = await this.d.store.extras(task.id);
     const wf = await this.d.store.workflow(task.id);
     const local = wf.settings.localCi ? await this.runLocalCi(p, task, repo, baseSha) : null;

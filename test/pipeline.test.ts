@@ -461,6 +461,8 @@ describe('task pipeline', () => {
     await s.runUntilIdle(t.id);
     const cur = (await s.store.get(t.id))!;
     assert.equal(cur.state, 'pr_open');
+    // The change was kept for the dashboard before the pull request existed.
+    assert.match(JSON.parse((await s.store.getCursor(`diff_snapshot:${t.id}`))!).patch, /export const csv/);
     assert.deepEqual(cur.findings.map((f) => [f.message, f.foundBy]), [['naming', 'General'], ['no login limit', 'Security'], ['empty file crashes', 'Edge cases']]);
     const reviews = s.runner.calls.filter((c) => c.role === 'review');
     assert.equal(reviews.length, 3);

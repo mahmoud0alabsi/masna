@@ -17,7 +17,7 @@ import { pipelineView } from './pipeline.ts';
 import { realExec } from '../agents/runner.ts';
 import { insightsView } from './insights.ts';
 import { usageView } from './usage.ts';
-import { prDiff, taskDiff } from './diff.ts';
+import { prDiff, prFileLines, taskDiff, taskFileLines } from './diff.ts';
 import { ledgerView, orchestration, prDetail, prList, projectSummaries, runFeed, settingsView, spendView, taskDetail, taskAt, skippedView, taskRows, type ApiDeps } from './views.ts';
 
 const JSON_LIMIT = 128 * 1024;
@@ -184,6 +184,10 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
   if (m) return send(await taskDiff(deps, Number(m[1]))), true;
   m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)\/diff$/.exec(path);
   if (m) return send(await prDiff(deps, m[1], Number(m[2]))), true;
+  m = /^\/api\/tasks\/(\d+)\/file$/.exec(path);
+  if (m) return send(await taskFileLines(deps, Number(m[1]), url.searchParams.get('path') ?? '')), true;
+  m = /^\/api\/projects\/([^/]+)\/prs\/(\d+)\/file$/.exec(path);
+  if (m) return send(await prFileLines(deps, m[1], Number(m[2]), url.searchParams.get('path') ?? '')), true;
   m = /^\/api\/tasks\/(\d+)\/runs\/(\d+)\/events$/.exec(path);
   if (m) return send(await runFeed(deps, Number(m[1]), Number(m[2]), Number(url.searchParams.get('after')) || 0)), true;
   m = /^\/api\/projects\/([^/]+)\/(orchestration|prs|tasks|settings|spend|pipeline|rules|memory|skipped)$/.exec(path);

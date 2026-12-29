@@ -185,7 +185,7 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
   const prProject = data.task.project;
   const prApi = useApi<PrDetail>(prNumber ? `/api/projects/${encodeURIComponent(prProject)}/prs/${prNumber}` : null, { project: prProject, pr: prNumber ?? undefined, jobs: true }, { keep: true });
   // Its diff and what to read of it, for the Review and Changes tabs. The same answer is kept while a refresh brings nothing new.
-  const diffApi = useApi<DiffView>(prNumber ? `/api/tasks/${id}/diff` : null, { task: id, project: prProject, pr: prNumber ?? undefined }, { keep: true });
+  const diffApi = useApi<DiffView>(prNumber || data.unpushed ? `/api/tasks/${id}/diff` : null, { task: id, project: prProject, pr: prNumber ?? undefined }, { keep: true });
   const lastDiff = useRef<{ stamp: string; diff: DiffView } | null>(null);
   const diff = useMemo(() => {
     if (!diffApi.data) return null;
@@ -268,7 +268,7 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
   const tabs = taskTabs({
     now: running && !finished,
     review: Boolean(data.proof || data.pr || data.tests || t.findings.length || t.state === 'stuck'),
-    changes: Boolean(data.pr),
+    changes: Boolean(data.pr || data.unpushed),
     proof: hasProof(data, t.state),
   });
   const mark = proofMark(data);

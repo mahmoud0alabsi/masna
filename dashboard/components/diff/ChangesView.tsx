@@ -6,10 +6,11 @@
 // "Viewed" tick that is remembered for this commit. Only the open file is drawn, so a change with
 // hundreds of files costs no more than its largest one.
 
-import { ArrowUpRight, Check } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { ArrowUpRight, Check, ChevronDown, ChevronRight } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { DiffFile, DiffLine, DiffView, ReadGroup } from '@api/types.ts';
-import { diffErrorText, diffRows, fileOrder, fileTree, gapText, missingText, noteWhere, pickFile, readViewed, setViewed, splitPath, stepFile, viewedCount, viewedKey } from '../../lib/diff';
+import { diffErrorText, diffRows, fileLinesUrl, fileOrder, fileTree, fillGaps, filterDiff, gapText, missingText, nextUnviewed, noteWhere, openRows, pickFile, readViewed, setViewed, stepFile, TAIL, tailLines, viewedCount, viewedKey } from '../../lib/diff';
+import { getJson } from '../../lib/api';
 import { fileDiffLink } from '../../lib/fileLink';
 import type { FindingRow } from '../../lib/findings';
 import { State } from '../State';
@@ -18,6 +19,22 @@ import { DiffNote } from './DiffNote';
 import { GroupSwatch } from './ReadBar';
 
 const n = (x: number) => x.toLocaleString('en-US');
+const clampTree = (w: number) => Math.min(520, Math.max(180, Math.round(w)));
+// A private window has no storage: the width then lasts until the page is left.
+const readStored = (k: string) => {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+};
+const store = (k: string, v: string) => {
+  try {
+    localStorage.setItem(k, v);
+  } catch {
+    /* no storage */
+  }
+};
 const LINE_BG: Record<DiffLine['kind'], string> = { add: 'bg-ok-bg', del: 'bg-bad-bg', ctx: 'text-dim' };
 const MARK: Record<DiffLine['kind'], string> = { add: '+', del: '−', ctx: ' ' };
 const STATUS_WORD: Record<DiffFile['status'], string | null> = { added: 'New file', removed: 'Removed', renamed: 'Renamed', modified: null };
@@ -31,8 +48,25 @@ function GitHubLink({ href }: { href: string }) {
   );
 }
 
-/** One file's lines. The numbers and marks cannot be selected, so copying takes the code alone. */
-function Lines({ file, findings, actions }: { file: DiffFile; findings: FindingRow[]; actions?: (f: FindingRow) => ReactNode }) {
+/**
+ * One file's lines. The numbers and marks cannot be selected, so copying takes the code alone.
+ * With `from` (where the whole file can be read), the unchanged lines can be opened.
+ */
+function Lines({ file: given, findings, actions, from }: { file: DiffFile; findings: FindingRow[]; actions?: (f: FindingRow) => ReactNode; from?: string }) {
+  const [whole, setWhole] = useState<string[] | null>(null);
+  const [openGaps, setOpenGaps] = useState<ReadonlySet<number>>(new Set());
+  const [lost, setLost] = useState(false);
+  const file = useMemo(() => (whole ? { ...given, hunks: fillGaps(given.hunks, whole, openGaps) } : given), [given, whole, openGaps]);
+  const expandable = Boolean(from) && !lost && given.status !== 'removed' && given.status !== 'added' && !given.missing && !given.cut;
+  const show = async (gap: number) => {
+    if (!whole) {
+      const got = await getJson<{ lines: string[] } | null>(from!).catch(() => null);
+      if (!got) return setLost(true);
+      setWhole(got.lines);
+    }
+    setOpenGaps((s) => new Set(s).add(gap));
+  };
+  const tail = !openGaps.has(TAIL) && (!whole || tailLines(file.hunks, whole.length) > 0);
   const { rows, top } = useMemo(() => diffRows(file, findings), [file, findings]);
   const widest = file.hunks.reduce((m, h) => Math.max(m, h.oldStart + h.oldLines, h.newStart + h.newLines), 1);
   const num = { width: `${String(widest).length + 1}ch` };
@@ -53,7 +87,13 @@ function Lines({ file, findings, actions }: { file: DiffFile; findings: FindingR
               r.kind === 'gap' ? (
                 <div key={i} className="border-y border-line bg-sunk/60 text-[11.5px] text-faint first:border-t-0">
                   <span className="sticky left-0 inline-block px-4 py-0.5 whitespace-pre">
-                    {gapText(r.lines)}
+                    {expandable && r.lines > 0 ? (
+                      <button type="button" onClick={() => void show(r.before)} className="sf-tap font-sans text-masna underline underline-offset-2">
+                        Show {gapText(r.lines)}
+                      </button>
+                    ) : (
+                      gapText(r.lines)
+                    )}
                     {r.section ? `  ${r.section}` : ''}
                   </span>
                 </div>
@@ -84,6 +124,13 @@ function Lines({ file, findings, actions }: { file: DiffFile; findings: FindingR
                   ))}
                 </div>
               ),
+            )}
+            {expandable && tail && (
+              <div className="border-t border-line bg-sunk/60 text-[11.5px]">
+                <button type="button" onClick={() => void show(TAIL)} className="sf-tap sticky left-0 px-4 py-0.5 text-masna underline underline-offset-2">
+                  Show the rest of the file
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -132,6 +179,27 @@ export function ChangesView({ diff, error, findings, selected, onSelect, gh, not
     },
     [key],
   );
+  const [query, setQuery] = useState('');
+  const [flagged, setFlagged] = useState(false);
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  const [width, setWidth] = useState(240);
+  useEffect(() => {
+    const saved = Number(readStored('sf:difftree'));
+    if (saved) setWidth(clampTree(saved));
+  }, []);
+  // The list is dragged wider or narrower by its right edge.
+  const drag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const from = e.clientX - width;
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    let w = width;
+    el.onpointermove = (m) => setWidth((w = clampTree(m.clientX - from)));
+    el.onpointerup = () => {
+      el.onpointermove = null;
+      el.onpointerup = null;
+      store('sf:difftree', String(w));
+    };
+  };
   const top = useRef<HTMLDivElement>(null);
   const tree = useRef<HTMLDivElement>(null);
   const pick = (path: string) => {
@@ -156,28 +224,49 @@ export function ChangesView({ diff, error, findings, selected, onSelect, gh, not
     );
   }
 
-  const groups = fileTree(diff, { selected, open });
-  const order = fileOrder(diff);
+  const narrowed = filterDiff(diff, query, flagged);
+  const filtering = narrowed !== diff;
+  // What is searched for is all shown: no folded groups or folders then.
+  const groups = fileTree(narrowed, { selected, open: filtering ? new Set<ReadGroup>(['covered', 'mechanical']) : open });
+  const order = fileOrder(narrowed);
   const file = pickFile(diff, selected)!;
   const note = missingText(file);
   const seen = viewed.includes(file.path);
   const status = STATUS_WORD[file.status];
   const seenCount = viewedCount(diff.files, viewed);
+  const next = nextUnviewed(fileOrder(diff), file.path, viewed);
+  const anyFlagged = diff.files.some((f) => f.findings > 0);
+  const toggle = (key: string) =>
+    setClosed((s) => {
+      const out = new Set(s);
+      if (!out.delete(key)) out.add(key);
+      return out;
+    });
+  const jump = (to: DiffFile) => {
+    if (to.group !== 'read') setOpen((s) => new Set(s).add(to.group));
+    pick(to.path);
+  };
 
   // Up and down move between files while the list has the focus. J and K are the Inbox's, which lists tasks beside this page.
   const onTreeKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
     if (!step || e.metaKey || e.ctrlKey || e.altKey) return;
-    const next = stepFile(order, file.path, step);
-    if (!next) return;
+    if ((e.target as HTMLElement).tagName === 'INPUT') return;
+    const to = stepFile(order, file.path, step);
+    if (!to) return;
     e.preventDefault();
-    if (next.group !== 'read') setOpen((s) => new Set(s).add(next.group));
-    pick(next.path);
+    jump(to);
     requestAnimationFrame(() => tree.current?.querySelector<HTMLElement>('[aria-current="true"]')?.focus());
   };
 
   return (
-    <div className="grid min-w-0 md:grid-cols-[210px_minmax(0,1fr)]">
+    <div className="min-w-0">
+      {diff.unpushed && (
+        <p className="border-b border-line bg-sunk/60 px-4 py-1.5 text-[12px] text-dim">
+          Not pushed yet. This is the change as it was when it last went to review; the pull request will show it on GitHub.
+        </p>
+      )}
+    <div className="grid min-w-0 md:grid-cols-[var(--tree)_minmax(0,1fr)]" style={{ '--tree': `${width}px` } as CSSProperties}>
       {/* A phone has no room for the list beside the diff: the files are one menu above it. */}
       <div className="border-b border-line px-4 py-2.5 md:hidden">
         <label htmlFor="diff-file" className="sr-only">
@@ -195,19 +284,47 @@ export function ChangesView({ diff, error, findings, selected, onSelect, gh, not
         />
       </div>
       <nav ref={tree} aria-label="Changed files" onKeyDown={onTreeKey} className="hidden flex-col gap-[3px] self-start px-2 pt-0.5 pb-3 md:sticky md:top-0 md:flex md:max-h-[calc(100dvh-9rem)] md:overflow-y-auto">
+        <div className="flex shrink-0 flex-col gap-1.5 pt-2">
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Filter files"
+            aria-label="Filter files"
+            className="h-7 w-full rounded-md border border-line bg-sunk px-2 text-xs"
+          />
+          {anyFlagged && (
+            <label className="sf-tap inline-flex cursor-pointer items-center gap-1.5 px-1 text-[11.5px] text-dim">
+              <input type="checkbox" checked={flagged} onChange={(e) => setFlagged(e.target.checked)} className="size-3 accent-(--main)" />
+              Only files with findings
+            </label>
+          )}
+        </div>
+        {filtering && !groups.length && <p className="px-2 pt-2 text-[11.5px] text-faint">No file matches.</p>}
         {groups.map((g) => (
           <div key={g.group} role="group" aria-labelledby={`tree-${g.group}`} className="flex flex-col gap-[3px]">
             <h3 id={`tree-${g.group}`} className="px-2 pt-2.5 pb-px text-[11.5px] font-medium text-faint">
               {g.title} <span className="font-normal">{g.count}</span>
             </h3>
-            {g.rows.map((r) => {
+            {openRows(g.rows, (dir) => !filtering && closed.has(`${g.group}:${dir}`)).map((r) => {
               // Each level steps in by the width of a folder's chevron.
               const indent = { paddingLeft: `${8 + r.depth * 10}px` };
               if (r.kind === 'dir') {
+                const shut = !filtering && closed.has(`${g.group}:${r.path}`);
+                const Chevron = shut ? ChevronRight : ChevronDown;
                 return (
-                  <div key={r.path} title={r.path} style={indent} className="flex h-5 shrink-0 items-center pr-2 font-mono text-xs text-faint">
+                  <button
+                    key={r.path}
+                    type="button"
+                    aria-expanded={!shut}
+                    title={r.path}
+                    style={indent}
+                    onClick={() => toggle(`${g.group}:${r.path}`)}
+                    className="flex h-5 shrink-0 items-center gap-1 pr-2 text-left font-mono text-xs text-faint hover:text-ink focus-visible:-outline-offset-2"
+                  >
+                    <Chevron aria-hidden className="-ml-1 size-3 shrink-0" />
                     <span className="min-w-0 truncate">{r.name}/</span>
-                  </div>
+                  </button>
                 );
               }
               const f = r.file;
@@ -249,7 +366,24 @@ export function ChangesView({ diff, error, findings, selected, onSelect, gh, not
         ))}
         {seenCount && <p className="px-2 pt-2 text-[11.5px] text-faint">{seenCount}</p>}
       </nav>
-      <section aria-label={`Changes in ${file.path}`} className="min-w-0 border-line md:min-h-[320px] md:border-l">
+      <section aria-label={`Changes in ${file.path}`} className="relative min-w-0 border-line md:min-h-[320px] md:border-l">
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Width of the file list"
+          aria-valuenow={width}
+          tabIndex={0}
+          onPointerDown={drag}
+          onKeyDown={(e) => {
+            const step = e.key === 'ArrowRight' ? 20 : e.key === 'ArrowLeft' ? -20 : 0;
+            if (!step) return;
+            e.preventDefault();
+            const w = clampTree(width + step);
+            setWidth(w);
+            store('sf:difftree', String(w));
+          }}
+          className="absolute inset-y-0 -left-1 z-[2] hidden w-2 cursor-col-resize hover:bg-masna/30 md:block"
+        />
         <div ref={top} />
         <header className="@container sticky top-14 z-[1] flex md:top-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel px-4 py-[9px] text-[12.5px]">
           <h3 className="min-w-0 font-mono font-normal break-all">
@@ -263,7 +397,12 @@ export function ChangesView({ diff, error, findings, selected, onSelect, gh, not
           <span className="hidden min-w-0 flex-1 truncate text-faint @[720px]:block" title={file.reason}>
             {file.reason}
           </span>
-          <label className="sf-tap ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-dim">
+          {next && (
+            <button type="button" onClick={() => jump(next)} className="sf-tap ml-auto shrink-0 text-masna underline underline-offset-2">
+              Next unviewed
+            </button>
+          )}
+          <label className={`sf-tap ${next ? '' : 'ml-auto'} inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-dim`}>
             <input type="checkbox" checked={seen} onChange={(e) => tick(file.path, e.target.checked)} className="size-3.5 accent-(--main)" />
             Viewed
           </label>
@@ -286,7 +425,7 @@ export function ChangesView({ diff, error, findings, selected, onSelect, gh, not
           </div>
         ) : (
           <div className={seen ? 'opacity-60' : undefined}>
-            <Lines file={file} findings={findings} actions={noteActions} />
+            <Lines key={`${file.path}@${diff.headSha ?? diff.unpushed ?? ''}`} file={file} findings={findings} actions={noteActions} from={fileLinesUrl(diff, file.path)} />
             {note && (
               <p className="px-4 py-4 text-[13px] text-dim">
                 {note}{' '}
@@ -296,6 +435,7 @@ export function ChangesView({ diff, error, findings, selected, onSelect, gh, not
           </div>
         )}
       </section>
+    </div>
     </div>
   );
 }
