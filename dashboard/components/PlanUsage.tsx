@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { agentName, chipAgents, limitNotice, pace, span, tightest, tone, weekDays, windowState, WINDOW_NAME, type Tone, type WindowState } from '../lib/usage';
 import { State } from './State';
-import { HoverCard, HoverCardContent, HoverCardTrigger } from './ui/hover-card';
+import { HoverPopup } from './ui/hover-popup';
 import { useApi } from './useApi';
 import { useNow } from './useNow';
 
@@ -200,9 +200,9 @@ export function PlanChip() {
   if (!data || !chips.length) return null;
   const first = tightest(chips);
   return (
-    <HoverCard>
-      <HoverCardTrigger asChild>
-        <Link href="/insights?view=usage" aria-label={`Agent usage: ${chips.map((c) => `${agentName(c.id)} ${c.used}%`).join(', ')}`} className="flex h-10 min-w-10 shrink-0 items-center justify-center gap-3 whitespace-nowrap max-[360px]:hidden rounded-[10px] bg-panel px-3 max-[430px]:px-0 text-[13px] shadow-card focus-visible:outline-2 focus-visible:outline-masna md:h-[33px]">
+    <HoverPopup
+      trigger={
+        <button type="button" aria-label={`Agent usage: ${chips.map((c) => `${agentName(c.id)} ${c.used}%`).join(', ')}`} className="flex h-10 min-w-10 shrink-0 items-center justify-center gap-3 whitespace-nowrap max-[360px]:hidden rounded-[10px] bg-panel px-3 max-[430px]:px-0 text-[13px] shadow-card focus-visible:outline-2 focus-visible:outline-masna md:h-[33px]">
           {chips.map((c, i) => (
             <span key={c.id} className={`items-center gap-1.5 ${c.id === first ? 'flex' : 'hidden md:flex'} ${i ? 'md:border-l md:border-line-2 md:pl-3' : ''}`}>
               <Ring used={c.used} />
@@ -210,9 +210,9 @@ export function PlanChip() {
               <span className={`font-medium tabular-nums max-[430px]:hidden ${INK[tone(c.used)]}`}>{c.backAt ? `back ${clock(c.backAt).replace(/ [ap]m$/, '')}` : `${c.used}%`}</span>
             </span>
           ))}
-        </Link>
-      </HoverCardTrigger>
-      <HoverCardContent side="bottom" align="end">
+        </button>
+      }
+    >
         <div className="w-[23rem]">
           {data.agents.map((a, i) => (
             <div key={a.id} className={`px-4 py-3 ${i ? 'border-t border-line' : ''}`}>
@@ -237,9 +237,8 @@ export function PlanChip() {
               )}
             </div>
           ))}
-          <div className="border-t border-line bg-sunk px-4 py-2.5 text-right text-xs font-medium text-ink">Open Usage ›</div>
+          <Link href="/insights?view=usage" className="block border-t border-line bg-sunk px-4 py-2.5 text-right text-xs font-medium text-ink hover:underline">Open Usage ›</Link>
         </div>
-      </HoverCardContent>
-    </HoverCard>
+    </HoverPopup>
   );
 }

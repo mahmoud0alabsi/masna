@@ -36,6 +36,7 @@ export function TopBar({
   top = NO_TOP,
   collapsed = false,
   onToggle,
+  onPeek,
 }: {
   route: Route | null;
   projects: ProjectSummary[] | null;
@@ -44,6 +45,7 @@ export function TopBar({
   top?: WindowTop;
   collapsed?: boolean;
   onToggle?: () => void;
+  onPeek?: (on: boolean) => void;
 }) {
   const place = topLayout(top.top, collapsed);
   // Insights for every project can be filtered to one: then the sentence names it, as that project's own page does.
@@ -68,7 +70,7 @@ export function TopBar({
       {place.controls === 'header' && onToggle && (
         <div className="hidden shrink-0 items-center gap-0.5 md:flex lights:-mt-[3px] lights:mr-1 lights:self-start">
           <WindowArrows top={top} className="flex" />
-          <FoldButton collapsed={collapsed} onToggle={onToggle} />
+          <FoldButton collapsed={collapsed} onToggle={onToggle} onPeek={onPeek} />
         </div>
       )}
       {/* Each page has its own heading for screen readers; this is the same name for the eye. */}

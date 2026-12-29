@@ -24,7 +24,7 @@ export function PlanAndRequest({ d, now, workflow }: { d: TaskDetail; now: numbe
   if (!t.plan) {
     const say = noPlan(t, d.workflow?.settings.planMode);
     return (
-      <div className="flex max-w-[620px] flex-col gap-6">
+      <div className="flex max-w-[860px] flex-col gap-6">
         <section id="plan" aria-labelledby="plan-h" className="flex scroll-mt-20 items-start gap-2.5">
           {say.working && <StatusIcon mark="running" label="Working" />}
           <div>
@@ -42,8 +42,8 @@ export function PlanAndRequest({ d, now, workflow }: { d: TaskDetail; now: numbe
   }
   return (
     <div className="@container/pr">
-      <div className="grid gap-x-9 gap-y-7 [&>*]:min-w-0 @[760px]/pr:grid-cols-[minmax(0,580px)_minmax(210px,300px)]">
-        <div className="max-w-[620px]">
+      <div className="grid gap-x-9 gap-y-7 [&>*]:min-w-0 @[760px]/pr:grid-cols-[minmax(0,1fr)_minmax(210px,300px)]">
+        <div className="max-w-[860px]">
           <PlanTab t={t} checklist={d.proof?.checklist ?? null} overlaps={d.overlaps} history={d.history} earlier={d.earlierPlans} now={now} />
         </div>
         {/* Beside the plan the request stays in view while the plan scrolls, and scrolls on its own when it is long. */}

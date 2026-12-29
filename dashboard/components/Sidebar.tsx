@@ -201,6 +201,7 @@ export function Sidebar({
   collapsed,
   top = NO_TOP,
   onToggle,
+  onPeek,
   onNavigate,
 }: {
   route: Route | null;
@@ -210,6 +211,7 @@ export function Sidebar({
   /** The window's top in the desktop app; in a browser, nothing. */
   top?: WindowTop;
   onToggle?: () => void;
+  onPeek?: (on: boolean) => void;
   onNavigate?: () => void;
 }) {
   const active = activeKey(route);
@@ -222,7 +224,7 @@ export function Sidebar({
   const newTask = project ? `/p/${encodeURIComponent(project)}/tasks/new` : '/tasks/new';
   // In a browser the fold button is beside the logo (under it when folded). In the app on a Mac the
   // folded strip is narrower than the window's buttons, so there the header has it.
-  const fold = onToggle && topLayout(top.top, collapsed).controls !== 'header' ? <FoldButton collapsed={collapsed} onToggle={onToggle} /> : null;
+  const fold = onToggle && topLayout(top.top, collapsed).controls !== 'header' ? <FoldButton collapsed={collapsed} onToggle={onToggle} onPeek={onPeek} /> : null;
   return (
     <div className={`flex h-full flex-col gap-2 overflow-y-auto ${collapsed ? 'items-center px-0 pb-3' : 'pr-2 pb-2.5 pl-2.5'}`}>
       {/* The sidebar's head reaches the window's edges: in the app on a Mac the window is moved by it. */}

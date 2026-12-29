@@ -1,7 +1,7 @@
 'use client';
 
 // The pill in the header: how much Masna is doing right now. Hover for what each worker is on and
-// how much room there is; click for the Queue in this computer's settings.
+// how much room there is; click to keep that card open, with a link to the Queue.
 
 import { Skeleton } from './Skeleton';
 import Link from 'next/link';
@@ -14,7 +14,7 @@ import { KIND_LABEL } from './pages/Queue';
 import { useEffect } from 'react';
 import { useApi } from './useApi';
 import { useNow } from './useNow';
-import { HoverCard, HoverCardContent, HoverCardTrigger } from './ui/hover-card';
+import { HoverPopup } from './ui/hover-popup';
 
 
 function Bars() {
@@ -142,24 +142,22 @@ export function QueueIndicator({ projects }: { projects: ProjectSummary[] | null
   const live = projects ? factoryLive(projects, now) : null;
   const st = engineStatus(error ? null : data, live?.tone === 'stuck' ? live.label : '');
   return (
-    <HoverCard>
-      <HoverCardTrigger asChild>
-        <Link
-          href={`${COMPUTER_SETTINGS}#${QUEUE_SECTION}`}
-          aria-label={`${st.label}${st.sub ? `. ${st.sub}` : ''}. Open the Queue`}
+    <HoverPopup
+      enabled={!error}
+      trigger={
+        <button
+          type="button"
+          aria-label={`${st.label}${st.sub ? `. ${st.sub}` : ''}`}
           className={`flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-panel px-3.5 text-[13px] leading-[1.45] tracking-normal shadow-card hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-masna sm:px-3 md:h-[33px] ${
             st.tone === 'bad' ? 'text-bad' : st.tone === 'idle' ? 'text-dim' : 'text-ink'
           }`}
         >
           <span aria-hidden className={`size-2 shrink-0 rounded-full ${DOT[st.tone]}`} />
           <span className="hidden sm:inline">{st.label}</span>
-        </Link>
-      </HoverCardTrigger>
-      {!error && (
-        <HoverCardContent side="bottom" align="end">
-          <QueueSummary />
-        </HoverCardContent>
-      )}
-    </HoverCard>
+        </button>
+      }
+    >
+      <QueueSummary />
+    </HoverPopup>
   );
 }

@@ -4,7 +4,8 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray, utilityProcess, type IpcMainEvent, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray, utilityProcess, type IpcMainEvent, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron';
+import { contextMenu } from './context-menu.ts';
 import { Engine, type Fork } from './engine.ts';
 import { DEFAULT_PORT, findEngine, freePort } from './find-engine.ts';
 import { linkTarget } from './links.ts';
@@ -197,6 +198,10 @@ function showWindow(at?: string): void {
     if (to) void w.loadURL(to).catch(() => {});
   });
   w.webContents.on('did-navigate-in-page', tellTop);
+  w.webContents.on('context-menu', (_e, at) => {
+    const items = contextMenu(at, (text) => clipboard.writeText(text));
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: w });
+  });
 
   const go = (url: string): boolean => {
     const target = linkTarget(url, origin);

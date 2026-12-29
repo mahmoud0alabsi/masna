@@ -172,7 +172,7 @@ function TaskBones() {
           ))}
         </div>
       </div>
-      <div className="flex max-w-[952px] flex-col gap-[22px] pt-5 pb-7 xl:px-[26px]">
+      <div className="flex flex-col gap-[22px] pt-5 pb-7 xl:px-[26px]">
         <div data-sk="why" className="flex flex-col gap-2 rounded-[10px] px-4 py-3.5 ring-1 ring-line ring-inset">
           <Line w={120} />
           <Line box={20} h={10} w="86%" />
