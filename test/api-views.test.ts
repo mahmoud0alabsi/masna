@@ -65,25 +65,27 @@ describe('api views', () => {
 
   it('says whether the repo has MASNA.md, and which task is writing it', async () => {
     const host = new FakeHost();
-    const fresh = () => {
+    // A service with nothing kept from GitHub, so each look is what GitHub says now.
+    const fresh = async () => {
+      await ledger.db.query('DELETE FROM kept_reads');
       const service = new FactoryService({ home: fs.mkdtempSync(path.join(os.tmpdir(), 'rules-')), deployment: 'individual', projects: [project('web', { pipeline: true })] }, ledger, { log: () => {}, tasks: { store, pipeline: {} as any, trackerFor: () => null } });
       service.hostOf = () => host;
       return service;
     };
-    const none = (await rulesView(fresh(), 'web'))!;
+    const none = (await rulesView(await fresh(), 'web'))!;
     assert.deepEqual([none.state, none.url, none.task, none.cannotDraft], ['none', null, null, null]);
     const t = await store.create({ project: 'web', source: 'dashboard', title: none.draft.title, body: none.draft.body });
-    assert.deepEqual((await rulesView(fresh(), 'web'))!.task, { id: t.id, num: t.num });
+    assert.deepEqual((await rulesView(await fresh(), 'web'))!.task, { id: t.id, num: t.num });
 
     host.files.set('main:MASNA.md', '- A rule.');
-    const there = (await rulesView(fresh(), 'web'))!;
+    const there = (await rulesView(await fresh(), 'web'))!;
     assert.equal(there.state, 'present');
     assert.match(there.url!, /blob\/main\/MASNA\.md$/);
     host.readFile = async () => {
       throw new Error('GitHub 502');
     };
-    assert.equal((await rulesView(fresh(), 'web'))!.state, 'unknown');
-    assert.equal(await rulesView(fresh(), 'nope'), null);
+    assert.equal((await rulesView(await fresh(), 'web'))!.state, 'unknown');
+    assert.equal(await rulesView(await fresh(), 'nope'), null);
   });
 
   it('signalOfWatch follows the broke-main rule', () => {
@@ -747,9 +749,11 @@ describe('api views', () => {
     assert.deepEqual(v.workflow?.policySpecialists, { byTier: {}, byPath: [], custom: {} });
     assert.equal(st('specialists').on, false, 'nothing asks for one');
     host.files.set('main:.masna/policy.yml', `${examplePolicyText}\nreview_lenses:\n  by_tier: { high: [security] }\n  by_path: { "db/**": [tests] }\n`);
+    await service.kept.forget('policy:acme/web:.masna/policy.yml');
     assert.deepEqual((await pipelineView(d, 'web'))!.workflow!.policySpecialists, { byTier: { high: ['security'] }, byPath: [{ glob: 'db/**', lenses: ['tests'] }], custom: {} });
     assert.equal((await pipelineView(d, 'web'))!.stages.find((s) => s.id === 'specialists')!.on, true);
     host.files.set('main:.masna/policy.yml', 'version: 9');
+    await service.kept.forget('policy:acme/web:.masna/policy.yml');
     assert.equal((await pipelineView(d, 'web'))!.workflow!.policySpecialists, null, 'unreadable: the editor says so instead of showing none');
     host.files.set('main:.masna/policy.yml', examplePolicyText);
     assert.ok(v.workflow?.stages.find((s) => s.id === 'gate')!.locked);

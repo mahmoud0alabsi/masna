@@ -1,3 +1,4 @@
+import { githubFetch } from '../hosts/request.ts';
 // Minimal GitHub Projects GraphQL client: just what the board sync needs. A board on a
 // personal account is out of reach of GitHub Apps and fine-grained tokens, so this uses
 // the person's own classic token (scope: project), from the env var the project names.
@@ -85,7 +86,7 @@ export class BoardClient implements BoardApi {
   }
 
   private async gql<T = any>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
-    const res = await this.fetchFn(this.url, {
+    const res = await githubFetch(this.fetchFn, this.url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.token}`, 'User-Agent': 'masna' },
       body: JSON.stringify({ query, variables }),

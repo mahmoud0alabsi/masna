@@ -34,7 +34,7 @@ const MODE_KEY = 'masna.rules.mode';
 export function FilePane({ project, file, tabs }: { project: string; file: RepoFileId; tabs: ReactNode }) {
   const { session } = useSession();
   const base = `/api/projects/${encodeURIComponent(project)}`;
-  const { data, error, reload } = useApi<RepoFileView>(`${base}/files/${file}`, { project });
+  const { data, error, reload } = useApi<RepoFileView>(`${base}/files/${file}`, { project }, { keep: false });
   const store = `masna.rules.${project}.${file}`;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [check, setCheck] = useState<RepoFileCheck | null>(null);

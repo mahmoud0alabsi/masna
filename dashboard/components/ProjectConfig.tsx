@@ -42,7 +42,8 @@ export function ProjectConfig({
   const [refused, setRefused] = useState<string | null>(null);
   const base = data.config;
   // A save, or a change made from the CLI, comes back as new data: start from it.
-  useEffect(() => setC(data.config), [data.config]);
+  const saved = JSON.stringify(data.config);
+  useEffect(() => setC(data.config), [saved]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const changes = configChanges(base, c);
   // The saved note fades with its bar after a few seconds.

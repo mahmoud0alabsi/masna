@@ -202,61 +202,23 @@ export function parseUnifiedDiff(text: string, opts: { truncated?: boolean; maxF
 
 type Read = { ok: true; files: ParsedFile[]; capped: boolean; complete: boolean } | { ok: false; error: NonNullable<DiffView['error']> };
 
-interface Kept {
-  at: number;
-  /** Whether a commit names it: a diff for a known commit never changes. */
-  pinned: boolean;
-  read: Promise<Read>;
-}
-
-const KEEP_PINNED_MS = 60 * 60_000;
-const KEEP_OTHER_MS = 30_000;
-const KEEP_MOST = 24;
+const FAILED_KEPT_MS = 30_000;
 const READ_TIMEOUT_MS = 15_000;
-// Per service, so one process's tests (and two factories in one process) never share diffs.
-const caches = new WeakMap<FactoryService, Map<string, Kept>>();
 
 /**
- * The parsed diff of a pull request at a commit. Kept by commit, so opening the page, its live
- * refreshes and the next tab do not ask GitHub again; a failure is kept for half a minute, so a
- * GitHub that is down is not asked on every refresh either.
+ * The parsed diff of a pull request at a commit. A diff for a known commit never changes, so it is
+ * read once and kept (kept.ts); a failure is kept for half a minute, so a GitHub that is down is
+ * not asked on every refresh.
  */
-export function readDiff(service: FactoryService, p: ProjectConfig, pr: number, head: string | null, now = Date.now(), timeoutMs = READ_TIMEOUT_MS): Promise<Read> {
-  let cache = caches.get(service);
-  if (!cache) caches.set(service, (cache = new Map()));
-  const key = `${p.id}#${pr}@${head ?? ''}`;
-  const hit = cache.get(key);
-  let kept = hit && now - hit.at < (hit.pinned ? KEEP_PINNED_MS : KEEP_OTHER_MS) ? hit : null;
-  if (!kept) {
-    const entry: Kept = { at: now, pinned: Boolean(head), read: Promise.resolve<Read>({ ok: false, error: 'unreachable' }) };
-    entry.read = (async (): Promise<Read> => {
-      try {
-        const got = await service.hostOf(p).getDiff(pr, MAX_DIFF_BYTES);
-        const parsed = parseUnifiedDiff(got.diff, { truncated: got.truncated });
-        return { ok: true, files: parsed.files, capped: parsed.capped, complete: !got.truncated };
-      } catch (e) {
-        // A failure is only worth keeping for a short while, whatever commit it was for.
-        entry.pinned = false;
-        // GitHub answers 406 when a diff is over its own limits (20,000 lines or 300 files).
-        return { ok: false, error: /\b406\b/.test((e as Error).message) ? 'too_large' : 'unreachable' };
-      }
-    })();
-    cache.delete(key);
-    cache.set(key, entry);
-    // The oldest entries go first: a Map keeps the order things were put in.
-    for (const k of cache.keys()) {
-      if (cache.size <= KEEP_MOST) break;
-      cache.delete(k);
-    }
-    kept = entry;
-  }
-  // A GitHub that hangs must not hang the page: answer "unreachable" and let the read finish for the next ask.
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<Read>((resolve) => {
-    timer = setTimeout(() => resolve({ ok: false, error: 'unreachable' }), timeoutMs);
-    timer.unref?.();
-  });
-  return Promise.race([kept.read, late]).finally(() => clearTimeout(timer));
+export async function readDiff(service: FactoryService, p: ProjectConfig, pr: number, head: string | null, now = Date.now(), timeoutMs = READ_TIMEOUT_MS): Promise<Read> {
+  const r = await service.kept.get(`diff:${p.repo}#${pr}@${head ?? ''}`, async () => {
+    const got = await service.hostOf(p).getDiff(pr, MAX_DIFF_BYTES);
+    const parsed = parseUnifiedDiff(got.diff, { truncated: got.truncated });
+    return { ok: true as const, files: parsed.files, capped: parsed.capped, complete: !got.truncated };
+  }, { freshMs: FAILED_KEPT_MS, waitMs: timeoutMs, final: head ? () => true : undefined, about: { project: p.id, pr }, now });
+  if ('value' in r) return r.value;
+  // GitHub answers 406 when a diff is over its own limits (20,000 lines or 300 files).
+  return { ok: false, error: /\b406\b/.test(r.error.message) ? 'too_large' : 'unreachable' };
 }
 
 /** The key the pipeline keeps a task's locked tests under (tasks/pipeline.ts, testState). */

@@ -1,6 +1,7 @@
 // GitHub App sign-in: a short-lived JWT signed with the App's private key, exchanged
 // for an installation token per repo. The key comes from an env var (contents or a path).
 
+import { githubFetch } from './request.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import type { FetchFn } from './github.ts';
@@ -37,7 +38,7 @@ export class AppTokens {
   }
 
   private async asApp(method: string, path: string): Promise<any> {
-    const res = await this.o.fetch(`${this.o.apiUrl}${path}`, {
+    const res = await githubFetch(this.o.fetch, `${this.o.apiUrl}${path}`, {
       method,
       headers: { ...HEADERS, Authorization: `Bearer ${appJwt(this.o.appId, this.o.pem, Math.floor(this.o.now() / 1000))}` },
     });
@@ -100,7 +101,7 @@ export class AppTokens {
   async botAuthor(): Promise<{ name: string; email: string }> {
     if (this.authorCache) return this.authorCache;
     const name = `${await this.slug()}[bot]`;
-    const res = await this.o.fetch(`${this.o.apiUrl}/users/${encodeURIComponent(name)}`, { headers: HEADERS });
+    const res = await githubFetch(this.o.fetch, `${this.o.apiUrl}/users/${encodeURIComponent(name)}`, { headers: HEADERS });
     if (!res.ok) throw new Error(`GitHub ${res.status} looking up ${name}: ${(await res.text()).slice(0, 200)}`);
     const id = ((await res.json()) as { id: number }).id;
     return (this.authorCache = { name, email: `${id}+${name}@users.noreply.github.com` });

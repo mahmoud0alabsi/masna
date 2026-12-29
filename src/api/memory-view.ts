@@ -36,7 +36,7 @@ export async function memoryView(service: FactoryService, id: string): Promise<M
   v.changes = changesOf(state, Date.now());
   try {
     const stored = state.pr;
-    const [found, open] = await Promise.all([service.memoryOf(p), stored ? service.prStateOf(p, stored.number).then((s) => s === 'open', () => false) : false]);
+    const [found, open] = await Promise.all([service.memoryOf(p), stored ? service.prOpen(p, stored.number) : false]);
     const text = effectiveMemory(found?.text ?? null, state);
     return {
       ...v,

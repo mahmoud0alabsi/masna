@@ -2,6 +2,7 @@
 // reviews, and merge / queue / arm auto-merge. Signs in as the project's GitHub App
 // or with a token, both named by env var.
 
+import { githubFetch } from './request.ts';
 import { enforceSettings, GATE_CHECK, type EnforceIdentity, type MergeMethod, type ProjectConfig } from '../config.ts';
 import type { CheckResult, CheckRunInfo, ReviewInfo, StatusInfo } from '../enforce/check.ts';
 import type { BranchRules } from '../enforce/protection.ts';
@@ -146,7 +147,7 @@ class GitHubEnforceClient implements EnforceClient, FilePrClient {
   }
 
   private async req(method: string, path: string, body?: unknown, accept = 'application/vnd.github+json'): Promise<{ status: number; body: any; text: string }> {
-    const res = await this.o.fetch(path.startsWith('http') ? path : `${this.o.apiUrl}${path}`, {
+    const res = await githubFetch(this.o.fetch, path.startsWith('http') ? path : `${this.o.apiUrl}${path}`, {
       method,
       headers: {
         Accept: accept,

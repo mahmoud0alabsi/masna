@@ -13,7 +13,7 @@ export interface SetupWork {
 
 /** The setup work the engine does now. Live events say when to look; while something runs it also looks by itself. */
 export function useSetupWork(): SetupWork {
-  const { data, reload } = useApi<SetupWorkView>('/api/setup/work', { setup: true });
+  const { data, reload } = useApi<SetupWorkView>('/api/setup/work', { setup: true }, { keep: false });
   const on = active(data);
   useEffect(() => {
     if (!on) return;

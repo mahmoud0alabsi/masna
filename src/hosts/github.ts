@@ -7,6 +7,7 @@ import type { PrComment } from '../tasks/types.ts';
 import { GATE_CHECK, PROOF_BRANCH } from '../names.ts';
 import { checkList } from './check-list.ts';
 import { firstError, logTail } from './ci-error.ts';
+import { githubFetch } from './request.ts';
 import type { ChecksState, PullRequestFacts, Review } from '../types.ts';
 import type { FailingCheck, GitHost, PullRequestSummary } from './host.ts';
 
@@ -37,7 +38,7 @@ export class GitHubHost implements GitHost {
     };
     const token = await resolveToken(this.token);
     if (token) headers.Authorization = `Bearer ${token}`;
-    const res = await this.fetchFn(`${this.apiUrl}${path}`, { headers });
+    const res = await githubFetch(this.fetchFn, `${this.apiUrl}${path}`, { headers });
     return res;
   }
 
@@ -111,8 +112,10 @@ export class GitHubHost implements GitHost {
 
   /** Combines check runs (Actions etc.) and legacy commit statuses into one state. */
   async listChecks(sha: string) {
-    const runs = await this.paged(`${this.r()}/commits/${sha}/check-runs`, 500, (b) => b.check_runs);
-    const status = await this.json(`${this.r()}/commits/${sha}/status`);
+    const [runs, status] = await Promise.all([
+      this.paged(`${this.r()}/commits/${sha}/check-runs`, 500, (b) => b.check_runs),
+      this.json(`${this.r()}/commits/${sha}/status`),
+    ]);
     return checkList(runs, status.statuses ?? []);
   }
 

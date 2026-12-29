@@ -15,7 +15,7 @@ const POLICY_LOOK_MS = 30_000;
  * merge it on GitHub. What it shows is read from GitHub each time. `terminal` is the other way to do it.
  */
 export function PolicyForm({ project, onReady, terminal }: { project: string; onReady: () => Promise<void> | void; terminal: ReactNode }) {
-  const { data, error, reload } = useApi<PolicyFileView>(`/api/setup/policy?project=${encodeURIComponent(project)}`, { project });
+  const { data, error, reload } = useApi<PolicyFileView>(`/api/setup/policy?project=${encodeURIComponent(project)}`, { project }, { keep: false });
   const state = data?.state;
   // Merging happens on GitHub: look when the person comes back to this tab, and now and then.
   useEffect(() => {

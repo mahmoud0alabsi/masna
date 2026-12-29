@@ -6,15 +6,16 @@ import { fetchedFor, remember, type Fetched } from '../lib/fetched';
 import { affects, type Scope } from '../lib/live';
 import { useLive } from './LiveProvider';
 
-/** The latest answer of each path asked with `keep`, for this browser tab: a few dozen at most. */
+/** The latest answer of each path, for this browser tab: the last few dozen. */
 const kept = new Map<string, unknown>();
-const KEPT = 36;
+const KEPT = 80;
 
 /**
  * Fetches `path` and refetches when a live event concerns `scope` (debounced) or the stream reconnects.
- * With `keep`, a path opened before shows its last answer at once while it is fetched again.
+ * A path opened before shows its last answer at once while it is fetched again. `keep: false` is for
+ * what a person edits or watches run, where an old answer would mislead.
  */
-export function useApi<T>(path: string | null, scope: Scope, { keep = false }: { keep?: boolean } = {}) {
+export function useApi<T>(path: string | null, scope: Scope, { keep = true }: { keep?: boolean } = {}) {
   const { hub } = useLive();
   const [stored, setStored] = useState<Fetched<T>>({ path: null, data: null, error: null });
   const scopeKey = JSON.stringify(scope);

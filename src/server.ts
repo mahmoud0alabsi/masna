@@ -28,6 +28,7 @@ import { header, readBody, safeNext, sameOrigin } from './api/http.ts';
 import { handleApi } from './api/routes.ts';
 import { ChangeWatcher, serveEvents } from './api/events.ts';
 import { legacyRedirect } from './api/legacy.ts';
+import { watchSlow } from './api/slow.ts';
 import { appRoutes } from './api/app-routes.ts';
 import { VERSION } from './version.ts';
 import { homeId } from './names.ts';
@@ -124,7 +125,7 @@ export function createServer(opts: ServerOptions): http.Server {
     return `fs_session=${exp}.${sign(`s:${exp}`)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${sessionMs / 1000}${opts.secureCookies ? '; Secure' : ''}`;
   };
 
-  const server = http.createServer(async (req, res) => {
+  const answer = async (req: http.IncomingMessage, res: http.ServerResponse) => {
     const send = (status: number, body: string, type = 'text/html; charset=utf-8', extra: Record<string, string> = {}) => {
       res.writeHead(status, {
         'Content-Type': type,
@@ -254,7 +255,10 @@ export function createServer(opts: ServerOptions): http.Server {
       console.error(e);
       return send(500, 'Internal error', 'text/plain');
     }
-  });
+  };
+  const server = http.createServer((req, res) => void watchSlow(req, res, () => answer(req, res)));
+  // A page was given an older answer from GitHub: it asks again once the new one is in.
+  service.kept.onChanged = (about) => watcher.tell({ type: 'github', project: about.project, ...(about.pr === undefined ? {} : { pr: about.pr }) });
   server.on('listening', () => watcher.start());
   server.on('close', () => watcher.stop());
   // Looked at hourly; an image is rebuilt when it is a week old.

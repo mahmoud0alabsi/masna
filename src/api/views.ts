@@ -21,7 +21,6 @@ import { appConfigured, appTokens } from '../hosts/identity.ts';
 import { enforceSettings, prScope, yourLogin, type EnforceSettings, type ProjectConfig } from '../config.ts';
 import { currentMonth, type SpendStore } from '../cost/spend.ts';
 import { EnforceState, graduationReport, type DropBack, type KillState } from '../enforce/state.ts';
-import { loadPolicy } from '../gate.ts';
 import type { LedgerEvent, Outcome, StoredDecision } from '../ledger.ts';
 import { buildReport, type TierStats } from '../outcomes.ts';
 import { ProofStore } from '../proof/store.ts';
@@ -426,7 +425,6 @@ export async function healthOf(d: ApiDeps, p: ProjectConfig): Promise<ProjectHea
 export async function enforceViewOf(service: FactoryService, p: ProjectConfig): Promise<EnforceView> {
   const ledger = service.ledger;
   const st = service.enforce!.state;
-  const host = service.hostOf(p);
   const view: EnforceView = {
     p,
     settings: enforceSettings(p),
@@ -439,14 +437,14 @@ export async function enforceViewOf(service: FactoryService, p: ProjectConfig): 
     recent: (await ledger.events({ project: p.id, limit: 200 })).filter((e) => e.type.startsWith('enforce.')).slice(0, 10),
   };
   try {
-    const policy = (await loadPolicy(p, host)).policy;
+    const policy = (await service.policyFor(p)).policy;
     view.policyAuto = { low: policy.autoMerge.low, medium: policy.autoMerge.medium };
   } catch {
     // the panel then shows tiers without the policy ceiling; switching still checks it
   }
   if (p.mode === 'enforce') {
     try {
-      view.problems = (await service.enforce!.enforcer.rules(p, await host.getDefaultBranch())).problems;
+      view.problems = (await service.enforce!.enforcer.rules(p, await service.defaultBranchFor(p))).problems;
     } catch (e) {
       view.rulesError = (e as Error).message;
     }
@@ -554,7 +552,7 @@ export async function prList(d: ApiDeps, project: string, filter: string, actor:
     picked.map(async (dec) => {
       const outcome = outcomeOf(dec);
       const readLive = isOpen(outcome) && live++ < LIVE_CI_ROWS;
-      const runs = readLive ? await d.service.checkRunsFor(p.id, dec.headSha) : null;
+      const runs = readLive ? await d.service.checkRunsFor(p.id, dec.headSha, { pr: dec.prNumber }) : null;
       const alone = mergesAlone(dec, await autoMergeContext(d, p), await d.service.ledger.getReport(p.id, dec.prNumber, 'enforce'));
       return { decision: dec, outcome, reasons: parseReasons(dec, policy), taskId: taskOfPr.get(dec.prNumber)?.id ?? null, taskNum: taskOfPr.get(dec.prNumber)?.num ?? null, mergesAlone: alone, ...ciFrom(runs, dec.verdict), ciUnlisted: noCiListed(p) };
     }),
@@ -571,9 +569,9 @@ export async function prDetail(d: ApiDeps, project: string, pr: number, actor: s
   const facts = await ledger.decisionFacts(history[0].id);
   const task = (await tasksOf(d).list(p.id)).find((t) => t.prNumber === pr);
   const outcome = (await ledger.outcomes(p.id)).get(`${p.id}#${pr}`) ?? null;
-  const runs = isOpen(outcome) ? await d.service.checkRunsFor(p.id, history[0].headSha) : null;
+  const runs = isOpen(outcome) ? await d.service.checkRunsFor(p.id, history[0].headSha, { pr }) : null;
   const ci = ciFrom(runs, history[0].verdict);
-  const failing = ci.ci === 'failing' && isOpen(outcome) ? await d.service.failingChecksFor(p.id, history[0].headSha) : null;
+  const failing = ci.ci === 'failing' && isOpen(outcome) ? await d.service.failingChecksFor(p.id, history[0].headSha, pr) : null;
   return {
     project: p.id,
     repo: p.repo,
@@ -740,9 +738,9 @@ async function taskPr(d: ApiDeps, task: Task, decision: StoredDecision | null): 
   const ledger = d.service.ledger;
   const outcome = [...(await ledger.outcomes(task.project)).values()].find((o) => o.prNumber === task.prNumber);
   const facts = decision ? await ledger.decisionFacts(decision.id) : null;
-  const live = decision ? await d.service.checkRunsFor(task.project, decision.headSha) : null;
   const merges = await mergesOf(d, task.project);
   const state: TaskPr['state'] = merges.merged(task.prNumber) ? 'merged' : outcome?.state === 'closed' ? 'closed' : 'open';
+  const live = decision ? await d.service.checkRunsFor(task.project, decision.headSha, { pr: task.prNumber, finished: state !== 'open' }) : null;
   const by = merges.by({ ...task, state: 'done' });
   const p = d.service.project(task.project);
   let waiting: TaskPr['waiting'] = null;
