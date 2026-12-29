@@ -248,10 +248,14 @@ export function Sidebar({
           {collapsed ? (
             fold
           ) : (
-            // Beside the window's buttons the fold button comes first, at the same place folded or not.
-            <div className="flex shrink-0 items-center gap-0.5 lights:h-[26px] lights:gap-2 lights:pl-[74px]">
-              <WindowArrows top={top} className="hidden mactop:flex lights:order-2" />
-              {fold}
+            // Beside the window's buttons the shell draws the controls, over this row.
+            <div className="flex shrink-0 items-center gap-0.5 lights:h-[26px]">
+              {top.top !== 'inset' && (
+                <>
+                  <WindowArrows top={top} className="hidden mactop:flex" />
+                  {fold}
+                </>
+              )}
             </div>
           )}
         </div>
