@@ -213,7 +213,7 @@ const tasks: T[] = [
     pr: 42,
     files: [["src/auth/session.ts", 7, 2]],
     age: 160,
-    plan: "### What will change and why\n- Refresh the token when it has less than ten minutes left, so an active person stays signed in.\n\n### Risks and open questions\n- A stolen token could be refreshed too. The refresh keeps the original 30-day limit.",
+    plan: "### What will change and why\n- Refresh the token when it has less than ten minutes left, so an active person stays signed in.\n\n### Risks\n- A stolen token could be refreshed too. The refresh keeps the original 30-day limit.",
     steps: ["Refresh the token in `src/auth/session.ts`."],
     tier: "high",
     trip: ["auth-and-payments: src/auth/session.ts (security and money paths)"],
@@ -236,7 +236,7 @@ const tasks: T[] = [
       ["src/budgets/form.test.tsx", 0, 0, "added"],
     ],
     age: 95,
-    plan: '### What will change and why\nAdd an Edit button to each budget. The new limit is checked before it is saved, and Cancel keeps the old one.\n\n### Approach\n- **Form:** `BudgetRow` in `src/budgets/form.tsx` gets an edit mode with one field, Save and Cancel.\n- **Check:** use `parseLimit` and `setLimit` from `src/budgets/limits.ts`. A limit below zero is refused with a clear message.\n- How budgets are stored does not change.\n\n### Files\n- `src/budgets/form.tsx`\n- `src/budgets/form.test.tsx`\n\n### Tests\n- Saves a new limit for a budget\n- Refuses a limit below zero\n- Keeps the old limit when you cancel\n\n### Risks and open questions\n- A limit of 0 is allowed and means "spend nothing here".',
+    plan: '### What will change and why\nAdd an Edit button to each budget. The new limit is checked before it is saved, and Cancel keeps the old one.\n\n### Approach\n- **Form:** `BudgetRow` in `src/budgets/form.tsx` gets an edit mode with one field, Save and Cancel.\n- **Check:** use `parseLimit` and `setLimit` from `src/budgets/limits.ts`. A limit below zero is refused with a clear message.\n- How budgets are stored does not change.\n\n### Files\n- `src/budgets/form.tsx`\n- `src/budgets/form.test.tsx`\n\n### Tests\n- Saves a new limit for a budget\n- Refuses a limit below zero\n- Keeps the old limit when you cancel\n\n### Risks\n- A limit of 0 is allowed and means "spend nothing here".',
     steps: [
       "Add an edit mode with Save and Cancel to `BudgetRow` in `src/budgets/form.tsx`.",
       "Refuse a limit that is not a number or is below zero.",
@@ -279,7 +279,7 @@ const tasks: T[] = [
     state: "plan_review",
     files: [],
     age: 24,
-    plan: "### What will change and why\nShow a reminder at the top of the page three days before a bill is due.\n\n### Approach\n- **Reminders:** a new `dueSoon` in `src/bills/reminders.ts` picks the bills due in the next three days.\n- **Page:** a short list above the budgets, with a button to hide each one until tomorrow.\n\n### Risks and open questions\n- Should a bill that is already late stay in the list? I'd keep it until it is paid.",
+    plan: "### What will change and why\nShow a reminder at the top of the page three days before a bill is due.\n\n### Approach\n- **Reminders:** a new `dueSoon` in `src/bills/reminders.ts` picks the bills due in the next three days.\n- **Page:** a short list above the budgets, with a button to hide each one until tomorrow.\n\n### Open questions\n- Should a bill that is already late stay in the list? I'd keep it until it is paid.\n\n### Risks\n- Hiding a reminder is stored in the browser, so it shows again on another device.\n- A bill due in another time zone could appear a day early.",
     steps: ["Add `dueSoon` in `src/bills/reminders.ts`.", "Show the reminders above the budgets."],
   },
   {

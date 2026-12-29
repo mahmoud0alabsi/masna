@@ -31,7 +31,7 @@ describe('plan layout', () => {
     const p = planLayout(PLAN);
     assert.equal(p.shaped, true);
     assert.equal(p.summary?.title, 'What will change and why');
-    assert.deepEqual(p.questions.map((x) => x.title), ['Risks and open questions']);
+    assert.deepEqual(p.risks.map((x) => x.title), ['Risks and open questions']);
     assert.equal(p.steps?.body, '1. Add the types.\n2. Add the tests.');
     assert.ok(p.files && p.tests);
     assert.deepEqual(p.other.map((x) => x.title), ['Approach']);
@@ -50,6 +50,22 @@ describe('plan layout', () => {
     const p = planLayout('## Steps\n1. One\n## Notes\nx\n## Steps\n1. Again');
     assert.equal(p.steps?.body, '1. One');
     assert.deepEqual(p.other.map((x) => x.title), ['Notes', 'Steps']);
+  });
+});
+
+describe('risks and open questions', () => {
+  it('keeps the two apart', () => {
+    const p = planLayout('## Risks\n- a\n- b\n## Open questions\n- c\n## Steps\n1. One');
+    assert.deepEqual(p.questions.map((x) => x.body), ['- c']);
+    assert.deepEqual(p.risks.map((x) => x.body), ['- a\n- b']);
+    assert.deepEqual(p.other, []);
+    assert.deepEqual(['Open question', 'Questions for you', 'Risk', 'Risks'].map(planRole), ['questions', 'questions', 'risks', 'risks']);
+  });
+
+  it('reads an earlier plan with both in one part as risks, under its own title', () => {
+    const p = planLayout(PLAN);
+    assert.deepEqual(p.questions, []);
+    assert.deepEqual(p.risks.map((x) => x.title), ['Risks and open questions']);
   });
 });
 
