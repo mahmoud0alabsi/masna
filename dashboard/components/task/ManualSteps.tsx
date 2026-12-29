@@ -3,11 +3,12 @@
 // The steps agents could not make while building. Masna prepares the CI ones and shows the exact
 // change; nothing is pushed until you approve it. The others are listed for you to do.
 
-import { Check, CircleDashed, CircleUser, Eye } from 'lucide-react';
-import { useState } from 'react';
+import { Check, ChevronRight, CircleDashed, CircleUser, Eye } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import type { TaskDetail } from '@api/types.ts';
 import { refusalText, taskStep } from '../../lib/api';
 import { codeRuns, stepParts } from '../../lib/steps';
+import { readStored, store } from '../../lib/stored';
 import { useSession } from '../LiveProvider';
 import { Button } from '../ui/button';
 
@@ -23,15 +24,29 @@ const LOOK: Record<Step['status'], { icon: typeof Check; ink: string }> = {
 export function ManualSteps({ task, state, steps }: { task: number; state: string; steps: Step[] }) {
   const done = steps.filter((s) => s.status === 'done').length;
   const yours = steps.filter((s) => s.status === 'prepared' || s.status === 'yours').length;
+  // Folded or not is remembered for each task; the head still says how many wait for you.
+  const [open, setOpen] = useState(true);
+  const key = `sf:steps:${task}`;
+  useEffect(() => setOpen(readStored(key) !== 'closed'), [key]);
+  const toggle = () => {
+    store(key, open ? 'closed' : 'open');
+    setOpen(!open);
+  };
   return (
     <section aria-label="Manual steps" className="rounded-[10px] ring-1 ring-line ring-inset">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 border-b border-line px-3.5 py-2.5">
-        <h2 className="text-sm font-semibold text-ink">Manual steps</h2>
-        <span className="text-xs text-dim">
-          {done} of {steps.length} done · {yours ? <span className="text-you">{yours} waiting for you</span> : done === steps.length ? 'all finished' : 'nothing for you yet'}
-        </span>
-      </div>
-      <ol className="divide-y divide-line">
+      <h2>
+        <button type="button" aria-expanded={open} onClick={toggle} className="flex w-full flex-wrap items-center justify-between gap-x-3 rounded-[10px] px-3.5 py-2.5 text-left hover:bg-sunk/60 focus-visible:-outline-offset-2">
+          <span className="flex items-center gap-2 text-sm font-semibold text-ink">
+            <ChevronRight aria-hidden className={`size-3.5 text-faint transition-transform ${open ? 'rotate-90' : ''}`} />
+            Manual steps
+          </span>
+          <span className="text-xs font-normal text-dim">
+            {done} of {steps.length} done · {yours ? <span className="text-you">{yours} waiting for you</span> : done === steps.length ? 'all finished' : 'nothing for you yet'}
+          </span>
+        </button>
+      </h2>
+      {/* Hidden, not removed: a note half typed survives folding. */}
+      <ol className={`divide-y divide-line border-t border-line ${open ? '' : 'hidden'}`}>
         {steps.map((s, i) => (
           <StepRow key={i} task={task} state={state} index={i} step={s} />
         ))}
