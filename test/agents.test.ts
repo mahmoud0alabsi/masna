@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { RunEventBody } from '../src/api/types.ts';
-import { baseEnv, ClaudeCodeRunner, CodexRunner, OpenCodeRunner, realExec, Sandbox, type AgentInput, type AgentRunner, type Exec, type ExecOpts } from '../src/agents/runner.ts';
+import { baseEnv, ClaudeCodeRunner, CodexRunner, OpenCodeRunner, realExec, Sandbox, type AgentInput, type AgentRunner, type Exec, type ExecOpts, type RunOptions } from '../src/agents/runner.ts';
 import { gitUrl, Workspace } from '../src/git/workspace.ts';
 
 type Call = { cmd: string; args: string[]; opts: ExecOpts };
@@ -178,6 +178,152 @@ describe('agent runners', () => {
     };
     for (const role of ['review', 'challenge'] as const) assert.deepEqual(await run(role), { set: true, value: '1', output: '1 finding' }, `${role}: the setting is not blanked out of answers like a secret`);
     for (const role of ['plan', 'build', 'learn'] as const) assert.deepEqual(await run(role), { set: false, value: undefined, output: '1 finding' }, `${role}: keeps the default cache`);
+  });
+
+  it('gives codex exec an API key under the name it reads', async () => {
+    const calls: Call[] = [];
+    await new CodexRunner(new Sandbox(fakeExec(calls), 'img:1'), 'OPENAI_API_KEY', { OPENAI_API_KEY: 'sk-test' }).run({ role: 'review', prompt: 'p', workdir: '/w', timeoutMs: 1, readOnly: true });
+    assert.equal(calls[0].opts.env!.CODEX_API_KEY, 'sk-test');
+  });
+
+  describe('notes to a working Codex agent', () => {
+    /** A stand-in app server: answers every request, and `during` says what the turn does. */
+    const run = async (during: (agent: AgentInput, say: (m: object) => void, server: { refuseSteer: boolean; steers: any[]; held?: boolean }) => void, o: Partial<RunOptions> = {}) => {
+      const sent: any[] = [];
+      const events: RunEventBody[] = [];
+      const calls: Call[] = [];
+      const server: { refuseSteer: boolean; steers: any[]; held?: boolean } = { refuseSteer: false, steers: [] };
+      let agent!: AgentInput;
+      let turns = 0;
+      let ended = false;
+      const exec: Exec = async (cmd, args, opts = {}) => {
+        calls.push({ cmd, args, opts });
+        const queue: object[] = [];
+        let busy = false;
+        const say = (m: object) => {
+          queue.push(m);
+          if (busy) return;
+          busy = true;
+          while (queue.length) opts.onStdout!(`${JSON.stringify(queue.shift())}\n`);
+          busy = false;
+        };
+        opts.stdin!({
+          write: (line) => {
+            const m = JSON.parse(line);
+            sent.push(m);
+            if (m.method === 'thread/start' || m.method === 'thread/resume') say({ id: m.id, result: { thread: { id: 'T1' } } });
+            else if (m.method === 'turn/start') say({ id: m.id, result: { turn: { id: `U${++turns}` } } });
+            else if (m.method === 'turn/steer' && server.held) server.steers.push(m);
+            else if (m.method === 'turn/steer' && server.refuseSteer) say({ id: m.id, error: { message: 'no active turn to steer' } });
+            else if (m.method) m.id !== undefined && say({ id: m.id, result: {} });
+          },
+          end: () => void (ended = true),
+        });
+        during(agent, say, server);
+        return { code: 0, stdout: '', stderr: '', timedOut: false };
+      };
+      const r = await new CodexRunner(new Sandbox(exec, 'img:1'), 'OPENAI_API_KEY', { OPENAI_API_KEY: 'sk-test' }).run({ role: 'build', prompt: 'build it', workdir: '/w', timeoutMs: 1, readOnly: false, onEvent: (e) => events.push(e), live: (a) => (agent = a), ...o });
+      return { r, args: calls[0].args, sent, events, ended: () => ended, agent, methods: () => sent.map((m) => m.method) };
+    };
+    const answer = (text: string) => ({ method: 'item/completed', params: { item: { type: 'agentMessage', id: text, text } } });
+    const over = (n = 1, status = 'completed') => ({ method: 'turn/completed', params: { turn: { id: `U${n}`, status } } });
+    const read = (text: string) => ({ method: 'item/completed', params: { item: { type: 'userMessage', id: 'm', content: [{ type: 'text', text }] } } });
+    const used = (inputTokens: number, outputTokens: number) => ({ method: 'thread/tokenUsage/updated', params: { tokenUsage: { total: { inputTokens, outputTokens } } } });
+
+    it('runs the app server, signs in with the key, and steers the working turn', async () => {
+      const s = await run((agent, say, server) => {
+        server.held = true;
+        assert.equal(agent.send('use semicolons', false), true);
+        say(read(server.steers[0].params.input[0].text));
+        say({ id: server.steers[0].id, result: {} });
+        say(answer('done'));
+        say(used(5, 7));
+        say(over());
+      });
+      assert.ok(s.args.includes('app-server') && !s.args.includes('exec'));
+      assert.deepEqual(s.methods(), ['initialize', 'initialized', 'account/login/start', 'thread/start', 'turn/start', 'turn/steer']);
+      assert.equal(s.sent[5].params.expectedTurnId, 'U1');
+      assert.match(s.sent[5].params.input[0].text, /note from the person[\s\S]*use semicolons/);
+      assert.ok(s.ended());
+      assert.equal(s.agent.send('too late', false), false);
+      assert.deepEqual([s.r.ok, s.r.output, s.r.usage], [true, 'done', { inputTokens: 5, outputTokens: 7 }]);
+      assert.deepEqual(s.events.map((e) => e.type), ['say', 'result']);
+      assert.ok(!JSON.stringify([s.r.raw, s.args]).includes('sk-test'));
+    });
+
+    it('stops the turn and starts one with the note', async () => {
+      const s = await run((agent, say) => {
+        agent.send('leave the schema alone', true);
+        say(over(1, 'interrupted'));
+        say(answer('redone'));
+        say(over(2));
+      });
+      assert.deepEqual(s.methods().slice(5), ['turn/interrupt', 'turn/start']);
+      assert.match(s.sent[6].params.input[0].text, /stopped you[\s\S]*leave the schema alone/);
+      assert.deepEqual([s.r.ok, s.r.output], [true, 'redone']);
+      assert.deepEqual(s.events.map((e) => e.type), ['say', 'result']);
+    });
+
+    it('gives a note the turn ended without in another turn', async () => {
+      const s = await run((agent, say, server) => {
+        server.refuseSteer = true;
+        agent.send('one more thing', false);
+        say(over(1));
+        say(answer('done'));
+        say(over(2));
+      });
+      assert.deepEqual(s.methods().slice(5), ['turn/steer', 'turn/start']);
+      assert.deepEqual([s.r.ok, s.ended()], [true, true]);
+    });
+
+    it('keeps a note the stopped turn took and never read, and waits for that turn to end', async () => {
+      const s = await run((agent, say, server) => {
+        server.held = true;
+        agent.send('first', false);
+        agent.send('stop now', true);
+        say({ id: server.steers[0].id, result: {} });
+        assert.equal(server.steers.length, 1);
+        say(over(1, 'interrupted'));
+        say(answer('redone'));
+        say(over(2));
+      });
+      assert.deepEqual(s.methods().slice(5), ['turn/steer', 'turn/interrupt', 'turn/start']);
+      assert.match(s.sent.at(-1).params.input.map((i: any) => i.text).join(), /first[\s\S]*stop now/);
+      assert.deepEqual([s.r.ok, s.r.output], [true, 'redone']);
+    });
+
+    it('takes no answer and no end from a sub-agent', async () => {
+      const s = await run((_agent, say) => {
+        const child = (m: { method: string; params: object }) => say({ method: m.method, params: { ...m.params, threadId: 'CHILD' } });
+        say(answer('mine'));
+        child(answer('the child'));
+        child(used(9, 9));
+        child(over(1));
+        say(answer('mine at last'));
+        say(over(1));
+      });
+      assert.deepEqual([s.r.ok, s.r.output, s.r.usage], [true, 'mine at last', null]);
+      assert.deepEqual(s.events.map((e) => (e as { text?: string }).text).filter(Boolean), ['mine', 'mine at last']);
+    });
+
+    it('continues a session, and counts only this run\'s tokens', async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-'));
+      const s = await run(
+        (_agent, say) => {
+          say(answer('done'));
+          say(used(150, 18));
+          say(over());
+        },
+        { session: { dir, id: 'T1', resume: true, prior: { inputTokens: 100, outputTokens: 10 } } },
+      );
+      assert.ok(s.methods().includes('thread/resume'));
+      assert.deepEqual([s.r.usage!.inputTokens, s.r.usage!.outputTokens, s.r.sessionTotals], [50, 8, { inputTokens: 150, outputTokens: 18 }]);
+    });
+
+    it('fails when the turn fails', async () => {
+      const s = await run((_agent, say) => say({ method: 'turn/completed', params: { turn: { id: 'U1', status: 'failed', error: { message: 'out of credit' } } } }));
+      assert.deepEqual([s.r.ok, s.r.output, s.ended()], [false, 'out of credit', true]);
+    });
   });
 
   describe('notes to a working Claude Code agent', () => {
