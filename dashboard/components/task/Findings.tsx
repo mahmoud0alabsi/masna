@@ -289,7 +289,10 @@ export function Findings({ list, groups, repo, commit, rounds, task, state, asks
             </details>
           ) : (
             <div key={g.title} className="mt-3 first-of-type:mt-0">
-              <h4 className="mb-1 text-xs font-[550] text-dim">{g.title}</h4>
+              <h4 className="mb-1 flex items-center gap-1.5 text-xs font-[550] text-dim">
+                {g.title}
+                <span className="rounded-full bg-sunk px-1.5 text-[11px] leading-4 tabular-nums">{g.rows.length}</span>
+              </h4>
               {rows}
             </div>
           );
