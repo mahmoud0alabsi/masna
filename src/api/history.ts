@@ -368,6 +368,14 @@ function paused(step: HistoryStep | null, task: Task, runs: AgentRun[], held: Ho
   return { ...step, at: held.at, kind: 'needs', text: `${why}. Resume to carry on.` };
 }
 
+/** Why an approved task has not started to build. */
+function waitingText(w: Wait): string {
+  const names = w.tasks.map((n) => `#${n}`).join(' and ');
+  const many = w.tasks.length > 1;
+  if (w.why === 'files') return `Waiting to build until ${names} ${many ? 'are' : 'is'} merged or closed: ${w.files.join(', ')} ${w.files.length > 1 ? 'are' : 'is'} changed there too`;
+  return `Waiting to build until ${names} ${many ? 'finish' : 'finishes'}`;
+}
+
 /** The task's timeline, newest first. */
 export function buildHistory(task: Task, events: LedgerEvent[], runs: AgentRun[], viewer: string | null, held: Hold | null = null, waitsFor: Wait | null = null): HistoryStep[] {
   const mine = events.filter((e) => e.payload?.task === task.id).sort((a, b) => a.seq - b.seq);
@@ -424,7 +432,7 @@ export function buildHistory(task: Task, events: LedgerEvent[], runs: AgentRun[]
   const steps = [...fromEvents.map((x) => x.s), ...loose];
   steps.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   const step = current(task, runs);
-  const queued = waitsFor && step ? { ...step, text: `Waiting to build until ${waitsFor.tasks.map((n) => `#${n}`).join(' and ')} ${waitsFor.tasks.length > 1 ? 'finish' : 'finishes'}${waitsFor.files.length ? `, because both change ${waitsFor.files.join(', ')}` : ''}`, waiting: true as const } : step;
+  const queued = waitsFor && step ? { ...step, text: waitingText(waitsFor), waiting: true as const } : step;
   const now = paused(queued, task, runs, held);
   const all = now ? [{ ...now, current: true as const }, ...steps] : steps;
   // Once PR comments came in, the fixing, testing, reviewing and challenging that follow are that round's work.

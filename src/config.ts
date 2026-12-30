@@ -252,8 +252,8 @@ export interface ProjectConfig {
   /** Phase 2: let the factory plan, build and open PRs for tasks. Off by default. */
   pipeline?: boolean;
   /**
-   * How many of this project's tasks may build at once (1 unless set). Tasks that change the same
-   * file still build one after another. `workers.agents` stays the limit for all projects together.
+   * How many of this project's tasks may build at once (1 unless set). Above 1, a task that changes a
+   * file of an unmerged task waits for that merge. `workers.agents` stays the limit for all projects.
    */
   tasksAtOnce?: number;
   /**

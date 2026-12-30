@@ -19,7 +19,7 @@ import { Ledger, type Outcome } from '../src/ledger.ts';
 import { LinearSync } from '../src/linear/sync.ts';
 import { parsePolicy } from '../src/policy.ts';
 import { findingKey } from '../src/tasks/asks.ts';
-import { acceptedKey } from '../src/tasks/holds.ts';
+import { acceptedKey, setHold } from '../src/tasks/holds.ts';
 import { diffSnapshotKey, snapshotOf } from '../src/tasks/diff-snapshot.ts';
 import { waitFor } from '../src/tasks/slots.ts';
 import { earlierPlansKey, parseEarlierPlans } from '../src/tasks/earlier-plans.ts';
@@ -712,6 +712,24 @@ describe('task pipeline', () => {
     for (const t of ts) await s.pipe.advance(t.id);
     assert.deepEqual(await statesOf(s, ts), ['building', 'approved', 'building']);
     assert.deepEqual(await waitFor(s.store, s.project, (await s.store.get(ts[1].id))!), { why: 'files', tasks: [1], files: ['src/a.ts'] });
+  });
+
+  it('keeps holding the same files until the pull request is merged or closed', async () => {
+    const s = await setup({ tasksAtOnce: 2 });
+    const ts = await planned(s, [['src/a.ts'], ['src/a.ts']]);
+    await s.pipe.advance(ts[0].id);
+    const waiting = async () => waitFor(s.store, s.project, (await s.store.get(ts[1].id))!);
+    const held = { why: 'files', tasks: [1], files: ['src/a.ts'] };
+    await s.store.transition(ts[0].id, ['building'], 'pr_open', { prNumber: 7 }, { type: 't' });
+    assert.deepEqual(await waiting(), held);
+    await s.store.transition(ts[0].id, ['pr_open'], 'stuck', { resumeState: 'fixing' }, { type: 't' });
+    assert.deepEqual(await waiting(), held);
+    await setHold(s.store, ts[0].id, { reason: 'paused', at: 'now' });
+    assert.deepEqual(await waiting(), held);
+    await s.store.transition(ts[0].id, ['stuck'], 'done', {}, { type: 't' });
+    assert.equal(await waiting(), null);
+    await s.pipe.advance(ts[1].id);
+    assert.equal((await s.store.get(ts[1].id))!.state, 'building');
   });
 
   it('counts files a building task changed beyond its plan', async () => {

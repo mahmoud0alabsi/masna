@@ -176,8 +176,10 @@ function waiting(w: NonNullable<Detail['waitsFor']>): BarLine {
   const names = w.tasks.map((n) => `#${n}`);
   const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
   const more = w.files.length > 1 ? ` and ${w.files.length - 1} more` : '';
-  const why = w.why === 'files' ? `, which changes ${w.files[0]}${more} too` : '';
-  return { tone: 'agent', text: `Plan approved. Waiting for ${list} to finish building${why}.`, short: `Waiting for ${list}` };
+  const text = w.why === 'files'
+    ? `Plan approved. Waiting for ${list} to be merged or closed, because of ${w.files[0]}${more}.`
+    : `Plan approved. Waiting for ${list} to finish building.`;
+  return { tone: 'agent', text, short: `Waiting for ${list}` };
 }
 
 /**

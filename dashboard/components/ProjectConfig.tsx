@@ -298,7 +298,7 @@ export function ProjectConfig({
             min
           </span>
         </SettingRow>
-        <SettingRow label="Tasks at once" htmlFor="cfg-tasks" note={at('tasks-at-once')} hint="How many of this project’s approved tasks may build at the same time. Tasks that change the same file still go one after another.">
+        <SettingRow label="Tasks at once" htmlFor="cfg-tasks" note={at('tasks-at-once')} hint="How many of this project’s approved tasks may build at the same time. Above 1, a task that changes a file of an unmerged one waits until that pull request is merged or closed.">
           <input
             id="cfg-tasks"
             aria-label="Tasks at once"
