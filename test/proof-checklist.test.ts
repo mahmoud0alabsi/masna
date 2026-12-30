@@ -129,6 +129,14 @@ describe('proof: checklist', () => {
     assert.deepEqual(rows[0].where[0].check, { ok: false, reason: 'lines 1-99999 are too wide a range to check' });
   });
 
+  it('a wide range is verified when the change added most of it, as with a new test file', () => {
+    const body = Array.from({ length: 250 }, (_, i) => `+line ${i}`).join('\n');
+    const patch = `diff --git a/test/big.test.ts b/test/big.test.ts\n--- /dev/null\n+++ b/test/big.test.ts\n@@ -0,0 +1,250 @@\n${body}`;
+    const rows = verifyChecklist(steps, [claim({ step: 1, where: [{ file: 'test/big.test.ts', lines: [1, 250] }] })], [], { ...ctx, patch })!;
+    assert.equal(rows[0].where[0].check.ok, true);
+    assert.equal(rows[0].status, 'done');
+  });
+
   it('test names must match a whole test name, not a piece of one', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-exact-'));
     fs.mkdirSync(path.join(dir, 'test'));

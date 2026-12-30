@@ -52,8 +52,11 @@ export function changedLines(patch: string): Map<string, [number, number][]> {
 }
 
 const OK: Check = { ok: true };
-/** A claimed range wider than this says nothing about where the step was done. */
+/** A claimed range wider than this says nothing about where the step was done, unless the change wrote most of it. */
 const MAX_RANGE = 200;
+
+const addedIn = (ranges: [number, number][], lo: number, hi: number) =>
+  ranges.reduce((n, [a, b]) => n + Math.max(0, Math.min(b, hi) - Math.max(a, lo) + 1), 0);
 
 const norm = (x: string) => x.replace(/\s+/g, ' ').trim();
 
@@ -95,7 +98,7 @@ export function verifyChecklist(
       const hi = Math.max(...w.lines);
       const check: Check = !ranges
         ? { ok: false, reason: 'file not changed by this PR' }
-        : hi - lo + 1 > MAX_RANGE
+        : hi - lo + 1 > MAX_RANGE && addedIn(ranges, lo, hi) * 2 <= hi - lo + 1
           ? { ok: false, reason: `lines ${lo}-${hi} are too wide a range to check` }
           : ranges.some(([a, b]) => a <= hi && b >= lo)
           ? OK
