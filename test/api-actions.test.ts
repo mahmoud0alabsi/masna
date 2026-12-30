@@ -156,6 +156,19 @@ describe('actions', () => {
     assert.deepEqual(types.filter((x) => x.startsWith('task.finding_')), ['task.finding_restored', 'task.finding_dismissed']);
   });
 
+  it('ticked findings become a new task that names them and the pull request', async () => {
+    const t = await withPr();
+    const me = new Actions({ service: individual, actor: 'me@example.com', passwordSet: false });
+    assert.equal((await me.taskAsk(t.id, 'follow-up', { keys: [] })).status, 400);
+    assert.equal((await me.taskAsk(t.id, 'follow-up', { keys: ['nope'] })).status, 409);
+    const r = await me.taskAsk(t.id, 'follow-up', { keys: [findingKey(t.findings[0])] });
+    assert.equal(r.ok, true);
+    const made = (await store.get(r.id!))!;
+    assert.equal(made.title, 'Follow-up: T');
+    assert.match(made.body, new RegExp(`task #${t.num} \\(PR #${t.prNumber}`));
+    assert.match(made.body, /- \[P2\] `a\.ts`: A small thing\./);
+  });
+
   it('createTask needs a pipeline project and a title, and trims the title to 200', async () => {
     const me = new Actions({ service: individual, actor: 'me@example.com', passwordSet: false });
     assert.equal((await me.createTask('web', '   ', 'x')).status, 400);

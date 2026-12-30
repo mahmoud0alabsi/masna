@@ -149,6 +149,7 @@ export function eventText(e: LedgerEvent): string {
     'task.building': () => 'Build started',
     'task.built': () => `Built (${pl.files} files changed)`,
     'task.lenses': () => `Also reviewed by ${Array.isArray(pl.lenses) ? pl.lenses.join(', ') : 'specialists'}`,
+    'task.probed': () => `Ran ${pl.ran ?? 0} reviewer tests: ${pl.confirmed ?? 0} confirmed, ${pl.dropped ?? 0} dropped`,
     'task.review_blocked': () => `Review found ${pl.blocking ?? 0} blocking problems`,
     'task.fixed': () => `Fix round ${pl.round} done`,
     'task.findings_settled': () => 'Nothing left that blocks',

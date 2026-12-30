@@ -63,9 +63,29 @@ export function FixPicksBar({ className = '' }: { className?: string }) {
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const count = picks?.keys.size ?? 0;
+  const [made, setMade] = useState<{ task: number; href: string; num: number } | null>(null);
   // A refusal was about what was ticked then.
   useEffect(() => setRefused(null), [picks?.keys]);
-  if (!picks || count === 0) return null;
+  if (!picks) return null;
+  if (count === 0) {
+    if (made?.task !== picks.task) return null;
+    return (
+      <p role="status" className={`w-fit max-w-[calc(100%-1.5rem)] rounded-[10px] bg-panel px-3 py-2 text-[13px] shadow-pop ring-1 ring-line ring-inset ${className}`}>
+        Follow-up task made: <a className="underline" href={made.href}>task #{made.num}</a>
+      </p>
+    );
+  }
+  const followUp = async () => {
+    if (!session || busy) return;
+    setBusy(true);
+    setRefused(null);
+    const r = await taskAsk.followUp(picks.task, [...picks.keys], session.csrf);
+    setBusy(false);
+    if (!r.ok || !r.num) return setRefused(refusalText(r));
+    // The new task is in the same project as the one on screen.
+    setMade({ task: picks.task, num: r.num, href: window.location.pathname.replace(/\/tasks\/.*$/, `/tasks/${r.num}`) });
+    picks.clear();
+  };
   const send = async () => {
     if (!session || busy) return;
     setBusy(true);
@@ -83,6 +103,9 @@ export function FixPicksBar({ className = '' }: { className?: string }) {
         <span className="text-[13px] text-dim">{fixPickLabel(count)}</span>
         <Button type="button" size="sm" disabled={busy || !session} onClick={() => void send()}>
           <SaveLabel busy={busy} busyText="Asking…" idle={count === 1 ? 'Ask agent to fix it' : `Ask agent to fix all ${count}`} />
+        </Button>
+        <Button type="button" variant="outline" size="sm" disabled={busy || !session} title="A new task for these, to run after this pull request is merged" onClick={() => void followUp()}>
+          Make a follow-up task
         </Button>
         <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={picks.clear}>
           Clear

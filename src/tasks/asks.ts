@@ -42,6 +42,16 @@ export function findingKey(f: Pick<Finding, 'file' | 'message'>): string {
   return crypto.createHash('sha256').update(text).digest('hex').slice(0, 16);
 }
 
+/** Findings a person ticked, as a new task's title and description. */
+export function followUpTask(task: { num: number; title: string; prNumber: number | null; prUrl: string | null }, picked: Finding[]): { title: string; body: string } {
+  const pr = task.prNumber ? ` (PR #${task.prNumber}${task.prUrl ? `, ${task.prUrl}` : ''})` : '';
+  const list = picked.map((f) => `- [P${f.priority ?? (f.severity === 'blocking' ? 4 : 2)}]${f.file ? ` \`${f.file}${f.lines ? `:${f.lines[0]}-${f.lines[1]}` : ''}\`:` : ''} ${f.message}`);
+  return {
+    title: `Follow-up: ${task.title}`,
+    body: `Fix these review findings left from task #${task.num}${pr}. They describe that task's change: if it is not merged yet, merge it before this task starts. Check that each one still holds before changing anything.\n\n${list.join('\n')}`,
+  };
+}
+
 /** The person's note as the one finding of a fix round. */
 export function noteFinding(text: string, by: string): Finding {
   return { severity: 'blocking', priority: 4, askedBy: by, note: true, message: text };

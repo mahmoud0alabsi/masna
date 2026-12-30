@@ -8,7 +8,6 @@
 //  - Size limits only escalate: a PR too big for its tier moves up a tier.
 //  - The policy is read from the trusted default branch, never from the PR.
 
-import type { Service } from './agents/services.ts';
 import { BUILTIN_LENSES } from './lens-names.ts';
 import crypto from 'node:crypto';
 import picomatch from 'picomatch';
@@ -16,6 +15,13 @@ import YAML from 'yaml';
 import { isTier, maxTier, nextTier, type ChangedFile, type PullRequestFacts, type Tier } from './types.ts';
 
 export type MergeAction = 'auto' | 'human';
+
+export interface Service {
+  image: string;
+  env: Record<string, string>;
+  /** A command run inside the service that succeeds once it takes connections. */
+  ready?: string;
+}
 
 export interface PolicyRule {
   name: string;

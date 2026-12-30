@@ -37,6 +37,8 @@ export const taskStep = (task: number, index: number, what: 'approve' | 'redo' |
 export const taskAsk = {
   /** "Ask agent to fix" on the findings with these keys. */
   fix: (task: number, keys: string[], csrf: string, f: Fetch = fetch) => postAction(`/api/tasks/${task}/findings/fix`, { keys }, csrf, f),
+  /** "Make a follow-up task" from the findings with these keys. */
+  followUp: (task: number, keys: string[], csrf: string, f: Fetch = fetch) => postAction(`/api/tasks/${task}/findings/follow-up`, { keys }, csrf, f),
   /** "Not a problem". */
   dismiss: (task: number, key: string, csrf: string, f: Fetch = fetch) => postAction(`/api/tasks/${task}/findings/dismiss`, { key }, csrf, f),
   /** "Bring back". */

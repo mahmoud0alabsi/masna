@@ -1,6 +1,8 @@
 // Every action the dashboard can take, in one place. The old HTML form routes and the new
 // JSON API both call these, so a permission rule can never differ between them.
 
+import { findingKey, followUpTask } from '../tasks/asks.ts';
+import type { Finding } from '../tasks/types.ts';
 import { runEnforce } from '../cli-enforce.ts';
 import { graduationReport } from '../enforce/state.ts';
 import { loadPolicy } from '../gate.ts';
@@ -28,7 +30,7 @@ export type TaskActionName = 'approve' | 'revise' | 'retry' | 'cancel' | 'pause'
 /** The states in which a task's pull request is the person's to merge: it waits on them, or the task is over or handed back. */
 const MERGEABLE_TASK_STATES: string[] = ['pr_open', 'done', 'cancelled', 'stuck'];
 
-export type TaskAskName = 'fix' | 'send-back' | 'dismiss' | 'restore' | 'hint' | 'note';
+export type TaskAskName = 'fix' | 'follow-up' | 'send-back' | 'dismiss' | 'restore' | 'hint' | 'note';
 
 export class Actions {
   /** Called after every successful action (the live stream nudges its watcher). */
@@ -507,6 +509,14 @@ export class Actions {
     if (what === 'note') {
       const sent = await tasks.pipeline.note(id, who, text(body.note), body.stop === true);
       return sent.ok ? this.done(ok({ id, heard: sent.heard })) : fail(sent.status, 'Not sent', sent.reason);
+    }
+    if (what === 'follow-up') {
+      const keys = Array.isArray(body.keys) ? body.keys.filter((k): k is string => typeof k === 'string').slice(0, 50) : [];
+      const picked = [...new Set(keys)].map((k) => task.findings.find((f) => findingKey(f) === k));
+      if (!picked.length) return fail(400, 'Not created', 'Pick a finding first.');
+      if (picked.some((f) => !f)) return fail(409, 'Not created', 'The findings changed since you opened the page. Reload and pick again.');
+      const next = followUpTask(task, picked as Finding[]);
+      return this.createTask(task.project, next.title, next.body);
     }
     let r;
     if (what === 'fix') {

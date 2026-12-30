@@ -169,6 +169,8 @@ function fromEvent(task: Task, e: LedgerEvent, prev: StageId, viewer: string | n
       // No part: the graph's Review step is the reviewers' runs.
       return step('review', `Also reviewed by ${names}`, { kind: 'info', actor: 'Reviewer' });
     }
+    case 'task.probed':
+      return step('review', `Ran the reviewers' tests: ${Number(pl.confirmed ?? 0)} confirmed, ${Number(pl.dropped ?? 0)} dropped`, { kind: 'info', actor: 'Reviewer' });
     case 'task.debated': {
       const n = (k: string) => Number(pl[k] ?? 0);
       const counts = { agreed: n('agreed'), downgraded: n('downgraded'), contested: n('contested'), withdrawn: n('withdrawn'), added: n('added') };

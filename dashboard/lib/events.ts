@@ -79,6 +79,7 @@ const LABELS: Record<string, string> = {
   'task.local_ci': 'CI run locally',
   'task.reviewing': 'Review started',
   'task.lenses': 'Specialists reviewed',
+  'task.probed': 'Reviewer tests run',
   'task.review_blocked': 'Review found blocking issues',
   'task.debated': 'Review challenged',
   'task.fixed': 'Fix round done',
@@ -335,6 +336,8 @@ export function describeEvent(type: string, payload: unknown, me: string | null 
       return masna('Started the review', 'tasks', { quiet: true });
     case 'task.lenses':
       return agent('review', `Reviewed with specialists${Array.isArray(p.lenses) && p.lenses.length ? `: ${p.lenses.join(', ')}` : ''}`);
+    case 'task.probed':
+      return agent('review', `Had ${plural(Number(p.ran ?? 0), 'test')} run: ${Number(p.confirmed ?? 0)} confirmed, ${Number(p.dropped ?? 0)} dropped`);
     case 'task.review_blocked':
       return agent('review', `Found ${plural(Number(p.blocking ?? 0), 'blocking problem')}`);
     case 'task.debated': {

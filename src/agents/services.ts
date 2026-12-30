@@ -1,14 +1,8 @@
 // The databases and caches a project's tests need: started on a private network for one run, and removed after it.
 import crypto from 'node:crypto';
+import type { Service } from '../policy.ts';
 import type { Exec } from './runner.ts';
 import { whileRunning } from './running.ts';
-
-export interface Service {
-  image: string;
-  env: Record<string, string>;
-  /** A command run inside the service that succeeds once it takes connections. */
-  ready?: string;
-}
 
 const WAIT_MS = 90_000;
 const PULL_MS = 10 * 60_000;

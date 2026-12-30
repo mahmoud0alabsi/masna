@@ -80,6 +80,8 @@ redirect** (`--stop`) interrupts it first. The note is kept like a hint, so late
 reviewers have it too. A note that
 arrives after an agent finished goes to the next one. For Codex, those steps run on its app server,
 which OpenAI calls experimental; for OpenCode, through a server inside the agent's container.
+   While the PR waits for you, you can also tick findings and press **Make a follow-up task**: they
+   become a new dashboard task that names them and the PR, synced to Linear or your board like any other.
 10. **Pull request.** Masna pushes a `masna/*` branch and opens a PR as its bot, titled with the task's
    title. Its description puts what you need to decide first (see [The PR description](#the-pr-description)),
    with the plan, the full review and the **Proof of work** folded underneath: the test receipt, the
