@@ -1166,6 +1166,16 @@ describe('task pipeline under a workflow', () => {
     assert.ok(!(await s.store.get(t.id))!.findings.some((f) => 'probe' in f));
   });
 
+  it("offers reviewers no tests when the workflow's review tests is 0", async () => {
+    const s = await setup();
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('standard', { reviewTests: 0 }) });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    const asked = s.runner.calls.filter((c) => c.role === 'review').map((c) => c.prompt);
+    assert.ok(asked.length && asked.every((p) => !p.includes('"probe"')));
+  });
+
   it('waits for a person when a low-risk plan still has open questions', async () => {
     const s = await setup({ lowRisk: true });
     s.runner.scripts.plan = [`### What will change\nx\n### Open questions\n- Lock cancelled events? This plan does not.\n## Steps\n1. Do it\n\n${fence({ files: ['src/a.ts'], steps: ['Do it'] })}`];

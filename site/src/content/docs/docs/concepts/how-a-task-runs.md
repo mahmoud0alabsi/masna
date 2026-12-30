@@ -48,7 +48,8 @@ Each step, in order:
 7. **Review.** A reviewer agent grades each finding from P1 (nitpick) to P5 (critical) and points at
    the lines and evidence. Findings at or above the workflow's `block_at` send the change back.
    A reviewer cannot run anything, but for a finding of P3 or higher it can write a test, or a change
-   that should break one. Masna runs up to three a round on a throwaway copy, with the same
+   that should break one. Masna runs up to three a round (the
+   workflow's `review_tests`) on a throwaway copy, with the same
    `test_command` and services, and the reviewer confirms or drops the finding by the output. This
    happens only when the tests passed, and each one is another test run.
    Lock files are left out of the diff it reads, and files too large for it are named so it opens them.

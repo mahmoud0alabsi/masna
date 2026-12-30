@@ -83,6 +83,8 @@ export interface WorkflowSettings {
   reviewOwnPrs: boolean;
   /** Changes bigger than this many changed lines are marked too big to review; null means no limit. */
   maxReviewLines: number | null;
+  /** The most tests Masna runs for the reviewers in one review round, shared by all of them; 0 is off. */
+  reviewTests: number;
   /** A task that has cost this much (USD) starts no new agent until a person resumes it; null means no limit. */
   maxTaskCost: number | null;
   /** The model each agent step runs on. A step left out uses `default`, then its agent's own default. */
@@ -268,6 +270,7 @@ export function checkSpecialists(v: unknown): Specialists {
 }
 
 export const FIX_ROUNDS_MAX = 5;
+export const REVIEW_TESTS_MAX = 10;
 export const REVIEW_LINES_MAX = 100_000;
 const TASK_COST_MAX = 10_000;
 
@@ -291,6 +294,7 @@ const STANDARD: WorkflowSettings = {
   fixOwnPrCi: false,
   reviewOwnPrs: false,
   maxReviewLines: null,
+  reviewTests: 3,
   maxTaskCost: 10,
   models: {},
   efforts: {},
@@ -352,6 +356,7 @@ export const YAML_KEYS: Record<keyof WorkflowSettings, string> = {
   fixOwnPrCi: 'fix_own_pr_ci',
   reviewOwnPrs: 'review_own_prs',
   maxReviewLines: 'max_review_lines',
+  reviewTests: 'review_tests',
   maxTaskCost: 'max_task_cost',
   models: 'models',
   efforts: 'efforts',
@@ -409,6 +414,11 @@ export function checkSetting<K extends keyof WorkflowSettings>(key: K, v: unknow
     case 'ciFixRounds': {
       const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
       if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > FIX_ROUNDS_MAX) bad(`a whole number from 0 to ${FIX_ROUNDS_MAX}`);
+      return n as WorkflowSettings[K];
+    }
+    case 'reviewTests': {
+      const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+      if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > REVIEW_TESTS_MAX) bad(`a whole number from 0 to ${REVIEW_TESTS_MAX}`);
       return n as WorkflowSettings[K];
     }
     case 'blockAt': {
@@ -478,7 +488,7 @@ export function workflowHash(preset: PresetName, s: WorkflowSettings): string {
   // Settings at their empty value are left out, so a workflow's hash stays the same when a new setting arrives.
   const empty = (v: object | undefined) => !Object.keys(v ?? {}).length;
   const unset = (k: keyof WorkflowSettings) =>
-    ((k === 'models' || k === 'efforts' || k === 'specialists') && empty(s[k])) || (k === 'testFirst' && s[k] === 'off') || (k === 'planMode' && s[k] === 'write') || (k === 'testApproval' && !s[k]) || (k === 'guardTests' && s[k]) || (k === 'specialistsEveryRound' && !s[k]) || (k === 'webAccess' && s[k] === 'trusted') || (k === 'webSites' && !s.webSites.length) || (k === 'memoryPr' && !s[k]);
+    ((k === 'models' || k === 'efforts' || k === 'specialists') && empty(s[k])) || (k === 'testFirst' && s[k] === 'off') || (k === 'planMode' && s[k] === 'write') || (k === 'testApproval' && !s[k]) || (k === 'guardTests' && s[k]) || (k === 'specialistsEveryRound' && !s[k]) || (k === 'webAccess' && s[k] === 'trusted') || (k === 'webSites' && !s.webSites.length) || (k === 'memoryPr' && !s[k]) || (k === 'reviewTests' && s[k] === 3);
   const keys = SETTING_KEYS.filter((k) => !unset(k));
   const canonical = JSON.stringify([preset, ...keys.map((k) => [k, k === 'models' || k === 'efforts' ? Object.fromEntries(Object.entries(s[k]).sort()) : k === 'specialists' ? checkSpecialists(s.specialists) : s[k]])]);
   return crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 12);

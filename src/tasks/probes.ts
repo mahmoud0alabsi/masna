@@ -6,8 +6,6 @@ import path from 'node:path';
 import type { Severity } from '../workflow/workflow.ts';
 import type { Finding } from './types.ts';
 
-/** The most one review round runs: each is a whole test run. */
-export const PROBES_PER_ROUND = 3;
 const MAX_FILE = 100_000;
 
 export interface Probe {

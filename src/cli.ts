@@ -147,6 +147,7 @@ async function main(): Promise<void> {
       challenger: { type: 'string' },
       'fix-rounds': { type: 'string' },
       'ci-fix-rounds': { type: 'string' },
+      'review-tests': { type: 'string' },
       'local-ci': { type: 'string' },
       'fix-own-pr-ci': { type: 'string' },
       'test-first': { type: 'string' },

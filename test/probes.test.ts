@@ -5,6 +5,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { applyProbe, applyVerdicts, parseProbe } from '../src/tasks/probes.ts';
 import { parseProbeVerdicts, reviewPrompt } from '../src/agents/prompts.ts';
+import { checkSetting, resolveWorkflow, workflowHash } from '../src/workflow/workflow.ts';
 
 const repo = () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-probe-'));
@@ -50,6 +51,18 @@ describe("a reviewer's probe", () => {
   it('is asked for only when the tests can run', () => {
     const t = { title: 'x', body: '', plan: null, reviseNotes: null } as any;
     assert.doesNotMatch(reviewPrompt(t, '', { ok: true, output: '' }), /"probe"/);
-    assert.match(reviewPrompt(t, '', { ok: true, output: '' }, [], [], undefined, '', undefined, true), /add "probe" to it/);
+    assert.match(reviewPrompt(t, '', { ok: true, output: '' }, [], [], undefined, '', undefined, 5), /add "probe" to it[\s\S]*At most 5,/);
+  });
+});
+
+describe('the reviewer tests setting', () => {
+  it('is 0 to 10, 3 by default, and leaves the hash of a workflow that did not change it', () => {
+    const std = resolveWorkflow(undefined);
+    assert.equal(std.settings.reviewTests, 3);
+    const { reviewTests: _, ...before } = std.settings;
+    assert.equal(std.hash, resolveWorkflow({ preset: 'standard', overrides: before }).hash);
+    assert.notEqual(resolveWorkflow({ preset: 'standard', overrides: { reviewTests: 5 } }).hash, std.hash);
+    assert.equal(checkSetting('reviewTests', '0'), 0);
+    assert.throws(() => checkSetting('reviewTests', 11), /review_tests must be a whole number from 0 to 10/);
   });
 });

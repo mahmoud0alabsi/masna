@@ -31,7 +31,7 @@ const PRIMARY = 'h-9 rounded-md bg-masna px-4 text-sm font-semibold text-on-acce
 
 export const LABEL: Record<SettingKey, string> = {
   buildTasks: 'Build tasks', planMode: 'Plan', planApproval: 'Plan approval', review: 'Review', challenger: 'Challenger', fixRounds: 'Fix rounds',
-  blockAt: 'Blocks at', screenshots: 'Visual check', testFirst: 'Test first', testApproval: 'Approve the tests', guardTests: 'Guard existing tests', localCi: 'Local CI', memory: 'Shared memory', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review', maxTaskCost: 'Cost limit per task', models: 'Models', efforts: 'Effort', specialists: 'Specialist reviewers', specialistsEveryRound: 'Specialists every round', webAccess: 'Allow any site', webSites: 'Extra sites', memoryPr: 'Notes by pull request',
+  blockAt: 'Blocks at', screenshots: 'Visual check', testFirst: 'Test first', testApproval: 'Approve the tests', guardTests: 'Guard existing tests', localCi: 'Local CI', memory: 'Shared memory', fixPrComments: 'Fix PR comments', ciFixRounds: 'Fix failing CI', fixOwnPrCi: 'Fix CI on your PRs', reviewOwnPrs: 'Review your own PRs', maxReviewLines: 'Too big to review', reviewTests: 'Reviewer tests', maxTaskCost: 'Cost limit per task', models: 'Models', efforts: 'Effort', specialists: 'Specialist reviewers', specialistsEveryRound: 'Specialists every round', webAccess: 'Allow any site', webSites: 'Extra sites', memoryPr: 'Notes by pull request',
 };
 
 const PLAN_HINT: Record<Settings['planMode'], string> = {
@@ -619,6 +619,23 @@ export function WorkflowEditor({
                   </Setting>
                 )}
               </>
+            )}
+            {s.review !== 'off' && (
+              <Setting k="reviewTests" reset={back('reviewTests')} hint="The most tests the reviewers may ask Masna to run in one review round. Each runs your whole test command. 0 is off." changed={ch('reviewTests')} from={presetName}>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="wf-reviewTests"
+                    type="number"
+                    min={0}
+                    max={10}
+                    className={`${INPUT} w-20`}
+                    value={s.reviewTests}
+                    disabled={off}
+                    onChange={(e) => set('reviewTests', Math.max(0, Math.min(10, Math.round(Number(e.target.value) || 0))))}
+                  />
+                  <span className="text-sm text-dim">{s.reviewTests === 1 ? 'test' : 'tests'} per round, at most 10</span>
+                </div>
+              </Setting>
             )}
             {s.review !== 'off' && (
               <Setting k="specialistsEveryRound" reset={back('specialistsEveryRound')} hint="Off: each specialist reads the change once, and after a fix the main reviewer checks what they found. On: they run again every round, which costs more." changed={ch('specialistsEveryRound')} from={presetName} inline>

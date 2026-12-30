@@ -39,6 +39,7 @@ The settings, as written in `masna.yml` under a project's `workflow:`:
 | `fix_own_pr_ci` | on/off | Also fix failing CI on PRs you open, pushing to your branch. |
 | `review_own_prs` | on/off | Review the PRs you open, too. |
 | `max_review_lines` | number or none | Bigger changes skip agent review and open as a draft for you. |
+| `review_tests` | 0 to 10 (default 3) | Tests Masna runs for the reviewers in one review round, shared by all of them. Each runs your whole `test_command`. 0 is off. |
 | `max_task_cost` | USD, or empty for no limit (10 by default) | A task that has cost this much starts no new agent until you resume it. |
 | `specialists_every_round` | on/off (off by default) | Run the specialists again after every fix. Off, each reads the change once and the main reviewer checks their findings after a fix. |
 | `web_access` | `trusted` (default), `any` | Which pages the planner and reviewers may open. `trusted`: package registries, official documentation, official GitHub organisations' releases and files, Docker official images, and `web_sites`. `any`: every page. |

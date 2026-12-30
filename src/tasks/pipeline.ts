@@ -13,7 +13,7 @@
 
 import { lensesFor } from './lenses.ts';
 import { hasOpenQuestions } from './open-questions.ts';
-import { PROBES_PER_ROUND, applyProbe, applyVerdicts, type ProbeRun } from './probes.ts';
+import { applyProbe, applyVerdicts, type ProbeRun } from './probes.ts';
 import { RunRecorder, runEventsFile } from '../agents/run-log.ts';
 import type { RunEventBody, TaskAsks, TaskTests } from '../api/types.ts';
 import { BRANCH_PREFIX, MEMORY_FILE, PROOF_BRANCH, RULES_FILE } from '../names.ts';
@@ -1467,9 +1467,9 @@ export class Pipeline {
       const screens = this.screensFor(p, task, visual);
       // A test can only show something where the tests pass without it.
       const probing = Boolean(cmd) && tests.ok;
-      const budget = { left: probing ? PROBES_PER_ROUND : 0, ran: 0, confirmed: 0, dropped: 0 };
+      const budget = { left: probing ? wf.settings.reviewTests ?? 3 : 0, ran: 0, confirmed: 0, dropped: 0 };
       const asks = await this.asks(task, 'reviewer');
-      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', reviewPrompt(task, whole.patch, tests, extras.planSteps, extras.deviations, screens?.prompt, asks, round.past, probing), true, undefined, undefined, screens?.images, '', { stage: 'review', fresh: true }));
+      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', reviewPrompt(task, whole.patch, tests, extras.planSteps, extras.deviations, screens?.prompt, asks, round.past, budget.left), true, undefined, undefined, screens?.images, '', { stage: 'review', fresh: true }));
       await this.d.workspace.reset(repo); // the reviewer may not edit; staged build changes survive
       try {
         review = parseReview(output);
@@ -1480,7 +1480,7 @@ export class Pipeline {
       // The whole change, not only the last round's: each round is committed, and an unfixed problem may be older.
       const patch = whole.patch;
       review = { ...review, findings: await this.probe(p, task, policy, patch, review.findings, budget, '') };
-      review = await this.specialists(p, task, policy, whole, patch, tests, review, round.ran, probing ? budget : null);
+      review = await this.specialists(p, task, policy, whole, patch, tests, review, round.ran, budget);
       if (budget.ran) {
         review = { ...review, summary: `${review.summary}\n\nMasna ran ${budget.ran} of the reviewers' tests: ${budget.confirmed} finding(s) confirmed, ${budget.dropped} dropped.` };
         await this.d.store.ledger.recordEvent(p.id, 'task.probed', { task: task.id, ran: budget.ran, confirmed: budget.confirmed, dropped: budget.dropped });
@@ -1733,7 +1733,7 @@ export class Pipeline {
     const said: string[] = [];
     const asks = await this.asks(task, 'reviewer');
     for (const lens of lenses) {
-      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', lensPrompt(task, patch, tests, lens, findings, asks, Boolean(budget?.left)), true, undefined, undefined, undefined, `${lens.name} reviewer: `));
+      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', lensPrompt(task, patch, tests, lens, findings, asks, budget?.left ?? 0), true, undefined, undefined, undefined, `${lens.name} reviewer: `));
       await this.d.workspace.reset(this.dirs(p, task).repo);
       let own: ReturnType<typeof parseReview>;
       try {
