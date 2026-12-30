@@ -12,6 +12,7 @@ import { codexConversation, codexServerEvents } from './codex-server.ts';
 import { OPENCODE_DONE, OPENCODE_NOTES_DRIVER } from './opencode-driver.ts';
 import { claudeEvents, codexEvents, openCodeEvents, lineSplitter, redactor, type Translate } from './events.ts';
 import { whileRunning } from './running.ts';
+import { withServices, type Service } from './services.ts';
 import { isFreeOpenCodeModel } from './kinds.ts';
 import { sessionSandbox, type SessionTotals, type SessionUse, newSessionId } from './sessions.ts';
 import { READ_FILES_SERVER } from './read-files.ts';
@@ -37,6 +38,8 @@ export interface StdinPipe {
   end(): void;
 }
 export interface ExecResult {
+  /** Why a service the run needs could not be used; the command did not run. */
+  unavailable?: string;
   code: number;
   stdout: string;
   stderr: string;
@@ -118,6 +121,8 @@ export interface SandboxRun {
   tmpfs?: string[];
   /** Mounts the working copy read-only, so nothing in the container can change it. */
   readOnlyWorkdir?: boolean;
+  /** Started beside this run on a private network, and removed after it. */
+  services?: Record<string, Service>;
 }
 
 /** What each agent container may use; the factory's workers settings set it (live). */
@@ -149,11 +154,17 @@ export class Sandbox {
     // No await without one: a container must be listed as running at once, for shutdown.
     const why = this.prepare && !o.image ? await this.prepare() : null;
     if (why) return { code: 125, stdout: '', stderr: why, timedOut: false };
+    if (!o.services || !Object.keys(o.services).length) return this.container(o, o.network ? 'bridge' : 'none');
+    const r = await withServices(this.exec, o.services, (network) => this.container(o, network));
+    return 'value' in r ? r.value : { code: 125, stdout: '', stderr: r.unavailable, timedOut: false, unavailable: r.unavailable };
+  }
+
+  private async container(o: SandboxRun, network: string): Promise<ExecResult> {
     const name = `sf-${crypto.randomBytes(6).toString('hex')}`;
     const uid = typeof process.getuid === 'function' ? `${process.getuid()}:${process.getgid!()}` : '1000:1000';
     const args = [
       'run', '--rm', '-i', '--name', name,
-      '--network', o.network ? 'bridge' : 'none',
+      '--network', network,
       '--memory', `${Math.round(containerLimits.memoryGb * 1024)}m`, '--cpus', String(containerLimits.cpus), '--pids-limit', '1024',
       '--user', uid, '-e', 'HOME=/tmp/home',
       '-v', `${o.workdir}:/work${o.readOnlyWorkdir ? ':ro' : ''}`, '-w', '/work',

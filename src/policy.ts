@@ -8,6 +8,7 @@
 //  - Size limits only escalate: a PR too big for its tier moves up a tier.
 //  - The policy is read from the trusted default branch, never from the PR.
 
+import type { Service } from './agents/services.ts';
 import { BUILTIN_LENSES } from './lens-names.ts';
 import crypto from 'node:crypto';
 import picomatch from 'picomatch';
@@ -64,7 +65,8 @@ export interface Policy {
   /** Phase 2: who must approve a task's plan when it touches these paths. */
   approvals: { paths: string[]; approvers: string[] }[];
   /** Phase 2: how the factory installs and tests a change. Read from the default branch only. */
-  pipeline: { installCommand?: string; testCommand?: string };
+  /** `services` run beside the install and test commands, reachable by name; `env` is what those commands get. */
+  pipeline: { installCommand?: string; testCommand?: string; services?: Record<string, Service>; env?: Record<string, string> };
   /** Specialist reviewers a change gets on top of the general one, by risk tier or path. */
   reviewLenses: ReviewLensRules;
   /** Phase 4b: proof of work. Screenshots are taken only when this block exists. */
@@ -185,6 +187,8 @@ export function parsePolicy(text: string): Policy {
   const pipeline: Policy['pipeline'] = {
     ...(pl.install_command ? { installCommand: String(pl.install_command) } : {}),
     ...(pl.test_command ? { testCommand: String(pl.test_command) } : {}),
+    ...(pl.services ? { services: parseServices(pl.services) } : {}),
+    ...(pl.env ? { env: parseEnv(pl.env, 'pipeline.env') } : {}),
   };
 
   const reviewLenses = parseLenses(raw.review_lenses);
@@ -222,6 +226,28 @@ export function parsePolicy(text: string): Policy {
     reviewLenses,
     proof,
   };
+}
+
+// These would change how the docker command that carries the value behaves.
+const HOST_VARS = /^(DOCKER_.*|PATH|HOME)$/i;
+
+function parseEnv(raw: any, where: string): Record<string, string> {
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new PolicyError(`${where} must be a map`);
+  return Object.fromEntries(Object.entries(raw).map(([k, v]) => {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k) || HOST_VARS.test(k)) throw new PolicyError(`${where}: "${k}" cannot be used as a variable name`);
+    return [k, String(v)];
+  }));
+}
+
+function parseServices(raw: any): Record<string, Service> {
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new PolicyError('pipeline.services must be a map');
+  if (Object.keys(raw).length > 5) throw new PolicyError('pipeline.services takes at most 5');
+  return Object.fromEntries(Object.entries(raw).map(([name, v]: [string, any]) => {
+    const where = `pipeline.services.${name}`;
+    if (!/^[a-z][a-z0-9-]{0,30}$/.test(name)) throw new PolicyError(`${where}: a name is lower-case letters, numbers and -`);
+    if (!v?.image || String(v.image).startsWith('-')) throw new PolicyError(`${where} needs an image`);
+    return [name, { image: String(v.image), env: v.env ? parseEnv(v.env, `${where}.env`) : {}, ...(v.ready ? { ready: String(v.ready) } : {}) }];
+  }));
 }
 
 function parseLenses(raw: any): ReviewLensRules {

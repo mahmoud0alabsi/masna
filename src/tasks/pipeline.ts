@@ -866,19 +866,24 @@ export class Pipeline {
 
   /** Runs a repo command (install/test) in the sandbox and records it. */
   /** `record: false` leaves it out of the task's runs: the test writer's own checks, where a failure is the expected result. */
-  private async command(p: ProjectConfig, task: Task, role: 'install' | 'test', cmd: string, record = true): Promise<{ ok: boolean; output: string; code: number; skipped?: string | null }> {
+  private async command(p: ProjectConfig, task: Task, role: 'install' | 'test', cmd: string, pipeline: Policy['pipeline'], record = true): Promise<{ ok: boolean; output: string; code: number; skipped?: string | null }> {
     const runId = record ? await this.d.store.startRun({ taskId: task.id, role, runner: 'docker', startedAt: new Date().toISOString() }) : null;
     const { repo } = this.dirs(p, task);
     const r = await this.followTree(p, task, async () => {
       await this.holdLock(p, task);
       const state = await this.testState(task.id);
       const mounts = lock.lockMounts(repo, [...Object.keys(state.files), ...Object.keys(state.hidden)]);
-      const ran = await this.d.sandbox.run({ workdir: repo, command: ['sh', '-c', cmd], env: {}, timeoutMs: this.timeoutMs(p), network: true, ...(mounts.length ? { mounts } : {}) });
+      const ran = await this.d.sandbox.run({ workdir: repo, command: ['sh', '-c', cmd], env: pipeline.env ?? {}, timeoutMs: this.timeoutMs(p), network: true, ...(mounts.length ? { mounts } : {}), ...(pipeline.services ? { services: pipeline.services } : {}) });
       await this.holdLock(p, task);
       return ran;
     });
     const output = stripAnsi(`${r.stdout}\n${r.stderr}`).trim();
     const ok = r.code === 0 && !r.timedOut;
+    // Not the change's fault, so no agent is sent to fix it.
+    if (r.unavailable) {
+      if (runId !== null) await this.d.store.finishRun(runId, { exitCode: r.code, ok: false, summary: output.slice(-500), usage: null, transcriptPath: null });
+      throw new StepError(r.unavailable);
+    }
     const skipped = role === 'test' && ok ? nothingRan(output) : null;
     if (runId !== null) await this.d.store.finishRun(runId, { exitCode: r.code, ok, summary: skipped ? `${NOTHING_RAN}${skipped}` : output.slice(-500), usage: null, transcriptPath: null });
     return { ok, output, code: r.code, skipped };
@@ -1094,7 +1099,7 @@ export class Pipeline {
     if (!fs.existsSync(repo)) throw new StuckError('the working copy is gone; press Retry to plan again');
     await this.catchUp(p, task, repo);
     if (policy.pipeline.installCommand) {
-      const r = await this.command(p, task, 'install', policy.pipeline.installCommand);
+      const r = await this.command(p, task, 'install', policy.pipeline.installCommand, policy.pipeline);
       if (!r.ok) throw new StepError(`install command failed: ${r.output.slice(-300)}`);
     }
     const { settings } = await this.d.store.workflow(task.id);
@@ -1195,7 +1200,7 @@ export class Pipeline {
     await this.d.workspace.resetTo(repo, await this.d.workspace.head(repo));
     for (const d of [vault, hidden]) fs.rmSync(d, { recursive: true, force: true });
     const before = await this.d.workspace.treeHash(repo);
-    const first = await this.command(p, task, 'test', cmd, false);
+    const first = await this.command(p, task, 'test', cmd, policy.pipeline, false);
     const baseline = { ok: first.ok, counts: parseTestCounts(first.output) };
     let feedback = state.rewrite;
     // What the second reviewer said of the first tests, to check the rewrite against.
@@ -1224,7 +1229,7 @@ export class Pipeline {
         // The red check runs the tests the builder will see, without the hidden ones.
         const vaulted = lock.keep(repo, hidden, secret);
         lock.remove(repo, secret);
-        const run = await this.command(p, task, 'test', cmd, false);
+        const run = await this.command(p, task, 'test', cmd, policy.pipeline, false);
         lock.restore(repo, hidden, vaulted);
         if (baseline.ok) red = run.ok ? 'passed' : 'failed';
         if (red === 'passed') problem = 'Every test passes on the code as it is, so these tests prove nothing about the change. Test behaviour that does not exist yet (or, for a bug, that is wrong now).';
@@ -1399,7 +1404,7 @@ export class Pipeline {
     }
     const treeBefore = await this.proofStep(p, task, 'tree hash', () => this.d.workspace.treeHash(repo), null);
     const started = Date.now();
-    let tests = cmd ? await this.command(p, task, 'test', cmd) : { ok: true, output: 'No test_command in the policy.', code: 0 };
+    let tests = cmd ? await this.command(p, task, 'test', cmd, policy.pipeline) : { ok: true, output: 'No test_command in the policy.', code: 0 };
     if (!cmd) await this.skippedTests(task, 'no test command');
     let seconds = (Date.now() - started) / 1000;
     let testedTree = await this.proofStep(p, task, 'tree hash', () => this.d.workspace.treeHash(repo), null);
@@ -1412,7 +1417,7 @@ export class Pipeline {
     if (cmd && secret.length && tests.ok) {
       lock.restore(repo, this.dirs(p, task).hidden, testState.hidden);
       try {
-        const all = await this.command(p, task, 'test', cmd);
+        const all = await this.command(p, task, 'test', cmd, policy.pipeline);
         seconds = (Date.now() - started) / 1000;
         testedTree = await this.proofStep(p, task, 'tree hash', () => this.d.workspace.treeHash(repo), null);
         hiddenFailed = !all.ok;
@@ -2619,11 +2624,11 @@ ${debateSummary(name, r.counts, note)}` };
     const size = changedLines(whole.patch);
     const tooBig = wf.settings.maxReviewLines !== null && size > wf.settings.maxReviewLines;
     if (policy.pipeline.installCommand && !tooBig) {
-      const r = await this.command(p, task, 'install', policy.pipeline.installCommand);
+      const r = await this.command(p, task, 'install', policy.pipeline.installCommand, policy.pipeline);
       if (!r.ok) throw new StepError(`install command failed: ${r.output.slice(-300)}`);
     }
     const cmd = policy.pipeline.testCommand ?? null;
-    const tests = cmd && !tooBig ? await this.command(p, task, 'test', cmd) : { ok: true, output: cmd ? 'Not run: the PR is over the line limit.' : 'No test_command in the policy.', code: 0 };
+    const tests = cmd && !tooBig ? await this.command(p, task, 'test', cmd, policy.pipeline) : { ok: true, output: cmd ? 'Not run: the PR is over the line limit.' : 'No test_command in the policy.', code: 0 };
     if (!cmd) await this.skippedTests(task, 'no test command');
     else if (tooBig) await this.skippedTests(task, 'the PR is over the line limit');
     const round = await this.roundsSoFar(p, task, repo);

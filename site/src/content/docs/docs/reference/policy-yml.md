@@ -79,6 +79,32 @@ When no test ran, the task and the pull request show the tests as **skipped** wi
 passed. Masna knows the "no tests" messages of common runners. For anything else, have the command
 print a line `MASNA_SKIP: reason` and exit 0.
 
+### Databases and caches for the tests
+
+`services` are started beside each install and test run, on a private network, and removed after it, so
+every run finds them empty. A test reaches each one by its name. `env` holds the variables those runs
+get. Both are read from the default branch, like the rest of the policy.
+
+```yaml
+pipeline:
+  test_command: uv run pytest
+  services:
+    postgres:
+      image: postgres:18
+      env: { POSTGRES_USER: app, POSTGRES_PASSWORD: test-only, POSTGRES_DB: app }
+      ready: pg_isready -h 127.0.0.1 -U app   # optional: succeeds once it takes connections
+    redis:
+      image: redis:8-alpine
+      ready: redis-cli ping
+  env:
+    DATABASE_URL: postgres://app:test-only@postgres:5432/app
+    REDIS_URL: redis://redis:6379/0
+```
+
+Up to five services, each limited to 1 GB of memory. Without `ready`, a service counts as ready once
+its container runs. If one is not ready within 90 seconds, the task stops and says why. The values here
+are in your repository, so use passwords made for tests only. Screenshots do not start services.
+
 ## `people` and `approvals`
 
 Name who must approve changes to some paths.
