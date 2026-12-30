@@ -102,13 +102,14 @@ export interface WorkflowSettings {
 }
 
 /** Agent steps that can each run on their own model. */
-export const MODEL_STEPS = ['plan', 'tests', 'build', 'review', 'challenge', 'fix', 'pr_comments', 'ci_fix', 'conflict'] as const;
+export const MODEL_STEPS = ['plan', 'tests', 'build', 'review', 'specialists', 'challenge', 'fix', 'pr_comments', 'ci_fix', 'conflict'] as const;
 export type ModelStep = (typeof MODEL_STEPS)[number];
 export const MODEL_STEP_NAMES: Record<ModelStep, string> = {
   plan: 'Plan',
   tests: 'Write tests',
   build: 'Build',
   review: 'Review',
+  specialists: 'Specialist reviewers',
   challenge: 'Challenge the review',
   fix: 'Fix review findings',
   pr_comments: 'Fix PR comments',
@@ -166,6 +167,8 @@ export function stepRuns(s: WorkflowSettings, step: ModelStep): boolean {
   if (step === 'build' || step === 'conflict') return task;
   if (step === 'tests') return task && locksTests(s.testFirst);
   if (step === 'review') return review && (task || s.reviewOwnPrs);
+  // With no model of their own they run as the Review step does, so there is nothing more to check.
+  if (step === 'specialists') return Boolean(s.models?.specialists) && stepRuns(s, 'review');
   if (step === 'challenge') return s.review === 'debate' && (task || s.reviewOwnPrs);
   if (step === 'fix') return task && review && s.fixRounds > 0;
   if (step === 'pr_comments') return task && s.fixPrComments;

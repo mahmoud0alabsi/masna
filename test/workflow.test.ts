@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { Actions } from '../src/api/actions.ts';
 import { applyConfigPatch, editableOf } from '../src/api/config-edit.ts';
-import { loadConfig, saveConfig, workflowOf } from '../src/config.ts';
+import { loadConfig, saveConfig, stepSetup, workflowOf } from '../src/config.ts';
 import { SqliteDb } from '../src/db.ts';
 import { Ledger } from '../src/ledger.ts';
 import { FactoryService } from '../src/service.ts';
@@ -249,6 +249,26 @@ describe('workflow specialists', () => {
     const cleared = applyConfigPatch(set.next, { workflow: { settings: { specialists: {} } } });
     assert.ok(!('error' in cleared));
     assert.equal(cleared.next.workflow, undefined);
+  });
+});
+
+describe('the specialists model', () => {
+  const settings = (o: object) => resolveWorkflow({ preset: 'standard', overrides: o }).settings;
+  const who = (o: object) => {
+    const { kind, model, effort } = stepSetup({ agent: { runner: 'claude-code', reviewer: 'claude-code' } } as never, settings(o), 'specialists');
+    return [kind, model, effort];
+  };
+
+  it('follows the Review step while nothing is picked for them', () => {
+    assert.deepEqual(who({}), ['claude-code', null, null]);
+    assert.deepEqual(who({ models: { default: 'claude-sonnet-5-5', review: 'claude-opus-5-5' }, efforts: { review: 'high' } }), ['claude-code', 'claude-opus-5-5', 'high']);
+    assert.deepEqual(who({ models: { review: 'gpt-5-codex' } }), ['codex', 'gpt-5-codex', null]);
+  });
+
+  it('runs on the model picked for them, without the Review step\'s effort', () => {
+    assert.deepEqual(who({ models: { review: 'claude-opus-5-5', specialists: 'claude-haiku-5-5' }, efforts: { review: 'high' } }), ['claude-code', 'claude-haiku-5-5', null]);
+    assert.deepEqual(who({ models: { review: 'claude-opus-5-5' }, efforts: { review: 'high', specialists: 'low' } }), ['claude-code', 'claude-opus-5-5', 'low']);
+    assert.deepEqual(who({ models: { specialists: 'gpt-5-codex' } }), ['codex', 'gpt-5-codex', null]);
   });
 });
 

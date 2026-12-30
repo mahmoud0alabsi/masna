@@ -313,7 +313,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     id: 'specialists', title: 'Specialists', path: 'task', actor: 'agent', on: specialistsOn,
     off: specialistsOn ? null : !taskOn ? taskOff : wf.settings.review === 'off' ? 'Review is off, so no specialist runs.' : 'No specialist reviewer is asked for.',
     does: 'After the main review, each specialist that fits the change’s risk checks it again for one kind of problem. What they find can block it, like any other finding.',
-    config: [],
+    config: specialistsOn ? [modelRow('specialists')] : [],
     now: [],
     stats: { runs: lensRuns.length, ok: lensRuns.length, stuck: 0, medianMs: null, costUsd: null, label: 'changes checked' },
     breakdown: [],

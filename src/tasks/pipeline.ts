@@ -1694,7 +1694,7 @@ export class Pipeline {
       }
       // The general reviewer's session is kept, so it is told only the results; a specialist is given the change again.
       const keep: Keep | undefined = label ? undefined : { stage: 'review', followUp: probeFollowUp(runs) };
-      const out = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', probePrompt(task, patch, runs), true, undefined, undefined, undefined, label, keep));
+      const out = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', probePrompt(task, patch, runs), true, undefined, label ? 'specialists' : undefined, undefined, label, keep));
       await this.d.workspace.reset(repo);
       const r = applyVerdicts(given, runs, parseProbeVerdicts(out, runs.length));
       budget.confirmed += r.confirmed;
@@ -1733,7 +1733,7 @@ export class Pipeline {
     const said: string[] = [];
     const asks = await this.asks(task, 'reviewer');
     for (const lens of lenses) {
-      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', lensPrompt(task, patch, tests, lens, findings, asks, budget?.left ?? 0), true, undefined, undefined, undefined, `${lens.name} reviewer: `));
+      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', lensPrompt(task, patch, tests, lens, findings, asks, budget?.left ?? 0), true, undefined, 'specialists', undefined, `${lens.name} reviewer: `));
       await this.d.workspace.reset(this.dirs(p, task).repo);
       let own: ReturnType<typeof parseReview>;
       try {

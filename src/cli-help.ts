@@ -40,8 +40,8 @@ Setup:
         [--fix-rounds 0-5] [--block-at P3|P4|P5] [--screenshots on|off] [--local-ci on|off] [--fix-pr-comments on|off] [--ci-fix-rounds 0-5] [--review-tests 0-10] [--fix-own-pr-ci on|off]
         [--test-first off|same-agent|separate|hidden] [--test-approval on|off] [--guard-tests on|off] [--specialists-every-round on|off]
         [--build-tasks on|off] [--review-own-prs on|off] [--max-review-lines N|none]
-        [--model STEP=MODEL ...]   model per agent step: default, plan, build, review, challenge, fix, pr_comments,
-                                   ci_fix or conflict, e.g. --model plan=claude-opus-5-5 (STEP=preset clears it)
+        [--model STEP=MODEL ...]   model per agent step: default, plan, tests, build, review, specialists, challenge,
+                                   fix, pr_comments, ci_fix or conflict, e.g. --model plan=claude-opus-5-5 (STEP=preset clears it)
         any setting can be given as "preset" to go back to the preset's value
   Enforce flags for project set (phase 3; needs the identity's env vars set):
         [--enforce-style gate|reviews] [--identity app|token] [--app-id-env VAR --app-key-env VAR]

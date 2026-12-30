@@ -72,6 +72,11 @@ describe('who does each step', () => {
     ]);
   });
 
+  it('review names the specialists\u2019 model when they have their own', () => {
+    const s = { ...base, models: { ...base.models, specialists: 'claude-haiku-5-5' } } as WorkflowView['settings'];
+    assert.equal(whoDoesEachStep(view, s).find((r) => r.label === 'Review')!.who, 'Sonnet 5.5, 4 specialists on high risk (on Haiku 5.5)');
+  });
+
   it('a separate test writer gets its row, joined to the build when the model is the same', () => {
     const rows = whoDoesEachStep(view, { ...base, testFirst: 'separate' } as WorkflowView['settings']);
     assert.deepEqual(rows[1], { label: 'Write tests, build, fix', who: 'DeepSeek V4.1 Flash' });

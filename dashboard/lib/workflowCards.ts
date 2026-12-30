@@ -104,6 +104,8 @@ export function whoDoesEachStep(v: WhoView, s: Settings): { label: string; who: 
     if (g.label === 'Review') {
       const extra = (['high', 'medium', 'low'] as const).map((tier) => [tier, s.specialists?.[tier]?.length ?? 0] as const).filter(([, n]) => n > 0);
       if (extra.length) text += `, ${extra.map(([tier, n], i) => `${i === 0 ? count(n, 'specialist') : n} on ${tier} risk`).join(', ')}`;
+      // Said only when they differ: the policy may ask for specialists the workflow adds none to.
+      if (s.models?.specialists) text += ` (${extra.length ? '' : 'specialists '}on ${who('specialists')})`;
     }
     const last = rows.at(-1);
     if (last && last.who === text && g.label !== 'Review' && g.label !== 'Challenge') last.label = `${last.label}, ${g.label.toLowerCase()}`;

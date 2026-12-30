@@ -49,8 +49,8 @@ describe('workflow editor: models', () => {
   });
 
   it('lists only the agent steps the workflow runs', () => {
-    assert.deepEqual(activeSteps(view.settings), ['plan', 'build', 'review', 'fix', 'ci_fix', 'conflict']);
-    assert.deepEqual(activeSteps(pickPreset(view, 'review-only').settings), ['review', 'challenge']);
+    assert.deepEqual(activeSteps(view.settings), ['plan', 'build', 'review', 'specialists', 'fix', 'ci_fix', 'conflict']);
+    assert.deepEqual(activeSteps(pickPreset(view, 'review-only').settings), ['review', 'specialists', 'challenge']);
   });
 });
 
@@ -200,5 +200,25 @@ describe('workflow editor: the Plan setting', () => {
     assert.match(summarySteps({ ...STD, planMode: 'task' })[0], /your task is the plan/);
     assert.equal(summarySteps({ ...STD, planMode: 'off' })[0], 'build');
     assert.ok(!activeSteps({ ...STD, planMode: 'off' }).includes('plan'));
+  });
+});
+
+describe('workflow editor: the specialists\u2019 model', () => {
+  it('has its own row while review runs, after Review', () => {
+    const on = activeSteps(view.settings);
+    assert.equal(on[on.indexOf('review') + 1], 'specialists');
+    assert.ok(!activeSteps({ ...view.settings, review: 'off' }).includes('specialists'));
+  });
+
+  it('follows Review until a model is picked for them', () => {
+    const s = { ...view.settings, models: { review: 'claude-opus-5-5' } };
+    assert.deepEqual([stepAgent(view, s, 'specialists'), stepModel(s, 'specialists', 'claude-code')], ['claude-code', 'claude-opus-5-5']);
+    const own = { ...view.settings, models: { review: 'claude-opus-5-5', specialists: 'gpt-5-codex' } };
+    assert.deepEqual([stepAgent(view, own, 'specialists'), stepModel(own, 'specialists', 'codex')], ['codex', 'gpt-5-codex']);
+  });
+
+  it('asks for an OpenCode model once, on Review, when they follow it', () => {
+    const s = { ...view.settings, models: { review: 'opencode' } };
+    assert.deepEqual(problems(s, view).filter((p) => p.includes('OpenCode')), ['Choose an OpenCode model for Review.']);
   });
 });

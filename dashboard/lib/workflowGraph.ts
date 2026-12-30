@@ -58,7 +58,8 @@ export function applyWorkflow(view: PipelineView, s: Settings): PipelineView {
         case 'specialists': {
           const { short, config } = specialistSummary(view, s);
           const on = tasksOn && s.review !== 'off' && short !== '';
-          return { ...st, on, off: on ? null : taskOff, short, config };
+          // The engine's rows say which model they run on; who runs follows these settings.
+          return { ...st, on, off: on ? null : taskOff, short, config: [...st.config, ...config] };
         }
         case 'fix':
           return { ...st, on: tasksOn, off: tasksOn ? null : taskOff, short: `up to ${plural(s.fixRounds, 'round')}` };

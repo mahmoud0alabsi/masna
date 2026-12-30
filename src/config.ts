@@ -173,12 +173,17 @@ export interface StepSetup {
  * Which agent and model run a step. A model picked for the step picks its agent (an agent's name picks
  * it with its own default). A step left alone follows the default model, except a reviewer that
  * masna.yml names apart from the builder, and the challenger, which stays a second opinion. With
- * neither, the project's agent for that role runs it.
+ * neither, the project's agent for that role runs it. The specialists run as the Review step does,
+ * its effort included, until a model is picked for them.
  */
 export function stepSetup(p: Pick<ProjectConfig, 'agent'>, s: WorkflowSettings, step: ModelStep): StepSetup {
   const a = agentSettings(p);
   const own = s.models?.[step];
   const def = s.models?.default;
+  if (step === 'specialists' && !own) {
+    const review = stepSetup(p, s, 'review');
+    return s.efforts?.specialists ? { ...review, effort: effortFor(s.efforts, step, review.kind) } : review;
+  }
   let kind: AgentKind;
   if (own) kind = modelAgent(own);
   else if (step === 'challenge') kind = s.challenger ?? otherThan(stepSetup(p, s, 'review').kind);
@@ -186,7 +191,7 @@ export function stepSetup(p: Pick<ProjectConfig, 'agent'>, s: WorkflowSettings, 
   else if (def) kind = modelAgent(def);
   else kind = step === 'review' ? a.reviewer : a.runner;
   const model = own ? (isAgentKind(own) ? null : own) : modelFor(s.models, step, kind);
-  return { kind, model, effort: effortFor(s.efforts, step, kind), credentialEnv: credentialOf(p, step === 'review' || step === 'challenge' ? step : 'build', kind) };
+  return { kind, model, effort: effortFor(s.efforts, step, kind), credentialEnv: credentialOf(p, step === 'challenge' ? step : step === 'review' || step === 'specialists' ? 'review' : 'build', kind) };
 }
 
 /** The env vars a project's agents sign in with, the challenger aside (it has a stand-in). */

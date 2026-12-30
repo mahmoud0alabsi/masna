@@ -104,10 +104,10 @@ export function credentialRows(projects: ProjectConfig[], app: boolean, env: Env
     if (p.pipeline) {
       const { settings } = workflowOf(p);
       const steps = MODEL_STEPS.filter((step) => step !== 'challenge' && stepRuns(settings, step));
-      const builders = new Set(steps.filter((step) => step !== 'review').map((step) => stepSetup(p, settings, step).kind));
+      const builders = new Set(steps.filter((step) => step !== 'review' && step !== 'specialists').map((step) => stepSetup(p, settings, step).kind));
       for (const step of steps) {
         const who = stepSetup(p, settings, step);
-        const as = step === 'review' && !builders.has(who.kind) ? 'reviewer' : 'agent';
+        const as = (step === 'review' || step === 'specialists') && !builders.has(who.kind) ? 'reviewer' : 'agent';
         add(who.credentialEnv, `the ${AGENT_NAME[who.kind]} ${as}`, p.id, !runsOnFreeModelsOnly(projects, who.credentialEnv));
       }
     }

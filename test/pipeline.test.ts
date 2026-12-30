@@ -505,6 +505,20 @@ describe('task pipeline', () => {
     assert.match((await s.store.runs(t.id)).filter((r) => r.role === 'review')[1].summary, /^Security reviewer: /);
   });
 
+  it('runs the specialists on the model picked for them, and counts their spend apart', async () => {
+    const workflow = resolveWorkflow({ preset: 'standard', overrides: { testFirst: 'off', models: { review: 'claude-opus-5-5', specialists: 'claude-haiku-5-5' } } });
+    const s = await setup({ policyExtra: 'review_lenses:\n  by_path:\n    "src/**": [security]\n' });
+    s.runner.name = 'claude-code';
+    s.runner.scripts.review = [fence({ summary: 'ok', findings: [] }), fence({ summary: 'ok', findings: [] })];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: 'Users want CSV', workflow });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    assert.deepEqual(s.runner.calls.filter((c) => c.role === 'review').map((c) => c.model), ['claude-opus-5-5', 'claude-haiku-5-5']);
+    const spend = await s.ledger.db.query<any>("SELECT source, model FROM spend WHERE source IN ('review', 'specialists') ORDER BY id");
+    assert.deepEqual(spend.map((r) => [r.source, r.model]), [['review', 'claude-opus-5-5'], ['specialists', 'claude-haiku-5-5']]);
+  });
+
   const LENSES = 'review_lenses:\n  by_path:\n    "src/**": [security, edge-cases]\n';
   const found = (severity: string, message: string) => fence({ summary: `${message}.`, findings: [{ severity, file: 'src/export.ts', message }] });
   const standard = (overrides = {}) => resolveWorkflow({ preset: 'standard', overrides: { testFirst: 'off', ...overrides } });

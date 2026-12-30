@@ -25,6 +25,7 @@ export const MODEL_STEPS: { id: ModelStep; name: string; hint: string }[] = [
   { id: 'tests', name: 'Write tests', hint: 'writes the tests before the build' },
   { id: 'build', name: 'Build', hint: 'writes the code' },
   { id: 'review', name: 'Review', hint: 'reviews the change' },
+  { id: 'specialists', name: 'Specialist reviewers', hint: 'the extra reviewers, one kind of problem each' },
   { id: 'challenge', name: 'Challenge the review', hint: 'argues with the reviewer' },
   { id: 'fix', name: 'Fix review findings', hint: 'fixes what the review blocked' },
   { id: 'pr_comments', name: 'Fix PR comments', hint: 'your review comments on the PR' },
@@ -47,6 +48,7 @@ export function stepAgent(v: ViewAgents, s: Settings, step: ModelStep): Agent {
   const def = s.models?.default;
   const { runner, reviewer } = v.agents;
   if (own) return modelAgent(own);
+  if (step === 'specialists') return stepAgent(v, s, 'review');
   if (step === 'challenge') return s.challenger ?? (stepAgent(v, s, 'review') === 'claude-code' ? 'codex' : 'claude-code');
   if (step === 'review' && reviewer !== runner) return reviewer;
   if (def) return modelAgent(def);
@@ -57,6 +59,7 @@ export function stepAgent(v: ViewAgents, s: Settings, step: ModelStep): Agent {
 export function stepModel(s: Settings, step: ModelStep, agent: Agent): string | null {
   const own = s.models?.[step];
   if (own) return isProvider(own) ? null : own;
+  if (step === 'specialists') return stepModel(s, 'review', agent);
   const def = s.models?.default;
   return def && !isProvider(def) && modelAgent(def) === agent ? def : null;
 }
@@ -105,7 +108,7 @@ export function activeSteps(s: Settings): ModelStep[] {
     if (id === 'plan') return task && s.planMode !== 'off';
     if (id === 'build' || id === 'conflict') return task;
     if (id === 'tests') return task && writesFirst(s);
-    if (id === 'review') return review && (task || s.reviewOwnPrs);
+    if (id === 'review' || id === 'specialists') return review && (task || s.reviewOwnPrs);
     if (id === 'challenge') return s.review === 'debate' && (task || s.reviewOwnPrs);
     if (id === 'fix') return task && review && s.fixRounds > 0;
     if (id === 'pr_comments') return task && s.fixPrComments;
@@ -221,7 +224,7 @@ export const AGENT_NAME: Record<Agent, string> = { 'claude-code': 'Claude Code',
 export function problems(s: Settings, v?: ViewAgents): string[] {
   const out: string[] = [];
   if (v) {
-    const missing = activeSteps(s).filter((step) => stepAgent(v, s, step) === 'opencode' && !stepModel(s, step, 'opencode'));
+    const missing = activeSteps(s).filter((step) => (step !== 'specialists' || s.models?.specialists) && stepAgent(v, s, step) === 'opencode' && !stepModel(s, step, 'opencode'));
     if (missing.length) out.push(`Choose an OpenCode model for ${MODEL_STEPS.filter((x) => missing.includes(x.id)).map((x) => x.name).join(', ')}.`);
   }
   if (!s.buildTasks && !s.reviewOwnPrs && !s.fixOwnPrCi) out.push('This workflow does nothing: turn on building tasks or reviewing your own PRs.');

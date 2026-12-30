@@ -101,6 +101,7 @@ export const SOURCE_LABEL: Record<string, string> = {
   plan: 'planning agent',
   build: 'coding agent',
   review: 'review agent',
+  specialists: 'specialist reviewers',
   challenge: 'challenger',
   fix: 'fixing agent',
   pr_comments: 'PR comment fixes',

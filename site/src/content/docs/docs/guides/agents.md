@@ -20,11 +20,12 @@ workflow:
     challenge: gpt-5-codex       # the challenger runs on Codex here
 ```
 
-The steps are `plan`, `tests` (the test writer), `build`, `review`, `challenge`, `fix`, `pr_comments`, `ci_fix` and `conflict`.
+The steps are `plan`, `tests` (the test writer), `build`, `review`, `specialists` (the specialist reviewers), `challenge`, `fix`, `pr_comments`, `ci_fix` and `conflict`.
 The model picks the agent: names with a `/` (`provider/model`) run on OpenCode, names starting with
 `claude-` and Claude Code's aliases (`opus`, `sonnet`, `haiku`) on Claude Code, and anything else on
 Codex. An agent's name (`claude-code`, `codex`, `opencode`) picks it with its own default model. Steps
-left unset follow `default`, except a `reviewer` that `masna.yml` names apart from the builder, and the
+left unset follow `default`, except `specialists`, which runs as `review` does until you pick a model
+for it, and a `reviewer` that `masna.yml` names apart from the builder, and the
 challenger, which stays a different agent from the reviewer. With neither, the project's `agent:`
 settings decide. Each run records the model it used, and Insights shows cost by step and by model.
 

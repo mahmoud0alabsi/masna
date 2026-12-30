@@ -74,7 +74,8 @@ specialists and those of every path it touches, after the general reviewer, one 
 what was already reported. Findings are graded and block like any other, and say who found them. In
 the Careful workflow the challenger checks them too. Each specialist is one more review run to pay
 for. They run on the pipeline's tasks and on your own PRs when Masna reviews them, not when review is
-off. Like the rest of the policy, the block is read from the default branch, so a change cannot
+off. They run on the Review step's model and effort unless you pick a model for specialists
+([models per step](/docs/guides/agents/#models-per-step)). Like the rest of the policy, the block is read from the default branch, so a change cannot
 switch off its own reviewers.
 
 A project's workflow can add more on top, from the dashboard (Workflow → Edit workflow → Specialist
