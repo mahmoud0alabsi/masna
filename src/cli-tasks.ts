@@ -94,6 +94,7 @@ export function parseTaskCommand(sub: string | undefined, rest: string[], body =
 export interface PipelineFlags {
   pipeline?: string;
   'push-token-env'?: string;
+  'tasks-at-once'?: string;
   'allow-unprotected-branch'?: string;
   'delete-branch'?: string;
   'github-login'?: string;
@@ -121,6 +122,12 @@ export function applyPipelineFlags(p: ProjectConfig, f: PipelineFlags): ProjectC
     out.pipeline = f.pipeline === 'on';
   }
   if (f['push-token-env']) out.pushTokenEnv = f['push-token-env'];
+  if (f['tasks-at-once'] !== undefined) {
+    const n = Number(f['tasks-at-once']);
+    if (!Number.isInteger(n) || n < 1) throw new Error('--tasks-at-once must be a whole number, 1 or more');
+    if (n === 1) delete out.tasksAtOnce;
+    else out.tasksAtOnce = n;
+  }
   if (f['allow-unprotected-branch'] !== undefined) {
     const v = f['allow-unprotected-branch'];
     if (v !== 'on' && v !== 'off') throw new Error('--allow-unprotected-branch must be on or off');

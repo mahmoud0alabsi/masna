@@ -4,6 +4,7 @@
 // (the build and "Built, changing 5 files") are one step. Pure, so it is tested without a database.
 
 import type { Hold } from '../tasks/holds.ts';
+import type { Wait } from '../tasks/slots.ts';
 import { NOTHING_RAN } from '../proof/receipt.ts';
 import { AGENT_NAME } from '../agents/kinds.ts';
 import type { LedgerEvent } from '../ledger.ts';
@@ -368,7 +369,7 @@ function paused(step: HistoryStep | null, task: Task, runs: AgentRun[], held: Ho
 }
 
 /** The task's timeline, newest first. */
-export function buildHistory(task: Task, events: LedgerEvent[], runs: AgentRun[], viewer: string | null, held: Hold | null = null): HistoryStep[] {
+export function buildHistory(task: Task, events: LedgerEvent[], runs: AgentRun[], viewer: string | null, held: Hold | null = null, waitsFor: Wait | null = null): HistoryStep[] {
   const mine = events.filter((e) => e.payload?.task === task.id).sort((a, b) => a.seq - b.seq);
   const fromEvents: { e: LedgerEvent; s: HistoryStep }[] = [];
   let prev: StageId = 'request';
@@ -422,7 +423,9 @@ export function buildHistory(task: Task, events: LedgerEvent[], runs: AgentRun[]
   }
   const steps = [...fromEvents.map((x) => x.s), ...loose];
   steps.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  const now = paused(current(task, runs), task, runs, held);
+  const step = current(task, runs);
+  const queued = waitsFor && step ? { ...step, text: `Waiting to build until ${waitsFor.tasks.map((n) => `#${n}`).join(' and ')} ${waitsFor.tasks.length > 1 ? 'finish' : 'finishes'}${waitsFor.files.length ? `, because both change ${waitsFor.files.join(', ')}` : ''}`, waiting: true as const } : step;
+  const now = paused(queued, task, runs, held);
   const all = now ? [{ ...now, current: true as const }, ...steps] : steps;
   // Once PR comments came in, the fixing, testing, reviewing and challenging that follow are that round's work.
   const comments = mine.find((e) => e.type === 'task.pr_comments');

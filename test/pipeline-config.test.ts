@@ -5,6 +5,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { agentSettings, checkDeployment, loadConfig, pricesOf, prScope, saveConfig, yourLogin, validateProject, DEFAULT_LINEAR_STATES, type FactoryConfig } from '../src/config.ts';
 import { parsePolicy, PolicyError } from '../src/policy.ts';
+import { applyConfigPatch } from '../src/api/config-edit.ts';
 import { project } from './helpers.ts';
 
 describe('pipeline config', () => {
@@ -126,5 +127,19 @@ describe('policy: people, approvals, pipeline commands', () => {
     assert.ok(all['claude-opus-5-5'], 'defaults stay');
     fs.writeFileSync(path.join(home, 'masna.yml'), 'prices:\n  m:\n    input: -1\n    output: 2\n');
     assert.throws(() => loadConfig(home), /prices\.m/);
+  });
+});
+
+describe('tasks at once', () => {
+  it('is saved per project, and one is the default that is not written', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-atonce-'));
+    saveConfig({ home, deployment: 'individual', projects: [project('web', { tasksAtOnce: 3 }), project('api')] });
+    const [web, api] = loadConfig(home).projects;
+    assert.equal(web.tasksAtOnce, 3);
+    assert.equal(api.tasksAtOnce, undefined);
+    const back = applyConfigPatch(web, { tasksAtOnce: 1 });
+    assert.ok('next' in back && back.next.tasksAtOnce === undefined);
+    assert.ok('error' in applyConfigPatch(web, { tasksAtOnce: 0 }));
+    assert.ok('error' in applyConfigPatch(web, { tasksAtOnce: '2' }));
   });
 });

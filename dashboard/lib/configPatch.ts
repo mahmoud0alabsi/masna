@@ -47,6 +47,7 @@ const FIELDS: Field[] = [
   { label: 'Mode', row: 'mode', get: (c) => c.mode, show: w },
   { label: 'Where verdicts go', row: 'mode', get: (c) => c.advisoryChannel, show: w },
   { label: 'Task pipeline', row: 'pipeline', get: (c) => c.pipeline, show: (v) => onOff(Boolean(v)) },
+  { label: 'Tasks at once', row: 'tasks-at-once', get: (c) => c.tasksAtOnce, show: (v) => String(v) },
   { label: 'Toolchain', row: 'toolchain', get: (c) => [c.agent.stack, c.agent.baseImage], show: (v) => String((v as [string | null, string | null])[1] ?? (v as [string | null])[0] ?? 'node') },
   { label: 'Builder', row: 'toolchain', get: (c) => c.agent.runner, show: w },
   { label: 'Reviewer', row: 'toolchain', get: (c) => c.agent.reviewer, show: w },
@@ -85,7 +86,7 @@ export function refusedRow(base: Config, c: Config): string | null {
 /** The patch for POST /api/projects/:id/config: only the parts that changed. */
 export function configPatch(base: Config, c: Config): Record<string, unknown> {
   const p: Record<string, unknown> = {};
-  for (const k of ['mode', 'advisoryChannel', 'prs', 'pipeline', 'allowUnprotectedBranch', 'deleteBranch', 'githubLogin'] as const) if (!same(base[k], c[k])) p[k] = c[k];
+  for (const k of ['mode', 'advisoryChannel', 'prs', 'pipeline', 'tasksAtOnce', 'allowUnprotectedBranch', 'deleteBranch', 'githubLogin'] as const) if (!same(base[k], c[k])) p[k] = c[k];
   if (!same(base.agent, c.agent)) {
     p.agent = {
       // The toolchain only travels when it changed: saving it rebuilds the image.

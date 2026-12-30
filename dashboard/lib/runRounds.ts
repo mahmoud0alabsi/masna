@@ -173,7 +173,7 @@ export function runRounds(d: RunInput): Round[] {
     // Between runs, or waiting for you: the task's own state says where it is.
     const there = has(current.part);
     if (current.kind === 'needs') put({ part: current.part, state: 'needs', fact: task.held ? 'paused' : 'waiting for you', at: current.at });
-    else if (!there) put({ part: current.part, state: 'now', fact: 'starting', at: current.at });
+    else if (!there) put({ part: current.part, state: 'now', fact: current.waiting ? 'waiting' : 'starting', at: current.at });
   }
   // What this round still has to run. A round that is only a plan so far shows the build too.
   const planning: RunPart[] = d.settings?.planMode === 'off' ? [] : ['plan', 'approve'];

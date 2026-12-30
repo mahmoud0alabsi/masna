@@ -20,6 +20,8 @@ import { LinearSync } from '../src/linear/sync.ts';
 import { parsePolicy } from '../src/policy.ts';
 import { findingKey } from '../src/tasks/asks.ts';
 import { acceptedKey } from '../src/tasks/holds.ts';
+import { diffSnapshotKey, snapshotOf } from '../src/tasks/diff-snapshot.ts';
+import { waitFor } from '../src/tasks/slots.ts';
 import { earlierPlansKey, parseEarlierPlans } from '../src/tasks/earlier-plans.ts';
 import { CONFLICT_MARKER, Pipeline } from '../src/tasks/pipeline.ts';
 import { TaskStore } from '../src/tasks/store.ts';
@@ -77,6 +79,8 @@ async function setup(
     screenshots?: boolean; shotsTimeout?: boolean; cutOff?: boolean[]; treeOf?: string; changedByTests?: string[]; publishFailures?: number;
     /** Policy marks src/** low risk (src/billing/** still has a named approver). */
     lowRisk?: boolean;
+    /** The project builds this many tasks at once. */
+    tasksAtOnce?: number;
     /** Extra added lines in the diff. */
     extraLines?: number;
     /** MASNA.md on the default branch; an Error stands for GitHub not answering. */
@@ -109,6 +113,7 @@ async function setup(
   const p = project('web', {
     pipeline: true,
     pushTokenEnv: 'WEB_PUSH',
+    ...(opts.tasksAtOnce ? { tasksAtOnce: opts.tasksAtOnce } : {}),
     ...(opts.allowUnprotected ? { allowUnprotectedBranch: true } : {}),
     ...(opts.linear ? { linear: { apiKeyEnv: 'L', team: 'ENG', label: 'factory', states: { ...DEFAULT_LINEAR_STATES } } } : {}),
   });
@@ -678,6 +683,44 @@ describe('task pipeline', () => {
     await s.pipe.advance(b.id); // waits: a holds the slot
     assert.equal((await s.store.get(b.id))!.state, 'approved');
     assert.ok(s.queued.at(-1)!.delay > 0);
+  });
+
+  async function planned(s: Awaited<ReturnType<typeof setup>>, files: string[][]) {
+    const out = [];
+    for (const [i, planFiles] of files.entries()) {
+      const t = await s.store.create({ project: 'web', source: 'dashboard', title: `t${i}`, body: '' });
+      await s.runUntilIdle(t.id);
+      await s.pipe.approve(t.id, { email: 'd@x' });
+      await s.store.update(t.id, { planFiles }, { type: 't' });
+      out.push(t);
+    }
+    return out;
+  }
+  const statesOf = async (s: Awaited<ReturnType<typeof setup>>, ts: { id: number }[]) => Promise.all(ts.map(async (t) => (await s.store.get(t.id))!.state));
+
+  it('builds as many tasks at once as the project allows', async () => {
+    const s = await setup({ tasksAtOnce: 2 });
+    const ts = await planned(s, [['src/a.ts'], ['src/b.ts'], ['src/c.ts']]);
+    await Promise.all(ts.map((t) => s.pipe.advance(t.id))); // all asked at the same moment
+    assert.deepEqual(await statesOf(s, ts), ['building', 'building', 'approved']);
+    assert.deepEqual(await waitFor(s.store, s.project, (await s.store.get(ts[2].id))!), { why: 'full', tasks: [1, 2], files: [] });
+  });
+
+  it('holds a task that changes the same file as a building one', async () => {
+    const s = await setup({ tasksAtOnce: 3 });
+    const ts = await planned(s, [['src/a.ts'], ['./src/a.ts', 'src/b.ts'], ['src/c.ts']]);
+    for (const t of ts) await s.pipe.advance(t.id);
+    assert.deepEqual(await statesOf(s, ts), ['building', 'approved', 'building']);
+    assert.deepEqual(await waitFor(s.store, s.project, (await s.store.get(ts[1].id))!), { why: 'files', tasks: [1], files: ['src/a.ts'] });
+  });
+
+  it('counts files a building task changed beyond its plan', async () => {
+    const s = await setup({ tasksAtOnce: 2 });
+    const ts = await planned(s, [['src/a.ts'], ['src/b.ts']]);
+    await s.pipe.advance(ts[0].id);
+    await s.store.setCursor(diffSnapshotKey(ts[0].id), JSON.stringify(snapshotOf('diff --git a/src/b.ts b/src/b.ts\n', null, 'now')));
+    await s.pipe.advance(ts[1].id);
+    assert.deepEqual(await statesOf(s, ts), ['building', 'approved']);
   });
 
   it('runs a step once even when two workers advance the same task', async () => {

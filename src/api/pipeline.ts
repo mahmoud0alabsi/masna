@@ -226,6 +226,7 @@ export async function pipelineView(d: ApiDeps, projectId: string, now = new Date
     id: 'build', title: 'Build', path: 'task', actor: 'agent', on: taskOn, off: taskOff,
     does: "An agent makes the change on its own branch in a container, then Masna runs the project's install and test commands.",
     config: [
+      { label: 'Tasks at once', value: String(p.tasksAtOnce ?? 1), edit: edit('cfg-tasks') },
       { label: 'Agent', value: runnerName(stepSetup(p, wf.settings, 'build').kind), edit: null },
       modelRow('build'),
       { label: 'Toolchain image', value: a.baseImage ?? a.stack ?? a.image, edit: edit('cfg-stack') },

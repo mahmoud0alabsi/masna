@@ -45,7 +45,7 @@ description: "What waits for you, and what to read."
 - **Check a branch before you open a PR:** `masna check ../my-repo feature/x --base main` (nothing is recorded).
 - **Stop everything:** the kill switch on the dashboard, `masna kill on`, or `MASNA_KILL_SWITCH=1`.
 
-Limits that keep it in check: one task building per project at a time, a 20-minute timeout per agent
+Limits that keep it in check: one task building per project at a time (raise it with `tasks_at_once`), a 20-minute timeout per agent
 run (`--agent-timeout`), two tries per step, and the fix-round caps of the workflow. Worker slots
 default to 4 quick jobs and 1 agent at once, each agent container with 2 CPUs and 4 GB; change them under
 **Settings > Queue and limits** (for all projects) or in `masna.yml` (`workers: { jobs, agents, container_cpus, container_memory_gb }`).

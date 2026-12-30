@@ -121,6 +121,7 @@ async function main(): Promise<void> {
       body: { type: 'string', default: '' },
       pipeline: { type: 'string' },
       'push-token-env': { type: 'string' },
+      'tasks-at-once': { type: 'string' },
       'allow-unprotected-branch': { type: 'string' },
       'delete-branch': { type: 'string' },
       'github-login': { type: 'string' },

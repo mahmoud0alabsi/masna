@@ -3,6 +3,7 @@ import type { Policy, Tripwire } from '../policy.ts';
 import type { AgentDefaults, AgentKind } from '../agents/kinds.ts';
 import type { ReviewLensRules } from '../policy.ts';
 import type { Overlap } from '../tasks/overlap.ts';
+import type { Wait } from '../tasks/slots.ts';
 import type { PresetName, WorkflowSettings } from '../workflow/workflow.ts';
 import type { EditableConfig } from './config-edit.ts';
 import type { BranchResult } from '../enforce/branch-cleanup.ts';
@@ -267,6 +268,8 @@ export interface HistoryStep {
   result?: 'bad' | 'warn' | 'skipped';
   /** Routine bookkeeping (started, linked, installed): hidden under "Key steps". */
   quiet?: true;
+  /** Approved, but other tasks of the project build first. */
+  waiting?: true;
   /** A plan that a later plan replaced. */
   replaced?: true;
   /** The step on top that says where the task is now; not one of its recorded steps. */
@@ -375,6 +378,8 @@ export interface TaskDetail {
   steps?: Omit<ManualStep, 'contents' | 'before'>[];
   /** While the plan waits for you: unmerged tasks that touch the same files. Absent when there are none. */
   overlaps?: Overlap[];
+  /** Set while an approved task waits for other tasks of its project before it builds. */
+  waitsFor?: Wait;
   /**
    * The plans this task had before the one in `task.plan`, newest first, each with why it was
    * replaced. Absent when none is kept: the task had one plan, or its plans were replaced before

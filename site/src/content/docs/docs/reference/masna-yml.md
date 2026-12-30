@@ -48,6 +48,7 @@ projects:
 | `repo` | required | `owner/name`. |
 | `mode` | `observe` | `observe`, `advisory` or `enforce`: see [modes](../../concepts/merge-gate/#modes-per-project). |
 | `pipeline` | off | `on` lets Masna plan, build and open pull requests. |
+| `tasks_at_once` | 1 | How many of the project's tasks may build at once (1 to 16). |
 | `prs` | `mine` (`all` for a team) | Whose pull requests Masna works on. |
 | `github_login` | top-level value | Your username on this repo, when it differs. |
 | `delete_branch` | off | Delete a merged pull request's branch. |

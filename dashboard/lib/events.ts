@@ -165,6 +165,7 @@ const FIELD: Record<string, string> = {
   writeTokenEnv: 'the write token',
   pushTokenEnv: 'the push token',
   pipeline: 'the task pipeline',
+  tasksAtOnce: 'how many tasks build at once',
   allowUnprotectedBranch: 'branch protection',
   prs: 'which pull requests are judged',
   githubLogin: 'your GitHub username',

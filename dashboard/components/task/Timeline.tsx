@@ -298,8 +298,8 @@ function NowCard({ head, current, history, groups, now, live, onWatch }: { head:
         </div>
       ) : undefined}
     >
-      Started {clockSec(run.at)} · <b className="mono text-ink">{timer(now - Date.parse(run.at))}</b> so far
-      {prior !== undefined && ` · last time ${stepDuration(prior)}`}
+      {run.waiting ? 'Waiting since' : 'Started'} {clockSec(run.at)} · <b className="mono text-ink">{timer(now - Date.parse(run.at))}</b> so far
+      {prior !== undefined && !run.waiting && ` · last time ${stepDuration(prior)}`}
     </Card>
   );
 }

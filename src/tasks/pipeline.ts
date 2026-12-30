@@ -52,6 +52,8 @@ import { addEarlierPlan, earlierPlansKey, lastNote, parseEarlierPlans, replacedW
 import { checkApproval, planIsLowRisk, publicName, requiredApprovers, type Actor } from './approvals.ts';
 import { hashText, type TaskStore } from './store.ts';
 import { manualStepsKey, newSteps, preparable, stepHash, stepRunKey, type ManualStep } from './manual-steps.ts';
+import { inTurn } from './in-turn.ts';
+import { driftKey, waitFor } from './slots.ts';
 import { acceptedKey, allowanceKey, HeldError, holdOf, ranKey, setHold, type Hold, type RanSteps } from './holds.ts';
 import { forTask, stopTaskContainers } from '../agents/running.ts';
 import { rulesBlock } from '../rules.ts';
@@ -59,7 +61,7 @@ import * as lock from './test-lock.ts';
 import { emptyTestState, type TestState } from './test-lock.ts';
 import { AGENT_CONFIG_PATHS, classifyFindings, locksTests, effortFor, modelFor, PRESET_INFO, type ModelStep } from '../workflow/workflow.ts';
 import { actOn, applyOps, effectiveMemory, emptyState, MAX_NOTES, memoryBlock, memorySnapshot, notes, publishMemory, record, restoreMemory, selectNotes, toOps, type MemoryAction, type MemoryOp, type MemoryPrClient, type MemoryState, type Signal } from '../memory.ts';
-import { AUTOMATIC_STATES, BUILD_SLOT_STATES, type AgentRole, type Deviation, type Finding, type PrComment, type Task, type TaskState, type UiView } from './types.ts';
+import { AUTOMATIC_STATES, type AgentRole, type Deviation, type Finding, type PrComment, type Task, type TaskState, type UiView } from './types.ts';
 
 export const RETRY_DELAY_MS = 60_000;
 /** The stages whose agent keeps its session between runs. */
@@ -339,6 +341,10 @@ interface Round {
 export class Pipeline {
   private d: PipelineDeps;
   private busy = new Set<number>();
+  /** Per project: tasks take a build place one after another. */
+  private starting = new Map<string, Promise<unknown>>();
+  /** Per repository: local CI runs one at a time, because act names its containers after the workflow. */
+  private localCiRuns = new Map<string, Promise<unknown>>();
 
   constructor(deps: PipelineDeps) {
     this.d = deps;
@@ -455,16 +461,15 @@ export class Pipeline {
       }
       case 'planning':
         return this.plan(p, task);
-      case 'approved': {
-        const others = [];
-        for (const o of await s.list(p.id)) if (o.id !== task.id && BUILD_SLOT_STATES.includes(o.state) && !(await holdOf(s, o.id))) others.push(o);
-        if (others.length) {
-          await this.d.enqueue(task.id, RETRY_DELAY_MS);
-          return;
-        }
-        await this.moved(p, await s.transition(task.id, ['approved'], 'building', { attempts: 0 }, { type: 'task.building' }));
-        return;
-      }
+      case 'approved':
+        // In turn: two tasks asked at the same moment must not both take the last place.
+        return inTurn(this.starting, p.id, async () => {
+          if (await waitFor(s, p, task)) {
+            await this.d.enqueue(task.id, RETRY_DELAY_MS);
+            return;
+          }
+          await this.moved(p, await s.transition(task.id, ['approved'], 'building', { attempts: 0 }, { type: 'task.building' }));
+        });
       case 'building':
         return this.build(p, task);
       case 'reviewing':
@@ -845,7 +850,7 @@ export class Pipeline {
         const env = this.d.env ?? process.env;
         const image = env.MASNA_LOCAL_CI_IMAGE || DEFAULT_LOCAL_CI_IMAGE;
         await lc.ensureImage(image, this.timeoutMs(p));
-        result = await lc.run({ repo, base, workdir: path.join(this.dirs(p, task).base, 'local-ci'), checks: enforceSettings(p).ciChecks, image, timeoutMs: this.timeoutMs(p) });
+        result = await inTurn(this.localCiRuns, p.repo, () => lc.run({ repo, base, workdir: path.join(this.dirs(p, task).base, 'local-ci'), checks: enforceSettings(p).ciChecks, image, timeoutMs: this.timeoutMs(p) }));
       }
     } catch (e) {
       result = { jobs: [], note: `it could not run: ${(e as Error).message.slice(0, 300)}` };
@@ -1998,7 +2003,7 @@ ${debateSummary(name, r.counts, note)}` };
     }
     // A step the person approved is signed off, whatever the plan listed.
     const approved = new Set((await this.manualSteps(task.id)).filter((s) => s.status === 'done').flatMap((s) => s.files));
-    const key = `drift:${task.id}`;
+    const key = driftKey(task.id);
     const seen: string[] = JSON.parse((await this.d.store.getCursor(key)) || '[]');
     const state = await this.testState(task.id);
     const written = new Set([...Object.keys(state.files), ...Object.keys(state.hidden)]);
@@ -3137,8 +3142,7 @@ ${debateSummary(name, r.counts, note)}` };
     const task = await this.d.store.get(taskId);
     if (!task || task.state !== 'done') return;
     const p = this.project(task);
-    const run = (this.learning.get(p.id) ?? Promise.resolve()).catch(() => {}).then(() => this.learnFrom(p, task));
-    this.learning.set(p.id, run);
+    const run = inTurn(this.learning, p.id, () => this.learnFrom(p, task));
     await run;
   }
 

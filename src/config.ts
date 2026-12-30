@@ -252,6 +252,11 @@ export interface ProjectConfig {
   /** Phase 2: let the factory plan, build and open PRs for tasks. Off by default. */
   pipeline?: boolean;
   /**
+   * How many of this project's tasks may build at once (1 unless set). Tasks that change the same
+   * file still build one after another. `workers.agents` stays the limit for all projects together.
+   */
+  tasksAtOnce?: number;
+  /**
    * Testing only: let the pipeline push and open PRs while the default branch is not protected
    * (e.g. a private repo on a free GitHub plan). Off unless set; every such push is on the ledger.
    */
@@ -315,6 +320,7 @@ export interface WorkerSettings {
   containerMemoryGb: number;
 }
 
+export const TASKS_AT_ONCE_MAX = 16;
 export const WORKER_DEFAULTS: WorkerSettings = { jobs: 4, agents: 1, containerCpus: 2, containerMemoryGb: 4 };
 export const WORKER_LIMITS = { jobs: [1, 32], agents: [1, 16], containerCpus: [0.5, 64], containerMemoryGb: [1, 256] } as const;
 
@@ -422,6 +428,7 @@ export function saveConfig(cfg: FactoryConfig): void {
       ...(p.localPolicy ? { local_policy: p.localPolicy } : {}),
       mode: p.mode,
       ...(p.pipeline ? { pipeline: 'on' } : {}),
+      ...(p.tasksAtOnce && p.tasksAtOnce > 1 ? { tasks_at_once: p.tasksAtOnce } : {}),
       ...(p.pushTokenEnv ? { push_token_env: p.pushTokenEnv } : {}),
       ...(p.allowUnprotectedBranch ? { allow_unprotected_branch: 'on' } : {}),
       ...(p.prs ? { prs: p.prs } : {}),
@@ -534,6 +541,7 @@ function normalizeProject(p: any): ProjectConfig {
     localPolicy: p.local_policy,
     mode: p.mode ?? 'observe',
     pipeline: p.pipeline === true || p.pipeline === 'on',
+    ...(p.tasks_at_once !== undefined ? { tasksAtOnce: p.tasks_at_once } : {}),
     pushTokenEnv: p.push_token_env,
     ...(p.allow_unprotected_branch === true || p.allow_unprotected_branch === 'on' ? { allowUnprotectedBranch: true } : {}),
     ...(p.prs !== undefined ? { prs: p.prs } : {}),
@@ -600,6 +608,7 @@ export function validateProject(p: ProjectConfig): void {
   if (!/^https?:\/\//.test(p.apiUrl)) throw new Error(`project ${p.id}: api_url must be an http(s) URL`);
   if (!['comment', 'check_run'].includes(p.advisoryChannel)) throw new Error(`project ${p.id}: advisory_channel must be comment|check_run`);
   if (!['observe', 'advisory', 'enforce'].includes(p.mode)) throw new Error(`project ${p.id}: invalid mode "${p.mode}"`);
+  if (p.tasksAtOnce !== undefined && !(Number.isInteger(p.tasksAtOnce) && p.tasksAtOnce >= 1 && p.tasksAtOnce <= TASKS_AT_ONCE_MAX)) throw new Error(`project ${p.id}: tasks_at_once must be a whole number from 1 to ${TASKS_AT_ONCE_MAX}`);
   if (p.enforce) {
     const e = p.enforce;
     if (e.style && !['gate', 'reviews'].includes(e.style)) throw new Error(`project ${p.id}: enforce.style must be gate|reviews`);

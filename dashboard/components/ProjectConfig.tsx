@@ -298,7 +298,19 @@ export function ProjectConfig({
             min
           </span>
         </SettingRow>
-        <SettingRow label="How many run at once" hint="The same for every project.">
+        <SettingRow label="Tasks at once" htmlFor="cfg-tasks" note={at('tasks-at-once')} hint="How many of this project’s approved tasks may build at the same time. Tasks that change the same file still go one after another.">
+          <input
+            id="cfg-tasks"
+            aria-label="Tasks at once"
+            type="number"
+            min={1}
+            max={16}
+            className={`${FIELD} w-20`}
+            value={c.tasksAtOnce || ''}
+            onChange={(e) => setC({ ...c, tasksAtOnce: Number(e.target.value) })}
+          />
+        </SettingRow>
+        <SettingRow label="Agents at once" hint="The limit for all projects together.">
           <Link href={`${COMPUTER_SETTINGS}#workers`} className={TEXT_LINK}>
             Queue and limits
           </Link>

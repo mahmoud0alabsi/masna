@@ -10,7 +10,7 @@ import { prInput, shortName, summary, whatAndWhy, type Seg } from './prStatus.ts
 import { taskHref } from './route.ts';
 import { whoMayApprove } from './tasks.ts';
 
-type Detail = Pick<TaskDetail, 'task' | 'pr' | 'runs' | 'tests' | 'need' | 'canApproveHere' | 'approveNote'> & { asks?: TaskDetail['asks'] };
+type Detail = Pick<TaskDetail, 'task' | 'pr' | 'runs' | 'tests' | 'need' | 'canApproveHere' | 'approveNote' | 'waitsFor'> & { asks?: TaskDetail['asks'] };
 type Run = TaskDetail['runs'][number];
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -171,6 +171,15 @@ const merging = (number: number, retrying: boolean): BarLine => ({
   steps: steps('Approved', retrying ? 'Retrying the merge' : `Merging PR #${number}`, 'Done'),
 });
 
+/** An approved task that does not build yet, with what it waits for. */
+function waiting(w: NonNullable<Detail['waitsFor']>): BarLine {
+  const names = w.tasks.map((n) => `#${n}`);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+  const more = w.files.length > 1 ? ` and ${w.files.length - 1} more` : '';
+  const why = w.why === 'files' ? `, which changes ${w.files[0]}${more} too` : '';
+  return { tone: 'agent', text: `Plan approved. Waiting for ${list} to finish building${why}.`, short: `Waiting for ${list}` };
+}
+
 /**
  * The action bar's one line, for a task that waits for the person, is stuck, or is moving on from
  * something they just approved; null otherwise, and then there is no bar. What happens to the branch is not said here: the pull
@@ -193,6 +202,7 @@ export function barLine(d: Detail, pr?: PrDetail | null): BarLine | null {
     const pushed = t.prNumber ? '' : 'Nothing was pushed to GitHub. ';
     return { tone: 'bad', text: `${pushed}${out ? 'The fix rounds are used up.' : 'Retry picks it up where it stopped.'}`, short: out ? 'Fix rounds used up' : 'Stuck, retry resumes it' };
   }
+  if (t.state === 'approved' && d.waitsFor) return waiting(d.waitsFor);
   if (t.state === 'approved') return { tone: 'agent', text: 'Plan approved. Preparing the workspace.', short: 'Preparing…', steps: steps('Plan approved', 'Preparing the workspace', 'Building') };
   if (takesNote(d)) return { tone: 'agent', text: 'Agents are writing. A note reaches the one at work.', short: 'Agents at work' };
   const head = prHeading(d as TaskDetail);
