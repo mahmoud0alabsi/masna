@@ -1,6 +1,6 @@
 // Whether an approved task may start building. A project builds `tasks_at_once` tasks at a time
-// (one unless set), and never two that change the same file: the second one waits, so their pull
-// requests do not conflict.
+// (one unless set), and never two at once that change the same file: the second one waits until the
+// first has its pull request. It does not wait for the merge, so the two can still conflict.
 
 import type { ProjectConfig } from '../config.ts';
 import { diffSnapshotKey, parseSnapshot } from './diff-snapshot.ts';
