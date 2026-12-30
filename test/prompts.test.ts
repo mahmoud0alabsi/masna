@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildPrompt, challengePrompt, fixPrompt, lensPrompt, parseDeviations, parsePlan, parseReview, parseViews, planPrompt, reviewPrompt } from '../src/agents/prompts.ts';
 import type { Task } from '../src/tasks/types.ts';
+import { BUILTIN_LENSES } from '../src/lens-names.ts';
 
 const task = { id: 3, title: 'Add CSV export', body: 'Users want CSV', plan: 'Plan text', reviseNotes: null } as unknown as Task;
 const fence = (o: unknown) => '```json\n' + JSON.stringify(o) + '\n```';
@@ -200,5 +201,21 @@ describe('a finding in parts', () => {
   it('still takes a finding with only a message', () => {
     const [f] = parseReview(answer({ severity: 'P2', message: 'rename it' })).findings;
     assert.deepEqual([f.message, f.problem], ['rename it', undefined]);
+  });
+});
+
+describe('what reviewers are told about rules', () => {
+  const task = { title: 'Cancel events', body: 'Cancelled is final.', plan: null, reviseNotes: null } as any;
+  const tests = { ok: true, output: '' };
+  const general = reviewPrompt(task, '', tests);
+  const specialist = lensPrompt(task, '', tests, BUILTIN_LENSES['edge-cases'], []);
+
+  it('rates an action a status or permission should refuse as P4', () => {
+    for (const p of [general, specialist]) assert.match(p, /P4 major: .*action allowed that a status or permission should refuse/);
+  });
+
+  it('asks the general and Edge cases reviewers to check the rules the code already applies', () => {
+    assert.match(general, /rules the code already applies/);
+    assert.match(specialist, /rule the code already applies/);
   });
 });

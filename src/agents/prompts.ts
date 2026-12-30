@@ -300,9 +300,10 @@ ${d}
 \`\`\`
 ${screens?.shots.length ? screensBlock(screens) : ''}${past ? pastBlock(past) : ''}
 Check that the change does what the task ${t.plan ? 'and plan say' : 'says'}, is correct, has tests, and does nothing unrelated or unsafe.
+Also find the rules the code already applies to what this change touches (statuses, permissions, dates and limits), reading the models and services and not only the diff, and check that the change, and every action on the same things, still respects them.
 Give every finding a severity from P1 to P5:
 - P5 critical: data loss, a security hole, a crash on a main path, or the change does the opposite of the task.
-- P4 major: a real bug or a missing part of the ${t.plan ? 'plan' : 'task'} that a user or the next developer would hit.
+- P4 major: a real bug or a missing part of the ${t.plan ? 'plan' : 'task'} that a user or the next developer would hit, including an action allowed that a status or permission should refuse.
 - P3 normal: a bug in an edge case, or a missing test for something that matters.
 - P2 minor: clarity, naming, small duplication.
 - P1 nitpick: style and taste.
@@ -362,7 +363,7 @@ ${known.length ? known.map(findingLine).join('\n') : '(nothing yet)'}
 Report only what this change introduces or leaves open, within your one subject. An empty list is a good answer.
 Give every finding a severity from P1 to P5:
 - P5 critical: data loss, a security hole, a crash on a main path.
-- P4 major: a real bug a user or the next developer would hit.
+- P4 major: a real bug a user or the next developer would hit, including an action allowed that a status or permission should refuse.
 - P3 normal: a problem in an edge case, or a missing test for something that matters.
 - P2 minor: clarity, naming, small duplication.
 - P1 nitpick: style and taste.
