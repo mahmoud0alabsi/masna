@@ -28,7 +28,9 @@ Each step, in order:
 3. **Approval.** You approve the plan on the dashboard, with `masna task approve <id>`, or in Linear
    (move the issue to Approved or comment `/approve`; `/revise <notes>` asks for a new plan). The
    Fast workflow lets plans that touch only low-risk files start on their own. Paths your policy
-   gives approvers always wait for them.
+   gives approvers always wait for them, and so does a plan with open questions. On the dashboard each
+   question has a box for your answer; your answers go to the planner, and a box left empty keeps what
+   the plan does.
 4. **Write tests** (when [test first](../../concepts/workflows/#test-first) is `separate` or `hidden`). A test
    writer agent writes tests for the behaviour in your request and the plan. Masna runs them: they must
    fail on the old code. Then they are locked, so the later agents cannot change them. With
@@ -45,6 +47,10 @@ Each step, in order:
    the reviewer sees them too.
 7. **Review.** A reviewer agent grades each finding from P1 (nitpick) to P5 (critical) and points at
    the lines and evidence. Findings at or above the workflow's `block_at` send the change back.
+   A reviewer cannot run anything, but for a finding of P3 or higher it can write a test, or a change
+   that should break one. Masna runs up to three a round on a throwaway copy, with the same
+   `test_command` and services, and the reviewer confirms or drops the finding by the output. This
+   happens only when the tests passed, and each one is another test run.
    Lock files are left out of the diff it reads, and files too large for it are named so it opens them.
    [Specialist reviewers](../../concepts/workflows/#specialist-reviewers) named by your policy run after it.
    Before a reviewer runs, the change's own agent config (`.claude`, `.codex`, `.cursor`,

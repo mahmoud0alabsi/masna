@@ -1149,6 +1149,23 @@ describe('task pipeline under a workflow', () => {
     assert.equal((await s.store.get(t.id))!.state, 'plan_review');
   });
 
+  it("runs a reviewer's test on a copy, tells the reviewer, and keeps what it confirms", async () => {
+    const s = await setup();
+    const found = fence({ summary: 'One.', findings: [{ severity: 'P3', file: 'src/a.ts', message: 'cancelled events accept invites', probe: { files: [{ path: 'test/probe.test.ts', content: 'x' }] } }] });
+    const verdict = fence({ verdicts: [{ finding: 1, verdict: 'confirm', severity: 'P4' }] });
+    s.runner.scripts.review = [found, verdict, CLEAN, CLEAN];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('standard', { fixRounds: 1 }) });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'dev@example.com' });
+    await s.runUntilIdle(t.id);
+    const asked = s.runner.calls.filter((c) => c.role === 'review').map((c) => c.prompt);
+    assert.match(asked[1], /What ran: new file test\/probe\.test\.ts/);
+    assert.ok(s.runner.calls.some((c) => c.role === 'fix'), 'raised to P4, it went back to be fixed');
+    const events = await s.ledger.events({ project: 'web', limit: 100 });
+    assert.deepEqual((events.find((e) => e.type === 'task.probed')!.payload as any).confirmed, 1);
+    assert.ok(!(await s.store.get(t.id))!.findings.some((f) => 'probe' in f));
+  });
+
   it('waits for a person when a low-risk plan still has open questions', async () => {
     const s = await setup({ lowRisk: true });
     s.runner.scripts.plan = [`### What will change\nx\n### Open questions\n- Lock cancelled events? This plan does not.\n## Steps\n1. Do it\n\n${fence({ files: ['src/a.ts'], steps: ['Do it'] })}`];

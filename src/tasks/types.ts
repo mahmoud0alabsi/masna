@@ -1,3 +1,4 @@
+import type { Probe } from './probes.ts';
 // Phase 2: a task is one piece of work the factory carries from a written
 // request to an open pull request, with a person approving the plan first.
 
@@ -62,6 +63,8 @@ export interface Task {
 export const isBoardCard = (externalId: string | null | undefined): boolean => Boolean(externalId?.startsWith('PVTI_'));
 
 export interface Finding {
+  /** A test or a breaking edit the reviewer asked Masna to run; gone once it has been. */
+  probe?: Probe;
   /** Whether it stops the PR, from its priority and the workflow's "blocks at" line. */
   severity: 'blocking' | 'minor';
   /** P1 (a nitpick) to P5 (critical). Findings recorded before priorities existed have none. */

@@ -13,6 +13,7 @@
 
 import { lensesFor } from './lenses.ts';
 import { hasOpenQuestions } from './open-questions.ts';
+import { PROBES_PER_ROUND, applyProbe, applyVerdicts, type ProbeRun } from './probes.ts';
 import { RunRecorder, runEventsFile } from '../agents/run-log.ts';
 import type { RunEventBody, TaskAsks, TaskTests } from '../api/types.ts';
 import { BRANCH_PREFIX, MEMORY_FILE, PROOF_BRANCH, RULES_FILE } from '../names.ts';
@@ -21,7 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { IMAGES_DIR, type AgentResult, type AgentRunner, type ExecResult, type SandboxRun } from '../agents/runner.ts';
 import type { AgentInput } from '../agents/runner.ts';
-import { buildPrompt, parseDisputes, parsePlanTests, parseTestCases, parseTestCheck, testCheckPrompt, testsPrompt, type TestRules, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseBlocked, parseDeviations, parsePlanLimits, planLimits, stepPrompt, type PlanLimits, parseFinalCall, lensPrompt, learnPrompt, parseLessons, parsePlan, parseReview, parseTaskRead, parseViews, planPrompt, planFollowUp, CARRY_ON, fixFollowUp, testsFollowUp, finalCallFollowUp, readTaskPrompt, reviewPrompt, type PastRounds, taskPlan, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
+import { buildPrompt, parseDisputes, parsePlanTests, parseTestCases, parseTestCheck, testCheckPrompt, testsPrompt, type TestRules, challengePrompt, ciFixPrompt, conflictPrompt, CI_NOT_FIXABLE, finalCallPrompt, fixPrompt, parseChallenge, parseCommentNotes, parseBlocked, parseDeviations, parsePlanLimits, planLimits, stepPrompt, type PlanLimits, parseFinalCall, lensPrompt, probeFollowUp, probePrompt, parseProbeVerdicts, learnPrompt, parseLessons, parsePlan, parseReview, parseTaskRead, parseViews, planPrompt, planFollowUp, CARRY_ON, fixFollowUp, testsFollowUp, finalCallFollowUp, readTaskPrompt, reviewPrompt, type PastRounds, taskPlan, type ChallengeVerdict, type ReviewScreens } from '../agents/prompts.ts';
 import { debateSummary, mergeDebate } from './debate.ts';
 import { AGENT_KINDS, AGENT_NAME, isFreeOpenCodeModel } from '../agents/kinds.ts';
 import { hasSession, newSessionId, pruneSession, SESSION_MAX_AGE_MS, type SessionTotals, type SessionUse } from '../agents/sessions.ts';
@@ -269,6 +270,14 @@ const refuse = (status: number, reason: string): { ok: false; status: number; re
 class StepError extends Error {}
 /** A step cannot succeed until a person changes something: go straight to stuck. */
 class StuckError extends Error {}
+
+/** What one review round may still run, and what came of it. */
+interface ProbeBudget {
+  left: number;
+  ran: number;
+  confirmed: number;
+  dropped: number;
+}
 
 /** What review() gathered for the proof; openPr() pins it to the commit it pushes. */
 interface ProofParts {
@@ -1456,8 +1465,11 @@ export class Pipeline {
       review = { summary: 'No agent review: review is off in this workflow. Tests and the gate still run.', findings: [], checklist: null };
     } else {
       const screens = this.screensFor(p, task, visual);
+      // A test can only show something where the tests pass without it.
+      const probing = Boolean(cmd) && tests.ok;
+      const budget = { left: probing ? PROBES_PER_ROUND : 0, ran: 0, confirmed: 0, dropped: 0 };
       const asks = await this.asks(task, 'reviewer');
-      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', reviewPrompt(task, whole.patch, tests, extras.planSteps, extras.deviations, screens?.prompt, asks, round.past), true, undefined, undefined, screens?.images, '', { stage: 'review', fresh: true }));
+      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', reviewPrompt(task, whole.patch, tests, extras.planSteps, extras.deviations, screens?.prompt, asks, round.past, probing), true, undefined, undefined, screens?.images, '', { stage: 'review', fresh: true }));
       await this.d.workspace.reset(repo); // the reviewer may not edit; staged build changes survive
       try {
         review = parseReview(output);
@@ -1467,7 +1479,12 @@ export class Pipeline {
       }
       // The whole change, not only the last round's: each round is committed, and an unfixed problem may be older.
       const patch = whole.patch;
-      review = await this.specialists(p, task, policy, whole, patch, tests, review, round.ran);
+      review = { ...review, findings: await this.probe(p, task, policy, patch, review.findings, budget, '') };
+      review = await this.specialists(p, task, policy, whole, patch, tests, review, round.ran, probing ? budget : null);
+      if (budget.ran) {
+        review = { ...review, summary: `${review.summary}\n\nMasna ran ${budget.ran} of the reviewers' tests: ${budget.confirmed} finding(s) confirmed, ${budget.dropped} dropped.` };
+        await this.d.store.ledger.recordEvent(p.id, 'task.probed', { task: task.id, ran: budget.ran, confirmed: budget.confirmed, dropped: budget.dropped });
+      }
       if (wf.settings.review === 'debate') review = await this.challenge(p, task, wf.settings.challenger, review, patch, tests);
     }
     const reviewed = !ciFailed && !tooBig && wf.settings.review !== 'off';
@@ -1648,6 +1665,51 @@ export class Pipeline {
   }
 
   /**
+   * Runs the probes of one reviewer's findings, each on its own copy of the working tree, and asks that
+   * reviewer what they show. Anything that goes wrong leaves the findings as the reviewer gave them.
+   */
+  private async probe(p: ProjectConfig, task: Task, policy: Policy, patch: string, given: Finding[], budget: ProbeBudget, label: string): Promise<Finding[]> {
+    const cmd = policy.pipeline.testCommand;
+    const chosen = cmd ? given.filter((f) => f.probe && (f.priority ?? 0) >= 3).sort((a, b) => b.priority! - a.priority!).slice(0, budget.left) : [];
+    const plain = () => given.map(({ probe, ...f }) => f);
+    if (!chosen.length) return plain();
+    const { base, repo } = this.dirs(p, task);
+    const copy = path.join(base, 'probe');
+    try {
+      const runs: ProbeRun[] = [];
+      for (const finding of chosen) {
+        budget.left--;
+        fs.rmSync(copy, { recursive: true, force: true });
+        fs.cpSync(repo, copy, { recursive: true, verbatimSymlinks: true });
+        const refused = applyProbe(copy, finding.probe!);
+        if (refused) {
+          runs.push({ finding, passed: null, output: refused });
+          continue;
+        }
+        const { env = {}, services } = policy.pipeline;
+        const r = await this.d.sandbox.run({ workdir: copy, command: ['sh', '-c', cmd!], env, timeoutMs: this.timeoutMs(p), network: true, ...(services ? { services } : {}) });
+        if (r.unavailable) throw new Error(r.unavailable);
+        budget.ran++;
+        runs.push({ finding, passed: r.code === 0 && !r.timedOut, output: stripAnsi(`${r.stdout}\n${r.stderr}`).trim() });
+      }
+      // The general reviewer's session is kept, so it is told only the results; a specialist is given the change again.
+      const keep: Keep | undefined = label ? undefined : { stage: 'review', followUp: probeFollowUp(runs) };
+      const out = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', probePrompt(task, patch, runs), true, undefined, undefined, undefined, label, keep));
+      await this.d.workspace.reset(repo);
+      const r = applyVerdicts(given, runs, parseProbeVerdicts(out, runs.length));
+      budget.confirmed += r.confirmed;
+      budget.dropped += r.dropped;
+      return r.findings.map(({ probe, ...f }) => f);
+    } catch (e) {
+      if (e instanceof HeldError) throw e;
+      this.d.log(`[${p.id}] task ${task.num}: a reviewer's test could not be checked (${(e as Error).message.slice(0, 300)})`);
+      return plain();
+    } finally {
+      fs.rmSync(copy, { recursive: true, force: true });
+    }
+  }
+
+  /**
    * The specialists the repo policy and the task's workflow ask for on this change, one after another,
    * each told what the reviewers before it reported. One that fails fails the step, like the reviewer:
    * it was asked for, so the change does not go on without it.
@@ -1661,6 +1723,7 @@ export class Pipeline {
     tests: { ok: boolean; output: string },
     review: Review,
     ran: Set<string>,
+    budget: ProbeBudget | null = null,
   ): Promise<Review> {
     const { settings } = await this.d.store.workflow(task.id);
     // Once each, unless the workflow asks for every round: after a fix the full reviewer checks their findings.
@@ -1670,7 +1733,7 @@ export class Pipeline {
     const said: string[] = [];
     const asks = await this.asks(task, 'reviewer');
     for (const lens of lenses) {
-      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', lensPrompt(task, patch, tests, lens, findings, asks), true, undefined, undefined, undefined, `${lens.name} reviewer: `));
+      const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', lensPrompt(task, patch, tests, lens, findings, asks, Boolean(budget?.left)), true, undefined, undefined, undefined, `${lens.name} reviewer: `));
       await this.d.workspace.reset(this.dirs(p, task).repo);
       let own: ReturnType<typeof parseReview>;
       try {
@@ -1679,7 +1742,8 @@ export class Pipeline {
         if (e instanceof HeldError) throw e;
         throw new StepError(`the ${lens.name} reviewer's answer had ${(e as Error).message}`);
       }
-      findings.push(...own.findings.map((f) => ({ ...f, foundBy: lens.name })));
+      const checked = budget ? await this.probe(p, task, policy, patch, own.findings, budget, `${lens.name} reviewer: `) : own.findings.map(({ probe, ...f }) => f);
+      findings.push(...checked.map((f) => ({ ...f, foundBy: lens.name })));
       if (own.summary) said.push(`${lens.name}: ${own.summary}`);
     }
     const names = lenses.map((l) => l.name);
