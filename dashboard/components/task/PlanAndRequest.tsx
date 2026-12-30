@@ -44,7 +44,7 @@ export function PlanAndRequest({ d, now, workflow }: { d: TaskDetail; now: numbe
   return (
     // Beside the plan the request stays in view while the plan scrolls, and scrolls on its own when it is long.
     <Split id="plan" look="plan" initial={30} label="Width of your request" side={<aside className="flex min-h-0 flex-col"><RequestTab t={t} now={now} workflow={workflow} side /></aside>}>
-      <PlanTab t={t} checklist={d.proof?.checklist ?? null} overlaps={d.overlaps} history={d.history} earlier={d.earlierPlans} now={now} />
+      <PlanTab t={t} checklist={d.proof?.checklist ?? null} overlaps={d.overlaps} history={d.history} earlier={d.earlierPlans} canAnswer={d.canApproveHere} now={now} />
     </Split>
   );
 }

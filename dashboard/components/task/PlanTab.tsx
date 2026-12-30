@@ -9,7 +9,8 @@ import { ArrowLeft, ChevronRight, CircleAlert, CircleHelp, FilePen, GitCompareAr
 import Link from 'next/link';
 import { useRef, useState, type ReactNode, type Ref } from 'react';
 import { ago } from '../../lib/format';
-import { countItems, earlierSummary, filesByFolder, keepLines, planFileRows, planLayout, planSteps, planStory, replacedBecause, shownSteps, splitLead, type PlanFile } from '../../lib/plan';
+import { countItems, earlierSummary, filesByFolder, keepLines, planFileRows, planLayout, planSteps, planStory, replacedBecause, shownSteps, splitLead, type PlanFile, questionItems } from '../../lib/plan';
+import { QuestionAnswers } from './QuestionAnswers';
 import { Chip } from '../Chip';
 import { InlineMarkdown } from '../Markdown';
 import { StatusIcon } from './parts';
@@ -166,7 +167,7 @@ function readPlan(markdown: string, planFiles: string[], checklist: Row[] | null
  * tests and the rest. `reading`: it waits for a decision, so its questions and risks are marked. `all`: nothing is folded, as
  * for a plan read on its own. The current plan and an earlier one are the same parts.
  */
-function PlanBody({ markdown, files: planFiles, checklist, reading, all = false }: { markdown: string; files: string[]; checklist: Row[] | null; reading: boolean; all?: boolean }) {
+function PlanBody({ markdown, files: planFiles, checklist, reading, all = false, answer }: { markdown: string; files: string[]; checklist: Row[] | null; reading: boolean; all?: boolean; /** Set where you may send answers: the task and its plan. */ answer?: { task: number; planHash: string } }) {
   const { plan, files, steps, tests } = readPlan(markdown, planFiles, checklist);
   const { lead, rest } = splitLead(plan.intro || plan.summary?.body || '');
   const done = checklist?.filter((c) => c.status === 'done' || c.status === 'changed').length;
@@ -201,8 +202,8 @@ function PlanBody({ markdown, files: planFiles, checklist, reading, all = false 
             {x.title}
             {countItems(x.body) > 0 && <span className={COUNT}>{countItems(x.body)}</span>}
           </h4>
-          {reading && <p className="mt-1 text-[12.5px] text-dim">Approving goes ahead with what the plan assumes. To answer differently, ask for changes.</p>}
-          <PlanProse text={x.body} className="mt-2.5" />
+          {reading && <p className="mt-1 text-[12.5px] text-dim">Approving goes ahead with what the plan assumes. {answer ? 'Answer any you want done differently.' : 'To answer differently, ask for changes.'}</p>}
+          {reading && answer ? <QuestionAnswers key={answer.planHash} {...answer} questions={questionItems(x.body)} /> : <PlanProse text={x.body} className="mt-2.5" />}
         </section>
       ))}
 
@@ -327,7 +328,8 @@ function planTitle(t: TaskDetail['task']): string {
 
 const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth'];
 
-export function PlanTab({ t, checklist, overlaps, history, earlier = [], now }: {
+export function PlanTab({ t, checklist, overlaps, history, earlier = [], canAnswer = false, now }: {
+  canAnswer?: boolean;
   t: TaskDetail['task'];
   checklist: Row[] | null;
   overlaps?: TaskDetail['overlaps'];
@@ -473,7 +475,7 @@ export function PlanTab({ t, checklist, overlaps, history, earlier = [], now }: 
 
       {/* A plan set aside stays readable, a step back from the page. */}
       <div className={`flex flex-col gap-4 ${stale ? 'opacity-60' : ''}`}>
-        <PlanBody markdown={t.plan} files={t.planFiles} checklist={checklist} reading={reading} />
+        <PlanBody markdown={t.plan} files={t.planFiles} checklist={checklist} reading={reading} answer={canAnswer ? { task: t.id, planHash: t.planHash ?? '' } : undefined} />
       </div>
     </section>
   );

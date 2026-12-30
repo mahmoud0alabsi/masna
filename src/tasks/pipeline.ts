@@ -12,6 +12,7 @@
 // on the host, with tokens the agents never see.
 
 import { lensesFor } from './lenses.ts';
+import { hasOpenQuestions } from './open-questions.ts';
 import { RunRecorder, runEventsFile } from '../agents/run-log.ts';
 import type { RunEventBody, TaskAsks, TaskTests } from '../api/types.ts';
 import { BRANCH_PREFIX, MEMORY_FILE, PROOF_BRANCH, RULES_FILE } from '../names.ts';
@@ -1045,6 +1046,10 @@ export class Pipeline {
     const person = await this.d.store.getCursor(needsPersonKey(task.id));
     if (person) {
       this.d.log(`[${p.id}] task ${task.num}: the plan waits for approval (${person})`);
+      return;
+    }
+    if (hasOpenQuestions(task.plan ?? '')) {
+      this.d.log(`[${p.id}] task ${task.num}: the plan waits for approval (it has open questions for you)`);
       return;
     }
     const { policy } = await this.d.loadPolicy(p);

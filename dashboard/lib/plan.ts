@@ -87,6 +87,29 @@ export function countItems(body: string): number {
   return n;
 }
 
+/** Each question of the questions parts: a top-level bullet or numbered line with the lines under it. Text before the first is its own. */
+export function questionItems(body: string): string[] {
+  const out: string[] = [];
+  let fence = false;
+  for (const line of body.split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    if (!fence && ITEM.test(line)) out.push(line.replace(ITEM, ''));
+    else if (line.trim()) {
+      if (out.length) out[out.length - 1] += `\n${line.trim()}`;
+      else out.push(line.trim());
+    }
+  }
+  return out;
+}
+
+/** The note that sends your answers to the planner, or null when you answered nothing. */
+export function answersNote(questions: string[], answers: string[]): string | null {
+  const said = questions.flatMap((q, i) => (answers[i]?.trim() ? [`Question: ${q.replace(/\s*\n\s*/g, ' ')}\nMy answer: ${answers[i].trim()}`] : []));
+  if (!said.length) return null;
+  const rest = said.length < questions.length ? ' For the questions I did not answer, keep what the plan does.' : '';
+  return `Answers to your open questions:\n\n${said.join('\n\n')}\n\nUpdate the plan to match.${rest} List under Open questions only what is still undecided.`;
+}
+
 /** The numbered steps of the plan's Steps part, or null when it is not one plain numbered list. */
 export function planSteps(body: string): string[] | null {
   const out: string[] = [];

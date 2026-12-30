@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { countItems, earlierSummary, filesByFolder, planFileRows, planLayout, planRole, planSteps, planStory, replacedBecause, splitLead } from '../lib/plan.ts';
+import { answersNote, questionItems, countItems, earlierSummary, filesByFolder, planFileRows, planLayout, planRole, planSteps, planStory, replacedBecause, splitLead } from '../lib/plan.ts';
 
 const PLAN = [
   '### What will change and why',
@@ -193,5 +193,22 @@ describe('the line about earlier plans', () => {
 
   it('finishes "Replaced because"', () => {
     assert.deepEqual((['asked', 'request', 'again'] as const).map(replacedBecause), ['you asked for changes', 'the request changed', 'the task was planned again']);
+  });
+});
+
+describe('answering open questions', () => {
+  const body = '- Lock cancelled events?\n  The plan leaves them editable.\n- Who reads the history? No one yet.';
+
+  it('takes each question with the lines under it', () => {
+    assert.deepEqual(questionItems(body), ['Lock cancelled events?\nThe plan leaves them editable.', 'Who reads the history? No one yet.']);
+  });
+
+  it('sends only the answered ones, and nothing when none is answered', () => {
+    const q = questionItems(body);
+    assert.equal(answersNote(q, ['', '  ']), null);
+    const note = answersNote(q, ['Yes, lock them.'])!;
+    assert.match(note, /Question: Lock cancelled events\? The plan leaves them editable\.\nMy answer: Yes, lock them\./);
+    assert.match(note, /keep what the plan does/);
+    assert.doesNotMatch(note, /Who reads/);
   });
 });

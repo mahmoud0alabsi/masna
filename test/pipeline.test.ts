@@ -1149,6 +1149,14 @@ describe('task pipeline under a workflow', () => {
     assert.equal((await s.store.get(t.id))!.state, 'plan_review');
   });
 
+  it('waits for a person when a low-risk plan still has open questions', async () => {
+    const s = await setup({ lowRisk: true });
+    s.runner.scripts.plan = [`### What will change\nx\n### Open questions\n- Lock cancelled events? This plan does not.\n## Steps\n1. Do it\n\n${fence({ files: ['src/a.ts'], steps: ['Do it'] })}`];
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('fast') });
+    await s.runUntilIdle(t.id);
+    assert.equal((await s.store.get(t.id))!.state, 'plan_review');
+  });
+
   it('still waits for a person when the plan is not low risk or has named approvers', async () => {
     const high = await setup();
     const t1 = await high.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '', workflow: wf('fast') });

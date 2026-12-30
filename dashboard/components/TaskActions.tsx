@@ -1,5 +1,6 @@
 'use client';
 
+import { planLayout, questionItems } from '../lib/plan';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { TaskDetail } from '@api/types.ts';
 import { postAction } from '../lib/api';
@@ -57,6 +58,8 @@ export function TaskActions({ detail, only, size, menu, narrowMenu, quietRetry, 
   const sendBack: TaskAction = t.state === 'test_review' ? 'tests-revise' : 'revise';
 
   const inMenu = menu ?? narrowMenu ?? [];
+  // Approving a plan with open questions takes what it assumes for each.
+  const defaults = t.state === 'plan_review' && t.plan ? planLayout(t.plan).questions.reduce((n, x) => n + questionItems(x.body).length, 0) : 0;
 
   /** Ending a task and readying its pull request ask first. */
   const press = (a: TaskAction) => (a === 'cancel' ? setConfirmCancel(true) : a === 'accept' ? setConfirmAccept(true) : void run(a));
@@ -128,7 +131,7 @@ export function TaskActions({ detail, only, size, menu, narrowMenu, quietRetry, 
           aria-expanded={asksNotes(a) ? revising : undefined}
           className={`${a === 'cancel' ? 'text-bad hover:bg-bad-bg hover:text-bad' : ''} ${narrowMenu?.includes(a) ? 'hidden @[540px]:inline-flex' : ''}`}
         >
-          <SaveLabel busy={busy && pending!.action === a} busyText={ACTION_BUSY[a]} idle={a === 'retry' ? retryLabel(t, detail.asks?.moreRounds) : ACTION_LABELS[a]} />
+          <SaveLabel busy={busy && pending!.action === a} busyText={ACTION_BUSY[a]} idle={a === 'retry' ? retryLabel(t, detail.asks?.moreRounds) : a === 'approve' && defaults ? `Approve with ${defaults} default${defaults === 1 ? '' : 's'}` : ACTION_LABELS[a]} />
         </Button>
       ))}
       {children}
