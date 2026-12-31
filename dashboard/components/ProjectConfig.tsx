@@ -237,10 +237,6 @@ export function ProjectConfig({
                   </Link>
                   .
                 </p>
-                <label className="flex items-center gap-2 text-xs text-dim">
-                  <input type="checkbox" checked={c.board!.restartReopened} onChange={(e) => setC({ ...c, board: { ...c.board!, restartReopened: e.target.checked } })} />
-                  Start a new task when a finished card is moved back to “Ready for Masna”
-                </label>
               </div>
             ) : undefined
           }
@@ -272,6 +268,10 @@ export function ProjectConfig({
                   </Link>
                   .
                 </p>
+                <label className="flex items-center gap-2 text-xs text-dim">
+                  <input type="checkbox" checked={c.board!.restartReopened} onChange={(e) => setC({ ...c, board: { ...c.board!, restartReopened: e.target.checked } })} />
+                  Start a new task when a finished card is moved back to “Ready for Masna”
+                </label>
               </div>
             ) : undefined
           }
