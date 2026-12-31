@@ -501,7 +501,10 @@ describe('task pipeline', () => {
     assert.match(s.prs[0].body, /Specialist reviewers: Security, Edge cases/);
     assert.ok((await s.ledger.taskEvents('web', t.id)).some((e) => e.type === 'task.lenses'));
     const history = buildHistory(cur, await s.ledger.taskEvents('web', t.id), await s.store.runs(t.id), null);
-    assert.ok(history.some((h) => h.text === 'Also reviewed by Security, Edge cases' && !h.part));
+    // One review step, with the two specialists under it instead of a step of their own.
+    assert.deepEqual(history.flatMap((h) => h.reviewers ?? []).map((r) => [r.name, r.findings, r.note]), [['Security', 1, 'no login limit.'], ['Edge cases', 1, 'empty file crashes.']]);
+    assert.equal(history.filter((h) => h.part === 'review' && !h.current).length, 1);
+    assert.ok(!history.some((h) => h.text.startsWith('Also reviewed by')));
     assert.match((await s.store.runs(t.id)).filter((r) => r.role === 'review')[1].summary, /^Security reviewer: /);
   });
 
@@ -1936,6 +1939,33 @@ describe('what a person asks on an open pull request', () => {
     assert.equal(((await events(s, 'task.fixed'))[0].payload as any).asked_by, 'me@example.com');
     assert.equal(s.runner.calls.filter((c) => c.role === 'review').length, 2, 'the change is reviewed again');
     assert.equal(s.sandboxCalls.filter((c) => c.join(' ').includes('npm test')).length, 2, 'and tested again');
+  });
+
+  it('keeps the findings they did not pick while the round runs, and they can still be asked for', async () => {
+    const s = await setup();
+    const t = await open(s);
+    await s.pipe.askFix(t.id, ME, { keys: [keyOf(t.findings[0])] });
+    const fixing = (await s.store.get(t.id))!;
+    assert.equal(fixing.findings.length, 1, 'the agent is handed only the picked one');
+    assert.deepEqual((await s.store.allFindings(fixing)).map((f) => [f.message, f.askedBy]), [
+      ['An empty export writes no header row.', 'me@example.com'],
+      ['The file name has no date.', undefined],
+    ]);
+
+    // Stuck part way through: the other one is still theirs to ask for.
+    await s.store.transition(t.id, ['fixing'], 'stuck', { stuckReason: 'no progress', resumeState: 'fixing' }, { type: 'task.stuck', payload: {} });
+    assert.equal((await s.pipe.askFix(t.id, ME, { keys: [keyOf(t.findings[1])] })).ok, true);
+    const again = (await s.store.get(t.id))!;
+    assert.deepEqual(again.findings.map((f) => f.message), ['The file name has no date.']);
+    assert.deepEqual((await s.store.allFindings(again)).map((f) => [f.message, f.askedBy]), [
+      ['The file name has no date.', 'me@example.com'],
+      ['An empty export writes no header row.', undefined],
+    ]);
+
+    // Once a review has read the change again, its list is the list.
+    await s.runUntilIdle(t.id);
+    const after = (await s.store.get(t.id))!;
+    assert.deepEqual((await s.store.allFindings(after)).map(keyOf), after.findings.map(keyOf));
   });
 
   it('takes several findings in one round', async () => {

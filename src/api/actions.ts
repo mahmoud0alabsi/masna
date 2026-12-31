@@ -512,7 +512,8 @@ export class Actions {
     }
     if (what === 'follow-up') {
       const keys = Array.isArray(body.keys) ? body.keys.filter((k): k is string => typeof k === 'string').slice(0, 50) : [];
-      const picked = [...new Set(keys)].map((k) => task.findings.find((f) => findingKey(f) === k));
+      const all = await tasks.store.allFindings(task);
+      const picked = [...new Set(keys)].map((k) => all.find((f) => findingKey(f) === k));
       if (!picked.length) return fail(400, 'Not created', 'Pick a finding first.');
       if (picked.some((f) => !f)) return fail(409, 'Not created', 'The findings changed since you opened the page. Reload and pick again.');
       const next = followUpTask(task, picked as Finding[]);

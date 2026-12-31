@@ -328,6 +328,27 @@ describe('the diff API', () => {
     assert.deepEqual(v.toRead, ['src/lib/money.ts', 'src/lib/new.ts', 'src/old.ts', 'src/c d.ts']);
   });
 
+  it('gives each file the risk level the policy rules put on it, and says why', async () => {
+    host.files.set('main:.masna/policy.yml', [
+      'version: 1',
+      'default_tier: high',
+      'rules:',
+      '  - { name: docs, paths: ["**/*.md"], tier: low }',
+      '  - { name: app, paths: ["src/**"], tier: medium }',
+      'tripwires:',
+      '  - { name: money, paths: ["**/billing/**"], reason: money paths }',
+    ].join('\n'));
+    await decide(11, 'head11', [f('src/billing/pay.ts'), f('src/list.ts'), f('README.md'), f('scripts/run.sh'), f('src/a.ts')], ['test-weakening:src/a.ts']);
+    const v = (await prDiff(deps, 'web', 11))!;
+    assert.deepEqual(v.files.map((x) => [x.path, x.risk?.level, x.risk?.noRule ?? false, x.risk?.why]), [
+      ['src/billing/pay.ts', 'high', false, 'Tripwire money: money paths'],
+      ['src/list.ts', 'medium', false, 'Rule app'],
+      ['README.md', 'low', false, 'Rule docs'],
+      ['scripts/run.sh', 'high', true, 'No rule covers it, so it counts as high'],
+      ['src/a.ts', 'high', false, 'Tripwire test-weakening: disables or narrows tests / type checks'],
+    ]);
+  });
+
   it('counts on a file only what is still open: one set aside is not counted', async () => {
     await decide(7, 'head7', [f('src/ui/Form.tsx', 'modified', 5, 5)]);
     const findings = [{ severity: 'blocking', file: 'src/ui/Form.tsx', message: 'keep' }, { severity: 'blocking', file: 'src/ui/Form.tsx', message: 'noise' }];

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { taskAsk, refusalText } from '../lib/api.ts';
 import { describeEvent, eventLabel } from '../lib/events.ts';
-import { findingList, findingOffer, fixPickLabel, standing, findingRounds } from '../lib/findings.ts';
+import { findingList, findingOffer, fixPickLabel, standing, findingView } from '../lib/findings.ts';
 import { noteOffer, retryLabel } from '../lib/taskHead.ts';
 
 const f = (o: object = {}) => ({ severity: 'minor', message: 'From and To default to the same account. Move To off From.', key: 'k1', ...o }) as never;
@@ -177,29 +177,53 @@ describe('a finding\'s priority', () => {
   });
 });
 
-describe('findings by review round', () => {
+describe('the findings of the Review tab, in sections and as one list', () => {
   const f = (message: string, over: object = {}) => ({ severity: 'blocking' as const, priority: 4 as const, file: 'a.ts', message, key: message, ...over });
   const rounds = [
     { n: 1, findings: [{ ...f('leak'), status: 'fixed' as const, closed: 2 }, { ...f('unproven'), status: 'fixed' as const, closed: 2, check: true }, { ...f('slow'), status: 'open' as const }, { ...f('noise'), status: 'dismissed' as const }] },
     { n: 2, findings: [{ ...f('new'), status: 'open' as const }] },
   ];
-  it('lists the latest round first and says what became of each finding', () => {
-    const groups = findingRounds(rounds, [f('slow'), f('new'), f('escape commas', { author: 'sara' })]);
-    assert.deepEqual(groups.map((g) => [g.title, g.rows.map((r) => [r.title, r.status])]), [
-      ['Not from a review round', [['escape commas', 'Still open']]],
-      ['Review round 2', [['new', 'Still open']]],
-      ['Review round 1', [['slow', 'Still open'], ['noise', 'Not a problem']]],
-      ['2 resolved', [['leak', 'Fixed in round 2'], ['unproven', "Cleared by Masna's check in round 2"]]],
-    ]);
-    assert.deepEqual(groups.map((g) => Boolean(g.folded)), [false, false, false, true]);
+  const titles = (v: ReturnType<typeof findingView>) => v.sections.map((s) => [s.title, s.rows.map((r) => r.title)]);
+
+  it('puts what is being fixed first and keeps the rest listed, highest priority first', () => {
+    const now = [f('small', { severity: 'minor', priority: 2, askedBy: 'me' }), f('big', { priority: 5 }), f('middle', { priority: 3 }), f('top', { askedBy: 'me' })];
+    const v = findingView(now, undefined, 'fixing');
+    assert.deepEqual(titles(v), [['Being fixed now', ['top', 'small']], ['Still open', ['big', 'middle']]]);
+    assert.equal(v.worth, 4);
+    assert.deepEqual(v.sections[0]!.rows.map((r) => r.status), ['Being fixed', 'Being fixed']);
+    assert.deepEqual(v.sections[1]!.rows.map((r) => r.status), [undefined, undefined]);
   });
-  it('shows one set aside in an earlier round as set aside, not as one to fix', () => {
-    const [, one] = findingRounds(rounds, [f('slow'), f('new')]);
-    assert.equal(one.rows.find((r) => r.title === 'noise')!.dismissed, true);
+
+  it('in one list nothing moves when a fix starts: only the label changes', () => {
+    const now = [f('big', { priority: 5 }), f('top', { askedBy: 'me' }), f('middle', { priority: 3 })];
+    assert.deepEqual(titles(findingView(now, undefined, 'fixing', 'list')), [['', ['big', 'top', 'middle']]]);
+    assert.deepEqual(findingView(now, undefined, 'fixing', 'list').sections[0]!.rows.map((r) => r.status), ['Open', 'Being fixed', 'Open']);
+    assert.deepEqual(titles(findingView(now.map((x) => ({ ...x, askedBy: undefined })), undefined, 'pr_open', 'list')), [['', ['big', 'top', 'middle']]]);
   });
-  it('offers nothing to do on one that is fixed', () => {
-    const groups = findingRounds(rounds, [f('slow'), f('new')]);
-    assert.deepEqual(groups.at(-1)!.rows.map((r) => r.key), [undefined, undefined]);
+
+  it("in the workflow's own fix round, what blocks is being fixed", () => {
+    const v = findingView([f('bug'), f('nit', { severity: 'minor', priority: 1 })], undefined, 'fixing');
+    assert.deepEqual(titles(v), [['Being fixed now', ['bug']], ['Still open', ['nit']]]);
+  });
+
+  it('folds what is fixed, set aside or settled, and says which round a later finding came in', () => {
+    const v = findingView([f('slow'), f('new'), f('talked down', { severity: 'minor', priority: 2, debate: 'downgraded' })], rounds, 'pr_open');
+    assert.deepEqual(titles(v), [['Still open', ['slow', 'new']]]);
+    assert.deepEqual(v.sections[0]!.rows.map((r) => r.status), [undefined, 'Raised in round 2']);
+    assert.equal(v.foldedLabel, '2 fixed, 1 set aside, 1 minor and settled');
+    assert.deepEqual(v.folded.map((r) => [r.title, r.status]), [['leak', 'Fixed in round 2'], ['unproven', "Cleared by Masna's check in round 2"], ['noise', undefined], ['talked down', undefined]]);
+    assert.equal(v.folded.find((r) => r.title === 'noise')!.dismissed, true);
+    assert.equal(v.folded.find((r) => r.title === 'leak')!.key, undefined, 'nothing to do on a fixed one');
+    assert.equal(v.count, '2 worth a look, 2 fixed, 1 set aside, 1 minor and settled');
+  });
+
+  it('keeps one still open in the history, with nothing to send, and one with no round at all', () => {
+    const v = findingView([f('new'), f('escape commas', { author: 'sara', priority: undefined })], rounds, 'pr_open');
+    assert.deepEqual(v.sections[0]!.rows.map((r) => [r.title, r.key]), [['escape commas', 'escape commas'], ['new', 'new'], ['slow', undefined]]);
+  });
+
+  it('says so when there is nothing', () => {
+    assert.equal(findingView([], undefined, 'pr_open').count, 'Nothing found');
   });
 });
 

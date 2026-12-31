@@ -54,15 +54,26 @@ export function lineCounts(f: { additions: number; deletions: number }): { added
   return { added, removed };
 }
 
+/** How the Changes tab groups its list: by what there is to read, or by the policy's risk level. */
+export type GroupBy = 'read' | 'risk';
+export type RiskGroup = 'high' | 'norule' | 'medium' | 'low' | 'unrated';
+export const RISK_TITLES: Record<RiskGroup, string> = { high: 'High risk', norule: 'No rule covers', medium: 'Medium', low: 'Low', unrated: 'Not rated' };
+const RISKS = Object.keys(RISK_TITLES) as RiskGroup[];
+
+export const riskGroup = (f: Pick<DiffFile, 'risk'>): RiskGroup => (!f.risk ? 'unrated' : f.risk.noRule ? 'norule' : f.risk.level);
+/** A stable sort: files of one level keep the order given. */
+const byRisk = (files: DiffFile[]): DiffFile[] => [...files].sort((a, b) => RISKS.indexOf(riskGroup(a)) - RISKS.indexOf(riskGroup(b)));
+
 /** Every file in the order the Changes tab lists them: to read (flagged first), covered, mechanical. */
-export function fileOrder(d: Pick<DiffView, 'files' | 'toRead'>): DiffFile[] {
-  const by = new Map(d.files.map((f) => [f.path, f]));
-  const read = d.toRead.map((p) => by.get(p)).filter((f): f is DiffFile => Boolean(f && f.group === 'read'));
+export function fileOrder(d: Pick<DiffView, 'files' | 'toRead'>, by: GroupBy = 'read'): DiffFile[] {
+  const byPath = new Map(d.files.map((f) => [f.path, f]));
+  const read = d.toRead.map((p) => byPath.get(p)).filter((f): f is DiffFile => Boolean(f && f.group === 'read'));
   const listed = new Set(read);
   // A file the reading order does not name still shows, after the ones it names.
   const others = d.files.filter((f) => f.group === 'read' && !listed.has(f));
   const groups = [[...read, ...others], d.files.filter((f) => f.group === 'covered'), d.files.filter((f) => f.group === 'mechanical')];
-  return groups.flatMap((g) => treeRows(g).flatMap((r) => (r.kind === 'file' ? [r.file] : [])));
+  const drawn = by === 'risk' ? RISKS.map((level) => groups.flat().filter((f) => riskGroup(f) === level)) : groups.map(byRisk);
+  return drawn.flatMap((g) => treeRows(g).flatMap((r) => (r.kind === 'file' ? [r.file] : [])));
 }
 
 export type TreeRow = { kind: 'dir'; name: string; depth: number; path: string } | { kind: 'file'; name: string; depth: number; file: DiffFile };
@@ -125,10 +136,10 @@ export function openRows(rows: TreeRow[], closed: (dirPath: string) => boolean):
 }
 
 /** The files the list is narrowed to: those whose path has every typed word, and with `flagged` only those with findings. */
-export function filterDiff<T extends Pick<DiffView, 'files' | 'toRead'>>(d: T, query: string, flagged: boolean): T {
+export function filterDiff<T extends Pick<DiffView, 'files' | 'toRead'>>(d: T, query: string, flagged: boolean, high = false): T {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length && !flagged) return d;
-  return { ...d, files: d.files.filter((f) => (!flagged || f.findings > 0) && words.every((w) => f.path.toLowerCase().includes(w))) };
+  if (!words.length && !flagged && !high) return d;
+  return { ...d, files: d.files.filter((f) => (!flagged || f.findings > 0) && (!high || f.risk?.level === 'high') && words.every((w) => f.path.toLowerCase().includes(w))) };
 }
 
 /** The next file not ticked as viewed, after the open one and then from the top; null when all are. */
@@ -182,7 +193,7 @@ export function fillGaps(hunks: DiffHunk[], lines: string[], open: ReadonlySet<n
 export const TREE_LIMIT = 5;
 
 export interface TreeGroup {
-  group: ReadGroup;
+  group: ReadGroup | RiskGroup;
   title: string;
   count: number;
   files: DiffFile[];
@@ -193,23 +204,28 @@ export interface TreeGroup {
 }
 
 /**
- * The file list by group. Everything to read is listed; the other two groups show their first
- * few files and fold the rest, except the open file and files with findings, which always show.
+ * The file list by group. Everything to read (or of more than low risk) is listed; the other
+ * groups show their first few files and fold the rest, except the open file and files with
+ * findings, which always show.
  */
-export function fileTree(d: Pick<DiffView, 'files' | 'toRead'>, opts: { selected?: string | null; open?: ReadonlySet<ReadGroup>; limit?: number } = {}): TreeGroup[] {
+export function fileTree(d: Pick<DiffView, 'files' | 'toRead'>, opts: { selected?: string | null; open?: ReadonlySet<ReadGroup | RiskGroup>; limit?: number; by?: GroupBy } = {}): TreeGroup[] {
   const limit = opts.limit ?? TREE_LIMIT;
-  const order = fileOrder(d);
-  return GROUPS.map((g) => {
-    const all = order.filter((f) => f.group === g);
-    const fold = g !== 'read' && !opts.open?.has(g) && all.length > limit + 1;
+  const by = opts.by ?? 'read';
+  const order = fileOrder(d, by);
+  const groups: (ReadGroup | RiskGroup)[] = by === 'risk' ? RISKS : GROUPS;
+  return groups.map((g) => {
+    const all = order.filter((f) => (by === 'risk' ? riskGroup(f) : f.group) === g);
+    const skim = by === 'risk' ? g === 'low' : g !== 'read';
+    const fold = skim && !opts.open?.has(g) && all.length > limit + 1;
     const files = fold ? all.filter((f, i) => i < limit || f.path === opts.selected || f.findings > 0) : all;
-    return { group: g, title: GROUP_TITLES[g], count: all.length, files, rows: treeRows(files), more: all.length - files.length };
+    const title = by === 'risk' ? RISK_TITLES[g as RiskGroup] : GROUP_TITLES[g as ReadGroup];
+    return { group: g, title, count: all.length, files, rows: treeRows(files), more: all.length - files.length };
   }).filter((g) => g.count > 0);
 }
 
 /** The file to open: the one asked for when the change has it, else the first in reading order. */
-export function pickFile(d: Pick<DiffView, 'files' | 'toRead'>, asked: string | null | undefined): DiffFile | null {
-  const order = fileOrder(d);
+export function pickFile(d: Pick<DiffView, 'files' | 'toRead'>, asked: string | null | undefined, by: GroupBy = 'read'): DiffFile | null {
+  const order = fileOrder(d, by);
   return order.find((f) => f.path === asked) ?? order[0] ?? null;
 }
 
@@ -349,6 +365,6 @@ export const viewedCount = (files: { path: string }[], viewed: string[]): string
  * show the same thing, so a live refresh that brings nothing new does not redraw thousands of lines.
  */
 export function diffStamp(d: DiffView): string {
-  const files = d.files.map((f) => [f.path, f.group, f.reason, f.findings, f.additions, f.deletions, f.missing ?? '', f.cut ?? 0, f.hunks.length].join('|'));
+  const files = d.files.map((f) => [f.path, f.group, f.reason, f.findings, f.additions, f.deletions, f.risk ? `${riskGroup(f)} ${f.risk.why}` : '', f.missing ?? '', f.cut ?? 0, f.hunks.length].join('|'));
   return [d.project, d.pr, d.unpushed ?? '', d.headSha ?? '', d.error ?? '', d.capped ? 1 : 0, d.toRead.join(','), ...files].join('\n');
 }

@@ -239,6 +239,17 @@ export interface TaskWorkflowView {
 export type RunPart = 'request' | 'plan' | 'approve' | 'build' | 'conflicts' | 'fix' | 'tests' | 'local-ci' | 'visual' | 'review' | 'challenge' | 'pr' | 'merge';
 
 /** One line of a task's timeline. */
+export interface SpecialistStep {
+  name: string;
+  runId?: number;
+  durationMs?: number;
+  /** What it said, in a sentence; how many findings it added. Both unknown for older reviews. */
+  note?: string;
+  findings?: number;
+  running?: true;
+  failed?: true;
+}
+
 export interface HistoryStep {
   at: string;
   stage: StageId;
@@ -262,6 +273,8 @@ export interface HistoryStep {
   chip?: string;
   /** Set on the steps the graph draws. */
   part?: RunPart;
+  /** The specialists that read the change after the main reviewer, in the order they ran. */
+  reviewers?: SpecialistStep[];
   /** The step's result in a few words: "55 passed", "1 blocking", "5 files". */
   fact?: string;
   /** It did not simply pass: something failed or blocks (bad), or it could not run or stopped (warn). */
@@ -896,6 +909,14 @@ export interface DiffHunk {
   lines: DiffLine[];
 }
 
+export interface FileRisk {
+  level: 'high' | 'medium' | 'low';
+  /** No rule covers the file, so it is high only by the policy's default. */
+  noRule?: true;
+  /** "Rule app", "Tripwire money: money paths". */
+  why: string;
+}
+
 export interface DiffFile {
   path: string;
   /** The path before the change, on a renamed file. */
@@ -908,6 +929,8 @@ export interface DiffFile {
   reason: string;
   /** Reviewer findings still standing on this file. */
   findings: number;
+  /** What the policy's rules say about this file; absent when the policy cannot be read. */
+  risk?: FileRisk;
   hunks: DiffHunk[];
   /**
    * Why `hunks` is empty or incomplete: a binary file, a file or a whole diff over the size cap

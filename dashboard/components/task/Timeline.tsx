@@ -5,9 +5,10 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowUpDown, Check, ChevronDown, ChevronRight, CircleCheck, CircleHelp, Clock, Dot, Eye, GitBranch, GitMerge, GitPullRequest, LoaderCircle,
+  Feather, FlaskConical, MousePointerClick, Shield, Split,
   MessageSquare, Pause, Pencil, RotateCcw, TriangleAlert, User, X, type LucideIcon,
 } from 'lucide-react';
-import type { HistoryIcon, HistoryStep } from '@api/types.ts';
+import type { HistoryIcon, HistoryStep, SpecialistStep } from '@api/types.ts';
 import { ago, durationText } from '../../lib/format';
 import { STAGE_TITLES } from '../../lib/pipeline';
 import { useNow } from '../useNow';
@@ -86,6 +87,46 @@ function WatchButton({ label, onClick }: { label: string; onClick: () => void })
   );
 }
 
+const LENS_ICON: Record<string, LucideIcon> = { security: Shield, 'edge cases': Split, simplicity: Feather, tests: FlaskConical, ux: MousePointerClick };
+
+/** The specialists that read the change after the main reviewer, one line each under its step. */
+function Specialists({ list, onWatch }: { list: SpecialistStep[]; onWatch?: (run: number) => void }) {
+  return (
+    <div className="mt-1.5 rounded-md border border-line">
+      <p className="border-b border-line px-2 py-1 text-[11px] font-semibold text-dim">
+        {list.length} specialist{list.length === 1 ? '' : 's'}
+      </p>
+      <ul className="divide-y divide-line">
+        {list.map((r) => {
+          const Icon = LENS_ICON[r.name.toLowerCase()] ?? Eye;
+          return (
+            <li key={r.name} className="grid grid-cols-[14px_minmax(0,1fr)_auto] items-start gap-x-2 px-2 py-1.5 text-xs">
+              <Icon aria-hidden className="mt-0.5 size-3.5 text-dim" />
+              <div className="min-w-0">
+                <p className="font-semibold text-ink">{r.name}</p>
+                {r.note && <p className="text-dim">{r.note}</p>}
+              </div>
+              <span className="flex items-center gap-2 text-dim">
+                {r.running ? (
+                  <span className="font-semibold text-masna">Running</span>
+                ) : r.failed ? (
+                  <span className="font-semibold text-bad">Failed</span>
+                ) : (
+                  r.findings !== undefined && (
+                    <span className={r.findings ? 'font-semibold text-you' : ''}>{r.findings ? `${r.findings} finding${r.findings === 1 ? '' : 's'}` : 'No findings'}</span>
+                  )
+                )}
+                {r.durationMs !== undefined && <span className="mono">{stepDuration(r.durationMs)}</span>}
+                {r.runId && onWatch && <WatchButton label={r.running ? 'Watch' : 'Replay'} onClick={() => onWatch(r.runId!)} />}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 const KIND_WORD: Record<HistoryStep['kind'], string> = { done: 'Done', now: 'Now', needs: 'Needs you', stuck: 'Stuck', info: 'Note' };
 
 function Row({ row, now, history, onWatch }: { row: TimelineRow; now: number; history: HistoryStep[]; onWatch?: (run: number) => void }) {
@@ -131,12 +172,22 @@ function Row({ row, now, history, onWatch }: { row: TimelineRow; now: number; hi
           </span>
         </p>
         {s.note && <p className="text-xs text-dim">{s.note}</p>}
+        {s.reviewers && (
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-dim">
+            <span className="font-medium text-ink">Main reviewer</span>
+            {s.links.map((x) => (
+              <StepLink key={x.href + x.label} {...x} />
+            ))}
+            {s.runId && onWatch && <WatchButton label="Replay" onClick={() => onWatch(s.runId!)} />}
+          </p>
+        )}
+        {s.reviewers && <Specialists list={s.reviewers} onWatch={onWatch} />}
         {row.repeats.length > 0 && (
           <p className="text-xs italic text-dim">
             Same {row.repeats.length === 1 ? 'once' : `${row.repeats.length} times`} before, at {row.repeats.map(clock).join(', ')}
           </p>
         )}
-        {(actor || prior !== undefined || s.links.length > 0 || s.runId) && (
+        {!s.reviewers && (actor || prior !== undefined || s.links.length > 0 || s.runId) && (
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-dim">
             {actor && <span className={`font-medium ${actor === 'You' ? 'text-agent' : 'text-ink'}`}>{actor}</span>}
             {prior !== undefined && <span className="mono">{`last time ${stepDuration(prior)}`}</span>}

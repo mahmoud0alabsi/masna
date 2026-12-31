@@ -9,7 +9,7 @@ import { NOTHING_RAN } from '../proof/receipt.ts';
 import { AGENT_NAME } from '../agents/kinds.ts';
 import type { LedgerEvent } from '../ledger.ts';
 import type { AgentRole, AgentRun, Task, TaskState } from '../tasks/types.ts';
-import type { HistoryStep, RunPart, StageId } from './types.ts';
+import type { HistoryStep, RunPart, StageId , SpecialistStep } from './types.ts';
 import { debateSummary } from '../tasks/debate.ts';
 import { eventText } from './views.ts';
 
@@ -321,6 +321,52 @@ function fromRun(r: AgentRun): HistoryStep {
   return { ...base, ...(fact ? { fact } : {}), ...(r.ok ? {} : { result: 'bad' as const }), kind: r.ok ? 'done' : 'info', ...(r.ok ? {} : { icon: 'warn' as const }), text: r.ok ? finished : failed, ...(note ? { note } : {}), ...quiet };
 }
 
+const LENS = /^(\S[^:\n]{0,40}?) reviewer: /;
+
+/** One review: the main reviewer's run, and the specialists that ran straight after it. */
+interface ReviewPass { main: AgentRun[]; lenses: Map<string, AgentRun[]> }
+
+/** Splits the runs into review passes; every other run stays by itself. A lens is run again to hear about its tests. */
+function passes(runs: AgentRun[]): (AgentRun | ReviewPass)[] {
+  const out: (AgentRun | ReviewPass)[] = [];
+  let open: ReviewPass | null = null;
+  for (const r of runs) {
+    if (r.role !== 'review') {
+      open = null;
+      out.push(r);
+      continue;
+    }
+    const name = String(r.summary ?? '').match(LENS)?.[1];
+    // A main reviewer that runs again after failing is a new review.
+    const last = open?.main[open.main.length - 1];
+    if (!open || (!name && (open.lenses.size > 0 || (last?.endedAt && !last.ok)))) {
+      open = { main: [], lenses: new Map() };
+      out.push(open);
+    }
+    if (name) open.lenses.set(name, [...(open.lenses.get(name) ?? []), r]);
+    else open.main.push(r);
+  }
+  return out;
+}
+
+const spent = (runs: AgentRun[]) => runs.reduce((n, r) => n + (r.endedAt ? Math.max(0, Date.parse(r.endedAt) - Date.parse(r.startedAt)) : 0), 0);
+
+interface LensSaid { name: string; findings?: number; summary?: string }
+
+function specialist(name: string, runs: AgentRun[], said: LensSaid | undefined): SpecialistStep {
+  const running = runs.some((r) => !r.endedAt);
+  const failed = runs.some((r) => r.endedAt && !r.ok);
+  const note = firstSentence(said?.summary);
+  return {
+    name,
+    ...(runs[0].runner in AGENT_NAME ? { runId: runs[0].id } : {}),
+    ...(running ? { running: true as const } : { durationMs: spent(runs) }),
+    ...(said?.findings !== undefined ? { findings: said.findings } : {}),
+    ...(note ? { note } : {}),
+    ...(failed ? { failed: true as const } : {}),
+  };
+}
+
 /** The event an agent run produced, which the two share one step for: the run lends it who, how long and the log. */
 const RESULT_OF: Partial<Record<AgentRole, string[]>> = {
   plan: ['task.planned'], tests: ['task.tests_written'], build: ['task.built'], challenge: ['task.debated'], review: ['task.review_blocked', 'task.pr_reviewed'],
@@ -400,8 +446,37 @@ export function buildHistory(task: Task, events: LedgerEvent[], runs: AgentRun[]
   const taken = new Set<number>();
   const own = runs.filter((r) => r.taskId === task.id);
   const loose: HistoryStep[] = [];
-  for (const r of own) {
+  // What each specialist said, from the events, oldest first: one for each review that had any.
+  const told = mine.filter((e) => e.type === 'task.lenses');
+  const nested = new Set<LedgerEvent>();
+  for (const item of passes(own)) {
+    const pass = 'main' in item && item.lenses.size > 0 && item.main.length > 0 ? item : null;
+    const all = 'main' in item ? [...item.main, ...[...item.lenses.values()].flat()] : [item];
+    const r = 'main' in item ? (item.main[0] ?? all[0]) : item;
     let step = fromRun(r);
+    let endedAt = r.endedAt;
+    let ok = r.ok;
+    if (pass) {
+      const running = all.find((x) => !x.endedAt);
+      endedAt = running ? null : all.reduce((a, x) => (Date.parse(x.endedAt!) > Date.parse(a) ? x.endedAt! : a), all[0].endedAt!);
+      ok = all.every((x) => x.ok);
+      const names = [...pass.lenses.keys()];
+      const event = running ? undefined : told.find((e) => !nested.has(e) && Math.abs(Date.parse(e.ts) - Date.parse(endedAt!)) <= PAIR_MS);
+      if (event) nested.add(event);
+      const said = (Array.isArray(event?.payload?.by) ? event.payload.by : []) as LensSaid[];
+      const reviewers = names.map((n) => specialist(n, pass.lenses.get(n)!, said.find((x) => x.name === n)));
+      const working = reviewers.find((x) => x.running);
+      step = {
+        ...step,
+        reviewers,
+        ...(running
+          ? { at: running.startedAt, kind: 'now' as const, text: working ? `${working.name} reviewer running` : step.text, durationMs: undefined }
+          : { at: endedAt!, durationMs: spent(all) }),
+      };
+    } else if ('main' in item) {
+      // Without both sides there is nothing to nest: each run is its own step.
+      for (const x of all.filter((x) => x !== r)) loose.push(fromRun(x));
+    }
     if (r.role === 'tests') {
       // A writer run that starts after the tests were sent back is the rewrite.
       const last = [...mine].reverse().find((e) => (e.type === 'task.tests_rewrite' || e.type === 'task.tests_written') && Date.parse(e.ts) <= Date.parse(r.startedAt));
@@ -410,8 +485,8 @@ export function buildHistory(task: Task, events: LedgerEvent[], runs: AgentRun[]
         step = { ...step, text: !r.endedAt ? 'Rewriting the tests after review' : r.ok ? `Tests rewritten after review in ${t}` : step.text };
       }
     }
-    const wants = r.endedAt && r.ok ? RESULT_OF[roleOf(r)] : undefined;
-    const end = r.endedAt ? Date.parse(r.endedAt) : NaN;
+    const wants = endedAt && ok ? RESULT_OF[roleOf(r)] : undefined;
+    const end = endedAt ? Date.parse(endedAt) : NaN;
     const i = wants
       ? fromEvents.findIndex((x, j) => !taken.has(j) && wants.includes(x.e.type) && Math.abs(Date.parse(x.e.ts) - end) <= PAIR_MS)
       : -1;
@@ -424,6 +499,7 @@ export function buildHistory(task: Task, events: LedgerEvent[], runs: AgentRun[]
     const said = roleOf(r) === 'fix' || roleOf(r) === 'review' ? step.note : undefined;
     fromEvents[i].s = {
       ...ev,
+      ...(step.reviewers ? { reviewers: step.reviewers } : {}),
       actor: step.actor,
       durationMs: step.durationMs,
       ...(step.logPath ? { logPath: step.logPath } : {}),
@@ -431,7 +507,8 @@ export function buildHistory(task: Task, events: LedgerEvent[], runs: AgentRun[]
       ...(said && !ev.note ? { note: said } : {}),
     };
   }
-  const steps = [...fromEvents.map((x) => x.s), ...loose];
+  // Specialists shown under their review need no step of their own.
+  const steps = [...fromEvents.filter((x) => !nested.has(x.e)).map((x) => x.s), ...loose];
   steps.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   const step = current(task, runs);
   const queued = waitsFor && step ? { ...step, text: waitingText(waitsFor), waiting: true as const } : step;

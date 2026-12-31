@@ -21,7 +21,9 @@ import { emptyTestState, type TestState } from '../tasks/test-lock.ts';
 import type { Task } from '../tasks/types.ts';
 import type { ChangedFile } from '../types.ts';
 import { splitReading, type ReadingInput } from './reading.ts';
-import type { DiffFile, DiffHunk, DiffLine, DiffView } from './types.ts';
+import { fileRisks } from './risk.ts';
+import { evaluateContent } from '../policy.ts';
+import type { FileRisk, DiffFile, DiffHunk, DiffLine, DiffView } from './types.ts';
 import type { ApiDeps } from './views.ts';
 
 /** The most of GitHub's diff that is read. */
@@ -251,7 +253,7 @@ export async function readingInput(d: ApiDeps, p: ProjectConfig, files: ChangedF
   const aside = new Set<string>(task ? (JSON.parse((await store.getCursor(dismissedKey(task.id))) || '[]') as Dismissed[]).map((x) => x.key) : []);
   return {
     files,
-    findings: (task?.findings ?? []).filter((f) => !aside.has(findingKey(f))),
+    findings: (task ? await store.allFindings(task) : []).filter((f) => !aside.has(findingKey(f))),
     tripwires: dec?.tripwires ?? [],
     tests: testsForReading(state, proof, dec?.headSha ?? null),
     instructions: [p.policyPath],
@@ -260,6 +262,17 @@ export async function readingInput(d: ApiDeps, p: ProjectConfig, files: ChangedF
 
 const STATUSES = new Set(['added', 'modified', 'removed', 'renamed']);
 const statusOf = (s: string): DiffFile['status'] => (STATUSES.has(s) ? (s as DiffFile['status']) : 'modified');
+
+async function risksOf(d: ApiDeps, p: ProjectConfig, files: ChangedFile[], fired: string[], patch?: string): Promise<Map<string, FileRisk>> {
+  try {
+    const { policy } = await d.service.policyFor(p, d.service.readTimeoutMs);
+    if (patch) fired.push(...evaluateContent(policy, patch).map((h) => `${h.tripwire}:${h.path}`));
+    return fileRisks(policy, files, fired, p.policyPath);
+  } catch {
+    // The diff is worth showing without the levels.
+    return new Map();
+  }
+}
 
 async function build(d: ApiDeps, p: ProjectConfig, pr: number | null, task: Task | null, dec: StoredDecision | null, saved?: DiffSnapshot): Promise<DiffView> {
   const recorded = dec ? ((await d.service.ledger.decisionFacts(dec.id))?.files ?? []) : [];
@@ -281,6 +294,8 @@ async function build(d: ApiDeps, p: ProjectConfig, pr: number | null, task: Task
   const input = await readingInput(d, p, list, dec, task);
   const { files: groups, split, toRead } = splitReading(input);
   const byPath = new Map(parsed.map((f) => [f.path, f]));
+  // Before the pull request no gate has read the change, so the content checks are run here.
+  const risks = await risksOf(d, p, list, [...(dec?.tripwires ?? [])], saved?.patch);
   const files: DiffFile[] = list.map((f, i) => {
     const g = groups[i];
     const body = byPath.get(f.path);
@@ -294,6 +309,7 @@ async function build(d: ApiDeps, p: ProjectConfig, pr: number | null, task: Task
       group: g.group,
       reason: g.reason,
       findings: g.findings,
+      ...(risks.has(f.path) ? { risk: risks.get(f.path) } : {}),
       hunks: body && !body.dropped ? body.hunks : [],
       ...(missing ? { missing } : {}),
       ...(body && body.cut > 0 && !body.dropped ? { cut: body.cut } : {}),

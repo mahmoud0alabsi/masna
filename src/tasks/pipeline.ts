@@ -48,7 +48,7 @@ import { needsPersonKey } from '../board/sync.ts';
 import type { Tracker } from './wiring.ts';
 import type { Policy } from '../policy.ts';
 import { approveTask, cancelTask, reviseTask, type ApprovalResult } from './actions.ts';
-import { addNote, asksBlock, dismissedKey, findingKey, MAX_NOTE, noteFinding, notesKey, type Dismissed, type PersonNote } from './asks.ts';
+import { addNote, asksBlock, dismissedKey, restingKey, findingKey, MAX_NOTE, noteFinding, notesKey, type Dismissed, type PersonNote } from './asks.ts';
 import { carriedOver, emptyLog, findingLogKey, recordRound, roundsBefore, type FindingLog, type LoggedFinding } from './finding-log.ts';
 import { addEarlierPlan, earlierPlansKey, lastNote, parseEarlierPlans, replacedWhy } from './earlier-plans.ts';
 import { checkApproval, planIsLowRisk, publicName, requiredApprovers, type Actor } from './approvals.ts';
@@ -571,7 +571,7 @@ export class Pipeline {
   private async runOnce(p: ProjectConfig, task: Task, spec: AgentSpec, prompt: string, session?: SessionUse): Promise<{ result: AgentResult; summary: string }> {
     const { repo, runs } = this.dirs(p, task);
     const { role, readOnly, runner, model, effort, modelStep, images, label, known, obeyed } = spec;
-    const runId = await this.d.store.startRun({ taskId: task.id, role, runner: runner.name, startedAt: new Date().toISOString() });
+    const runId = await this.d.store.startRun({ taskId: task.id, role, runner: runner.name, startedAt: new Date().toISOString(), summary: label });
     // What the agent does, saved as it happens so the dashboard can show it.
     const events = new RunRecorder(runEventsFile(runs, runId));
     events?.add({ type: 'prompt', text: session?.resume ? `(Continuing this stage's earlier session.)\n\n${prompt}` : prompt });
@@ -606,7 +606,7 @@ export class Pipeline {
     fs.mkdirSync(runs, { recursive: true });
     const transcript = path.join(runs, `${runId}-${role}.log`);
     fs.writeFileSync(transcript, `${prompt}\n\n===== output =====\n${r.raw}`);
-    const summary = r.timedOut ? `timed out after ${agentSettings(p).timeoutMinutes} min` : `${label}${r.output}`.slice(0, 500);
+    const summary = `${label}${r.timedOut ? `timed out after ${agentSettings(p).timeoutMinutes} min` : r.output}`.slice(0, 500);
     await this.d.store.finishRun(runId, { exitCode: r.exitCode, ok: r.ok, summary, usage, transcriptPath: transcript, limits: r.limits });
     if ((await this.d.store.get(task.id))?.state === 'cancelled') throw new HeldError('the task was cancelled');
     return { result: r, summary };
@@ -819,7 +819,8 @@ export class Pipeline {
     const stored = await this.d.store.getCursor(lastReviewKey(task.id));
     const last: SavedReview | null = stored ? JSON.parse(stored) : null;
     if (!task.prNumber && !last) return refuse(409, 'This task has no pull request and nothing reviewed to open one with. Retry it, or cancel it.');
-    const open = await this.standing(task.id, task.findings);
+    const all = await this.d.store.allFindings(task);
+    const open = await this.standing(task.id, all);
     let pr: Pick<Task, 'branch' | 'prNumber' | 'prUrl'>;
     try {
       const reviewed = last?.tree && fs.existsSync(this.dirs(p, task).repo) && (await this.d.workspace.treeHash(this.dirs(p, task).repo)) === last.tree;
@@ -835,7 +836,7 @@ export class Pipeline {
       return refuse(502, `Masna could not ready the pull request: ${(e as Error).message.slice(0, 300)}`);
     }
     if (open.some((f) => f.severity === 'blocking')) await this.d.store.setCursor(acceptedKey(task.project, pr.prNumber!), '1');
-    const t = await this.d.store.transition(task.id, ['stuck'], 'pr_open', { ...pr, stuckReason: null, resumeState: null, attempts: 0 }, {
+    const t = await this.d.store.transition(task.id, ['stuck'], 'pr_open', { ...pr, findings: all, stuckReason: null, resumeState: null, attempts: 0 }, {
       type: 'task.accepted',
       payload: { by: check.who, pr: pr.prNumber, open: open.length },
     });
@@ -1731,6 +1732,7 @@ export class Pipeline {
     if (!lenses.length) return review;
     const findings: Finding[] = review.findings.map((f) => ({ ...f, foundBy: 'General' }));
     const said: string[] = [];
+    const by: { name: string; findings: number; summary: string }[] = [];
     const asks = await this.asks(task, 'reviewer');
     for (const lens of lenses) {
       const output = await this.withoutAgentConfig(p, task, () => this.agent(p, task, 'review', lensPrompt(task, patch, tests, lens, findings, asks, budget?.left ?? 0), true, undefined, 'specialists', undefined, `${lens.name} reviewer: `));
@@ -1745,9 +1747,10 @@ export class Pipeline {
       const checked = budget ? await this.probe(p, task, policy, patch, own.findings, budget, `${lens.name} reviewer: `) : own.findings.map(({ probe, ...f }) => f);
       findings.push(...checked.map((f) => ({ ...f, foundBy: lens.name })));
       if (own.summary) said.push(`${lens.name}: ${own.summary}`);
+      by.push({ name: lens.name, findings: checked.length, summary: (own.summary ?? '').slice(0, 300) });
     }
     const names = lenses.map((l) => l.name);
-    await this.d.store.ledger.recordEvent(p.id, 'task.lenses', { task: task.id, lenses: names });
+    await this.d.store.ledger.recordEvent(p.id, 'task.lenses', { task: task.id, lenses: names, by });
     return { ...review, findings, lenses: names, summary: [review.summary, `Specialist reviewers: ${names.join(', ')}.`, ...said].join('\n\n') };
   }
 
@@ -2513,7 +2516,8 @@ ${debateSummary(name, r.counts, note)}` };
     const note = (ask.note ?? '').trim().slice(0, MAX_NOTE);
     const keys = [...new Set(ask.keys ?? [])];
     if (!note && !keys.length) return refuse(400, 'Pick a finding, or write what should change.');
-    const picked = keys.map((k) => task.findings.find((f) => findingKey(f) === k));
+    const all = await this.d.store.allFindings(task);
+    const picked = keys.map((k) => all.find((f) => findingKey(f) === k));
     if (picked.some((f) => !f)) return refuse(409, 'The findings changed since you opened the page. Reload and pick again.');
     const pr = task.prNumber;
     const stuck = task.state === 'stuck';
@@ -2545,6 +2549,8 @@ ${debateSummary(name, r.counts, note)}` };
       payload: { by: check.who, pr, round, ...(note ? { note } : { findings: picked.map((f) => briefFinding(f!)) }) },
     });
     if (!t) return refuse(409, 'The task changed while you asked. Reload and try again.');
+    const taken = new Set(findings.map(findingKey));
+    await this.d.store.setCursor(restingKey(task.id), JSON.stringify(all.filter((f) => !taken.has(findingKey(f))).map(({ askedBy, ...f }) => f)));
     if (note) await this.d.store.setCursor(notesKey(task.id), JSON.stringify(addNote(await this.personNotes(task.id), { by: check.who, at: t.updatedAt, text: note, kind: 'note' })));
     // What the person wanted changed is worth remembering, like a comment on the PR.
     await this.signal(task.id, note ? 'comment' : 'review', note ? [{ text: note, yours: true }] : picked.map((f) => ({ text: `${f!.file ? `${f!.file}: ` : ''}${f!.message}`, ...this.authorOf(p, f!.author) })));
@@ -2568,7 +2574,7 @@ ${debateSummary(name, r.counts, note)}` };
       return { ok: true, task };
     }
     if (task.state !== 'pr_open' && task.state !== 'stuck') return refuse(409, 'Findings can be set aside only while the task waits for you.');
-    const f = task.findings.find((x) => findingKey(x) === key);
+    const f = (await this.d.store.allFindings(task)).find((x) => findingKey(x) === key);
     if (!f) return refuse(409, 'The findings changed since you opened the page. Reload and try again.');
     if (had) return { ok: true, task };
     const entry: Dismissed = { key, by, at: new Date().toISOString(), ...(f.file ? { file: f.file } : {}), message: f.message.slice(0, 1000) };
@@ -2580,7 +2586,7 @@ ${debateSummary(name, r.counts, note)}` };
   /** A stuck task whose last blocking finding was just dismissed goes on to its pull request. */
   private async readyIfSettled(task: Task): Promise<Task | null> {
     if (task.state !== 'stuck' || task.resumeState !== 'fixing' || task.source === 'pr' || isCiFix(task) || isConflictFix(task)) return null;
-    if ((await this.standing(task.id, task.findings)).some((f) => f.severity === 'blocking')) return null;
+    if ((await this.standing(task.id, await this.d.store.allFindings(task))).some((f) => f.severity === 'blocking')) return null;
     await this.d.store.setCursor(settledKey(task.id), '1');
     const t = await this.d.store.transition(task.id, ['stuck'], 'reviewing', { stuckReason: null, resumeState: null, attempts: 0 }, { type: 'task.findings_settled' });
     return t && this.moved(this.project(t), t);

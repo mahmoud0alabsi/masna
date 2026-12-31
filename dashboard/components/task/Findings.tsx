@@ -5,11 +5,13 @@
 // person) folds away under it. Each finding can be handed to the fix agent or set aside; which of
 // those a finding offers, and the split, are decided in lib/findings.ts.
 
-import { ArrowUpRight, ChevronRight } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, LoaderCircle } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { TaskDetail } from '@api/types.ts';
 import { refusalText, taskAsk } from '../../lib/api';
-import { findingLink, findingOffer, fixPickLabel, severityLabel, type FindingList, type FindingRow, type RoundGroup } from '../../lib/findings';
+import { findingLink, findingOffer, findingView, fixPickLabel, severityLabel, type FindingLayout, type FindingRow, type ViewRow } from '../../lib/findings';
+import { readStored, store } from '../../lib/stored';
+import { Seg } from '../Seg';
 import { useSession } from '../LiveProvider';
 import { SaveLabel } from '../Saving';
 import { InlineMarkdown } from '../Markdown';
@@ -216,7 +218,7 @@ export function FindingActions({ task, state, finding, asks, settled, className 
   );
 }
 
-function Row({ f, href, task, state, asks, settled }: { f: FindingRow & { status?: string }; href: string | null; task?: number; state?: string; asks?: TaskDetail['asks'] | null; settled?: boolean }) {
+function Row({ f, href, task, state, asks, settled }: { f: ViewRow; href: string | null; task?: number; state?: string; asks?: TaskDetail['asks'] | null; settled?: boolean }) {
   const blocking = f.severity === 'Blocking';
   const code = href && (
     <Button asChild variant="link" size="sm" className="px-1">
@@ -227,7 +229,10 @@ function Row({ f, href, task, state, asks, settled }: { f: FindingRow & { status
     </Button>
   );
   // Once merged, one nobody called fixed went in as it was.
-  const status = state === 'done' && (!f.status || f.status === 'Still open') ? 'Not fixed before merge' : f.status;
+  const open = !f.status || f.status.startsWith('Raised') || f.status === 'Open' || f.status === 'Being fixed';
+  const status = state === 'done' && open && !f.dismissed ? 'Not fixed before merge' : f.status;
+  // Where a finding stands in a fix run is a label at the side; the rest is said under the text.
+  const chip = state !== 'done' && (status === 'Being fixed' || status === 'Open') ? status : null;
   // Under the text, and beside it only where that still leaves the text a full measure.
   const acts = 'col-start-2 @[900px]/found:col-start-3 @[900px]/found:max-w-[400px] @[900px]/found:items-end @[900px]/found:[&>div]:justify-end';
   return (
@@ -245,12 +250,20 @@ function Row({ f, href, task, state, asks, settled }: { f: FindingRow & { status
         )}
         <p className="mt-0.5 text-[12.5px] text-dim">
           {f.dismissed && 'Dismissed by you. '}
-          {status && !f.dismissed && <span className={`font-medium ${status === f.status && status !== 'Still open' ? 'text-dim' : 'text-ink'}`}>{status}. </span>}
+          {status && !chip && !f.dismissed && <span className={`font-medium ${status === 'Not fixed before merge' ? 'text-ink' : 'text-dim'}`}>{status}. </span>}
           {f.who} {f.where && <span className="code text-xs">{f.where}</span>}
         </p>
         {f.challenge && <p className="mt-0.5 text-[12.5px] text-dim">Challenger: {f.challenge}</p>}
       </div>
-      {task !== undefined && state !== undefined ? (
+      {chip ? (
+        <div className={acts}>
+          <span className={`inline-flex h-5 w-fit items-center gap-1 rounded-sm px-[7px] text-[11.5px] font-medium ${chip === 'Being fixed' ? 'bg-masna-bg text-masna' : 'bg-sunk text-dim'}`}>
+            {chip === 'Being fixed' && <LoaderCircle aria-hidden className="size-3 animate-spin motion-reduce:animate-none" />}
+            {chip}
+          </span>
+          {code}
+        </div>
+      ) : task !== undefined && state !== undefined ? (
         <FindingActions task={task} state={state} finding={f} asks={asks} settled={settled} className={acts}>
           {code}
         </FindingActions>
@@ -261,91 +274,82 @@ function Row({ f, href, task, state, asks, settled }: { f: FindingRow & { status
   );
 }
 
-export function Findings({ list, groups, repo, commit, rounds, task, state, asks }: {
-  list: FindingList;
-  /** Once a second round has run: the same findings by the round that raised them. */
-  groups?: RoundGroup[];
+const LAYOUT_KEY = 'sf:findings-layout';
+
+export function Findings({ findings, history, repo, commit, rounds, task, state, asks }: {
+  /** The task's findings as they stand. */
+  findings: TaskDetail['task']['findings'];
+  /** Once a second round has run: every finding by the round that raised it. */
+  history?: TaskDetail['findingRounds'];
   repo?: string | null;
   commit?: string | null;
   /** Fix rounds the task used, when any. */
   rounds?: string;
   /** The task's number and state, and what may be asked on it: with them each finding has its actions. */
-  task?: number;
-  state?: string;
+  task: number;
+  state: string;
   asks?: TaskDetail['asks'] | null;
 }) {
+  const [layout, setLayout] = useState<FindingLayout>('sections');
+  useEffect(() => {
+    if (readStored(LAYOUT_KEY) === 'list') setLayout('list');
+  }, []);
+  const pick = (v: FindingLayout) => {
+    setLayout(v);
+    store(LAYOUT_KEY, v);
+  };
+  const view = findingView(findings, history, state, layout);
   const href = (f: FindingRow) => findingLink(repo, commit, f);
+  const all = [...view.sections.flatMap((s) => s.rows), ...view.folded];
   // One line says why the agent cannot be asked, instead of every row saying it.
-  const noFix = state === 'pr_open' && asks?.fix && list.look.concat(list.settled).some((f) => f.key && !f.dismissed) ? asks.fix : null;
+  const noFix = state === 'pr_open' && asks?.fix && all.some((f) => f.key && !f.dismissed) ? asks.fix : null;
+  const list = (rows: ViewRow[], settled?: boolean) => (
+    <ul>
+      {rows.map((f, i) => (
+        <Row key={f.key ?? i} f={f} href={href(f)} task={task} state={state} asks={asks} settled={settled && !f.dismissed} />
+      ))}
+    </ul>
+  );
   return (
     <section id="findings" aria-labelledby="findings-h" className="@container/found scroll-mt-24">
-      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <h3 id="findings-h" className="flex items-center gap-2 text-[13px] font-[550]">
           What the reviewers found
-          {list.look.length > 0 && <span className="rounded-full bg-you-bg px-2 text-xs leading-5 font-semibold text-you tabular-nums">{list.look.length}</span>}
+          {view.worth > 0 && <span className="rounded-full bg-you-bg px-2 text-xs leading-5 font-semibold text-you tabular-nums">{view.worth}</span>}
         </h3>
-        <span className="text-xs text-dim">
-          {list.count}
-          {rounds ? `, after ${rounds}` : ''}
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="text-xs text-dim">
+            {view.count}
+            {rounds ? `, after ${rounds}` : ''}
+          </span>
+          {view.worth > 1 && <Seg<FindingLayout> label="How findings are listed" value={layout} onChange={pick} options={[{ value: 'sections', label: 'Sections' }, { value: 'list', label: 'One list' }]} />}
         </span>
       </div>
-      {noFix && task !== undefined && (
+      {noFix && (
         <p id={`no-fix-${task}`} className="mb-2 text-xs text-dim">
           The agent cannot be asked to fix these: {noFix}
         </p>
       )}
-      {groups ? (
-        groups.map((g) => {
-          const rows = (
-            <ul>
-              {g.rows.map((f, i) => (
-                <Row key={f.key ?? i} f={f} href={href(f)} task={task} state={state} asks={asks} />
-              ))}
-            </ul>
-          );
-          return g.folded ? (
-            <details key={g.title} className="group mt-3 border-t border-line">
-              <summary className="flex cursor-pointer list-none items-center gap-1.5 py-2.5 text-[13px] text-dim hover:text-ink [&::-webkit-details-marker]:hidden">
-                <ChevronRight aria-hidden className="size-3.5 transition-transform group-open:rotate-90" />
-                {g.title}
-              </summary>
-              {rows}
-            </details>
-          ) : (
-            <div key={g.title} className="mt-3 first-of-type:mt-0">
-              <h4 className="mb-1 flex items-center gap-1.5 text-xs font-[550] text-dim">
-                {g.title}
-                <span className="rounded-full bg-sunk px-1.5 text-[11px] leading-4 tabular-nums">{g.rows.length}</span>
-              </h4>
-              {rows}
-            </div>
-          );
-        })
-      ) : (
-        <>
-          {list.look.length > 0 ? (
-            <ul>
-              {list.look.map((f, i) => (
-                <Row key={f.key ?? i} f={f} href={href(f)} task={task} state={state} asks={asks} />
-              ))}
-            </ul>
-          ) : (
-            <p className="border-t border-line py-[11px] text-[13px] text-dim">{list.settled.length ? 'Nothing is left that is worth a look.' : 'The reviewers left no notes.'}</p>
+      {view.sections.map((s) => (
+        <div key={s.title || 'all'} className="mt-3 first-of-type:mt-0">
+          {s.title && (
+            <h4 className="mb-1 flex items-center gap-1.5 text-xs font-[550] text-dim">
+              {s.title}
+              <span className="rounded-full bg-sunk px-1.5 text-[11px] leading-4 tabular-nums">{s.rows.length}</span>
+            </h4>
           )}
-          {list.settled.length > 0 && (
-            <details className="group border-t border-line">
-              <summary className="flex cursor-pointer list-none items-center gap-1.5 py-2.5 text-[13px] text-dim hover:text-ink [&::-webkit-details-marker]:hidden">
-                <ChevronRight aria-hidden className="size-3.5 transition-transform group-open:rotate-90" />
-                {list.settledLabel}
-              </summary>
-              <ul>
-                {list.settled.map((f, i) => (
-                  <Row key={f.key ?? i} f={f} href={href(f)} task={task} state={state} asks={asks} settled />
-                ))}
-              </ul>
-            </details>
-          )}
-        </>
+          {list(s.rows)}
+        </div>
+      ))}
+      {view.worth === 0 && <p className="border-t border-line py-[11px] text-[13px] text-dim">{view.folded.length ? 'Nothing is left that is worth a look.' : 'The reviewers left no notes.'}</p>}
+      {view.folded.length > 0 && (
+        <details className="group border-t border-line">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 py-2.5 text-[13px] text-dim hover:text-ink [&::-webkit-details-marker]:hidden">
+            <ChevronRight aria-hidden className="size-3.5 transition-transform group-open:rotate-90" />
+            {view.foldedLabel}
+          </summary>
+          {list(view.folded, true)}
+        </details>
       )}
     </section>
   );

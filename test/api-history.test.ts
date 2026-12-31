@@ -169,6 +169,30 @@ describe('task history', () => {
     assert.deepEqual([built.text, built.actor, built.durationMs, built.logPath, built.note], ['Built, changing 5 files', 'Claude Code', 120_000, '/l/b.jsonl', undefined]);
   });
 
+  it('nests the specialists under the review they followed, each with its name and what it found', () => {
+    const rev = (id: number, from: number, to: number | null, summary: string) => run({ id, role: 'review', runner: 'claude-code', startedAt: at(from), endedAt: to === null ? null : at(to), ok: to !== null, summary });
+    const runs = [rev(1, 10, 12, 'The export works. One note.'), rev(2, 12, 13, 'Security reviewer: {...'), rev(3, 13, 14, 'Simplicity reviewer: {...'), rev(4, 14, 15, 'Simplicity reviewer: {...')];
+    const lenses = ev(15, 'task.lenses', { lenses: ['Security', 'Simplicity'], by: [{ name: 'Security', findings: 0, summary: 'No new risk.' }, { name: 'Simplicity', findings: 2, summary: 'Two helpers do the same.' }] });
+    const h = buildHistory(task(), [lenses, ev(15, 'task.pr_reviewed', { head: 'abcdef1', findings: 2, blocking: 0 })], runs, null);
+    assert.equal(h.length, 1);
+    assert.deepEqual([h[0].runId, h[0].durationMs, h[0].note], [1, 5 * 60_000, 'The export works.']);
+    assert.match(h[0].text, /^Reviewed commit abcdef1/);
+    assert.deepEqual(h[0].reviewers, [
+      { name: 'Security', runId: 2, durationMs: 60_000, findings: 0, note: 'No new risk.' },
+      { name: 'Simplicity', runId: 3, durationMs: 120_000, findings: 2, note: 'Two helpers do the same.' },
+    ]);
+  });
+
+  it('names a specialist while it works, and keeps a later review round apart', () => {
+    const rev = (id: number, from: number, to: number | null, summary: string) => run({ id, role: 'review', runner: 'claude-code', startedAt: at(from), endedAt: to === null ? null : at(to), ok: to !== null, summary });
+    const h = buildHistory(task({ state: 'reviewing' }), [], [rev(1, 10, 12, 'Fine.'), run({ id: 2, role: 'fix', startedAt: at(13), endedAt: at(14) }), rev(3, 20, 22, 'Fine now.'), rev(4, 22, null, 'Edge cases reviewer: ')], null);
+    const reviews = h.filter((s) => !s.current && s.part === 'review');
+    assert.deepEqual(reviews.map((s) => [s.text, s.kind, s.reviewers?.map((r) => [r.name, r.running ?? false])]), [
+      ['Edge cases reviewer running', 'now', [['Edge cases', true]]],
+      ['Reviewed', 'done', undefined],
+    ]);
+  });
+
   it('never shows local CI that could not run as passed', () => {
     const notRun = run({ role: 'test', runner: 'act', summary: 'Local CI: not run (it could not run: could not read the workflow files at 1626506: fatal: not a tree object).' });
     const s = buildHistory(task(), [], [notRun], null)[0];

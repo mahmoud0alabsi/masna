@@ -9,11 +9,13 @@
 import { ArrowUpRight, Check, ChevronDown, ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { DiffFile, DiffLine, DiffView, ReadGroup } from '@api/types.ts';
-import { diffErrorText, diffRows, fileLinesUrl, fileOrder, fileTree, fillGaps, filterDiff, gapText, missingText, nextUnviewed, noteWhere, openRows, pickFile, readViewed, setViewed, stepFile, TAIL, tailLines, viewedCount, viewedKey } from '../../lib/diff';
+import { diffErrorText, diffRows, fileLinesUrl, fileOrder, fileTree, fillGaps, filterDiff, gapText, missingText, nextUnviewed, noteWhere, openRows, pickFile, readViewed, setViewed, stepFile, TAIL, tailLines, viewedCount, viewedKey, riskGroup, type GroupBy, type RiskGroup } from '../../lib/diff';
 import { getJson } from '../../lib/api';
 import { fileDiffLink } from '../../lib/fileLink';
 import type { FindingRow } from '../../lib/findings';
 import { State } from '../State';
+import { Seg } from '../Seg';
+import { RiskBadge } from './RiskBadge';
 import { Select } from '../ui/select';
 import { DiffNote } from './DiffNote';
 import { GroupSwatch } from './ReadBar';
@@ -140,7 +142,12 @@ export function ChangesView({ diff, error, findings, selected, onSelect, gh, not
   /** Buttons under each reviewer note. */
   noteActions?: (f: FindingRow) => ReactNode;
 }) {
-  const [open, setOpen] = useState<ReadonlySet<ReadGroup>>(new Set());
+  const [open, setOpen] = useState<ReadonlySet<ReadGroup | RiskGroup>>(new Set());
+  const [by, setBy] = useState<GroupBy>('read');
+  const [high, setHigh] = useState(false);
+  useEffect(() => {
+    if (readStored('sf:difftree-by') === 'risk') setBy('risk');
+  }, []);
   const [viewed, setViewedList] = useState<string[]>([]);
   // Before the pull request, the ticks belong to this task's copy of the change.
   const key = diff ? viewedKey(diff.project, diff.pr, diff.pr ? diff.headSha : `${diff.taskId}@${diff.unpushed}`) : null;
@@ -211,17 +218,20 @@ export function ChangesView({ diff, error, findings, selected, onSelect, gh, not
     );
   }
 
-  const narrowed = filterDiff(diff, query, flagged);
+  const rated = diff.files.some((f) => f.risk);
+  const grouping: GroupBy = rated ? by : 'read';
+  const everything = new Set<ReadGroup | RiskGroup>(['covered', 'mechanical', 'low']);
+  const narrowed = filterDiff(diff, query, flagged, high);
   const filtering = narrowed !== diff;
   // What is searched for is all shown: no folded groups or folders then.
-  const groups = fileTree(narrowed, { selected, open: filtering ? new Set<ReadGroup>(['covered', 'mechanical']) : open });
-  const order = fileOrder(narrowed);
-  const file = pickFile(diff, selected)!;
+  const groups = fileTree(narrowed, { selected, open: filtering ? everything : open, by: grouping });
+  const order = fileOrder(narrowed, grouping);
+  const file = pickFile(diff, selected, grouping)!;
   const note = missingText(file);
   const seen = viewed.includes(file.path);
   const status = STATUS_WORD[file.status];
   const seenCount = viewedCount(diff.files, viewed);
-  const next = nextUnviewed(fileOrder(diff), file.path, viewed);
+  const next = nextUnviewed(fileOrder(diff, grouping), file.path, viewed);
   const anyFlagged = diff.files.some((f) => f.findings > 0);
   const toggle = (key: string) =>
     setClosed((s) => {
@@ -230,7 +240,7 @@ export function ChangesView({ diff, error, findings, selected, onSelect, gh, not
       return out;
     });
   const jump = (to: DiffFile) => {
-    if (to.group !== 'read') setOpen((s) => new Set(s).add(to.group));
+    setOpen((s) => new Set(s).add(grouping === 'risk' ? riskGroup(to) : to.group));
     pick(to.path);
   };
 
@@ -265,13 +275,24 @@ export function ChangesView({ diff, error, findings, selected, onSelect, gh, not
           className="w-full bg-sunk font-mono text-xs"
           value={file.path}
           onChange={pick}
-          options={fileTree(diff, { open: new Set<ReadGroup>(['covered', 'mechanical']) }).flatMap((g) =>
-            g.files.map((f) => ({ value: f.path, label: `${viewed.includes(f.path) ? '✓ ' : ''}${f.path}${f.findings ? ` (${f.findings})` : ''}`, group: `${g.title} ${g.count}` })),
+          options={fileTree(diff, { open: everything, by: grouping }).flatMap((g) =>
+            g.files.map((f) => ({ value: f.path, label: `${viewed.includes(f.path) ? '✓ ' : ''}${f.risk?.noRule ? '[No rule] ' : f.risk?.level === 'high' ? '[High] ' : ''}${f.path}${f.findings ? ` (${f.findings})` : ''}`, group: `${g.title} ${g.count}` })),
           )}
         />
       </div>
       <nav ref={tree} aria-label="Changed files" onKeyDown={onTreeKey} className="hidden flex-col gap-[3px] self-start px-2 pt-0.5 pb-3 md:sticky md:top-0 md:flex md:max-h-[calc(100dvh-9rem)] md:overflow-y-auto">
         <div className="flex shrink-0 flex-col gap-1.5 pt-2">
+          {rated && (
+            <Seg<GroupBy>
+              label="Group the files"
+              value={by}
+              onChange={(v) => {
+                setBy(v);
+                store('sf:difftree-by', v);
+              }}
+              options={[{ value: 'read', label: 'By reading' }, { value: 'risk', label: 'By risk' }]}
+            />
+          )}
           <input
             type="search"
             value={query}
@@ -280,6 +301,12 @@ export function ChangesView({ diff, error, findings, selected, onSelect, gh, not
             aria-label="Filter files"
             className="h-7 w-full rounded-md border border-line bg-sunk px-2 text-xs"
           />
+          {diff.files.some((f) => f.risk?.level === 'high') && (
+            <label className="sf-tap inline-flex cursor-pointer items-center gap-1.5 px-1 text-[11.5px] text-dim">
+              <input type="checkbox" checked={high} onChange={(e) => setHigh(e.target.checked)} className="size-3 accent-(--main)" />
+              Only high risk
+            </label>
+          )}
           {anyFlagged && (
             <label className="sf-tap inline-flex cursor-pointer items-center gap-1.5 px-1 text-[11.5px] text-dim">
               <input type="checkbox" checked={flagged} onChange={(e) => setFlagged(e.target.checked)} className="size-3 accent-(--main)" />
@@ -335,6 +362,8 @@ export function ChangesView({ diff, error, findings, selected, onSelect, gh, not
                       <span className="sr-only">Viewed</span>
                     </>
                   )}
+                  {/* By risk the group already says the level. */}
+                  {grouping === 'read' && <RiskBadge risk={f.risk} />}
                   {f.findings > 0 && (
                     <span className="rounded-full bg-you px-[5px] font-sans text-[10.5px] leading-[15px] font-semibold text-on-main">
                       {f.findings}
@@ -381,6 +410,12 @@ export function ChangesView({ diff, error, findings, selected, onSelect, gh, not
             <span className="text-ok">+{n(file.additions)}</span> <span className="text-bad">−{n(file.deletions)}</span>
           </span>
           {status && <span className="shrink-0 text-dim">{status}</span>}
+          {file.risk && (
+            <span className="inline-flex min-w-0 items-center gap-1.5 text-dim">
+              <RiskBadge risk={file.risk} low />
+              {file.risk.why}
+            </span>
+          )}
           <span className="hidden min-w-0 flex-1 truncate text-faint @[720px]:block" title={file.reason}>
             {file.reason}
           </span>

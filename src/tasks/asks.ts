@@ -27,6 +27,8 @@ export interface Dismissed {
 
 export const notesKey = (taskId: number): string => `person_notes:${taskId}`;
 export const dismissedKey = (taskId: number): string => `findings_dismissed:${taskId}`;
+/** The findings left out of a fix the person asked for, until a review reads the change again. */
+export const restingKey = (taskId: number): string => `findings_resting:${taskId}`;
 
 /** The longest note a person can send; the rest is cut. */
 export const MAX_NOTE = 4000;

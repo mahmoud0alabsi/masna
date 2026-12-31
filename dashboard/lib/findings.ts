@@ -105,45 +105,79 @@ export function findingList(findings: Finding[]): FindingList {
   return { look, settled, settledLabel, count: parts.join(', ') || 'Nothing found' };
 }
 
-export interface RoundRow extends FindingRow {
-  /** "Fixed in round 2", "Cleared by Masna's check in round 2", "Still open" or "Not a problem". */
-  status: string;
+export interface ViewRow extends FindingRow {
+  /** "Being fixed", "Open", "Fixed in round 2", "Raised in round 2". */
+  status?: string;
 }
 
-export interface RoundGroup {
-  title: string;
-  rows: RoundRow[];
-  /** The fixed ones: closed until asked for. */
-  folded?: boolean;
+export interface FindingView {
+  /** What is still to do, in the order it is shown. One list has one section with no title. */
+  sections: { title: string; rows: ViewRow[] }[];
+  /** Fixed, set aside, or minor and talked down: closed until asked for. */
+  folded: ViewRow[];
+  foldedLabel: string;
+  /** Being fixed or still open. */
+  worth: number;
+  /** "2 worth a look, 1 fixed" */
+  count: string;
 }
 
-const RANK = (s: string) => (s === 'Still open' ? 0 : s === 'Not a problem' ? 2 : 1);
+export type FindingLayout = 'sections' | 'list';
+
+/** Highest priority first; one the reviewer gave no number ranks by whether it blocks. */
+const rank = (f: Pick<FindingRow, 'priority' | 'severity'>) => (f.priority ?? (f.severity === 'Blocking' ? 5 : 0)) * 2 + Number(f.severity === 'Blocking');
 
 /**
- * The findings grouped by the review round that raised them, latest first. One still open shows as
- * it stands now; one fixed has nothing left to do. What no round raised (a comment on the pull
- * request, a CI check) comes first, on its own.
+ * Every finding of a task as the Review tab shows it, also while a fix runs: what is being fixed,
+ * what is still open, and the rest folded. `rounds` adds what earlier review rounds raised.
  */
-export function findingRounds(rounds: NonNullable<TaskDetail['findingRounds']>, current: Finding[]): RoundGroup[] {
-  const now = new Map(current.map((f) => [f.key, f]));
-  const logged = new Set(rounds.flatMap((r) => r.findings.map((f) => f.key)));
-  const sorted = (rows: RoundRow[]) => rows.sort((a, b) => RANK(a.status) - RANK(b.status) || Number(b.severity === 'Blocking') - Number(a.severity === 'Blocking'));
-  const groups = [...rounds].reverse().map((r) => ({
-    title: `Review round ${r.n}`,
-    rows: sorted(r.findings.map((f) => {
-      if (f.status === 'fixed') return { ...row(f), key: undefined, status: `${f.check ? "Cleared by Masna's check" : 'Fixed'} in round ${f.closed}` };
-      const live = now.get(f.key);
-      const aside = f.status === 'dismissed' || Boolean(live?.dismissed);
-      const shown = { ...row(live ?? f), ...(aside ? { dismissed: true } : {}) };
+export function findingView(current: Finding[], rounds: TaskDetail['findingRounds'], state: string, layout: FindingLayout = 'sections'): FindingView {
+  const raised = new Map((rounds ?? []).flatMap((r) => r.findings.map((f) => [f.key, r.n] as const)));
+  const asked = current.some((f) => f.askedBy);
+  // The same rule the fix step picks its work by: what the person asked for, else what blocks.
+  const beingFixed = (f: Finding) => state === 'fixing' && !f.dismissed && (asked ? Boolean(f.askedBy) : f.severity === 'blocking' || Boolean(f.author));
+
+  const fixing: ViewRow[] = [];
+  const open: ViewRow[] = [];
+  const fixed: ViewRow[] = [];
+  const aside: ViewRow[] = [];
+  const settled: ViewRow[] = [];
+  const later = (key: string | undefined) => {
+    const n = raised.get(key ?? '') ?? 1;
+    return n > 1 ? { status: `Raised in round ${n}` } : {};
+  };
+  for (const f of current) {
+    if (f.dismissed) aside.push(row(f));
+    else if (beingFixed(f)) fixing.push({ ...row(f), status: 'Being fixed' });
+    else if (standing(f)) open.push({ ...row(f), ...later(f.key) });
+    else settled.push(row(f));
+  }
+  const live = new Set(current.map((f) => f.key));
+  for (const r of rounds ?? []) {
+    for (const f of r.findings) {
+      if (f.status === 'fixed') fixed.push({ ...row(f), key: undefined, status: `${f.check ? "Cleared by Masna's check" : 'Fixed'} in round ${f.closed}` });
+      else if (live.has(f.key)) continue;
       // One the task no longer carries can be brought back, but there is nothing to send to an agent.
-      return { ...shown, ...(!live && !aside ? { key: undefined } : {}), status: aside ? 'Not a problem' : 'Still open' };
-    })),
-  }));
-  const other = current.filter((f) => !logged.has(f.key ?? '')).map((f) => ({ ...row(f), status: f.dismissed ? 'Not a problem' : 'Still open' }));
-  const fixed = (r: RoundRow) => /^(Fixed|Cleared)/.test(r.status);
-  const resolved = groups.flatMap((g) => g.rows.filter(fixed));
-  const open = [{ title: 'Not from a review round', rows: sorted(other) }, ...groups.map((g) => ({ ...g, rows: g.rows.filter((r) => !fixed(r)) }))];
-  return [...open, { title: `${resolved.length} resolved`, rows: resolved, folded: true }].filter((g) => g.rows.length);
+      else if (f.status === 'dismissed') aside.push({ ...row(f), dismissed: true });
+      else open.push({ ...row(f), key: undefined, ...(r.n > 1 ? { status: `Raised in round ${r.n}` } : {}) });
+    }
+  }
+
+  const sorted = (rows: ViewRow[]) => rows.sort((a, b) => rank(b) - rank(a));
+  const todo =
+    layout === 'list'
+      ? [{ title: '', rows: sorted([...fixing, ...open.map((r) => (fixing.length ? { ...r, status: 'Open' } : r))]) }]
+      : [{ title: 'Being fixed now', rows: sorted(fixing) }, { title: 'Still open', rows: sorted(open) }];
+  const folded = [...fixed, ...aside, ...settled];
+  const foldedLabel = [fixed.length ? `${fixed.length} fixed` : '', aside.length ? `${aside.length} set aside` : '', settled.length ? `${settled.length} minor and settled` : ''].filter(Boolean).join(', ');
+  const worth = fixing.length + open.length;
+  return {
+    sections: todo.filter((s) => s.rows.length),
+    folded,
+    foldedLabel,
+    worth,
+    count: [worth ? `${worth} worth a look` : '', foldedLabel].filter(Boolean).join(', ') || 'Nothing found',
+  };
 }
 
 /** A finding still asks for a look: blocking, or not talked down by the challenger, and not set aside by the person. */

@@ -686,7 +686,7 @@ export async function taskDetail(d: ApiDeps, id: number, actor: string | null): 
   const overlaps = task.state === 'plan_review' ? overlapsOf(task, await store.list(task.project)) : [];
   // Each finding with the name a request uses for it, and whether the person set it aside.
   const dismissed = new Map<string, Dismissed>(((JSON.parse((await store.getCursor(dismissedKey(task.id))) || '[]')) as Dismissed[]).map((x) => [x.key, x]));
-  const findings = task.findings.map((f) => {
+  const findings = (await store.allFindings(task)).map((f) => {
     const key = findingKey(f);
     const gone = dismissed.get(key);
     return { ...f, key, ...(gone ? { dismissed: { by: gone.by, at: gone.at } } : {}) };

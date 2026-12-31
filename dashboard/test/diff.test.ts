@@ -256,3 +256,32 @@ describe('the file list and the unchanged lines', () => {
     assert.equal(fillGaps(hunks, lines, new Set()).length, 2);
   });
 });
+
+describe('files by risk', () => {
+  const risk = (level: 'high' | 'medium' | 'low', noRule?: true) => ({ level, why: 'w', ...(noRule ? { noRule } : {}) });
+  const d = view([
+    file('a.ts', 'read', { risk: risk('medium') }),
+    file('b.ts', 'read', { risk: risk('high', true) }),
+    file('c.ts', 'read', { risk: risk('high') }),
+    file('d.md', 'mechanical', { risk: risk('low') }),
+    file('e.sql', 'mechanical', { risk: risk('high') }),
+  ]);
+
+  it('puts the highest risk first in each group', () => {
+    assert.deepEqual(fileOrder(d).map((f) => f.path), ['c.ts', 'b.ts', 'a.ts', 'e.sql', 'd.md']);
+  });
+
+  it('can group the list by risk instead', () => {
+    assert.deepEqual(fileTree(d, { by: 'risk' }).map((g) => [g.title, g.files.map((f) => f.path)]), [
+      ['High risk', ['c.ts', 'e.sql']],
+      ['No rule covers', ['b.ts']],
+      ['Medium', ['a.ts']],
+      ['Low', ['d.md']],
+    ]);
+    assert.deepEqual(fileOrder(d, 'risk').map((f) => f.path), ['c.ts', 'e.sql', 'b.ts', 'a.ts', 'd.md']);
+  });
+
+  it('can narrow to the high ones, those with no rule among them', () => {
+    assert.deepEqual(filterDiff(d, '', false, true).files.map((f) => f.path), ['b.ts', 'c.ts', 'e.sql']);
+  });
+});

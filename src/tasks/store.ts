@@ -8,7 +8,8 @@ import { LimitStore, type LimitReading } from '../limits.ts';
 import { SpendStore } from '../cost/spend.ts';
 import { CHAIN_LOCK, type Ledger } from '../ledger.ts';
 import { PRESET_SETTINGS, resolveWorkflow, type ResolvedWorkflow } from '../workflow/workflow.ts';
-import { IN_FLIGHT_STATES, type AgentRun, type Task, type TaskExtras, type TaskState } from './types.ts';
+import { findingKey, restingKey } from './asks.ts';
+import { IN_FLIGHT_STATES, type AgentRun, type Finding, type Task, type TaskExtras, type TaskState } from './types.ts';
 
 /** The workflow a task runs under, fixed when it was created. */
 export type TaskWorkflow = Pick<ResolvedWorkflow, 'preset' | 'settings' | 'hash'>;
@@ -172,6 +173,8 @@ export class TaskStore {
       if (!rows.length) return null;
       const task = toTask(rows[0]);
       await this.ledger.appendEvent(tx, task.project, event.type, { task: id, state: to, ...(event.payload ?? {}) });
+      // A list written after a review, a new plan or an accept is the whole list: nothing waits beside it.
+      if (patch.findings && from.some((s) => s === 'reviewing' || s === 'planning' || s === 'stuck')) await tx.query('DELETE FROM cursors WHERE key = $1', [restingKey(id)]);
       return task;
     }, CHAIN_LOCK);
   }
@@ -193,10 +196,11 @@ export class TaskStore {
     }, CHAIN_LOCK);
   }
 
-  async startRun(r: Pick<AgentRun, 'taskId' | 'role' | 'runner' | 'startedAt'>): Promise<number> {
+  /** `summary` names a run while it works (a specialist's label); finishing it writes the real one. */
+  async startRun(r: Pick<AgentRun, 'taskId' | 'role' | 'runner' | 'startedAt'> & { summary?: string }): Promise<number> {
     const rows = await this.db.query<{ id: number }>(
-      'INSERT INTO agent_runs (task_id, role, runner, started_at) VALUES ($1, $2, $3, $4) RETURNING id',
-      [r.taskId, r.role, r.runner, r.startedAt],
+      'INSERT INTO agent_runs (task_id, role, runner, started_at, summary) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+      [r.taskId, r.role, r.runner, r.startedAt, r.summary ?? ''],
     );
     return Number(rows[0].id);
   }
@@ -240,6 +244,16 @@ export class TaskStore {
       exitCode: r.exit_code === null ? null : Number(r.exit_code), ok: Boolean(Number(r.ok)), summary: r.summary,
       usage: r.usage ? JSON.parse(r.usage) : null, transcriptPath: r.transcript_path,
     }));
+  }
+
+  /**
+   * Every finding a task still has. A fix the person asked for hands the agent only what they
+   * picked (`task.findings`); the others wait beside the task and are listed after those.
+   */
+  async allFindings(task: Pick<Task, 'id' | 'findings'>): Promise<Finding[]> {
+    const rest: Finding[] = JSON.parse((await this.getCursor(restingKey(task.id))) || '[]');
+    const have = new Set(task.findings.map(findingKey));
+    return [...task.findings, ...rest.filter((f) => !have.has(findingKey(f)))];
   }
 
   async getCursor(key: string): Promise<string | null> {
