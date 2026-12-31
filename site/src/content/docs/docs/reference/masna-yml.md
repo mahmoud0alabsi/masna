@@ -49,7 +49,7 @@ projects:
 | `repo` | required | `owner/name`. |
 | `mode` | `observe` | `observe`, `advisory` or `enforce`: see [modes](../../concepts/merge-gate/#modes-per-project). |
 | `pipeline` | off | `on` lets Masna plan, build and open pull requests. |
-| `base_branch` | GitHub's default branch | Where tasks start and their pull requests merge. Policy, rules and memory are still read from the default branch. Your CI must run on pull requests into this branch. |
+| `base_branch` | GitHub's default branch | Where tasks start and their pull requests merge. Policy, rules and memory are still read from the default branch. Your CI must run on pull requests into this branch. In enforce mode Masna merges only pull requests into this branch, so one into another branch, a hotfix into the default for example, is left to you. |
 | `tasks_at_once` | 1 | How many of the project's tasks may build at once (1 to 16). Above 1, a task that changes a file of an unmerged task waits until that pull request is merged or closed. |
 | `prs` | `mine` (`all` for a team) | Whose pull requests Masna works on. |
 | `github_login` | top-level value | Your username on this repo, when it differs. |
@@ -88,6 +88,7 @@ A project takes tasks from one of them, not both.
 | `linear.label` | `masna` | Issues with this label become tasks. |
 | `linear.project` | none | Read and create issues in this Linear project only. |
 | `linear.issues` | `mine` | `all` takes every labelled issue. |
+| `linear.restart_reopened` | `false` | Moving a finished task's issue from Done or Canceled back to an open status starts a new task for it. |
 | `linear.states` | see below | Your status names. Also in the project's settings, or `--linear-state STATE=STATUS`. |
 | `board.url` | required | Such as `https://github.com/users/you/projects/1`. |
 | `board.token_env` | `MASNA_BOARD_TOKEN` | The variable holding the token. |

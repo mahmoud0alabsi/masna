@@ -46,7 +46,12 @@ export async function reviseTask(store: TaskStore, policy: Policy, task: Task, n
 
 const OPEN: TaskState[] = ['new', 'planning', 'plan_review', 'approved', 'building', 'test_review', 'reviewing', 'fixing', 'pr_open', 'stuck'];
 
-export async function cancelTask(store: TaskStore, task: Task, by: string): Promise<Task | null> {
+/** Set when a person cancelled but wants the issue left where it is. */
+export const keepStatusKey = (taskId: number) => `keep_status:${taskId}`;
+
+export async function cancelTask(store: TaskStore, task: Task, by: string, opts: { keepStatus?: boolean } = {}): Promise<Task | null> {
+  // Set first, so nothing that sees the task cancelled writes the status before it knows.
+  if (opts.keepStatus) await store.setCursor(keepStatusKey(task.id), '1');
   return store.transition(task.id, OPEN, 'cancelled', {}, { type: 'task.cancelled', payload: { by } });
 }
 

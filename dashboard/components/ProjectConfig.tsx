@@ -201,6 +201,10 @@ export function ProjectConfig({
                     ? 'Masna takes issues assigned to you (the owner of the API key), and ones you opened that nobody is assigned to, which it assigns to you. Giving an issue to someone else stops its task.'
                     : 'Masna takes every labelled issue, whoever it belongs to. Use this only if nobody else runs Masna on this team.'}
                 </p>
+                <label className="flex items-center gap-2 text-xs text-dim">
+                  <input type="checkbox" checked={c.linear.restartReopened} onChange={(e) => setC({ ...c, linear: { ...c.linear!, restartReopened: e.target.checked } })} />
+                  Start a new task when a finished task’s issue is moved back to an open status
+                </label>
                 <details>
                   <summary className="cursor-pointer text-xs text-dim">Status names, if your team calls them something else</summary>
                   <div className="mt-2 flex flex-wrap gap-2">
@@ -230,7 +234,7 @@ export function ProjectConfig({
             ) : undefined
           }
         >
-          <Switch label="Use Linear" on={c.linear !== null} disabled={off} onChange={(v) => setC({ ...c, linear: v ? (base.linear ?? { team: '', label: 'masna', project: null, apiKeyEnv: 'LINEAR_API_KEY', issues: 'mine', states: {} as Record<string, string> }) : null, ...(v ? { board: null } : {}) })} />
+          <Switch label="Use Linear" on={c.linear !== null} disabled={off} onChange={(v) => setC({ ...c, linear: v ? (base.linear ?? { team: '', label: 'masna', project: null, apiKeyEnv: 'LINEAR_API_KEY', issues: 'mine', restartReopened: false, states: {} as Record<string, string> }) : null, ...(v ? { board: null } : {}) })} />
         </SettingRow>
         <SettingRow
           id="board"

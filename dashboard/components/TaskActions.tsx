@@ -15,7 +15,7 @@ import { Button } from './ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './ui/dropdown-menu';
 
 /** Left to right: the way out, the way back, then the one main button. */
-const ORDER: TaskAction[] = ['cancel', 'pause', 'accept', 'revise', 'tests-revise', 'approve', 'tests-approve', 'retry', 'resume'];
+const ORDER: TaskAction[] = ['cancel', 'back-to-plan', 'pause', 'accept', 'revise', 'tests-revise', 'approve', 'tests-approve', 'retry', 'resume'];
 const MAIN = new Set<TaskAction>(['approve', 'tests-approve', 'retry', 'resume']);
 
 /**
@@ -32,6 +32,8 @@ export function TaskActions({ detail, only, size, menu, narrowMenu, quietRetry, 
   const [revising, setRevising] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [confirmAccept, setConfirmAccept] = useState(false);
+  const [confirmBack, setConfirmBack] = useState(false);
+  const [keepStatus, setKeepStatus] = useState(false);
   // The action on its way, and the task as it was when pressed: it is over once the page shows otherwise.
   const [pending, setPending] = useState<{ action: TaskAction; mark: string } | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -62,12 +64,12 @@ export function TaskActions({ detail, only, size, menu, narrowMenu, quietRetry, 
   const defaults = t.state === 'plan_review' && t.plan ? planLayout(t.plan).questions.reduce((n, x) => n + questionItems(x.body).length, 0) : 0;
 
   /** Ending a task and readying its pull request ask first. */
-  const press = (a: TaskAction) => (a === 'cancel' ? setConfirmCancel(true) : a === 'accept' ? setConfirmAccept(true) : void run(a));
+  const press = (a: TaskAction) => (a === 'cancel' ? setConfirmCancel(true) : a === 'accept' ? setConfirmAccept(true) : a === 'back-to-plan' ? setConfirmBack(true) : void run(a));
 
   const run = async (a: TaskAction) => {
     setPending({ action: a, mark });
     setRefused(null);
-    const r = await postAction(`/api/tasks/${t.id}/${a}`, { planHash: t.planHash ?? '', notes }, session.csrf);
+    const r = await postAction(`/api/tasks/${t.id}/${a}`, { planHash: t.planHash ?? '', notes, keepStatus }, session.csrf);
     if (!r.ok) {
       setPending(null);
       setRefused([r.title, r.error].filter(Boolean).join(': ') || 'Masna refused.');
@@ -147,9 +149,30 @@ export function TaskActions({ detail, only, size, menu, narrowMenu, quietRetry, 
         }}
       />
       <ConfirmDialog
+        open={confirmBack}
+        title={`Take task #${t.num} back to its plan?`}
+        body="Masna stops its running agent and drops what was built. You can then approve the plan again or ask for changes."
+        confirmLabel="Back to plan"
+        onCancel={() => setConfirmBack(false)}
+        onConfirm={() => {
+          setConfirmBack(false);
+          void run('back-to-plan');
+        }}
+      />
+      <ConfirmDialog
         open={confirmCancel}
         title={`Cancel task #${t.num}?`}
-        body="Masna stops its running agent and works on it no more. Any open pull request stays open."
+        body={
+          <>
+            <p>Masna stops its running agent and works on it no more. Any open pull request stays open.</p>
+            {t.linearKey && (
+              <label className="mt-2 flex items-center gap-2">
+                <input type="checkbox" checked={keepStatus} onChange={(e) => setKeepStatus(e.target.checked)} />
+                Leave {t.linearKey} in its current Linear status
+              </label>
+            )}
+          </>
+        }
         confirmLabel="Cancel task"
         danger
         onCancel={() => setConfirmCancel(false)}

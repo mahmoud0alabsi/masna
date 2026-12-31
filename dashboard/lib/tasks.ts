@@ -4,12 +4,15 @@ import type { PipelineStage, PipelineStageId, SessionView, Task, TaskRow } from 
 import { durationText, usd } from './format.ts';
 import { stagesFor, type StageInput } from './pipeline.ts';
 
-export type TaskAction = 'approve' | 'revise' | 'retry' | 'accept' | 'pause' | 'resume' | 'cancel' | 'tests-approve' | 'tests-revise';
+export type TaskAction = 'approve' | 'revise' | 'retry' | 'accept' | 'pause' | 'resume' | 'back-to-plan' | 'cancel' | 'tests-approve' | 'tests-revise';
 
 /** States an agent works in, or is about to: the ones that can be paused. */
 const AT_WORK = new Set(['new', 'planning', 'approved', 'building', 'reviewing', 'fixing']);
 
-export function taskActions(t: Pick<Task, 'state'> & { held?: unknown }, can: SessionView['can']): TaskAction[] {
+/** States past the plan, where what was built can be dropped. */
+const BUILT = new Set(['approved', 'building', 'test_review', 'reviewing', 'fixing', 'stuck']);
+
+export function taskActions(t: Pick<Task, 'state'> & { held?: unknown } & Partial<Pick<Task, 'plan' | 'prNumber' | 'source'>>, can: SessionView['can']): TaskAction[] {
   if (!can.tasks || t.state === 'done' || t.state === 'cancelled') return [];
   const out: TaskAction[] = [];
   if (t.state === 'plan_review' && can.approve) out.push('approve', 'revise');
@@ -17,6 +20,7 @@ export function taskActions(t: Pick<Task, 'state'> & { held?: unknown }, can: Se
   if (t.state === 'stuck') out.push('retry', 'accept');
   if (t.held) out.push('resume');
   else if (AT_WORK.has(t.state)) out.push('pause');
+  if (BUILT.has(t.state) && t.plan && !t.prNumber && t.source !== 'pr') out.push('back-to-plan');
   out.push('cancel');
   return out;
 }
@@ -98,10 +102,10 @@ export function defaultTaskTab(state: Task['state'], waiting?: string | null, ru
   return 'timeline';
 }
 
-export const ACTION_LABELS: Record<TaskAction, string> = { approve: 'Approve the plan', revise: 'Ask for changes', retry: 'Retry', accept: 'Accept and finish', pause: 'Pause', resume: 'Resume', cancel: 'Cancel task', 'tests-approve': 'Approve tests', 'tests-revise': 'Ask for other tests' };
+export const ACTION_LABELS: Record<TaskAction, string> = { approve: 'Approve the plan', revise: 'Ask for changes', retry: 'Retry', accept: 'Accept and finish', 'back-to-plan': 'Back to plan', pause: 'Pause', resume: 'Resume', cancel: 'Cancel task', 'tests-approve': 'Approve tests', 'tests-revise': 'Ask for other tests' };
 
 /** The same buttons while their request is on its way. */
-export const ACTION_BUSY: Record<TaskAction, string> = { approve: 'Approving plan…', revise: 'Sending back…', retry: 'Retrying…', accept: 'Finishing…', pause: 'Pausing…', resume: 'Resuming…', cancel: 'Cancelling…', 'tests-approve': 'Approving tests…', 'tests-revise': 'Sending back…' };
+export const ACTION_BUSY: Record<TaskAction, string> = { approve: 'Approving plan…', revise: 'Sending back…', retry: 'Retrying…', accept: 'Finishing…', 'back-to-plan': 'Going back…', pause: 'Pausing…', resume: 'Resuming…', cancel: 'Cancelling…', 'tests-approve': 'Approving tests…', 'tests-revise': 'Sending back…' };
 
 /** What of a task a press changes: the button stays busy until this differs from what it was pressed on. */
 export function actionMark(t: Pick<TaskRow, 'state' | 'updatedAt' | 'planHash' | 'held'>): string {

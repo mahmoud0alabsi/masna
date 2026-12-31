@@ -129,6 +129,8 @@ async function main(): Promise<void> {
       'linear-key-env': { type: 'string' },
       'linear-label': { type: 'string' },
       'linear-state': { type: 'string', multiple: true },
+      'linear-restart': { type: 'string' },
+      'keep-status': { type: 'boolean', default: false },
       'linear-project': { type: 'string' },
       'linear-issues': { type: 'string' },
       board: { type: 'string' },
@@ -630,6 +632,10 @@ async function main(): Promise<void> {
             const r = await sys.pipeline.note(t.id, { email: actor }, c.notes, values.stop);
             if (!r.ok) die(`${actor} cannot do that: ${r.reason}`);
             console.log(r.heard === 'now' ? `#${t.num}: the working agent gets your ${values.stop ? 'words and stops to follow them' : 'note'}.` : `#${t.num}: no agent that takes notes mid-run is working now; the next one gets yours.`);
+          } else if (c.kind === 'back-to-plan') {
+            const r = await sys.pipeline.backToPlan(t.id, who);
+            if (!r.ok) die(r.reason);
+            console.log(`#${t.num} is back at its plan: approve it, or ask for changes`);
           } else if (c.kind === 'pause' || c.kind === 'resume') {
             const r = await sys.pipeline[c.kind](t.id, who);
             if (!r.ok) die(r.reason);
@@ -638,7 +644,7 @@ async function main(): Promise<void> {
             const r = await sys.pipeline.retry(t.id, who);
             console.log(r ? `#${t.num} resumes at: ${stateLabel(r.state)}.` : `#${t.num} is not stuck (${stateLabel(t.state)}).`);
           } else {
-            const r = await sys.pipeline.cancel(t.id, who);
+            const r = await sys.pipeline.cancel(t.id, who, { keepStatus: values['keep-status'] });
             console.log(r ? `#${t.num} cancelled.` : `#${t.num} is already ${stateLabel(t.state)}.`);
           }
         }

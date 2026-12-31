@@ -13,7 +13,7 @@
 import { needsPersonKey } from '../board/sync.ts';
 import { workflowOf, type ProjectConfig } from '../config.ts';
 import type { Policy } from '../policy.ts';
-import { approveTask, cancelTask, closeTaskDone, reviseTask } from '../tasks/actions.ts';
+import { approveTask, cancelTask, closeTaskDone, keepStatusKey, reviseTask } from '../tasks/actions.ts';
 import { publicName, requiredApprovers, resolveActor, type Actor } from '../tasks/approvals.ts';
 import { hashText, type TaskStore } from '../tasks/store.ts';
 import { isBoardCard, type Task, type TaskState } from '../tasks/types.ts';
@@ -128,6 +128,13 @@ export class LinearSync {
 
     for (const issue of issues) {
       let task = await this.store.byLinearId(issue.id);
+      // Reopened, and the project restarts those: the old task keeps its history and lets go of the issue.
+      let reopened: Task | null = null;
+      if (task && this.cfg.restartReopened && CLOSED.includes(task.state) && !closedNames.includes(issue.state) &&
+        closedNames.includes((await this.store.getCursor(this.stateKey(task.id))) ?? '') && !(await this.store.getCursor(handedKey(task.id)))) {
+        reopened = task;
+        task = null;
+      }
       if (!task) {
         if (closedNames.includes(issue.state)) continue;
         const own = me ? ownership(issue, me) : 'mine';
@@ -152,6 +159,7 @@ export class LinearSync {
           }
         }
         const writtenByYou = issue.creatorId === (await this.me()).id;
+        if (reopened) await this.store.update(reopened.id, { linearId: null }, { type: 'task.reopened', payload: { from: 'linear', status: issue.state } });
         task = await this.store.create({
           project: this.p.id, source: 'linear', title: issue.title, body: issue.description,
           linearId: issue.id, linearKey: issue.identifier, linearUrl: issue.url, workflow,
@@ -291,7 +299,7 @@ export class LinearSync {
    */
   private async closedIssueMoved(task: Task, issue: LinearIssue): Promise<void> {
     const closedNames = [this.cfg.states.done, this.cfg.states.cancelled];
-    if (closedNames.includes(issue.state)) return;
+    if (closedNames.includes(issue.state)) return this.store.setCursor(this.stateKey(task.id), issue.state);
     if (issue.state === (await this.store.getCursor(this.stateKey(task.id)))) return;
     await this.noteOnce(
       task,
@@ -503,7 +511,10 @@ export class LinearSync {
     const name = this.cfg.states[task.state];
     const st = (await this.teamStates()).find((s) => s.name === name);
     const last = await this.store.getCursor(this.stateKey(task.id));
-    if (st && (last !== name || opts.force)) {
+    const leave = CLOSED.includes(task.state) && (await this.store.getCursor(keepStatusKey(task.id)));
+    if (leave) {
+      // Cancelled with "keep the status": where the issue sits is the person's.
+    } else if (st && (last !== name || opts.force)) {
       await this.api.setState(task.linearId, st.id);
       await this.store.setCursor(this.stateKey(task.id), name);
     } else if (!st) {

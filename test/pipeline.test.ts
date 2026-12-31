@@ -302,6 +302,38 @@ describe('task pipeline', () => {
     assert.equal(fs.existsSync(file()), false);
   });
 
+  it('goes back to the plan from a build, and builds the next approval from a clean working copy', async () => {
+    const s = await setup({ noChanges: true });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: '' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'sara@example.com' }, (await s.store.get(t.id))!.planHash!);
+    await s.runUntilIdle(t.id);
+    assert.equal((await s.store.get(t.id))!.state, 'stuck');
+
+    assert.equal((await s.pipe.backToPlan(t.id, 'sara')).ok, true);
+    const back = (await s.store.get(t.id))!;
+    assert.deepEqual([back.state, back.approvedBy, back.stuckReason, back.plan !== null], ['plan_review', null, null, true]);
+    assert.deepEqual(s.stopped, [t.id]);
+
+    const resets = s.resets.length;
+    await s.pipe.approve(t.id, { email: 'sara@example.com' }, back.planHash!);
+    await s.runUntilIdle(t.id);
+    assert.ok(s.resets.length > resets, 'what the dropped build left is cleared');
+  });
+
+  it('does not go back to the plan while there is none, or once there is a pull request', async () => {
+    const s = await setup();
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: '' });
+    assert.equal((await s.pipe.backToPlan(t.id, 'sara')).ok, false);
+    await s.runUntilIdle(t.id);
+    assert.equal((await s.pipe.backToPlan(t.id, 'sara')).ok, false, 'already there');
+    await s.pipe.approve(t.id, { email: 'sara@example.com' }, (await s.store.get(t.id))!.planHash!);
+    await s.runUntilIdle(t.id);
+    const refused = await s.pipe.backToPlan(t.id, 'sara');
+    assert.equal(refused.ok, false);
+    assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+  });
+
   it('learns from a merged task that taught something, and nothing from a clean one', async () => {
     const s = await setup({ prState: 'merged' });
     const clean = await s.store.create({ project: 'web', source: 'dashboard', title: 'Clean', body: '' });

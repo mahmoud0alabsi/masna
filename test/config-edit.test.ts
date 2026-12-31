@@ -81,6 +81,11 @@ describe('editing project settings from the dashboard', () => {
     const back = applyConfigPatch(r.next, { linear: { states: { plan_review: '' } } });
     assert.ok('next' in back && back.next.linear?.states.plan_review === 'Plan review');
     assert.ok('error' in applyConfigPatch(on.next, { linear: { states: { review: 'x' } } }));
+    const restart = applyConfigPatch(on.next, { linear: { restartReopened: true } });
+    assert.ok('next' in restart && restart.next.linear?.restartReopened === true);
+    assert.equal(editableOf(restart.next).linear?.restartReopened, true);
+    const off = applyConfigPatch(restart.next, { linear: { restartReopened: false } });
+    assert.ok('next' in off && !off.next.linear?.restartReopened);
     assert.ok('error' in applyConfigPatch(on.next, { linear: { states: { done: 3 } } }));
   });
 

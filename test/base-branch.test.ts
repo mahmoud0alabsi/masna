@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import { Actions } from '../src/api/actions.ts';
 import { applyConfigPatch, editableOf } from '../src/api/config-edit.ts';
 import { applyPipelineFlags } from '../src/cli-tasks.ts';
-import { loadConfig, saveConfig, validateProject } from '../src/config.ts';
+import { loadConfig, saveConfig, validateProject, DEFAULT_LINEAR_STATES } from '../src/config.ts';
 import { SqliteDb } from '../src/db.ts';
 import { Ledger } from '../src/ledger.ts';
 import { FactoryService } from '../src/service.ts';
@@ -20,6 +20,19 @@ const host = () => {
 };
 const ledgerIn = () => Ledger.open(new SqliteDb(':memory:'));
 const home = () => fs.mkdtempSync(path.join(os.tmpdir(), 'sf-'));
+
+describe('restarting reopened issues', () => {
+  it('is kept in masna.yml and set from the command line', () => {
+    const dir = home();
+    const linear = { apiKeyEnv: 'K', team: 'ENG', label: 'masna', states: { ...DEFAULT_LINEAR_STATES } };
+    const p = applyPipelineFlags(project('web', { linear }), { 'linear-restart': 'on' });
+    assert.equal(p.linear?.restartReopened, true);
+    saveConfig({ home: dir, deployment: 'individual', projects: [p] });
+    assert.match(fs.readFileSync(path.join(dir, 'masna.yml'), 'utf8'), /restart_reopened: true/);
+    assert.equal(loadConfig(dir).projects[0].linear?.restartReopened, true);
+    assert.equal(applyPipelineFlags(p, { 'linear-restart': 'off' }).linear?.restartReopened, undefined);
+  });
+});
 
 describe('a project\'s base branch', () => {
   it('is kept in masna.yml, set by the settings and the command line, and cleared back to GitHub\'s default', () => {

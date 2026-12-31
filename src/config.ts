@@ -60,6 +60,8 @@ export interface LinearSettings {
    * their own that nobody is assigned to. 'all': every labelled issue.
    */
   issues?: 'mine' | 'all';
+  /** Moving a finished task's issue back to an open status starts a new task for it. Off unless set. */
+  restartReopened?: boolean;
   /** Linear status name for each factory state. */
   states: Record<TaskState, string>;
 }
@@ -485,6 +487,7 @@ export function saveConfig(cfg: FactoryConfig): void {
               label: p.linear.label,
               ...(p.linear.project ? { project: p.linear.project } : {}),
               ...(p.linear.issues === 'all' ? { issues: p.linear.issues } : {}),
+              ...(p.linear.restartReopened ? { restart_reopened: true } : {}),
               states: Object.fromEntries(Object.entries(p.linear.states).filter(([k, v]) => DEFAULT_LINEAR_STATES[k as TaskState] !== v)),
             },
           }
@@ -602,6 +605,7 @@ function normalizeProject(p: any): ProjectConfig {
           label: String(p.linear.label ?? LINEAR_LABEL),
           ...(p.linear.project ? { project: String(p.linear.project) } : {}),
           ...(p.linear.issues !== undefined ? { issues: p.linear.issues } : {}),
+          ...(p.linear.restart_reopened === true ? { restartReopened: true } : {}),
           states: { ...DEFAULT_LINEAR_STATES, ...(p.linear.states ?? {}) },
         }
       : undefined,

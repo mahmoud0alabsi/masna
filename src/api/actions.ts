@@ -25,7 +25,7 @@ import { setBranchChoice, type BranchChoice } from '../enforce/branch-cleanup.ts
 const ok = (extra: Partial<ActionResult> = {}): ActionResult => ({ ok: true, status: 200, ...extra });
 const fail = (status: number, title: string, error: string): ActionResult & { title: string } => ({ ok: false, status, title, error });
 
-export type TaskActionName = 'approve' | 'revise' | 'retry' | 'cancel' | 'pause' | 'resume' | 'accept' | 'tests-approve' | 'tests-revise';
+export type TaskActionName = 'approve' | 'revise' | 'retry' | 'cancel' | 'pause' | 'resume' | 'back-to-plan' | 'accept' | 'tests-approve' | 'tests-revise';
 /** What a person asks about a task's pull request and its findings (tasks/pipeline.ts askFix, dismissFinding, hint). */
 /** The states in which a task's pull request is the person's to merge: it waits on them, or the task is over or handed back. */
 const MERGEABLE_TASK_STATES: string[] = ['pr_open', 'done', 'cancelled', 'stuck'];
@@ -451,13 +451,16 @@ export class Actions {
     return this.done(ok({ id: task.id, num: task.num }));
   }
 
-  async taskAction(id: number, action: TaskActionName, planHash: string, notes: string): Promise<ActionResult> {
+  async taskAction(id: number, action: TaskActionName, planHash: string, notes: string, keepStatus = false): Promise<ActionResult> {
     const { service, actor } = this.d;
     const tasks = service.tasks;
     const task = tasks ? await tasks.store.get(id) : null;
     if (!tasks || !task) return fail(404, 'Not found', 'No such task.');
     if (action === 'pause' || action === 'resume') {
       const r = await tasks.pipeline[action](id, actor ?? 'dashboard');
+      if (!r.ok) return fail(r.status, 'Not done', r.reason);
+    } else if (action === 'back-to-plan') {
+      const r = await tasks.pipeline.backToPlan(id, actor ?? 'dashboard');
       if (!r.ok) return fail(r.status, 'Not done', r.reason);
     } else if (action === 'accept') {
       if (service.cfg.deployment === 'team') return fail(403, 'Not done', 'The team dashboard cannot tell who you are yet, so it cannot take this from you.');
@@ -477,7 +480,7 @@ export class Actions {
         : await tasks.pipeline.reviseTests(id, notes, who);
       if (!r.ok) return fail(403, 'Not allowed', `${actor} cannot do that: ${r.reason}.`);
     } else if (action === 'retry') await tasks.pipeline.retry(id, actor ?? 'dashboard');
-    else await tasks.pipeline.cancel(id, actor ?? 'dashboard');
+    else await tasks.pipeline.cancel(id, actor ?? 'dashboard', { keepStatus });
     void service.drain();
     return this.done(ok({ id }));
   }

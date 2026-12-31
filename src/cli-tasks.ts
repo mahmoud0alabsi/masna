@@ -35,13 +35,15 @@ export type TaskCommand =
   | { kind: 'new'; project: string; title: string; body: string }
   | { kind: 'list'; project: string | undefined }
   | { kind: 'note'; num: number; project?: string; notes: string }
-  | { kind: 'show' | 'approve' | 'retry' | 'cancel' | 'pause' | 'resume' | 'tests' | 'tests-approve'; num: number; project?: string }
+  | { kind: 'show' | 'approve' | 'retry' | 'back-to-plan' | 'cancel' | 'pause' | 'resume' | 'tests' | 'tests-approve'; num: number; project?: string }
   | { kind: 'tests-revise'; num: number; project?: string; notes: string }
   | { kind: 'revise'; num: number; project?: string; notes: string };
 
 export const TASK_USAGE = `usage: masna task new <project> <title> [--body TEXT] [--test-first off|same-agent|separate|hidden] [--plan write|task|off]
        masna task list [project]
-       masna task show|approve|retry|cancel <task>
+       masna task show|approve|retry <task>
+       masna task cancel <task> [--keep-status]
+       masna task back-to-plan <task>
        masna task pause|resume <task>
        masna task note <task> <note> [--stop]
        masna task revise <task> <notes>
@@ -66,6 +68,7 @@ export function parseTaskCommand(sub: string | undefined, rest: string[], body =
     case 'approve':
     case 'retry':
     case 'cancel':
+    case 'back-to-plan':
     case 'pause':
     case 'resume':
     case 'tests':
@@ -117,6 +120,7 @@ export interface PipelineFlags {
   stack?: string;
   'base-image'?: string;
   'linear-state'?: string[];
+  'linear-restart'?: string;
 }
 
 /** Applies the pipeline flags of `masna project set` to a project (config validation happens after). */
@@ -168,7 +172,13 @@ export function applyPipelineFlags(p: ProjectConfig, f: PipelineFlags): ProjectC
     if (!apiKeyEnv) throw new Error('Linear needs --linear-key-env (the env var holding a Linear API key)');
     if (!team) throw new Error('Linear needs --linear-team (the team key, like ENG)');
     const project = f['linear-project'] ?? prev?.project;
-    out.linear = { apiKeyEnv, team, label: f['linear-label'] ?? prev?.label ?? LINEAR_LABEL, ...(f['linear-issues'] || prev?.issues ? { issues: (f['linear-issues'] ?? prev?.issues) as 'mine' | 'all' } : {}), states: prev?.states ?? { ...DEFAULT_LINEAR_STATES }, ...(project ? { project } : {}) };
+    out.linear = { apiKeyEnv, team, label: f['linear-label'] ?? prev?.label ?? LINEAR_LABEL, ...(f['linear-issues'] || prev?.issues ? { issues: (f['linear-issues'] ?? prev?.issues) as 'mine' | 'all' } : {}), states: prev?.states ?? { ...DEFAULT_LINEAR_STATES }, ...(prev?.restartReopened ? { restartReopened: true } : {}), ...(project ? { project } : {}) };
+  }
+  if (f['linear-restart'] !== undefined) {
+    if (!out.linear) throw new Error('--linear-restart needs Linear: give --linear-team and --linear-key-env too');
+    if (f['linear-restart'] !== 'on' && f['linear-restart'] !== 'off') throw new Error('--linear-restart takes on or off');
+    const { restartReopened: _was, ...linear } = out.linear;
+    out.linear = { ...linear, ...(f['linear-restart'] === 'on' ? { restartReopened: true } : {}) };
   }
   if (f['linear-state']?.length) {
     if (!out.linear) throw new Error('--linear-state needs Linear: give --linear-team and --linear-key-env too');

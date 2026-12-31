@@ -196,7 +196,7 @@ export function computeCheck(i: CheckInput): CheckResult {
   if (unlisted && i.ci.missing.length) return out('pending', `waiting for CI: ${i.ci.missing.join(', ')} still running`);
   if (!unlisted && i.ci.state === 'pending') return out('pending', `waiting for CI${i.ci.missing.length ? `: ${i.ci.missing.join(', ')} not reported yet` : ''}`);
   if (d.verdict === 'not_ready' || d.facts.isDraft) return out('pending', 'draft: not ready');
-  if (!i.intoDefault) return out('pending', 'not into the default branch: Masna does not act on it');
+  if (!i.intoDefault) return out('pending', 'not into the branch Masna merges into: it does not act on it');
   if (i.approval.changesRequestedBy.length) return out('pending', `changes requested by ${i.approval.changesRequestedBy.join(', ')}`);
   // A verified revert puts the branch back where it passed: no tier needed, everything else still applies.
   if (i.verifiedRevert && !unlisted && !i.killed && i.rulesOk && !i.approval.missing.length) {

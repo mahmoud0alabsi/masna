@@ -17,6 +17,7 @@ describe('masna task arguments', () => {
     assert.deepEqual(parseTaskCommand('resume', ['web#7']), { kind: 'resume', project: 'web', num: 7 });
     assert.deepEqual(parseTaskCommand('note', ['7', 'use', 'tabs']), { kind: 'note', num: 7, notes: 'use tabs' });
     assert.deepEqual(parseTaskCommand('cancel', ['7']), { kind: 'cancel', num: 7 });
+    assert.deepEqual(parseTaskCommand('back-to-plan', ['7']), { kind: 'back-to-plan', num: 7 });
   });
 
   it('takes a task as project#number', () => {

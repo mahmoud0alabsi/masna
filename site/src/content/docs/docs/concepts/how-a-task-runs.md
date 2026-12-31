@@ -121,6 +121,11 @@ passed by the cost of one run, and a model with no known price does not count to
 **Cancel** stops the running agent at once.
 From a terminal: `masna task pause <task>` and `masna task resume <task>`.
 
+**Back to plan** drops what has been built and puts the plan up for approval again, so you can
+approve it once more or ask for changes. It is there until the task has a pull request
+(`masna task back-to-plan <task>`). **Cancel** can leave the Linear issue in its current status
+(`masna task cancel <task> --keep-status`).
+
 ## Watching an agent
 
 While a plan, build, review, challenge or fix agent runs, its task shows what it is doing, with a

@@ -320,6 +320,8 @@ interface SavedReview {
 }
 
 const limitsKey = (taskId: number) => `plan_limits:${taskId}`;
+/** The next build starts from a clean working copy: an earlier one left its work there. */
+const freshBuildKey = (taskId: number) => `fresh_build:${taskId}`;
 const lastReviewKey = (taskId: number) => `last_review:${taskId}`;
 /** Set when everything that blocked was dismissed: the next review step opens the PR instead. */
 const settledKey = (taskId: number) => `findings_settled:${taskId}`;
@@ -1110,6 +1112,10 @@ export class Pipeline {
     const { policy } = await this.d.loadPolicy(p);
     const { repo } = this.dirs(p, task);
     if (!fs.existsSync(repo)) throw new StuckError('the working copy is gone; press Retry to plan again');
+    if (await this.d.store.getCursor(freshBuildKey(task.id))) {
+      await this.d.workspace.resetTo(repo, await this.d.workspace.head(repo));
+      await this.d.store.setCursor(freshBuildKey(task.id), '');
+    }
     await this.catchUp(p, task, repo);
     if (policy.pipeline.installCommand) {
       const r = await this.command(p, task, 'install', policy.pipeline.installCommand, policy.pipeline);
@@ -2226,7 +2232,9 @@ ${debateSummary(name, r.counts, note)}` };
     this.d.log(`[${p.id}] task ${task.num} (${task.state}): ${msg}`);
     const s = this.d.store;
     // Cancel stops the agent, which then reads as a failed step of a task that is over.
-    if ((await s.get(task.id))?.state === 'cancelled') return;
+    const now = (await s.get(task.id))?.state;
+    // The same for Back to plan.
+    if (now === 'cancelled' || (now === 'plan_review' && task.state !== 'planning')) return;
     const attempts = task.attempts + 1;
     if (e instanceof StuckError || attempts >= MAX_ATTEMPTS) {
       const t = await s.transition(task.id, [task.state], 'stuck', { stuckReason: msg, resumeState: task.state, attempts: 0 }, {
@@ -2649,10 +2657,36 @@ ${debateSummary(name, r.counts, note)}` };
     return { ok: true, task, heard: (taken ?? working) ? 'now' : 'next' };
   }
 
-  async cancel(taskId: number, by = 'dashboard'): Promise<Task | null> {
+  /**
+   * Drops what has been built and puts the plan back up for approval, so it can be approved again or
+   * sent back with notes. Only before there is a pull request.
+   */
+  async backToPlan(taskId: number, by: string): Promise<AskResult> {
+    const task = await this.d.store.get(taskId);
+    if (!task) return refuse(404, 'No such task.');
+    if (task.source === 'pr' || task.prNumber) return refuse(409, 'This task has a pull request. Ask for changes on it, or cancel the task.');
+    if (!task.plan || !['approved', 'building', 'test_review', 'reviewing', 'fixing', 'stuck'].includes(task.state)) return refuse(409, 'There is nothing built to drop.');
+    const t = await this.d.store.transition(taskId, [task.state], 'plan_review', { approvedBy: null, approvedVia: null, attempts: 0, fixRounds: 0, findings: [], stuckReason: null, resumeState: null }, {
+      type: 'task.back_to_plan', payload: { by, from: task.state },
+    });
+    if (!t) return refuse(409, 'The task changed. Reload and try again.');
+    this.stopAgents(taskId);
+    await setHold(this.d.store, taskId, null);
+    await this.d.store.setCursor(freshBuildKey(taskId), '1');
+    await this.d.store.setCursor(ranKey(taskId), '');
+    await this.d.store.setCursor(settledKey(taskId), '');
+    await this.d.store.setCursor(lastReviewKey(taskId), '');
+    await this.setTestState(taskId, emptyTestState());
+    const p = this.project(t);
+    for (const stage of ['plan', 'tests', 'build', 'fix', 'review'] as const) await this.forgetSession(p, t, stage);
+    await this.moved(p, t, { plan: true });
+    return { ok: true, task: t };
+  }
+
+  async cancel(taskId: number, by = 'dashboard', opts: { keepStatus?: boolean } = {}): Promise<Task | null> {
     const task = await this.d.store.get(taskId);
     if (!task) return null;
-    const t = await cancelTask(this.d.store, task, by);
+    const t = await cancelTask(this.d.store, task, by, opts);
     if (t) this.stopAgents(taskId);
     if (t) await setHold(this.d.store, taskId, null);
     const p = this.d.cfg.projects.find((x) => x.id === task.project);

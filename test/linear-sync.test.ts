@@ -1,3 +1,4 @@
+import { cancelTask } from '../src/tasks/actions.ts';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DEFAULT_LINEAR_STATES } from '../src/config.ts';
@@ -262,6 +263,37 @@ describe('Linear sync: nothing is dropped', () => {
     const notes = api.factoryComments(issue.id).filter((c) => /does not start it again/.test(c.body));
     assert.equal(notes.length, 1);
     assert.equal((await store.get(t.id))!.state, 'done');
+  });
+
+  it('starts a new task when a finished issue is reopened, if the project says so', async () => {
+    const { store, api, sync, p } = await setup();
+    p.linear!.restartReopened = true;
+    const issue = api.addIssue({ title: 'Add export' });
+    await sync.pull();
+    const [first] = await store.list('web');
+    await sync.push((await cancelTask(store, first, 'sara'))!);
+    await sync.pull();
+    assert.equal((await store.list('web')).length, 1, 'closed: nothing to do');
+    api.move(issue.id, 'Todo', 'sara@example.com');
+    await sync.pull();
+    await sync.pull();
+    const tasks = await store.list('web');
+    assert.equal(tasks.length, 2);
+    assert.deepEqual([tasks[0].state, tasks[0].linearId, tasks[1].state, tasks[1].linearId], ['new', issue.id, 'cancelled', null]);
+  });
+
+  it('can cancel a task and leave its issue where it is', async () => {
+    const { store, api, sync, p } = await setup();
+    p.linear!.restartReopened = true;
+    const issue = api.addIssue();
+    await sync.pull();
+    const [t] = await store.list('web');
+    await inReview(store, sync, t.id, []);
+    await sync.push((await cancelTask(store, (await store.get(t.id))!, 'sara', { keepStatus: true }))!);
+    api.edit(issue.id, { title: 'touched' });
+    await sync.pull();
+    assert.equal(api.issues.get(issue.id)!.state, 'Plan review');
+    assert.equal((await store.list('web')).length, 1, 'it was never closed, so nothing is reopened');
   });
 
   it('stops a task when its label is removed, but not when the label setting is renamed', async () => {
