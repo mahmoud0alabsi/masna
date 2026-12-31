@@ -18,7 +18,6 @@ import { SqliteDb } from '../src/db.ts';
 import { Ledger, type Outcome } from '../src/ledger.ts';
 import { LinearSync } from '../src/linear/sync.ts';
 import { parsePolicy } from '../src/policy.ts';
-import { findingKey } from '../src/tasks/asks.ts';
 import { acceptedKey, setHold } from '../src/tasks/holds.ts';
 import { diffSnapshotKey, snapshotOf } from '../src/tasks/diff-snapshot.ts';
 import { waitFor } from '../src/tasks/slots.ts';
@@ -29,6 +28,7 @@ import { resolveWorkflow, type ResolvedWorkflow } from '../src/workflow/workflow
 import type { AgentRole, PrComment } from '../src/tasks/types.ts';
 import type { FailingCheck } from '../src/hosts/host.ts';
 import { FakeLinear } from './fakes.ts';
+import { findingKey } from '../src/tasks/asks.ts';
 import { project } from './helpers.ts';
 
 const fence = (o: unknown) => '```json\n' + JSON.stringify(o) + '\n```';
@@ -323,6 +323,58 @@ describe('task pipeline', () => {
     await s.pipe.approve(t.id, { email: 'sara@example.com' }, back.planHash!);
     await s.runUntilIdle(t.id);
     assert.ok(s.resets.length > resets, 'what the dropped build left is cleared');
+  });
+
+  it('starts no further agent on work that Back to plan dropped', async () => {
+    for (const role of ['build', 'fix'] as const) {
+      const s = await setup();
+      s.runner.name = 'claude-code';
+      // The second fix round continues the first one's session, which is retried afresh when it fails.
+      s.runner.scripts.review = [BLOCKING, BLOCKING, CLEAN];
+      const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: '' });
+      await s.runUntilIdle(t.id);
+      await s.pipe.approve(t.id, { email: 'sara@example.com' }, (await s.store.get(t.id))!.planHash!);
+      let from = -1, runs = 0;
+      s.runner.during = async (r) => {
+        if (r !== role || (role === 'fix' && ++runs !== 2)) return;
+        await s.pipe.backToPlan(t.id, 'sara');
+        from = s.runner.calls.length;
+        s.runner.scripts[role] = [{ ok: false, exitCode: 137, output: 'killed', raw: 'killed', usage: null, timedOut: false }];
+      };
+      await s.runUntilIdle(t.id);
+      assert.notEqual(from, -1, role);
+      assert.deepEqual(s.runner.calls.slice(from), [], role);
+      assert.equal((await s.store.get(t.id))!.state, 'plan_review', role);
+    }
+  });
+
+  it('starts no reviewer when Back to plan comes during the tests', async () => {
+    const tests: any = { length: 0 };
+    const s = await setup({ testsPass: tests });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: '' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'sara@example.com' }, (await s.store.get(t.id))!.planHash!);
+    let dropped: Promise<unknown> | null = null;
+    tests.length = 1;
+    tests.shift = () => ((dropped ??= s.pipe.backToPlan(t.id, 'sara')), true);
+    await s.runUntilIdle(t.id);
+    assert.ok(dropped);
+    assert.equal(s.runner.calls.some((c) => c.role === 'review'), false);
+  });
+
+  it('drops the findings left unpicked when a task goes back to its plan', async () => {
+    const two = fence({ summary: 'Two.', findings: ['escape commas', 'escape quotes'].map((message) => ({ severity: 'blocking', file: 'src/export.ts', message })) });
+    const s = await setup();
+    s.runner.scripts.review = [two, two, two, two, two, two];
+    s.runner.fixesNothing = true;
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'Add CSV export', body: '' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'sara@example.com' }, (await s.store.get(t.id))!.planHash!);
+    await s.runUntilIdle(t.id);
+    const [first] = await s.store.allFindings((await s.store.get(t.id))!);
+    assert.equal((await s.pipe.askFix(t.id, { email: 'sara@example.com' }, { keys: [findingKey(first!)] })).ok, true);
+    await s.pipe.backToPlan(t.id, 'sara');
+    assert.deepEqual(await s.store.allFindings((await s.store.get(t.id))!), []);
   });
 
   it('does not go back to the plan while there is none, or once there is a pull request', async () => {

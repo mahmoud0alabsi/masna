@@ -97,8 +97,9 @@ describe('api views', () => {
     const started = Date.now();
     const v = (await settingsView({ service, spend: new SpendStore(ledger.db) }, 'slow'))!;
     assert.ok(Date.now() - started < 1500);
-    assert.deepEqual([...v.pending].sort(), ['autoDelete', 'policy', 'rules']);
+    assert.deepEqual([...v.pending].sort(), ['autoDelete', 'defaultBranch', 'policy', 'rules']);
     assert.deepEqual([v.repo, v.enforce?.problems, v.enforce?.policyAuto, v.repoDeletesBranches], ['acme/slow', null, null, null]);
+    assert.equal(v.defaultBranch, null);
   });
 
   it('signalOfWatch follows the broke-main rule', () => {

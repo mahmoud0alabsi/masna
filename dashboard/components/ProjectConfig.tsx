@@ -157,8 +157,22 @@ export function ProjectConfig({
         <SettingRow id="workflow" label="Task pipeline" note={at('pipeline')} hint="Masna plans, builds and opens pull requests for tasks. You approve each plan before any code is written.">
           <Switch label="Task pipeline" on={c.pipeline} disabled={off} onChange={(v) => setC({ ...c, pipeline: v })} />
         </SettingRow>
-        <SettingRow label="Base branch" htmlFor="cfg-base" note={at('base-branch')} hint="Where tasks start and their pull requests merge. Left empty, GitHub’s default branch. The policy, rules and memory are always read from the default branch.">
-          <input id="cfg-base" aria-label="Base branch" className={`${FIELD} code w-64`} placeholder="Default branch" value={c.baseBranch ?? ''} onChange={(e) => setC({ ...c, baseBranch: e.target.value || null })} />
+        <SettingRow
+          label="Base branch"
+          htmlFor="cfg-base"
+          note={at('base-branch')}
+          hint="Where tasks start and their pull requests merge. Left empty, GitHub’s default branch. The policy, rules and memory are always read from the default branch."
+          below={
+            data.defaultBranch ? (
+              <p className="text-dim">
+                {c.baseBranch ? 'GitHub’s default branch is ' : 'Using '}
+                <span className="code text-xs text-ink">{data.defaultBranch}</span>
+                {c.baseBranch ? '. Clear the field to use it.' : ', GitHub’s default branch.'}
+              </p>
+            ) : undefined
+          }
+        >
+          <input id="cfg-base" aria-label="Base branch" className={`${FIELD} code w-64`} placeholder={data.defaultBranch ?? 'Default branch'} autoCapitalize="none" spellCheck={false} value={c.baseBranch ?? ''} onChange={(e) => setC({ ...c, baseBranch: e.target.value || null })} />
         </SettingRow>
         <SettingRow label="Install before planning" note={at('install-before-plan')} hint="Runs the policy’s install command before the plan is written, so the planner can read your dependencies. Planning takes longer.">
           <Switch label="Install before planning" on={c.installBeforePlan} disabled={off} onChange={(v) => setC({ ...c, installBeforePlan: v })} />

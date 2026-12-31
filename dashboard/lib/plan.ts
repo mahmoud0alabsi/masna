@@ -87,6 +87,12 @@ export function countItems(body: string): number {
   return n;
 }
 
+// The same rule as src/tasks/open-questions.ts, which decides whether a plan starts on its own.
+const NOTHING = /^[\s*+-]*(none|n\/a|no open questions)(\s*$|\s*[.,;:(–—-][^?]*$)/i;
+
+/** How many questions a part asks, for its heading. */
+export const countQuestions = (body: string): number => (questionItems(body).length ? countItems(body) : 0);
+
 /** Each question of the questions parts: a top-level bullet or numbered line with the lines under it. Text before the first is its own. */
 export function questionItems(body: string): string[] {
   const out: string[] = [];
@@ -99,7 +105,8 @@ export function questionItems(body: string): string[] {
       else out.push(line.trim());
     }
   }
-  return out;
+  // The planner should leave an empty section out, but may write "None" in it instead.
+  return out.filter((q) => !NOTHING.test(q));
 }
 
 /** The note that sends your answers to the planner, or null when you answered nothing. */

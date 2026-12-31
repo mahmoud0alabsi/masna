@@ -459,7 +459,7 @@ export interface EnforceViewJson {
 }
 
 /** What GitHub had not answered when the settings were read; the page is told when it has. */
-export type SettingsPart = 'rules' | 'policy' | 'autoDelete' | 'github';
+export type SettingsPart = 'rules' | 'policy' | 'autoDelete' | 'github' | 'defaultBranch';
 
 export interface SettingsView {
   pending: SettingsPart[];
@@ -477,6 +477,8 @@ export interface SettingsView {
   reverts: MergeWatch[];
   /** The settings the dashboard can change (individual deployments), as they are now. */
   config: EditableConfig;
+  /** GitHub's default branch, used when no base branch is set. Null: not readable. */
+  defaultBranch: string | null;
   /** The repository's own "Automatically delete head branches" setting: true makes a PR's "Keep" impossible. Null: not readable. */
   repoDeletesBranches: boolean | null;
   /** Whose PRs this factory works on now, and your GitHub login it goes by (null: not known, so every PR). */

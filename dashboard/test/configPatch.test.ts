@@ -32,6 +32,16 @@ describe('configPatch', () => {
     assert.deepEqual(configChanges(base, c), ['Mode Enforce → Advisory', 'Time limit 20 min → 30 min', 'When main breaks revert for me → open a revert PR']);
   });
 
+  it('saves the base branch and installing before planning', () => {
+    const c = structuredClone(base);
+    c.baseBranch = 'develop';
+    c.installBeforePlan = true;
+    assert.deepEqual(configPatch(base, c), { baseBranch: 'develop', installBeforePlan: true });
+    assert.deepEqual(configChanges(base, c), ['Base branch default → develop', 'Install before planning off → on']);
+    assert.deepEqual(changedRows(base, c), ['base-branch', 'install-before-plan']);
+    assert.deepEqual(configPatch(c, base), { baseBranch: null, installBeforePlan: false });
+  });
+
   it('sends the toolchain when it changed', () => {
     const c = structuredClone(base);
     c.agent.stack = null;

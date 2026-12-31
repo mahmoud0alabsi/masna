@@ -502,6 +502,14 @@ export class FactoryService {
     return null;
   }
 
+  /** The branch GitHub names as the repository's default, for the settings page. Null: not readable yet. */
+  async repoDefaultBranch(project: ProjectConfig, waitMs = this.readTimeoutMs, late?: () => void): Promise<string | null> {
+    const r = await this.kept.get(`branch:${project.repo}`, () => this.hostOf(project).getDefaultBranch(), { freshMs: 5 * 60_000, waitMs, about: { project: project.id } });
+    if ('value' in r) return r.value;
+    if (r.error instanceof Late) late?.();
+    return null;
+  }
+
   /**
    * A PR's head branch read from GitHub, for PRs judged before Masna stored branch names. A PR's head
    * branch never changes; null when GitHub cannot be asked.

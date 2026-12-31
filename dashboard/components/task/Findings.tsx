@@ -12,6 +12,9 @@ import { refusalText, taskAsk } from '../../lib/api';
 import { findingLink, findingOffer, findingView, fixPickLabel, severityLabel, type FindingLayout, type FindingRow, type ViewRow } from '../../lib/findings';
 import { readStored, store } from '../../lib/stored';
 import { Seg } from '../Seg';
+import Link from 'next/link';
+import { taskHref } from '../../lib/route';
+import { useRoute } from '../useRoute';
 import { useSession } from '../LiveProvider';
 import { SaveLabel } from '../Saving';
 import { InlineMarkdown } from '../Markdown';
@@ -61,6 +64,7 @@ export function FixPicks({ task, state, valid, children }: {
 export function FixPicksBar({ className = '' }: { className?: string }) {
   const picks = useContext(PicksContext);
   const { session } = useSession();
+  const route = useRoute();
   const [, setTab] = useQueryParam('tab', '');
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
@@ -73,7 +77,7 @@ export function FixPicksBar({ className = '' }: { className?: string }) {
     if (made?.task !== picks.task) return null;
     return (
       <p role="status" className={`w-fit max-w-[calc(100%-1.5rem)] rounded-[10px] bg-panel px-3 py-2 text-[13px] shadow-pop ring-1 ring-line ring-inset ${className}`}>
-        Follow-up task made: <a className="underline" href={made.href}>task #{made.num}</a>
+        Follow-up task made: <Link className="underline" href={made.href}>task #{made.num}</Link>
       </p>
     );
   }
@@ -85,7 +89,7 @@ export function FixPicksBar({ className = '' }: { className?: string }) {
     setBusy(false);
     if (!r.ok || !r.num) return setRefused(refusalText(r));
     // The new task is in the same project as the one on screen.
-    setMade({ task: picks.task, num: r.num, href: window.location.pathname.replace(/\/tasks\/.*$/, `/tasks/${r.num}`) });
+    setMade({ task: picks.task, num: r.num, href: route && 'project' in route && route.project ? taskHref(route.project, r.num) : `/tasks` });
     picks.clear();
   };
   const send = async () => {

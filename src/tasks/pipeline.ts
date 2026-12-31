@@ -151,6 +151,8 @@ const isCiFix = (t: Pick<Task, 'findings'>): boolean => t.findings.length > 0 &&
 const isConflictFix = (t: Pick<Task, 'findings'>): boolean => t.findings.length > 0 && t.findings.every((f) => f.conflict);
 
 const CANCEL_WATCH_MS = 2000;
+/** Set anew by each Back to plan, so work started before it stops, in this process or another. */
+const droppedKey = (taskId: number): string => `dropped:${taskId}`;
 const NOTE_WATCH_MS = 1000;
 /** The agents that write, which you can send a note to while they work. Reviewers judge the work and take none. */
 const TAKES_NOTES: AgentRole[] = ['plan', 'tests', 'build', 'fix'];
@@ -356,6 +358,8 @@ interface Round {
 export class Pipeline {
   private d: PipelineDeps;
   private busy = new Set<number>();
+  /** For each task a step is running on, the Back to plan mark it started under. */
+  private dropsSeen = new Map<number, string>();
   /** Per project: tasks take a build place one after another. */
   private starting = new Map<string, Promise<unknown>>();
   /** Per repository: local CI runs one at a time, because act names its containers after the workflow. */
@@ -445,12 +449,19 @@ export class Pipeline {
       }
       try {
         this.agentCalls.set(taskId, new Map());
+        this.dropsSeen.set(taskId, await this.dropMark(taskId));
         await forTask(taskId, () => this.step(p, task));
         if (await this.d.store.getCursor(ranKey(taskId))) await this.d.store.setCursor(ranKey(taskId), '');
       } catch (e) {
-        if (!(e instanceof HeldError)) await this.fail(p, task, e as Error);
+        if (!(e instanceof HeldError) && !(await this.wasDropped(taskId))) await this.fail(p, task, e as Error);
+      }
+      // Approved again while the dropped work was still ending: that queue entry found the task busy.
+      if (await this.wasDropped(taskId)) {
+        const now = await this.d.store.get(taskId);
+        if (now && AUTOMATIC_STATES.includes(now.state)) await this.d.enqueue(taskId, 0);
       }
     } finally {
+      this.dropsSeen.delete(taskId);
       this.busy.delete(taskId);
     }
   }
@@ -594,7 +605,9 @@ export class Pipeline {
     const kept = readOnly ? undefined : memorySnapshot(repo);
     // Cancel may come from another process (`masna task cancel`), so the task is watched while the agent works.
     const watch = setInterval(() => {
-      void this.d.store.get(task.id).then((t) => t?.state === 'cancelled' && this.stopAgents(task.id)).catch(() => {});
+      void (async () => {
+        if ((await this.d.store.get(task.id))?.state === 'cancelled' || (await this.wasDropped(task.id))) this.stopAgents(task.id);
+      })().catch(() => {});
     }, CANCEL_WATCH_MS);
     watch.unref?.();
     const notes = TAKES_NOTES.includes(role) ? this.noteCarrier(p, task, known, obeyed, events) : null;
@@ -618,6 +631,7 @@ export class Pipeline {
     const summary = `${label}${r.timedOut ? `timed out after ${agentSettings(p).timeoutMinutes} min` : r.output}`.slice(0, 500);
     await this.d.store.finishRun(runId, { exitCode: r.exitCode, ok: r.ok, summary, usage, transcriptPath: transcript, limits: r.limits });
     if ((await this.d.store.get(task.id))?.state === 'cancelled') throw new HeldError('the task was cancelled');
+    if (await this.wasDropped(task.id)) throw new HeldError('the task went back to its plan');
     return { result: r, summary };
   }
 
@@ -761,9 +775,20 @@ export class Pipeline {
     return ran && ran.state === task.state && ran.round === task.fixRounds ? ran : { state: task.state, round: task.fixRounds, replay: false, runs: {} };
   }
 
-  /** Throws when no new agent may start: the task is cancelled or paused, or it has cost its limit. */
+  private async dropMark(taskId: number): Promise<string> {
+    return (await this.d.store.getCursor(droppedKey(taskId))) || '';
+  }
+
+  /** True when the task went back to its plan since this process started the step it is on. */
+  private async wasDropped(taskId: number): Promise<boolean> {
+    const seen = this.dropsSeen.get(taskId);
+    return seen !== undefined && seen !== (await this.dropMark(taskId));
+  }
+
+  /** Throws when no new agent may start: the task is cancelled, paused or back at its plan, or it has cost its limit. */
   private async mayStart(task: Task): Promise<void> {
     if ((await this.d.store.get(task.id))?.state === 'cancelled') throw new HeldError('the task was cancelled');
+    if (await this.wasDropped(task.id)) throw new HeldError('the task went back to its plan');
     if (await holdOf(this.d.store, task.id)) throw new HeldError('the task is paused');
     const limit = (await this.d.store.workflow(task.id)).settings.maxTaskCost;
     if (limit === null) return;
@@ -2696,8 +2721,11 @@ ${debateSummary(name, r.counts, note)}` };
       type: 'task.back_to_plan', payload: { by, from: task.state },
     });
     if (!t) return refuse(409, 'The task changed. Reload and try again.');
+    await this.d.store.setCursor(droppedKey(taskId), `${Date.now()}-${Math.random()}`);
     this.stopAgents(taskId);
     await setHold(this.d.store, taskId, null);
+    // Findings left unpicked in a fix you asked for belong to the dropped build.
+    await this.d.store.setCursor(restingKey(taskId), '');
     await this.d.store.setCursor(freshBuildKey(taskId), '1');
     await this.d.store.setCursor(ranKey(taskId), '');
     await this.d.store.setCursor(settledKey(taskId), '');

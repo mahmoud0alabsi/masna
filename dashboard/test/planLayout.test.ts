@@ -199,6 +199,11 @@ describe('the line about earlier plans', () => {
 describe('answering open questions', () => {
   const body = '- Lock cancelled events?\n  The plan leaves them editable.\n- Who reads the history? No one yet.';
 
+  it('counts no question where the planner wrote that there is none', () => {
+    for (const none of ['None.', '- None', 'N/A', 'No open questions.', 'None, everything is clear.']) assert.deepEqual(questionItems(none), [], none);
+    assert.equal(questionItems('- None of the pages link here. Add one?').length, 1);
+  });
+
   it('takes each question with the lines under it', () => {
     assert.deepEqual(questionItems(body), ['Lock cancelled events?\nThe plan leaves them editable.', 'Who reads the history? No one yet.']);
   });

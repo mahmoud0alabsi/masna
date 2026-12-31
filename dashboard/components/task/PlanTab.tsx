@@ -9,7 +9,7 @@ import { ArrowLeft, ChevronRight, CircleAlert, CircleHelp, FilePen, GitCompareAr
 import Link from 'next/link';
 import { useRef, useState, type ReactNode, type Ref } from 'react';
 import { ago } from '../../lib/format';
-import { countItems, earlierSummary, filesByFolder, keepLines, planFileRows, planLayout, planSteps, planStory, replacedBecause, shownSteps, splitLead, type PlanFile, questionItems } from '../../lib/plan';
+import { countItems, countQuestions, earlierSummary, filesByFolder, keepLines, planFileRows, planLayout, planSteps, planStory, replacedBecause, shownSteps, splitLead, type PlanFile, questionItems } from '../../lib/plan';
 import { QuestionAnswers } from './QuestionAnswers';
 import { Chip } from '../Chip';
 import { InlineMarkdown } from '../Markdown';
@@ -200,10 +200,10 @@ function PlanBody({ markdown, files: planFiles, checklist, reading, all = false,
           <h4 className={`flex items-center gap-2 ${H}`}>
             <CircleHelp aria-hidden className={`size-[15px] ${reading ? 'text-you' : 'text-dim'}`} strokeWidth={1.9} />
             {x.title}
-            {countItems(x.body) > 0 && <span className={COUNT}>{countItems(x.body)}</span>}
+            {countQuestions(x.body) > 0 && <span className={COUNT}>{countQuestions(x.body)}</span>}
           </h4>
-          {reading && <p className="mt-1 text-[12.5px] text-dim">Approving goes ahead with what the plan assumes. {answer ? 'Answer any you want done differently.' : 'To answer differently, ask for changes.'}</p>}
-          {reading && answer ? <QuestionAnswers key={answer.planHash} {...answer} questions={questionItems(x.body)} /> : <PlanProse text={x.body} className="mt-2.5" />}
+          {reading && questionItems(x.body).length > 0 && <p className="mt-1 text-[12.5px] text-dim">Approving goes ahead with what the plan assumes. {answer ? 'Answer any you want done differently.' : 'To answer differently, ask for changes.'}</p>}
+          {reading && answer && questionItems(x.body).length > 0 ? <QuestionAnswers key={answer.planHash} {...answer} questions={questionItems(x.body)} /> : <PlanProse text={x.body} className="mt-2.5" />}
         </section>
       ))}
 
@@ -355,7 +355,7 @@ export function PlanTab({ t, checklist, overlaps, history, earlier = [], canAnsw
   const story = planStory(history);
   const { plan, files, steps, tests } = readPlan(t.plan, t.planFiles, checklist);
   const total = (parts: { body: string }[]) => parts.reduce((n, x) => n + countItems(x.body), 0);
-  const questions = total(plan.questions);
+  const questions = plan.questions.reduce((n, x) => n + countQuestions(x.body), 0);
   const risks = total(plan.risks);
   // An earlier plan's one part for both keeps both words.
   const combined = plan.risks.some((x) => /question/i.test(x.title));
@@ -369,7 +369,7 @@ export function PlanTab({ t, checklist, overlaps, history, earlier = [], canAnsw
   };
   // What the plan holds, in numbers, each a way to that part.
   const glance = [
-    plan.questions.length > 0 && { id: 'plan-questions', n: questions, word: questions === 1 ? 'open question' : 'open questions', mark: CircleHelp },
+    questions > 0 && { id: 'plan-questions', n: questions, word: questions === 1 ? 'open question' : 'open questions', mark: CircleHelp },
     plan.risks.length > 0 && { id: 'plan-risks', n: risks, word: combined ? (risks === 1 ? 'risk or question' : 'risks and questions') : risks === 1 ? 'risk' : 'risks', mark: CircleAlert },
     steps && { id: 'plan-steps', n: steps.length, word: steps.length === 1 ? 'step' : 'steps' },
     files.rows.length > 0 && { id: 'plan-files', n: files.rows.length, word: `${files.rows.length === 1 ? 'file' : 'files'}${news ? `, ${news} new` : ''}` },

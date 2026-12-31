@@ -942,10 +942,11 @@ export async function settingsView(d: ApiDeps, project: string): Promise<Setting
   const enforced = Boolean(d.service.enforce && (p.mode === 'enforce' || p.enforce));
   // What GitHub has to say is asked for side by side, and the page does not wait long for any of it.
   const pending = new Set<SettingsPart>();
-  const [enforce, repoDeletesBranches, github] = await Promise.all([
+  const [enforce, repoDeletesBranches, github, defaultBranch] = await Promise.all([
     enforced ? enforceViewOf(d.service, p, pending) : null,
     d.service.repoDeletesBranches(p, SOON_MS, () => pending.add('autoDelete')),
     identityOf(d.service, p, SOON_MS, () => pending.add('github')),
+    d.service.repoDefaultBranch(p, SOON_MS, () => pending.add('defaultBranch')),
   ]);
   return {
     pending: [...pending],
@@ -961,6 +962,7 @@ export async function settingsView(d: ApiDeps, project: string): Promise<Setting
     config: editableOf(p),
     defaults: detectedFor(d, p)?.defaults ?? {},
     repoDeletesBranches,
+    defaultBranch,
     prScope: { scope: prScope(d.service.cfg, p), login: yourLogin(d.service.cfg, p), bot: d.service.cfg.githubApp?.slug ? `${d.service.cfg.githubApp.slug}[bot]` : null },
     github,
     linearKey: linearKeyOf(d, p),
