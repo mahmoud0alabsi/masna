@@ -14,6 +14,7 @@ import { postAction } from '../lib/api';
 import { configChanges, configPatch, refusedRow, type Config } from '../lib/configPatch';
 import { COMPUTER_SETTINGS } from '../lib/route';
 import { presetName, stepModels, type Answer } from '../lib/settings';
+import { KeyForm } from './home/setup/KeyForm';
 import { SaveLabel } from './Saving';
 import { Choice, Feedback, FIELD, Group, Section, SettingRow, Switch, TEXT_LINK } from './settings/parts';
 import { Button } from './ui/button';
@@ -78,6 +79,8 @@ export function ProjectConfig({
   const off = !editable;
   const enc = encodeURIComponent(data.project);
   const steps = stepModels(c, data.defaults);
+  // Without its key Linear can do nothing, so its switches wait for one. Off stays possible.
+  const noKey = !data.linearKey.set;
 
   return (
     <>
@@ -167,8 +170,18 @@ export function ProjectConfig({
           note={at('linear')}
           hint="Only issues with the label become tasks. Each task’s status follows in Linear, and removing the label stops the task."
           below={
-            c.linear ? (
+            c.linear || noKey ? (
               <div className="flex flex-col gap-2">
+                {noKey && (
+                  <>
+                    <p className="text-you">
+                      Add a Linear API key first. It is saved as <span className="code text-xs">{data.linearKey.env}</span> on this computer, for every project.
+                    </p>
+                    {editable && <KeyForm name={data.linearKey.env} compact onSaved={onSaved} />}
+                  </>
+                )}
+                {c.linear && (
+                  <>
                 <div className="flex flex-wrap gap-2">
                   <label className="flex flex-col gap-1 text-xs text-dim">
                     Team key
@@ -205,11 +218,11 @@ export function ProjectConfig({
                     : 'Masna takes every labelled issue, whoever it belongs to. Use this only if nobody else runs Masna on this team.'}
                 </p>
                 <label className="flex items-center gap-2 text-xs text-dim">
-                  <input type="checkbox" checked={c.linear.restartReopened} onChange={(e) => setC({ ...c, linear: { ...c.linear!, restartReopened: e.target.checked } })} />
+                  <input type="checkbox" disabled={noKey} checked={c.linear.restartReopened} onChange={(e) => setC({ ...c, linear: { ...c.linear!, restartReopened: e.target.checked } })} />
                   Start a new task when a finished task’s issue is moved back to an open status
                 </label>
                 <label className="flex items-center gap-2 text-xs text-dim">
-                  <input type="checkbox" checked={c.linear.subIssues} onChange={(e) => setC({ ...c, linear: { ...c.linear!, subIssues: e.target.checked } })} />
+                  <input type="checkbox" disabled={noKey} checked={c.linear.subIssues} onChange={(e) => setC({ ...c, linear: { ...c.linear!, subIssues: e.target.checked } })} />
                   Plan an issue’s sub-issues with it, and move them as it moves
                 </label>
                 <details>
@@ -237,11 +250,13 @@ export function ProjectConfig({
                   </Link>
                   .
                 </p>
+                  </>
+                )}
               </div>
             ) : undefined
           }
         >
-          <Switch label="Use Linear" on={c.linear !== null} disabled={off} onChange={(v) => setC({ ...c, linear: v ? (base.linear ?? { team: '', label: 'masna', project: null, apiKeyEnv: 'LINEAR_API_KEY', issues: 'mine', restartReopened: false, subIssues: false, states: {} as Record<string, string> }) : null, ...(v ? { board: null } : {}) })} />
+          <Switch label="Use Linear" on={c.linear !== null} disabled={off || (noKey && c.linear === null)} onChange={(v) => setC({ ...c, linear: v ? (base.linear ?? { team: '', label: 'masna', project: null, apiKeyEnv: data.linearKey.env, issues: 'mine', restartReopened: false, subIssues: false, states: {} as Record<string, string> }) : null, ...(v ? { board: null } : {}) })} />
         </SettingRow>
         <SettingRow
           id="board"

@@ -175,7 +175,8 @@ export class SetupWork {
     const cfg = this.service.cfg;
     const agents = AGENT_KINDS.flatMap((kind) => [DEFAULT_CREDENTIAL[kind], ...cfg.projects.flatMap((p) => ['build', 'review'].map((role) => agentFor(p, role, kind).credentialEnv))]);
     const listed = [...agents, ...agentCredentials(cfg), ...challengerCredentials(cfg).map((c) => c.name), ...credentialRows(cfg.projects, appConfigured(this.env), this.env).map((r) => r.name)];
-    return [...new Set(listed)].filter(isKeyName);
+    // LINEAR_API_KEY is taken before any project uses Linear: a project's settings ask for it first.
+    return [...new Set([...listed, 'LINEAR_API_KEY'])].filter(isKeyName);
   }
 
   /** Why this name cannot be stored here, or null when it can. */

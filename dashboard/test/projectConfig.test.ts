@@ -50,8 +50,8 @@ const config = {
 const linear = { team: 'ENG', label: 'masna', project: null, apiKeyEnv: 'LINEAR_API_KEY', issues: 'mine', restartReopened: false, subIssues: false, states: {} };
 const board = { url: 'https://github.com/users/sam/projects/1', tokenEnv: 'MASNA_BOARD_TOKEN', restartReopened: false };
 
-const render = (patch: object): string => {
-  const data = { project: 'app', config: { ...config, ...patch }, pending: [], defaults: {}, stacks: [], prScope: { scope: 'all', login: null, bot: null } };
+const render = (patch: object, key = true): string => {
+  const data = { project: 'app', linearKey: { env: 'LINEAR_API_KEY', set: key }, config: { ...config, ...patch }, pending: [], defaults: {}, stacks: [], prScope: { scope: 'all', login: null, bot: null } };
   return renderToString(createElement(ProjectConfig, { data: data as never, csrf: null, editable: true, onSaved: async () => {}, slots: {} }));
 };
 
@@ -74,4 +74,29 @@ test('settings open for a project with neither', () => {
   const html = render({});
   assert.doesNotMatch(html, CARD);
   assert.doesNotMatch(html, ISSUE);
+});
+
+/** The opening tag of the control with this accessible name, or of the checkbox before these words. */
+const linearSwitch = (html: string) => html.match(/<button[^>]*aria-label="Use Linear"[^>]*>/)![0];
+const checkboxes = (html: string) => html.match(/<input type="checkbox"[^>]*>/g) ?? [];
+
+test('Linear cannot be switched on until its key is added, and the row takes the key', () => {
+  const html = render({}, false);
+  assert.match(linearSwitch(html), /disabled=""/);
+  assert.match(html, /Add a Linear API key first/);
+  assert.match(html, /type="password"/);
+});
+
+test('with the key added, Linear can be switched on', () => {
+  const html = render({});
+  assert.doesNotMatch(linearSwitch(html), /disabled=""/);
+  assert.doesNotMatch(html, /Add a Linear API key first/);
+});
+
+test('a Linear project that lost its key can still be switched off, but its choices wait', () => {
+  const html = render({ linear }, false);
+  assert.doesNotMatch(linearSwitch(html), /disabled=""/);
+  assert.match(html, /Add a Linear API key first/);
+  assert.equal(checkboxes(html).length, 2);
+  for (const box of checkboxes(html)) assert.match(box, /disabled=""/);
 });

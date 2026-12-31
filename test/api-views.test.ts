@@ -506,6 +506,13 @@ describe('api views', () => {
     assert.ok(!('token' in v));
   });
 
+  it('settingsView says whether the Linear key is there, never what it is', async () => {
+    assert.deepEqual((await settingsView({ ...deps, env: {} }, 'web'))!.linearKey, { env: 'LINEAR_API_KEY', set: false });
+    const v = (await settingsView({ ...deps, env: { LINEAR_API_KEY: 'lin_secret' } }, 'web'))!;
+    assert.deepEqual(v.linearKey, { env: 'LINEAR_API_KEY', set: true });
+    assert.ok(!JSON.stringify(v).includes('lin_secret'));
+  });
+
   it('taskDetail and ledgerView gather what the pages show', async () => {
     const t = await taskIn('detail', ['planning', 'plan_review'], { plan: 'p', planHash: 'h' });
     const d = (await taskDetail(deps, t, 'me@example.com'))!;

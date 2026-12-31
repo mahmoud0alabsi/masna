@@ -482,6 +482,8 @@ export interface SettingsView {
   /** Whose PRs this factory works on now, and your GitHub login it goes by (null: not known, so every PR). */
   prScope: { scope: 'mine' | 'all'; login: string | null; bot: string | null };
   github: GitHubIdentityView;
+  /** The variable that holds this project's Linear key (the usual one before it uses Linear), and whether a key is in it. */
+  linearKey: { env: string; set: boolean };
   /** The predefined agent stacks, for the picker. */
   stacks: { name: string; tools: string; base: string }[];
 }

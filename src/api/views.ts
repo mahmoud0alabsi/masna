@@ -928,6 +928,14 @@ export function enforceJson(v: EnforceView): EnforceViewJson {
   return { ...rest, on: [...on] };
 }
 
+/** The key Linear would be switched on with: this project's, else one already saved for Linear. Never its value. */
+function linearKeyOf(d: ApiDeps, p: ProjectConfig): SettingsView['linearKey'] {
+  const env = d.env ?? process.env;
+  const names = p.linear ? [p.linear.apiKeyEnv] : ['LINEAR_API_KEY', ...d.service.cfg.projects.flatMap((x) => (x.linear ? [x.linear.apiKeyEnv] : []))];
+  const saved = names.find((name) => env[name]);
+  return { env: saved ?? names[0], set: Boolean(saved) };
+}
+
 export async function settingsView(d: ApiDeps, project: string): Promise<SettingsView | null> {
   const p = d.service.project(project);
   if (!p) return null;
@@ -955,6 +963,7 @@ export async function settingsView(d: ApiDeps, project: string): Promise<Setting
     repoDeletesBranches,
     prScope: { scope: prScope(d.service.cfg, p), login: yourLogin(d.service.cfg, p), bot: d.service.cfg.githubApp?.slug ? `${d.service.cfg.githubApp.slug}[bot]` : null },
     github,
+    linearKey: linearKeyOf(d, p),
     stacks: STACK_NAMES.map((name) => ({ name, tools: STACKS[name].tools, base: STACKS[name].base })),
   };
 }
