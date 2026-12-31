@@ -61,6 +61,17 @@
   --brand-cursor: #1f6fd0;
   /* Text on a solid status colour: dark here, because the dark theme's colours are bright. */
   --on-accent: #070708;
+  /* The welcome screen's sky and roofs (tour/Dawn). */
+  --dawn-sky: #03040a;
+  --dawn-you: rgba(255, 197, 107, 0.95);
+  --dawn-agent: rgba(143, 124, 255, 0.6);
+  --dawn-masna: rgba(61, 142, 240, 0.22);
+  --dawn-back: #2a2f63;
+  --dawn-back-foot: #0b0e22;
+  --dawn-middle: #161c40;
+  --dawn-middle-foot: #080a19;
+  --dawn-front: #0b1028;
+  --dawn-front-foot: #03040a;
 }
 
 :root[data-theme="light"] {
@@ -91,6 +102,16 @@
   --card-shadow: inset 0 0 0 1px rgba(10, 20, 10, 0.08), 0 1px 2px rgba(10, 20, 10, 0.05);
   --brand-cursor: #5ea6f5;
   --on-accent: #ffffff;
+  --dawn-sky: #fdfdff;
+  --dawn-you: rgba(255, 197, 107, 0.9);
+  --dawn-agent: rgba(143, 124, 255, 0.45);
+  --dawn-masna: rgba(61, 142, 240, 0.2);
+  --dawn-back: rgba(201, 198, 251, 0.75);
+  --dawn-back-foot: rgba(228, 230, 253, 0.9);
+  --dawn-middle: #b4cbf8;
+  --dawn-middle-foot: #d8e6fc;
+  --dawn-front: #9cc0f4;
+  --dawn-front-foot: #c6dcfb;
 }
 
 /* shadcn/ui reads these names; they all point at the control-room tokens above. */
@@ -507,3 +528,8 @@ html:not([data-keys]) :focus-visible:not(input, textarea, select, [contenteditab
   --tw-ring-shadow: 0 0 #0000 !important;
 }
 
+
+/* The light behind the welcome screen's roofs: three colours fading out from one point. */
+.dawn-light {
+  background: radial-gradient(640px 380px at 50% calc(100% - 100px), var(--dawn-you), var(--dawn-agent) 35%, var(--dawn-masna) 70%, transparent);
+}

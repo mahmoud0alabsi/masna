@@ -1,37 +1,46 @@
 'use client';
 
-// A first launch, before setup: what Masna is in two sentences, and a look at it at work before
+// A first launch, before setup: what Masna is in two lines, and a look at it at work before
 // anything is installed or connected.
 
 import { useEffect, useState } from 'react';
 import { enterExample, hasExample } from '../../lib/exampleMode';
 import { MasnaLogo } from '../MasnaMark';
 import { Button } from '../ui/button';
+import { Dawn } from './Dawn';
 
 export function Welcome({ onSetUp }: { onSetUp: () => void }) {
   const [example, setExample] = useState<boolean | null>(null);
   useEffect(() => void hasExample().then(setExample), []);
+  const button = 'h-12 rounded-full px-7 text-[15px]';
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-5 px-6 py-16 text-center">
+    <main className="relative flex min-h-screen flex-col items-center overflow-hidden bg-(--dawn-sky) px-6 pt-[12vh] pb-[30vh] text-center">
       <div aria-hidden className="win-drag fixed inset-x-0 top-0 hidden h-[52px] mactop:block" />
-      <MasnaLogo className="h-7 w-auto" />
-      <h1 className="font-display text-[30px] leading-[1.1] font-medium tracking-[-0.035em] text-balance">Welcome to Masna</h1>
-      <p className="max-w-[46ch] text-[15px] text-dim">
-        You write a task. Agents plan it, build it, test it and review it on this computer, and your rules decide what you still check.
-      </p>
-      {example !== null && (
-        <div className="flex flex-wrap items-center justify-center gap-2.5">
-          {example && (
-            <Button type="button" autoFocus onClick={enterExample}>
-              Show me an example
-            </Button>
+      <Dawn />
+      <div className="relative flex flex-col items-center">
+        <MasnaLogo className="h-8 w-auto" />
+        <h1 className="mt-11 font-display text-[clamp(34px,5.4vw,70px)] leading-[1.05] font-semibold tracking-[-0.045em] text-balance">
+          You write the task.
+          <br />
+          Agents build it.
+        </h1>
+        <p className="mt-5 max-w-[60ch] text-[clamp(15px,1.5vw,19px)] text-balance text-dim">Planned, tested and reviewed on your computer. You approve what matters.</p>
+        {/* Held open while it is found out whether there is an example, so nothing jumps. */}
+        <div className="mt-9 flex min-h-12 flex-wrap items-center justify-center gap-3">
+          {example !== null && (
+            <>
+              {example && (
+                <Button type="button" autoFocus className={button} onClick={enterExample}>
+                  Show me an example
+                </Button>
+              )}
+              <Button type="button" variant={example ? 'outline' : 'default'} className={button} onClick={onSetUp}>
+                Set up my repo
+              </Button>
+            </>
           )}
-          <Button type="button" variant={example ? 'outline' : 'default'} onClick={onSetUp}>
-            Set up my repo
-          </Button>
         </div>
-      )}
-      {example && <p className="text-xs text-faint">The example takes about two minutes and needs no accounts.</p>}
+      </div>
     </main>
   );
 }
