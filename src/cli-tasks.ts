@@ -122,6 +122,7 @@ export interface PipelineFlags {
   'base-image'?: string;
   'linear-state'?: string[];
   'linear-restart'?: string;
+  'board-restart'?: string;
 }
 
 /** Applies the pipeline flags of `masna project set` to a project (config validation happens after). */
@@ -169,7 +170,13 @@ export function applyPipelineFlags(p: ProjectConfig, f: PipelineFlags): ProjectC
   else if (f.board || f['board-token-env']) {
     const url = f.board ?? p.board?.url;
     if (!url) throw new Error('A GitHub board needs --board (its address, like https://github.com/users/NAME/projects/1)');
-    out.board = { url, tokenEnv: f['board-token-env'] ?? p.board?.tokenEnv ?? BOARD_TOKEN_ENV, states: p.board?.states ?? { ...DEFAULT_BOARD_STATES } };
+    out.board = { url, tokenEnv: f['board-token-env'] ?? p.board?.tokenEnv ?? BOARD_TOKEN_ENV, states: p.board?.states ?? { ...DEFAULT_BOARD_STATES }, ...(p.board?.restartReopened ? { restartReopened: true } : {}) };
+  }
+  if (f['board-restart'] !== undefined) {
+    if (!out.board) throw new Error('--board-restart needs a GitHub board: give --board too');
+    if (f['board-restart'] !== 'on' && f['board-restart'] !== 'off') throw new Error('--board-restart takes on or off');
+    const { restartReopened: _was, ...board } = out.board;
+    out.board = { ...board, ...(f['board-restart'] === 'on' ? { restartReopened: true } : {}) };
   }
   if (f['linear-team'] || f['linear-key-env'] || f['linear-label'] || f['linear-project'] || f['linear-issues']) {
     const prev = p.linear;

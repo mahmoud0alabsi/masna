@@ -22,7 +22,7 @@ describe('GitHub board settings', () => {
   it('turns on and off from the dashboard', () => {
     const on = applyConfigPatch(project('web'), { board: { url: URL } });
     assert.ok('next' in on, JSON.stringify(on));
-    assert.deepEqual(editableOf(on.next).board, { url: URL, tokenEnv: 'MASNA_BOARD_TOKEN' });
+    assert.deepEqual(editableOf(on.next).board, { url: URL, tokenEnv: 'MASNA_BOARD_TOKEN', restartReopened: false });
     const off = applyConfigPatch(on.next, { board: null });
     assert.ok('next' in off && off.next.board === undefined);
   });

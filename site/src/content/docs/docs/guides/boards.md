@@ -22,7 +22,11 @@ Add these columns to the board's Status field: **Ready for Masna**, **Plan revie
   draft cards.
 - Read the plan in Masna, then approve it there or move the card to **Approved**. GitHub does not say
   reliably who moved a card, so a move counts as yours: anyone who can edit the board can approve.
-- The card follows the task. Move it to **Canceled** or archive it to stop the task.
+- The card follows the task. Move it to **Canceled** or archive it to stop the task. Cancelling in
+  Masna can leave the card in its current column (`masna task cancel <task> --keep-status`).
+- A finished task is not restarted by moving its card. To have Masna start a new task when a card
+  goes from **Done** or **Canceled** back to **Ready for Masna**, run
+  `masna project set web --board-restart on` or turn it on in the project's settings.
 - A draft card shows the task's status and pull request at the end of its text.
 - Issue cards work too, for issues of the project's own repository. In a private repository a token
   with only `project` cannot read them: use draft cards there. A plan for an issue somebody else wrote

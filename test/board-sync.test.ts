@@ -1,3 +1,4 @@
+import { cancelTask } from '../src/tasks/actions.ts';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { BoardSync, boardErrorKey, CARD_MARKER, cardText, needsPersonKey } from '../src/board/sync.ts';
@@ -159,6 +160,33 @@ describe('board sync', () => {
       await c.sync.pull();
       assert.equal((await c.store.get(task.id))!.state, state, change);
     }
+  });
+
+  it('starts a new task when a finished card goes back to the pickup column, if the project asks', async () => {
+    const c = await setup();
+    c.p.board!.restartReopened = true;
+    const { card, task } = await taken(c);
+    c.api.move(card.id, 'Canceled');
+    await c.sync.pull();
+    c.api.move(card.id, 'Ready for Masna');
+    assert.equal((await c.sync.pull()).created, 1);
+    const [next, old] = await c.store.list('web');
+    assert.deepEqual([old.id, old.state, old.linearId], [task.id, 'cancelled', null]);
+    assert.deepEqual([next.state, next.linearId], ['new', card.id]);
+    assert.equal((await c.sync.pull()).created, 0);
+  });
+
+  it('keeps the card where it is when a task is cancelled with that choice', async () => {
+    const c = await setup();
+    c.p.board!.restartReopened = true;
+    const { card, task } = await taken(c);
+    const before = status(c, card.id);
+    const cancelled = (await cancelTask(c.store, task, 'me', { keepStatus: true }))!;
+    await c.sync.push(cancelled);
+    await c.sync.pull();
+    assert.equal(status(c, card.id), before, 'the card was not moved');
+    assert.match(body(c, card.id), /cancelled/);
+    assert.equal((await c.store.list('web')).length, 1, 'and left there it does not start again');
   });
 
   it('does not restart a finished task whose card moves back', async () => {

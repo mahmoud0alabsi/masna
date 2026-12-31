@@ -88,6 +88,8 @@ export interface BoardSettings {
   tokenEnv: string;
   /** Status column name for each factory state; the one for `new` is where cards are picked up. */
   states: Record<TaskState, string>;
+  /** A finished card moved from Done or Canceled back to the pickup column starts a new task. Off unless set. */
+  restartReopened?: boolean;
 }
 
 /** `states` with the given ones changed; an empty name or "default" puts a state back on Masna's own name. */
@@ -479,6 +481,7 @@ export function saveConfig(cfg: FactoryConfig): void {
               url: p.board.url,
               token_env: p.board.tokenEnv,
               states: Object.fromEntries(Object.entries(p.board.states).filter(([k, v]) => DEFAULT_BOARD_STATES[k as TaskState] !== v)),
+              ...(p.board.restartReopened ? { restart_reopened: true } : {}),
             },
           }
         : {}),
@@ -600,6 +603,7 @@ function normalizeProject(p: any): ProjectConfig {
           url: String(p.board.url ?? ''),
           tokenEnv: String(p.board.token_env ?? BOARD_TOKEN_ENV),
           states: { ...DEFAULT_BOARD_STATES, ...(p.board.states ?? {}) },
+          ...(p.board.restart_reopened === true ? { restartReopened: true } : {}),
         }
       : undefined,
     linear: p.linear

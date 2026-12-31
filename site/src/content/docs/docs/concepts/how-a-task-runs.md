@@ -123,7 +123,7 @@ From a terminal: `masna task pause <task>` and `masna task resume <task>`.
 
 **Back to plan** drops what has been built and puts the plan up for approval again, so you can
 approve it once more or ask for changes. It is there until the task has a pull request
-(`masna task back-to-plan <task>`). **Cancel** can leave the Linear issue in its current status
+(`masna task back-to-plan <task>`). **Cancel** can leave the Linear issue or board card where it is
 (`masna task cancel <task> --keep-status`).
 
 ## Watching an agent

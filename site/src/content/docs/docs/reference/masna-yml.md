@@ -94,6 +94,7 @@ A project takes tasks from one of them, not both.
 | `board.url` | required | Such as `https://github.com/users/you/projects/1`. |
 | `board.token_env` | `MASNA_BOARD_TOKEN` | The variable holding the token. |
 | `board.states` | see below | Your column names. |
+| `board.restart_reopened` | `false` | Moving a finished task's card from Done or Canceled back to the pickup column starts a new task for it. |
 
 `states` maps a task's state to your name for it. List only the ones that differ.
 

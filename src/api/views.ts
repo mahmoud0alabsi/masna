@@ -177,7 +177,7 @@ export function eventText(e: LedgerEvent): string {
     'task.cancelled': () => 'Cancelled',
     'task.done': () => 'Task done',
     'task.back_to_plan': () => 'Back to the plan',
-    'task.reopened': () => 'Reopened in Linear: a new task took over the issue',
+    'task.reopened': () => (pl.from === 'github' ? 'Moved back on the GitHub board: a new task took over the card' : 'Reopened in Linear: a new task took over the issue'),
     'enforce.kill_on': () => `Auto-merging stopped by ${pl.by}`,
     'enforce.kill_off': () => `Auto-merging resumed by ${pl.by}`,
     'enforce.tier_on': () => `Auto-merge switched on for ${pl.tier} risk by ${pl.by}`,

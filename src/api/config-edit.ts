@@ -32,7 +32,7 @@ export interface EditableConfig {
   agent: { stack: string | null; baseImage: string | null; runner: AgentKind; reviewer: AgentKind; credentialEnv: string | null; timeoutMinutes: number | null; handSetImage: string | null };
   enforce: { identity: 'app' | 'token'; tokenEnv: string | null; style: 'gate' | 'reviews' | null; mergeMethod: 'squash' | 'merge' | 'rebase' | null; ciChecks: string[]; revert: 'auto' | 'ask' | 'off' | null; revertWatchHours: number | null };
   linear: { team: string; label: string; project: string | null; apiKeyEnv: string; issues: 'mine' | 'all'; restartReopened: boolean; states: Record<TaskState, string> } | null;
-  board: { url: string; tokenEnv: string } | null;
+  board: { url: string; tokenEnv: string; restartReopened: boolean } | null;
   /** The project's workflow: its preset, the settings in effect, and which of them differ from the preset. */
   workflow: { preset: PresetName; settings: WorkflowSettings; customized: (keyof WorkflowSettings)[]; hash: string };
 }
@@ -72,7 +72,7 @@ export function editableOf(p: ProjectConfig): EditableConfig {
       revertWatchHours: p.enforce?.revertWatchHours ?? null,
     },
     linear: p.linear ? { team: p.linear.team, label: p.linear.label, project: p.linear.project ?? null, apiKeyEnv: p.linear.apiKeyEnv, issues: p.linear.issues ?? 'mine', restartReopened: Boolean(p.linear.restartReopened), states: { ...p.linear.states } } : null,
-    board: p.board ? { url: p.board.url, tokenEnv: p.board.tokenEnv } : null,
+    board: p.board ? { url: p.board.url, tokenEnv: p.board.tokenEnv, restartReopened: Boolean(p.board.restartReopened) } : null,
     workflow: workflowOf(p),
   };
 }
@@ -260,12 +260,13 @@ export function applyConfigPatch(p: ProjectConfig, patch: unknown): { next: Proj
       if (b === null) delete next.board;
       else {
         if (!isObj(b)) throw new Refused('board must be an object or null');
-        for (const k of Object.keys(b)) if (!['url', 'tokenEnv'].includes(k)) throw new Refused(`board.${k} cannot be changed from the dashboard`);
+        for (const k of Object.keys(b)) if (!['url', 'tokenEnv', 'restartReopened'].includes(k)) throw new Refused(`board.${k} cannot be changed from the dashboard`);
         const prev = next.board;
         next.board = {
           url: 'url' in b ? text(b.url, 'board address', 300) : (prev?.url ?? ''),
           tokenEnv: 'tokenEnv' in b ? envName(b.tokenEnv, 'board token') : (prev?.tokenEnv ?? BOARD_TOKEN_ENV),
           states: prev?.states ?? { ...DEFAULT_BOARD_STATES },
+          ...(('restartReopened' in b ? b.restartReopened === true : prev?.restartReopened) ? { restartReopened: true } : {}),
         };
       }
     }

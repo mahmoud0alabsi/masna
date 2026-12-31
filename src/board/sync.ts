@@ -9,7 +9,7 @@
 
 import { workflowOf, type ProjectConfig } from '../config.ts';
 import type { Policy } from '../policy.ts';
-import { approveTask, cancelTask, closeTaskDone } from '../tasks/actions.ts';
+import { approveTask, cancelTask, closeTaskDone, keepStatusKey } from '../tasks/actions.ts';
 import { publicName } from '../tasks/approvals.ts';
 import { hashText, type TaskStore } from '../tasks/store.ts';
 import { isBoardCard, type Task, type TaskState } from '../tasks/types.ts';
@@ -95,7 +95,11 @@ export class BoardSync {
       }
       if (task.project !== this.p.id) continue;
       if (CLOSED.includes(task.state)) {
-        await this.closedCardMoved(task, item);
+        const again = await this.restarted(task, item);
+        if (again) {
+          out.created++;
+          touch(again.id);
+        } else await this.closedCardMoved(task, item);
         continue;
       }
       if (item.archived) {
@@ -211,12 +215,31 @@ export class BoardSync {
     await this.push(task, { force: true, comment: why ?? `${moved}, so Masna moved it back to ${expected}: the task is ${STATE_WORDS[task.state]}. Move it to ${this.states.cancelled} to stop it.` });
   }
 
+  /**
+   * When the project asks for it, a finished card moved from Done or Canceled back to the pickup column
+   * starts a new task. The old one keeps its history and lets go of the card.
+   */
+  private async restarted(task: Task, item: BoardItem): Promise<Task | null> {
+    if (!this.p.board!.restartReopened || item.archived || item.kind === 'redacted' || !workflowOf(this.p).settings.buildTasks) return null;
+    const closed = (s: string | null | undefined) => same(s, this.states.done) || same(s, this.states.cancelled);
+    if (closed(item.status)) {
+      await this.store.setCursor(this.stateKey(task.id), item.status!);
+      return null;
+    }
+    if (!same(item.status, this.states.new) || !closed(await this.store.getCursor(this.stateKey(task.id)))) return null;
+    // The list of cards may be older than the factory's last move: read this card again.
+    const now = await this.api.item(item.id);
+    if (!now || !same(now.status, this.states.new)) return null;
+    await this.store.update(task.id, { linearId: null }, { type: 'task.reopened', payload: { from: 'github', status: now.status } });
+    return this.take(now);
+  }
+
   /** A person moved the card of a finished task to an open column: finished work is not restarted. */
   private async closedCardMoved(task: Task, item: BoardItem): Promise<void> {
     if (item.archived || same(item.status, this.states.done) || same(item.status, this.states.cancelled)) return;
     if (same(item.status, await this.store.getCursor(this.stateKey(task.id)))) return;
     await this.store.setCursor(this.stateKey(task.id), item.status ?? '');
-    await this.push(task, { noMove: true, comment: `This task is already ${STATE_WORDS[task.state]} in Masna, so moving the card does not start it again. To build more, add a new card to ${this.states.new}.` });
+    await this.push(task, { noMove: true, comment: `This task is already ${STATE_WORDS[task.state]} in Masna, so moving the card does not start it again. To build more, ${this.p.board!.restartReopened ? `move it to ${this.states.new}` : `add a new card to ${this.states.new}`}.` });
   }
 
   /** Dashboard tasks whose card could not be added yet get another try on every check. */
@@ -257,7 +280,9 @@ export class BoardSync {
   async push(task: Task, opts: { plan?: boolean; comment?: string; force?: boolean; noMove?: boolean } = {}): Promise<void> {
     if (!isBoardCard(task.linearId)) return;
     const name = this.states[task.state];
-    if (!opts.noMove) {
+    // Cancelled with "keep the status": where the card sits is the person's.
+    const leave = CLOSED.includes(task.state) && Boolean(await this.store.getCursor(keepStatusKey(task.id)));
+    if (!opts.noMove && !leave) {
       const col = await this.column(name);
       const last = await this.store.getCursor(this.stateKey(task.id));
       if (col && (opts.force || !same(last, name))) {

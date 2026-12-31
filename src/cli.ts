@@ -131,6 +131,7 @@ async function main(): Promise<void> {
       'linear-label': { type: 'string' },
       'linear-state': { type: 'string', multiple: true },
       'linear-restart': { type: 'string' },
+      'board-restart': { type: 'string' },
       'keep-status': { type: 'boolean', default: false },
       'linear-project': { type: 'string' },
       'linear-issues': { type: 'string' },

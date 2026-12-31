@@ -8,6 +8,7 @@ import { applyConfigPatch, editableOf } from '../src/api/config-edit.ts';
 import { applyPipelineFlags } from '../src/cli-tasks.ts';
 import { loadConfig, saveConfig, validateProject, DEFAULT_LINEAR_STATES } from '../src/config.ts';
 import { SqliteDb } from '../src/db.ts';
+import { DEFAULT_BOARD_STATES } from '../src/config.ts';
 import { parsePolicy } from '../src/policy.ts';
 import { Ledger } from '../src/ledger.ts';
 import { FactoryService } from '../src/service.ts';
@@ -38,6 +39,23 @@ describe('installing before planning, and check commands', () => {
   it('reads check commands from the policy, and refuses anything but a list of them', () => {
     assert.deepEqual(parsePolicy('version: 1\npipeline:\n  check_commands: ["npm run lint"]\n').pipeline.checkCommands, ['npm run lint']);
     assert.throws(() => parsePolicy('version: 1\npipeline:\n  check_commands: npm run lint\n'), /check_commands/);
+  });
+});
+
+describe('restarting reopened board cards', () => {
+  it('keeps the setting in masna.yml, from the settings and the command line', () => {
+    const dir = home();
+    const board = { url: 'https://github.com/users/dev/projects/1', tokenEnv: 'MASNA_BOARD_TOKEN', states: { ...DEFAULT_BOARD_STATES } };
+    const p = applyPipelineFlags(project('web', { board }), { 'board-restart': 'on' });
+    assert.equal(p.board!.restartReopened, true);
+    saveConfig({ home: dir, deployment: 'individual', projects: [p] });
+    assert.match(fs.readFileSync(path.join(dir, 'masna.yml'), 'utf8'), /restart_reopened: true/);
+    assert.equal(loadConfig(dir).projects[0].board!.restartReopened, true);
+    assert.equal(applyPipelineFlags(p, { 'board-token-env': 'OTHER' }).board!.restartReopened, true);
+    assert.equal(applyPipelineFlags(p, { 'board-restart': 'off' }).board!.restartReopened, undefined);
+    assert.throws(() => applyPipelineFlags(project('web'), { 'board-restart': 'on' }), /needs a GitHub board/);
+    const set = applyConfigPatch(project('web', { board }), { board: { restartReopened: true } });
+    assert.ok('next' in set && set.next.board!.restartReopened === true && editableOf(set.next).board!.restartReopened);
   });
 });
 

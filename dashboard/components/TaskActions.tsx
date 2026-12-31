@@ -165,10 +165,10 @@ export function TaskActions({ detail, only, size, menu, narrowMenu, quietRetry, 
         body={
           <>
             <p>Masna stops its running agent and works on it no more. Any open pull request stays open.</p>
-            {t.linearKey && (
+            {(t.linearKey || t.linearId) && (
               <label className="mt-2 flex items-center gap-2">
                 <input type="checkbox" checked={keepStatus} onChange={(e) => setKeepStatus(e.target.checked)} />
-                Leave {t.linearKey} in its current Linear status
+                {t.source === 'github' || t.linearId?.startsWith('PVTI_') ? 'Leave the card in its current column' : `Leave ${t.linearKey} in its current Linear status`}
               </label>
             )}
           </>

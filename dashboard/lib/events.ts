@@ -118,7 +118,7 @@ const LABELS: Record<string, string> = {
   'task.stuck': 'Task stuck',
   'task.cancelled': 'Task cancelled',
   'task.back_to_plan': 'Back to the plan',
-  'task.reopened': 'Issue reopened',
+  'task.reopened': 'Reopened',
   'task.done': 'Task done',
   'config.changed': 'Settings changed',
   'config.project_added': 'Project added',
@@ -424,7 +424,7 @@ export function describeEvent(type: string, payload: unknown, me: string | null 
     case 'task.back_to_plan':
       return p.by ? you('Took the task back to its plan', 'tasks') : masna('Took the task back to its plan', 'tasks');
     case 'task.reopened':
-      return masna('Its issue was reopened, so a new task took it over', 'tasks');
+      return masna(p.from === 'github' ? 'Its card was moved back, so a new task took it over' : 'Its issue was reopened, so a new task took it over', 'tasks');
     case 'task.cancelled':
       return p.by ? you('Cancelled the task', 'tasks') : masna('Cancelled the task', 'tasks');
     case 'task.done':
