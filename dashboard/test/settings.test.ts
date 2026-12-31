@@ -71,7 +71,7 @@ describe('what merges by itself', () => {
 describe('where tasks come from', () => {
   it('says off, Linear, the board, or only here', () => {
     assert.equal(taskSource(config({ pipeline: false })).tone, 'off');
-    assert.equal(taskSource(config({ linear: { team: 'PER', label: 'factory', project: null, apiKeyEnv: 'K', issues: 'mine' as const, restartReopened: false, states: {} as never } })).value, 'On, from Linear team PER (label factory) and from here');
+    assert.equal(taskSource(config({ linear: { team: 'PER', label: 'factory', project: null, apiKeyEnv: 'K', issues: 'mine' as const, restartReopened: false, subIssues: false, states: {} as never } })).value, 'On, from Linear team PER (label factory) and from here');
     assert.equal(taskSource(config({ board: { url: 'u', tokenEnv: 'T', restartReopened: false } })).value, 'On, from the GitHub board and from here');
     assert.equal(taskSource(config()).value, 'On, for tasks you start here');
   });

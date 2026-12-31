@@ -39,6 +39,8 @@ export interface LinearApi {
   listIssues(team: string, label: string, updatedSince: string | null, project?: string): Promise<LinearIssue[]>;
   /** These issues as they are now, whatever their label; ones that cannot be read are left out. */
   issuesById(ids: string[]): Promise<LinearIssue[]>;
+  /** The issue's direct sub-issues, the first 50. */
+  subIssues(issueId: string): Promise<LinearIssue[]>;
   comments(issueId: string): Promise<LinearComment[]>;
   teamStates(team: string): Promise<{ id: string; name: string }[]>;
   createIssue(team: string, label: string, title: string, description: string, project?: string, assigneeId?: string): Promise<LinearIssue>;
@@ -130,6 +132,11 @@ export class LinearClient implements LinearApi {
       out.push(...d.issues.nodes.map(toIssue));
     }
     return out;
+  }
+
+  async subIssues(issueId: string): Promise<LinearIssue[]> {
+    const d: any = await this.gql(`query($id: String!) { issue(id: $id) { children(first: 50) { nodes { ${ISSUE_FIELDS} } } } }`, { id: issueId });
+    return (d.issue?.children?.nodes ?? []).map(toIssue);
   }
 
   async comments(issueId: string): Promise<LinearComment[]> {

@@ -122,6 +122,7 @@ export interface PipelineFlags {
   'base-image'?: string;
   'linear-state'?: string[];
   'linear-restart'?: string;
+  'linear-sub-issues'?: string;
   'board-restart'?: string;
 }
 
@@ -185,7 +186,13 @@ export function applyPipelineFlags(p: ProjectConfig, f: PipelineFlags): ProjectC
     if (!apiKeyEnv) throw new Error('Linear needs --linear-key-env (the env var holding a Linear API key)');
     if (!team) throw new Error('Linear needs --linear-team (the team key, like ENG)');
     const project = f['linear-project'] ?? prev?.project;
-    out.linear = { apiKeyEnv, team, label: f['linear-label'] ?? prev?.label ?? LINEAR_LABEL, ...(f['linear-issues'] || prev?.issues ? { issues: (f['linear-issues'] ?? prev?.issues) as 'mine' | 'all' } : {}), states: prev?.states ?? { ...DEFAULT_LINEAR_STATES }, ...(prev?.restartReopened ? { restartReopened: true } : {}), ...(project ? { project } : {}) };
+    out.linear = { apiKeyEnv, team, label: f['linear-label'] ?? prev?.label ?? LINEAR_LABEL, ...(f['linear-issues'] || prev?.issues ? { issues: (f['linear-issues'] ?? prev?.issues) as 'mine' | 'all' } : {}), states: prev?.states ?? { ...DEFAULT_LINEAR_STATES }, ...(prev?.restartReopened ? { restartReopened: true } : {}), ...(prev?.subIssues ? { subIssues: true } : {}), ...(project ? { project } : {}) };
+  }
+  if (f['linear-sub-issues'] !== undefined) {
+    if (!out.linear) throw new Error('--linear-sub-issues needs Linear: give --linear-team and --linear-key-env too');
+    if (f['linear-sub-issues'] !== 'on' && f['linear-sub-issues'] !== 'off') throw new Error('--linear-sub-issues takes on or off');
+    const { subIssues: _had, ...linear } = out.linear;
+    out.linear = { ...linear, ...(f['linear-sub-issues'] === 'on' ? { subIssues: true } : {}) };
   }
   if (f['linear-restart'] !== undefined) {
     if (!out.linear) throw new Error('--linear-restart needs Linear: give --linear-team and --linear-key-env too');

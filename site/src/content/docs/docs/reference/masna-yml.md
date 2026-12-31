@@ -89,6 +89,7 @@ A project takes tasks from one of them, not both.
 | `linear.label` | `masna` | Issues with this label become tasks. |
 | `linear.project` | none | Read and create issues in this Linear project only. |
 | `linear.issues` | `mine` | `all` takes every labelled issue. |
+| `linear.sub_issues` | `false` | The planner also reads the issue's open sub-issues, and they move with it. |
 | `linear.restart_reopened` | `false` | Moving a finished task's issue from Done or Canceled back to an open status starts a new task for it. |
 | `linear.states` | see below | Your status names. Also in the project's settings, or `--linear-state STATE=STATUS`. |
 | `board.url` | required | Such as `https://github.com/users/you/projects/1`. |

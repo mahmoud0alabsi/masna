@@ -59,6 +59,22 @@ describe('restarting reopened board cards', () => {
   });
 });
 
+describe('sub-issues setting', () => {
+  it('keeps it in masna.yml, from the settings and the command line', () => {
+    const dir = home();
+    const linear = { apiKeyEnv: 'LINEAR_API_KEY', team: 'ENG', label: 'masna', states: { ...DEFAULT_LINEAR_STATES } };
+    const p = applyPipelineFlags(project('web', { linear }), { 'linear-sub-issues': 'on' });
+    assert.equal(p.linear!.subIssues, true);
+    saveConfig({ home: dir, deployment: 'individual', projects: [p] });
+    assert.match(fs.readFileSync(path.join(dir, 'masna.yml'), 'utf8'), /sub_issues: true/);
+    assert.equal(loadConfig(dir).projects[0].linear!.subIssues, true);
+    assert.equal(applyPipelineFlags(p, { 'linear-label': 'other' }).linear!.subIssues, true);
+    assert.equal(applyPipelineFlags(p, { 'linear-sub-issues': 'off' }).linear!.subIssues, undefined);
+    const set = applyConfigPatch(project('web', { linear }), { linear: { subIssues: true } });
+    assert.ok('next' in set && set.next.linear!.subIssues === true && editableOf(set.next).linear!.subIssues);
+  });
+});
+
 describe('restarting reopened issues', () => {
   it('is kept in masna.yml and set from the command line', () => {
     const dir = home();

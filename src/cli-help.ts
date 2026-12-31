@@ -31,6 +31,7 @@ Setup:
         [--linear-team KEY --linear-key-env VAR [--linear-label masna]]
         [--linear-issues mine|all]                          whose issues become tasks (default mine)
         [--linear-restart on|off]                           start a new task when a finished one's issue is reopened (default off)
+        [--linear-sub-issues on|off]                        plan an issue's sub-issues with it and move them along (default off)
         [--board-restart on|off]                            start a new task when a finished card goes back to the pickup column (default off)
         [--linear-state STATE=STATUS ...]                   your team's name for a Masna state, e.g. plan_review=Todo (STATE=default clears it)
         [--board PROJECT-URL|off [--board-token-env VAR]]   tasks from a GitHub Projects board instead of Linear

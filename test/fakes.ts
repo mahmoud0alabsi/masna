@@ -52,6 +52,19 @@ export class FakeLinear implements LinearApi {
     return (this.commentsBy.get(id) ?? []).filter((c) => c.userEmail === 'factory');
   }
 
+  /** Sub-issues by parent id; setState works on them too. */
+  children = new Map<string, string[]>();
+
+  addSubIssue(parent: string, over: Partial<LinearIssue> = {}): LinearIssue {
+    const issue = this.addIssue({ labels: [], ...over });
+    this.children.set(parent, [...(this.children.get(parent) ?? []), issue.id]);
+    return issue;
+  }
+
+  async subIssues(parent: string): Promise<LinearIssue[]> {
+    return (this.children.get(parent) ?? []).map((id) => ({ ...this.issues.get(id)! }));
+  }
+
   async listIssues(_team: string, label: string, since: string | null, project?: string): Promise<LinearIssue[]> {
     return [...this.issues.values()]
       .filter((i) => i.labels.includes(label) && (!since || i.updatedAt > since) && (!project || i.project === project))

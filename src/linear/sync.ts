@@ -20,6 +20,10 @@ import { isBoardCard, type Task, type TaskState } from '../tasks/types.ts';
 import type { LinearApi, LinearIssue, LinearUser } from './client.ts';
 
 export const TASK_MARKER = '<!-- masna:task -->';
+/** Opens every comment: with a personal API key Linear shows it under the key owner's name. */
+const TASK_HEAD = `${TASK_MARKER}\n🤖 **Masna** (automated)`;
+/** Task states in which the sub-issues follow their parent's status. */
+const WORKING: TaskState[] = ['building', 'reviewing', 'fixing', 'pr_open', 'done', 'stuck'];
 
 /** Where the last failure to create a dashboard task's Linear issue is kept, for the task page. */
 export const linkErrorKey = (taskId: number) => `linear:link_error:${taskId}`;
@@ -158,13 +162,15 @@ export class LinearSync {
             continue;
           }
         }
-        const writtenByYou = issue.creatorId === (await this.me()).id;
+        const whole = await this.withSubIssues(issue, me);
+        const writtenByYou = issue.creatorId === (await this.me()).id && !whole.byOthers;
         if (reopened) await this.store.update(reopened.id, { linearId: null }, { type: 'task.reopened', payload: { from: 'linear', status: issue.state } });
         task = await this.store.create({
-          project: this.p.id, source: 'linear', title: issue.title, body: issue.description,
+          project: this.p.id, source: 'linear', title: issue.title, body: whole.description,
           linearId: issue.id, linearKey: issue.identifier, linearUrl: issue.url, workflow,
         });
         await this.store.setCursor(this.stateKey(task.id), issue.state);
+        await this.saveSubIssues(task.id, whole.subs);
         await this.store.setCursor(this.labelKey(task.id), this.cfg.label);
         if (me) await this.store.setCursor(ownerKey(task.id), me.id);
         // Someone else's words: a person reads them before anything is built, whatever the workflow.
@@ -185,7 +191,10 @@ export class LinearSync {
       }
       // Given to someone else: checkOpen stops the task, and nothing they do meanwhile steers it.
       if (me && !closedNames.includes(issue.state) && (await this.takenFromYou(task, issue, me))) continue;
-      task = await this.syncContent(task, issue, touch, out);
+      const whole = await this.withSubIssues(issue, me);
+      if (whole.byOthers) await this.store.setCursor(needsPersonKey(task.id), 'a sub-issue was written by someone else');
+      await this.saveSubIssues(task.id, whole.subs);
+      task = await this.syncContent(task, { ...issue, description: whole.description }, touch, out);
       task = await this.syncStatus(task, issue, touch);
     }
     if (holdAt) await this.store.setCursor(cursorKey, new Date(Date.parse(holdAt) - 1).toISOString());
@@ -200,6 +209,57 @@ export class LinearSync {
       out.commands += await this.readCommands(task, touch);
     }
     return out;
+  }
+
+  /**
+   * With sub-issues on, the issue's text ends with those this task covers: yours or unassigned, still
+   * open, and not labelled to be a task of their own.
+   */
+  private async withSubIssues(issue: LinearIssue, me: LinearUser | null): Promise<{ description: string; subs: LinearIssue[]; byOthers: boolean }> {
+    const none = { description: issue.description, subs: [] as LinearIssue[], byOthers: false };
+    if (!this.cfg.subIssues) return none;
+    const closed = [this.cfg.states.done, this.cfg.states.cancelled];
+    const open = (await this.api.subIssues(issue.id)).filter((c) => !closed.includes(c.state) && !c.labels.includes(this.cfg.label));
+    const subs = open.filter((c) => !me || ownership(c, me) !== 'theirs');
+    if (!subs.length) return none;
+    const uid = (await this.me()).id;
+    const list = subs.map((c) => `### ${c.identifier}: ${c.title}\n\n${c.description}`.trimEnd()).join('\n\n');
+    const others = open.filter((c) => !subs.includes(c)).map((c) => `${c.identifier}: ${c.title}`);
+    const note = others.length ? `\n\nAssigned to someone else, so not part of this task: ${others.join('; ')}.` : '';
+    return { description: `${issue.description}\n\n## Sub-issues\n\n${list}${note}`, subs, byOthers: subs.some((c) => c.creatorId !== uid) };
+  }
+
+  /** Remembers which sub-issues the task covers, and where each was before Masna first moved it. */
+  private async saveSubIssues(taskId: number, subs: LinearIssue[]): Promise<void> {
+    if (!this.cfg.subIssues) return;
+    const before = await this.savedSubIssues(taskId);
+    const next = subs.map((c) => before.find((b) => b.id === c.id) ?? { id: c.id, from: c.state });
+    await this.store.setCursor(`linear:subs:${taskId}`, JSON.stringify(next));
+  }
+
+  private async savedSubIssues(taskId: number): Promise<{ id: string; from: string }[]> {
+    return JSON.parse((await this.store.getCursor(`linear:subs:${taskId}`)) || '[]');
+  }
+
+  /** Sub-issues go where the parent goes once work starts, and back where they were if it is cancelled. */
+  private async moveSubIssues(task: Task): Promise<void> {
+    if (!this.cfg.subIssues || (task.state !== 'cancelled' && !WORKING.includes(task.state))) return;
+    const subs = await this.savedSubIssues(task.id);
+    const to = task.state === 'cancelled' ? 'back' : this.cfg.states[task.state];
+    const key = `linear:subs_at:${task.id}`;
+    const last = await this.store.getCursor(key);
+    // Never moved, so there is nothing to put back.
+    if (!subs.length || last === to || (to === 'back' && !last)) return;
+    const states = await this.teamStates();
+    try {
+      for (const s of subs) {
+        const st = states.find((x) => x.name === (to === 'back' ? s.from : to));
+        if (st) await this.api.setState(s.id, st.id);
+      }
+      await this.store.setCursor(key, to);
+    } catch (e) {
+      this.log(`[${this.p.id}] task ${task.num}: could not move its sub-issues: ${(e as Error).message}`);
+    }
   }
 
   private async syncContent(task: Task, issue: LinearIssue, touch: (id: number) => void, out: PullResult): Promise<Task> {
@@ -392,7 +452,7 @@ export class LinearSync {
     if (await this.store.getCursor(`linear:progress:${t.id}`)) await this.progress(t);
     await this.api.comment(
       t.linearId!,
-      `${TASK_MARKER}\nThis issue is no longer assigned to ${name}, so ${name}'s Masna stopped its task. ` +
+      `${TASK_HEAD}\nThis issue is no longer assigned to ${name}, so ${name}'s Masna stopped its task. ` +
         'Anything it already pushed stays as it is, and the issue keeps its status.',
     );
   }
@@ -412,7 +472,7 @@ export class LinearSync {
     const mark = `${task.state}:${observed}`;
     if ((await this.store.getCursor(key)) !== mark) {
       await this.store.setCursor(key, mark);
-      await this.api.comment(task.linearId!, `${TASK_MARKER}\n${text}`);
+      await this.api.comment(task.linearId!, `${TASK_HEAD}\n${text}`);
     }
     return task;
   }
@@ -501,7 +561,7 @@ export class LinearSync {
       const anyone = this.onlyMine ? `Needs approval from ${await this.myName()}.` : 'Anyone on the team can approve.';
       const id = await this.api.comment(
         task.linearId,
-        `${TASK_MARKER}\n**Plan for approval**\n\n${task.plan}\n\n---\n${files}` +
+        `${TASK_HEAD}\n**Plan for approval**\n\n${task.plan}\n\n---\n${files}` +
           `${need === undefined ? 'The approver list could not be read from the policy right now.' : need ? `Needs approval from: ${need.join(', ')}.` : anyone} ` +
           'Reply `/approve` to start building, or `/revise <what to change>` for a new plan.',
       );
@@ -520,20 +580,21 @@ export class LinearSync {
     } else if (!st) {
       const missKey = `linear:missing:${task.id}`;
       if ((await this.store.getCursor(missKey)) !== task.state) {
-        await this.api.comment(task.linearId, `${TASK_MARKER}\nMasna status: ${STATE_WORDS[task.state]} (this team has no "${name}" status).`);
+        await this.api.comment(task.linearId, `${TASK_HEAD}\nMasna status: ${STATE_WORDS[task.state]} (this team has no "${name}" status).`);
         await this.store.setCursor(missKey, task.state);
       }
     }
+    if (!leave) await this.moveSubIssues(task);
     if (!['new', 'planning', 'plan_review'].includes(task.state)) await this.progress(task);
     if (task.prUrl && !(await this.store.getCursor(`linear:pr:${task.id}`))) {
       await this.api.attachUrl(task.linearId, task.prUrl, `Pull request #${task.prNumber}`);
       await this.store.setCursor(`linear:pr:${task.id}`, task.prUrl);
     }
-    if (opts.comment) await this.api.comment(task.linearId, `${TASK_MARKER}\n${opts.comment}`);
+    if (opts.comment) await this.api.comment(task.linearId, `${TASK_HEAD}\n${opts.comment}`);
   }
 
   private async progress(task: Task): Promise<void> {
-    const lines = [`${TASK_MARKER}`, `**Masna status:** ${STATE_WORDS[task.state]}`];
+    const lines = [TASK_HEAD, `**Masna status:** ${STATE_WORDS[task.state]}`];
     if (task.approvedVia === 'workflow') lines.push('Plan started without waiting for approval: low risk, and the workflow allows it.');
     else if (task.approvedBy) lines.push(`Plan approved by ${publicName(task.approvedBy)} (${task.approvedVia}).`);
     if (task.fixRounds) lines.push(`Fix rounds: ${task.fixRounds} of ${task.fixGrant}.`);

@@ -62,6 +62,8 @@ export interface LinearSettings {
   issues?: 'mine' | 'all';
   /** Moving a finished task's issue back to an open status starts a new task for it. Off unless set. */
   restartReopened?: boolean;
+  /** Give the planner the issue's sub-issues and move them with it. Off unless set. */
+  subIssues?: boolean;
   /** Linear status name for each factory state. */
   states: Record<TaskState, string>;
 }
@@ -494,6 +496,7 @@ export function saveConfig(cfg: FactoryConfig): void {
               ...(p.linear.project ? { project: p.linear.project } : {}),
               ...(p.linear.issues === 'all' ? { issues: p.linear.issues } : {}),
               ...(p.linear.restartReopened ? { restart_reopened: true } : {}),
+              ...(p.linear.subIssues ? { sub_issues: true } : {}),
               states: Object.fromEntries(Object.entries(p.linear.states).filter(([k, v]) => DEFAULT_LINEAR_STATES[k as TaskState] !== v)),
             },
           }
@@ -614,6 +617,7 @@ function normalizeProject(p: any): ProjectConfig {
           ...(p.linear.project ? { project: String(p.linear.project) } : {}),
           ...(p.linear.issues !== undefined ? { issues: p.linear.issues } : {}),
           ...(p.linear.restart_reopened === true ? { restartReopened: true } : {}),
+          ...(p.linear.sub_issues === true ? { subIssues: true } : {}),
           states: { ...DEFAULT_LINEAR_STATES, ...(p.linear.states ?? {}) },
         }
       : undefined,

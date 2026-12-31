@@ -31,3 +31,17 @@ their own Masna on the same team:
 
 Tasks already running when you update carry on. To take every labelled issue whoever it belongs to,
 use `--linear-issues all`, or "Whose issues" in the project's settings.
+
+## Sub-issues
+
+Off by default. With `masna project set web --linear-sub-issues on`, or the matching checkbox in the
+project's settings, a labelled parent issue is planned and built together with its sub-issues. The
+planner reads their titles and descriptions, and they follow the parent to In Progress, the review
+status and Done. Cancelling the task puts them back. Sub-issues that are finished, assigned to
+someone else, or labelled as tasks of their own are left alone. A change to a sub-issue is picked up
+the next time the parent issue changes.
+
+## Who the comments show as
+
+With a personal API key, Linear shows Masna's comments under your name. Each one starts with
+**Masna (automated)** so your teammates can tell them from your own.

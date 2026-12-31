@@ -208,6 +208,10 @@ export function ProjectConfig({
                   <input type="checkbox" checked={c.linear.restartReopened} onChange={(e) => setC({ ...c, linear: { ...c.linear!, restartReopened: e.target.checked } })} />
                   Start a new task when a finished task’s issue is moved back to an open status
                 </label>
+                <label className="flex items-center gap-2 text-xs text-dim">
+                  <input type="checkbox" checked={c.linear.subIssues} onChange={(e) => setC({ ...c, linear: { ...c.linear!, subIssues: e.target.checked } })} />
+                  Plan an issue’s sub-issues with it, and move them as it moves
+                </label>
                 <details>
                   <summary className="cursor-pointer text-xs text-dim">Status names, if your team calls them something else</summary>
                   <div className="mt-2 flex flex-wrap gap-2">
@@ -241,7 +245,7 @@ export function ProjectConfig({
             ) : undefined
           }
         >
-          <Switch label="Use Linear" on={c.linear !== null} disabled={off} onChange={(v) => setC({ ...c, linear: v ? (base.linear ?? { team: '', label: 'masna', project: null, apiKeyEnv: 'LINEAR_API_KEY', issues: 'mine', restartReopened: false, states: {} as Record<string, string> }) : null, ...(v ? { board: null } : {}) })} />
+          <Switch label="Use Linear" on={c.linear !== null} disabled={off} onChange={(v) => setC({ ...c, linear: v ? (base.linear ?? { team: '', label: 'masna', project: null, apiKeyEnv: 'LINEAR_API_KEY', issues: 'mine', restartReopened: false, subIssues: false, states: {} as Record<string, string> }) : null, ...(v ? { board: null } : {}) })} />
         </SettingRow>
         <SettingRow
           id="board"

@@ -39,6 +39,73 @@ async function inReview(store: TaskStore, sync: LinearSync, id: number, files: s
   return t!;
 }
 
+describe('Linear comments', () => {
+  it('says in plain words that Masna wrote them', async () => {
+    const { store, api, sync } = await setup();
+    const issue = api.addIssue();
+    await sync.pull();
+    const [t] = await store.list('web');
+    await inReview(store, sync, t.id, []);
+    assert.match(api.factoryComments(issue.id)[0].body, /^<!-- masna:task -->\n🤖 \*\*Masna\*\*/);
+  });
+});
+
+describe('Linear sub-issues', () => {
+  async function parent(on: boolean) {
+    const c = await setup();
+    if (on) c.p.linear!.subIssues = true;
+    const issue = c.api.addIssue({ description: 'Parent text' });
+    const mine = c.api.addSubIssue(issue.id, { title: 'Add the column', description: 'A CSV column' });
+    const theirs = c.api.addSubIssue(issue.id, { title: 'Their part', description: 'secret plan', assigneeId: 'u-other' });
+    const own = c.api.addSubIssue(issue.id, { title: 'Own task', description: 'separate', labels: ['factory'], state: 'Plan review' });
+    const done = c.api.addSubIssue(issue.id, { title: 'Old part', description: 'finished', state: 'Done' });
+    await c.sync.pull();
+    const t = (await c.store.list('web')).find((x) => x.linearId === issue.id)!;
+    return { ...c, issue, mine, theirs, own, done, t };
+  }
+  const state = (c: { api: FakeLinear }, id: string) => c.api.issues.get(id)!.state;
+  async function to(c: Awaited<ReturnType<typeof parent>>, next: 'building' | 'done' | 'cancelled') {
+    const now = (await c.store.get(c.t.id))!;
+    await c.sync.push((await c.store.transition(c.t.id, [now.state], next, {}, { type: 'task.test' }))!);
+  }
+
+  it('is off by default', async () => {
+    const c = await parent(false);
+    assert.equal(c.t.body, 'Parent text');
+    await to(c, 'building');
+    assert.equal(state(c, c.mine.id), 'Todo');
+  });
+
+  it('gives the planner your sub-issues and moves them with the parent', async () => {
+    const c = await parent(true);
+    assert.match(c.t.body, /Parent text[\s\S]*Add the column[\s\S]*A CSV column/);
+    assert.doesNotMatch(c.t.body, /secret plan|separate|finished/);
+    await to(c, 'building');
+    assert.equal(state(c, c.mine.id), 'In Progress');
+    assert.equal(state(c, c.theirs.id), 'Todo');
+    assert.equal(state(c, c.done.id), 'Done');
+    await to(c, 'done');
+    assert.equal(state(c, c.mine.id), 'Done');
+  });
+
+  it('puts them back when the task is cancelled', async () => {
+    const c = await parent(true);
+    await to(c, 'building');
+    await to(c, 'cancelled');
+    assert.equal(state(c, c.mine.id), 'Todo');
+  });
+
+  it('waits for a person when somebody else wrote a sub-issue', async () => {
+    const c = await setup();
+    c.p.linear!.subIssues = true;
+    const issue = c.api.addIssue();
+    c.api.addSubIssue(issue.id, { creatorId: 'u-other' });
+    await c.sync.pull();
+    const [t] = await c.store.list('web');
+    assert.ok(await c.store.getCursor(needsPersonKey(t.id)));
+  });
+});
+
 describe('Linear sync', () => {
   it('creates one task per labelled issue', async () => {
     const { store, api, sync } = await setup();
