@@ -4,9 +4,10 @@ import type { ReleaseNotes } from '@api/types.ts';
 
 export const CHANGELOG_URL = 'https://mahmoud0alabsi.github.io/masna/changelog';
 
-/** "New in 0.8.0", or how many releases arrived since the person last looked. */
-export const cardTitle = (unseen: ReleaseNotes[]): string => `New in ${unseen[0].version}`;
-export const cardNote = (unseen: ReleaseNotes[]): string => (unseen.length > 1 ? `${unseen.length} releases to catch up on` : unseen[0].title || 'See what changed');
+/** The card's headline: what the newest release is about. */
+export const cardTitle = (unseen: ReleaseNotes[]): string => unseen[0].title || 'A new version';
+/** Under it: the version that arrived, or how many did since the person last looked. */
+export const cardNote = (unseen: ReleaseNotes[]): string => (unseen.length > 1 ? `${unseen.length} releases to catch up on` : `New in Masna ${unseen[0].version}`);
 
 const fullDate = (iso: string): string =>
   /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '';
