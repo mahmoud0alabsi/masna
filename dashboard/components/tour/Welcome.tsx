@@ -7,16 +7,16 @@ import { useEffect, useState } from 'react';
 import { enterExample, hasExample } from '../../lib/exampleMode';
 import { MasnaLogo } from '../MasnaMark';
 import { Button } from '../ui/button';
-import { Dawn } from './Dawn';
+import { Skyline } from './Skyline';
 
 export function Welcome({ onSetUp }: { onSetUp: () => void }) {
   const [example, setExample] = useState<boolean | null>(null);
   useEffect(() => void hasExample().then(setExample), []);
   const button = 'h-12 rounded-full px-7 text-[15px]';
   return (
-    <main className="relative flex min-h-screen flex-col items-center overflow-hidden bg-(--dawn-sky) px-6 pt-[12vh] pb-[30vh] text-center">
+    <main className="relative flex min-h-screen flex-col items-center overflow-hidden bg-(--sky-bg) px-6 pt-[12vh] pb-[30vh] text-center">
       <div aria-hidden className="win-drag fixed inset-x-0 top-0 hidden h-[52px] mactop:block" />
-      <Dawn />
+      <Skyline />
       <div className="relative flex flex-col items-center">
         <MasnaLogo className="h-8 w-auto" />
         <h1 className="mt-11 font-display text-[clamp(34px,5.4vw,70px)] leading-[1.05] font-semibold tracking-[-0.045em] text-balance">

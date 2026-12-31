@@ -1,5 +1,5 @@
-// The welcome screen's background: light rising behind rows of the logo's factory roof. The light is
-// in the three colours the app uses for you, the agents and Masna. Colours are in globals.css.
+// The welcome screen's background: a dot grid like drawing paper, fading out behind the words, over
+// rows of the logo's factory roof. Colours are in globals.css.
 
 const WIDTH = 3000;
 
@@ -20,19 +20,19 @@ const ROWS = [
   { name: 'front', d: roofs(302, 190, 60, 40) },
 ];
 
-export function Dawn() {
+export function Skyline() {
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-      <div className="dawn-light absolute inset-0" />
+      <div className="sky-dots absolute inset-0" />
       {/* Roofs keep their size on any width; only a short window makes them smaller. */}
       <svg viewBox={`0 0 ${WIDTH} 320`} preserveAspectRatio="xMidYMax slice" className="absolute inset-x-0 bottom-0 h-[min(320px,34vh)] w-full">
         {ROWS.map((row) => (
           <g key={row.name}>
-            <linearGradient id={`dawn-${row.name}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" style={{ stopColor: `var(--dawn-${row.name})` }} />
-              <stop offset="1" style={{ stopColor: `var(--dawn-${row.name}-foot)` }} />
+            <linearGradient id={`sky-${row.name}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" style={{ stopColor: `var(--sky-${row.name})` }} />
+              <stop offset="1" style={{ stopColor: `var(--sky-${row.name}-foot)` }} />
             </linearGradient>
-            <path d={row.d} fill={`url(#dawn-${row.name})`} />
+            <path d={row.d} fill={`url(#sky-${row.name})`} />
           </g>
         ))}
       </svg>
