@@ -3,6 +3,12 @@ title: New versions
 description: "How Masna tells you, and how to update."
 ---
 
+## What is new
+
+After an update, a **New in X.Y.Z** card shows at the bottom of the dashboard's sidebar. Click it to
+read what changed. **What's new**, in the menu behind your name, opens it again. Every release is in the
+[changelog](https://mahmoud0alabsi.github.io/masna/changelog).
+
 ## The desktop app
 
 The app asks GitHub once a day for the newest release. When there is one, it downloads it, checks it

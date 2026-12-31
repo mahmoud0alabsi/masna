@@ -63,6 +63,7 @@ COPY bin bin
 COPY src src
 COPY plugins plugins
 COPY examples examples
+COPY releases releases
 COPY --from=dashboard /app/dashboard/out dashboard/out
 COPY docker/entrypoint.sh /usr/local/bin/masna-entrypoint
 COPY docker/as-user.sh /usr/local/bin/masna-as-user

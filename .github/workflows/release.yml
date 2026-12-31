@@ -56,6 +56,7 @@ jobs:
         run: |
           want="v$(node -p "require('./package.json').version")"
           if [ "$want" != "$GITHUB_REF_NAME" ]; then echo "tag $GITHUB_REF_NAME but package.json says $want: use npm run release"; exit 1; fi
+          if [ ! -f "releases/${want#v}.md" ]; then echo "releases/${want#v}.md is missing: use npm run release"; exit 1; fi
 
   # The repo itself: vulnerable npm packages in the lockfiles, and mistakes in the Dockerfile.
   # site/ is the landing page, never shipped.
@@ -363,13 +364,24 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Only for the release's notes. Before the download: a checkout empties the folder.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: releases
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: '*-app*' # mac-app, linux-app-x64, linux-app-arm64, windows-app
           merge-multiple: true
-      - name: GitHub Release with notes from the commits
+      - name: GitHub Release with this version's notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" Masna-mac-arm64.dmg Masna-linux-x64.deb Masna-linux-arm64.deb Masna-windows-x64.exe --repo "$GITHUB_REPOSITORY" --generate-notes \
-            --notes "Mac app (Apple silicon): download Masna-mac-arm64.dmg below. macOS asks you to allow it once: see [the desktop app](https://mahmoud0alabsi.github.io/masna/docs/guides/desktop/). Linux app (Ubuntu, Debian, Mint): Masna-linux-x64.deb, or Masna-linux-arm64.deb for ARM. Windows app (beta): Masna-windows-x64.exe; Windows warns about it once, click More info, then Run anyway. Or install it: \`npm i -g @masna-dev/cli@${GITHUB_REF_NAME#v}\` (on npm once the maintainer approves it), or run it: \`docker pull ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_REF_NAME#v}\` (or \`:latest\`). See the README."
+          # releases/X.Y.Z.md without its front matter, then how to get it.
+          v="${GITHUB_REF_NAME#v}"
+          awk 'n >= 2 { print } /^---$/ { n++ }' "releases/$v.md" > notes.md
+          printf '\n## Install\n\n' >> notes.md
+          cat >> notes.md <<EOF
+          Mac app (Apple silicon): download Masna-mac-arm64.dmg below. macOS asks you to allow it once: see [the desktop app](https://mahmoud0alabsi.github.io/masna/docs/guides/desktop/). Linux app (Ubuntu, Debian, Mint): Masna-linux-x64.deb, or Masna-linux-arm64.deb for ARM. Windows app (beta): Masna-windows-x64.exe; Windows warns about it once, click More info, then Run anyway. Or install it: \`npm i -g @masna-dev/cli@$v\` (on npm once the maintainer approves it), or run it: \`docker pull ghcr.io/${GITHUB_REPOSITORY}:$v\` (or \`:latest\`). See the README.
+          EOF
+          gh release create "$GITHUB_REF_NAME" Masna-mac-arm64.dmg Masna-linux-x64.deb Masna-linux-arm64.deb Masna-windows-x64.exe --repo "$GITHUB_REPOSITORY" --notes-file notes.md --generate-notes

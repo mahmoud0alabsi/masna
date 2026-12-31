@@ -5,6 +5,13 @@
 One tag releases everything: the Docker image, the desktop app, the GitHub Release and the npm package,
 which waits for your approval before it goes live.
 
+Write what is new in `releases/next.md` first, in plain words: a title, then `## New`, `## Improved`
+and `## Fixed` lists (the other files in [releases/](../releases) show the shape). You can ask a coding
+agent to draft it from the commits. With no `next.md`, `npm run release` writes a draft from the commit
+messages and stops, so you can edit it. The release renames it to `releases/X.Y.Z.md`, and the same
+words appear in the dashboard's "What's new", on the website's
+[changelog](https://mahmoud0alabsi.github.io/masna/changelog) and on the GitHub Release.
+
 ```bash
 npm run release            # 0.1.0 -> 0.1.1; or: npm run release minor | major
 git push --follow-tags
@@ -29,7 +36,7 @@ git push --follow-tags
    Windows app in `Masna-windows-x64.exe`, on a Windows machine that also runs the engine's tests, installs
    the app, opens it, updates it while it runs and takes it away. No agent runs there: GitHub's Windows
    machines have no Docker for Linux containers;
-6. writes a GitHub Release with notes from the commits and those four files attached. Copies of the app that
+6. writes a GitHub Release with the version's notes and those four files attached. Copies of the app that
    people have show the new version within a day.
 
 A HIGH or CRITICAL vulnerability that has a fix stops the image (step 3), and with it the GitHub

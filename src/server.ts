@@ -30,6 +30,7 @@ import { ChangeWatcher, serveEvents } from './api/events.ts';
 import { legacyRedirect } from './api/legacy.ts';
 import { watchSlow } from './api/slow.ts';
 import { appRoutes } from './api/app-routes.ts';
+import { initSeen } from './releases.ts';
 import { VERSION } from './version.ts';
 import { homeId } from './names.ts';
 import { inContainer, inDesktopApp } from './container.ts';
@@ -79,6 +80,7 @@ export function createServer(opts: ServerOptions): http.Server {
   const { service } = opts;
   const ledger = service.ledger;
   const spend = new SpendStore(ledger.db);
+  initSeen(service.cfg.home, service.cfg.projects.length);
   const actions = new Actions({ service, actor: opts.actor ?? null, passwordSet: Boolean(opts.dashboardPassword), setup: opts.setupWork });
   const catalog = new ModelCatalog(realExec, service.cfg.home, console.error, MODEL_CHOICES['claude-code'].map((m) => m.id));
   const apiDeps: ApiDeps = { service, spend, plan: opts.plan, serve: { webhooks: Boolean(opts.webhookSecret), password: Boolean(opts.dashboardPassword) }, detected: (image, signIns) => catalog.get(image, signIns) };

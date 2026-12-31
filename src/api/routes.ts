@@ -11,6 +11,7 @@ import type { Actions } from './actions.ts';
 import type { TaskActionName, TaskAskName } from './actions.ts';
 import { header, readBody, sameOrigin } from './http.ts';
 import type { ActionResult, SessionView } from './types.ts';
+import { markSeen, releasesView } from '../releases.ts';
 import { factoryView } from './factory-settings.ts';
 import { cachedMachine, queueCounts, queueView } from './queue.ts';
 import { pipelineView } from './pipeline.ts';
@@ -69,6 +70,10 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
     if (path === '/api/logout') {
       json(200, { ok: true }, { 'Set-Cookie': c.logoutCookie });
       return true;
+    }
+    if (path === '/api/releases/seen') {
+      markSeen(deps.service.cfg.home);
+      return json(200, { ok: true }), true;
     }
     if (path === '/api/poll') return answer(await actions.poll(typeof body.project === 'string' ? body.project : undefined));
     if (path === '/api/sync') return answer(await actions.sync(typeof body.project === 'string' ? body.project : undefined));
@@ -137,6 +142,7 @@ export async function handleApi(req: http.IncomingMessage, path: string, url: UR
   }
   const send = (v: unknown) => (v === null ? notFound() : json(200, v));
   if (path === '/api/session') return send(c.session), true;
+  if (path === '/api/releases') return send(releasesView(deps.service.cfg.home)), true;
   if (path === '/api/projects') {
     const summaries = await projectSummaries(deps);
     const cfg = new Map(deps.service.cfg.projects.map((p) => [p.id, p]));

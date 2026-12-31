@@ -501,7 +501,7 @@ describe('desktop: new versions', () => {
   it('takes the newest release only when it has the Mac app, with links to this repo alone', async () => {
     const assets = [{ name: 'other.zip' }, { name: DMG, browser_download_url: 'https://evil.example/x' }];
     const base = 'https://github.com/mahmoud0alabsi/masna/releases';
-    assert.deepEqual(await newestRelease(say({ tag_name: 'v0.4.0', assets }), DMG), { version: '0.4.0', download: `${base}/download/v0.4.0/${DMG}`, page: `${base}/tag/v0.4.0` });
+    assert.deepEqual(await newestRelease(say({ tag_name: 'v0.4.0', assets }), DMG), { version: '0.4.0', download: `${base}/download/v0.4.0/${DMG}`, page: `https://mahmoud0alabsi.github.io/masna/changelog#v0.4.0` });
     assert.equal(await newestRelease(say({ tag_name: 'v0.4.0', assets: [] }), DMG), null);
     assert.equal(await newestRelease(say({ tag_name: 'v0.4.0/../../x', assets }), DMG), null);
     await assert.rejects(newestRelease(say({}, 403), DMG), /403/);

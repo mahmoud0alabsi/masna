@@ -5,7 +5,7 @@
 // the theme and sign-out behind your name. What Masna is doing is the pill in the header. It sits straight on the page
 // background, with no panel of its own. Folds to a strip of icons; the choice is remembered.
 
-import { ChartLine, CircleDashed, Inbox, ListChecks, LogOut, Monitor, Moon, Plus, SlidersHorizontal, Sun, Workflow, type LucideIcon, ScrollText } from 'lucide-react';
+import { ChartLine, CircleDashed, Inbox, ListChecks, LogOut, Megaphone, Monitor, Moon, Plus, SlidersHorizontal, Sun, Workflow, type LucideIcon, ScrollText } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { ProjectSummary } from '@api/types.ts';
@@ -18,6 +18,7 @@ import { useSetupLeft } from './home/setup/useSetupLeft';
 import { useSession } from './LiveProvider';
 import { MasnaLogo, MasnaSymbol } from './MasnaMark';
 import { ProjectSwitcher } from './ProjectSwitcher';
+import { useWhatsNew, WhatsNewCard, WhatsNewDialog } from './WhatsNew';
 import { THEME_EVENT } from './shellEvents';
 import { KBD } from './TopBar';
 import { FoldButton, WindowArrows } from './WindowControls';
@@ -127,7 +128,7 @@ const THEME_ICON: Record<ThemeChoice, LucideIcon> = { dark: Moon, light: Sun, sy
 const THEME_NAME: Record<ThemeChoice, string> = { dark: 'Dark', light: 'Light', system: 'Match system' };
 
 /** Who you are here, and the menu behind it: the theme, and sign-out when this Masna has a password. */
-function Person({ collapsed }: { collapsed: boolean }) {
+function Person({ collapsed, onWhatsNew }: { collapsed: boolean; onWhatsNew?: () => void }) {
   const { session } = useSession();
   const [choice, setChoice] = useState<ThemeChoice>('system');
   useEffect(() => {
@@ -181,6 +182,15 @@ function Person({ collapsed }: { collapsed: boolean }) {
             );
           })}
         </DropdownMenuRadioGroup>
+        {onWhatsNew && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={onWhatsNew} className="gap-2">
+              <Megaphone aria-hidden className="size-4 text-dim" />
+              What’s new
+            </DropdownMenuItem>
+          </>
+        )}
         {signedIn && (
           <>
             <DropdownMenuSeparator />
@@ -219,6 +229,7 @@ export function Sidebar({
   onNavigate?: () => void;
 }) {
   const active = activeKey(route);
+  const news = useWhatsNew();
   // Get started leads the pages while any setup step is left, unless it was hidden with only optional ones left.
   const setup = useSetupLeft();
   const getStarted = setupNav(setup.left, setup.hidden);
@@ -265,8 +276,10 @@ export function Sidebar({
       {takesTasks && <NewTask href={newTask} collapsed={collapsed} onNavigate={onNavigate} />}
       <Pages items={[...(getStarted ? [getStarted] : []), ...(project ? projectNav(project, waiting, runningTasks(projects?.find((p) => p.id === project))) : homeNav(waiting))]} active={active} collapsed={collapsed} onNavigate={onNavigate} />
       <div className={`mt-auto flex w-full flex-col pt-3 ${collapsed ? 'items-center' : ''}`}>
-        <Person collapsed={collapsed} />
+        <WhatsNewCard news={news} collapsed={collapsed} />
+        <Person collapsed={collapsed} onWhatsNew={news.latest ? news.showLatest : undefined} />
       </div>
+      <WhatsNewDialog news={news} />
     </div>
   );
 }

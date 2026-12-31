@@ -34,6 +34,7 @@
     "dist/",
     "dashboard/out/",
     "examples/policy.yml",
+    "releases/[0-9]*.md",
     "plugins/masna/",
     "LICENSE",
     "README.md"

@@ -28,6 +28,10 @@ npm run dashboard:build  # builds the dashboard (once, and after pulling dashboa
 npm run pack:check     # the npm package: build, check what ships, test-install it
 ```
 
+- Release notes are `releases/X.Y.Z.md`, shown in the dashboard, on the website and on the GitHub
+  Release. Asked to prepare a release, draft `releases/next.md` from the commits since the last tag, in
+  plain words for the person using Masna; `npm run release` names and dates it.
+
 - `src/` the engine: `cli.ts` (the `masna` command), `setup/` (doctor checks, setup wizard,
   `env set`, repo guessing; `api/setup-work.ts` is the same work behind the dashboard's buttons), `api/` (the dashboard's JSON API), `tasks/`, `agents/`, `gate.ts`,
   `ledger.ts`. `dashboard/` is the Next.js dashboard, exported to static files that `masna serve`

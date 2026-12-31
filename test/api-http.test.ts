@@ -69,6 +69,17 @@ describe('dashboard JSON API', () => {
   });
   after(() => servers.forEach((s) => s.close()));
 
+  it('answers what is new, and marks it seen only with the CSRF token', async () => {
+    const view = async () => (await fetch(`${base}/api/releases`)).json() as Promise<{ current: string; latest: { version: string } | null; unseen: unknown[] }>;
+    const before = await view();
+    assert.equal(before.latest?.version, before.current);
+    assert.equal((await fetch(`${base}/api/releases/seen`, { method: 'POST' })).status, 403);
+    const { csrf } = (await (await fetch(`${base}/api/session`)).json()) as { csrf: string };
+    const r = await fetch(`${base}/api/releases/seen`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': csrf, origin: base }, body: '{}' });
+    assert.equal(r.status, 200);
+    assert.deepEqual((await view()).unseen, []);
+  });
+
   const session = async (b: string, cookie = '') => (await fetch(b + '/api/session', { headers: cookie ? { cookie } : {} })).json();
   const post = (b: string, path: string, body: unknown, headers: Record<string, string>) =>
     fetch(b + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });

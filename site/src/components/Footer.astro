@@ -1,12 +1,13 @@
 ---
 import { repo } from "../data/links";
 import Skyline from "./Skyline.astro";
+const changelog = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/changelog`;
 const docs = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/docs/`;
 ---
 <footer class="footer">
   <Skyline />
   <div class="footer-row">
     <p>Masna (<span lang="ar" dir="rtl">مصنع</span>) is Arabic for factory. Free and open source under the AGPL v3.</p>
-    <nav aria-label="Project links"><a href={repo}>GitHub</a><a href={docs}>Docs</a><a href={`${repo}/blob/main/CONTRIBUTING.md`}>Contributing</a></nav>
+    <nav aria-label="Project links"><a href={repo}>GitHub</a><a href={docs}>Docs</a><a href={changelog}>Changelog</a><a href={`${repo}/blob/main/CONTRIBUTING.md`}>Contributing</a></nav>
   </div>
 </footer>

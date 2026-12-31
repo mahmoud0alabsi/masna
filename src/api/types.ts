@@ -22,6 +22,8 @@ import type { Finding, AgentRole, AgentRun, Task, TaskState } from '../tasks/typ
 import type { ActivityEntry, ChangedFile, ChecksState, PollStatus } from '../types.ts';
 import type { FailingCheck } from '../hosts/host.ts';
 export type { FailingCheck };
+export type { ReleasesView } from '../releases.ts';
+export type { ReleaseNotes, ReleaseSection } from '../release-notes.ts';
 export type { SetupCheck, SetupReport } from '../setup/checks.ts';
 
 export type { AgentRole, AutoTier, MergeWatch, Task, TaskState };

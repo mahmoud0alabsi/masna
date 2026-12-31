@@ -1,0 +1,150 @@
+---
+// Every release, newest first, from releases/*.md at the repo's root: the same notes the dashboard
+// shows as "What's new". releases/next.md is not released, so it is not here.
+import { compareVersions, parseRelease } from "../../../src/release-notes.ts";
+import Footer from "../components/Footer.astro";
+import Header from "../components/Header.astro";
+import { repo } from "../data/links";
+import Base from "../layouts/Base.astro";
+
+const files = import.meta.glob<string>("../../../releases/[0-9]*.md", { query: "?raw", import: "default", eager: true });
+const releases = Object.entries(files)
+  .map(([file, text]) => parseRelease(file.replace(/^.*\/|\.md$/g, ""), text))
+  .sort((a, b) => compareVersions(b.version, a.version));
+const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const parts = (text: string) => text.split("`").map((t, i) => ({ code: i % 2 === 1, t }));
+---
+<Base title="Masna changelog: what is new in each release" description="What is new, improved and fixed in each release of Masna.">
+  <a class="sr" href="#main">Skip to content</a>
+  <Header page="changelog" />
+  <main id="main" class="log">
+    <h1>Changelog</h1>
+    <p class="intro">What is new, improved and fixed in each release of Masna.</p>
+    <ol>
+      {releases.map((r) => (
+        <li class="release" id={`v${r.version}`}>
+          <div class="when">
+            <a href={`#v${r.version}`}>{r.version}</a>
+            <time datetime={r.date}>{day(r.date)}</time>
+          </div>
+          <div>
+            <h2>{r.title}</h2>
+            {r.sections.map((s) => (
+              <section>
+                <h3 data-kind={s.heading.toLowerCase()}>{s.heading}</h3>
+                <ul>
+                  {s.items.map((item) => (
+                    <li>{parts(item).map((p) => (p.code ? <code>{p.t}</code> : p.t))}</li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+            <a class="files" href={`${repo}/releases/tag/v${r.version}`}>Downloads for {r.version}</a>
+          </div>
+        </li>
+      ))}
+    </ol>
+  </main>
+  <Footer />
+  <script>
+    import "../scripts/header";
+  </script>
+</Base>
+
+<style>
+  .log {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 128px var(--pad) 96px;
+  }
+  h1 {
+    font: 600 clamp(34px, 5vw, 48px) / 1.1 var(--display);
+    letter-spacing: -0.03em;
+  }
+  .intro {
+    margin: 12px 0 40px;
+    color: var(--dim);
+    font-size: 17px;
+  }
+  .release {
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr);
+    gap: 24px;
+    padding: 40px 0;
+    border-top: 1px solid var(--line);
+  }
+  .when {
+    display: flex;
+    flex-direction: column;
+    align-self: start;
+    position: sticky;
+    top: 88px;
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--faint);
+  }
+  .when a {
+    color: var(--ink);
+    font-size: 17px;
+    text-decoration: none;
+  }
+  h2 {
+    font: 600 22px / 1.3 var(--display);
+    letter-spacing: -0.02em;
+  }
+  h3 {
+    display: inline-block;
+    margin: 20px 0 8px;
+    padding: 1px 9px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+    background: var(--sunk);
+    color: var(--dim);
+  }
+  h3[data-kind="new"] {
+    background: var(--masna-bg);
+    color: var(--masna);
+  }
+  h3[data-kind="fixed"] {
+    background: var(--ok-bg);
+    color: var(--ok);
+  }
+  section ul {
+    list-style: disc;
+    padding-left: 18px;
+    display: grid;
+    gap: 6px;
+  }
+  section li::marker {
+    color: var(--faint);
+  }
+  code {
+    padding: 0 5px;
+    border-radius: 5px;
+    background: var(--sunk);
+    font-size: 0.88em;
+  }
+  .files {
+    display: inline-block;
+    margin-top: 20px;
+    color: var(--dim);
+    font-size: 13.5px;
+  }
+  @media (max-width: 640px) {
+    .log {
+      padding-top: 96px;
+    }
+    .release {
+      grid-template-columns: 1fr;
+      gap: 10px;
+      padding: 32px 0;
+    }
+    .when {
+      position: static;
+      flex-direction: row;
+      align-items: baseline;
+      gap: 12px;
+    }
+  }
+</style>

@@ -45,7 +45,7 @@ export async function newestRelease(fetchFn: (url: string, init?: RequestInit) =
   return {
     version: v.tag_name.replace(/^v/, ''),
     download: `https://github.com/${REPO}/releases/download/${v.tag_name}/${file}`,
-    page: `https://github.com/${REPO}/releases/tag/${v.tag_name}`,
+    page: `https://mahmoud0alabsi.github.io/masna/changelog#v${v.tag_name.replace(/^v/, '')}`,
     ...(sha256 ? { sha256 } : {}),
   };
 }
