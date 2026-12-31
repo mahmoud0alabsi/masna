@@ -621,6 +621,10 @@ async function main(): Promise<void> {
             const r = await sys.pipeline.note(t.id, { email: actor }, c.notes, values.stop);
             if (!r.ok) die(`${actor} cannot do that: ${r.reason}`);
             console.log(r.heard === 'now' ? `#${t.num}: the working agent gets your ${values.stop ? 'words and stops to follow them' : 'note'}.` : `#${t.num}: no agent that takes notes mid-run is working now; the next one gets yours.`);
+          } else if (c.kind === 'pause' || c.kind === 'resume') {
+            const r = await sys.pipeline[c.kind](t.id, who);
+            if (!r.ok) die(r.reason);
+            console.log(c.kind === 'pause' ? `#${t.num} paused: the agent working now finishes, and nothing new starts.` : `#${t.num} resumed; a running masna serve carries on.`);
           } else if (c.kind === 'retry') {
             const r = await sys.pipeline.retry(t.id, who);
             console.log(r ? `#${t.num} resumes at: ${stateLabel(r.state)}.` : `#${t.num} is not stuck (${stateLabel(t.state)}).`);

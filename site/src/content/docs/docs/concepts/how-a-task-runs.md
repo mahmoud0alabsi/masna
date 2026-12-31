@@ -119,6 +119,7 @@ Every agent step can run on its own model: see [Models per step](../../guides/ag
 $10 unless you change it) pauses the same way, and Resume allows as much again. The limit can be
 passed by the cost of one run, and a model with no known price does not count towards it.
 **Cancel** stops the running agent at once.
+From a terminal: `masna task pause <task>` and `masna task resume <task>`.
 
 ## Watching an agent
 

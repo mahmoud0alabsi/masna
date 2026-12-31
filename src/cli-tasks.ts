@@ -35,13 +35,14 @@ export type TaskCommand =
   | { kind: 'new'; project: string; title: string; body: string }
   | { kind: 'list'; project: string | undefined }
   | { kind: 'note'; num: number; project?: string; notes: string }
-  | { kind: 'show' | 'approve' | 'retry' | 'cancel' | 'tests' | 'tests-approve'; num: number; project?: string }
+  | { kind: 'show' | 'approve' | 'retry' | 'cancel' | 'pause' | 'resume' | 'tests' | 'tests-approve'; num: number; project?: string }
   | { kind: 'tests-revise'; num: number; project?: string; notes: string }
   | { kind: 'revise'; num: number; project?: string; notes: string };
 
 export const TASK_USAGE = `usage: masna task new <project> <title> [--body TEXT] [--test-first off|same-agent|separate|hidden] [--plan write|task|off]
        masna task list [project]
        masna task show|approve|retry|cancel <task>
+       masna task pause|resume <task>
        masna task note <task> <note> [--stop]
        masna task revise <task> <notes>
        masna task tests|tests-approve <task>
@@ -65,6 +66,8 @@ export function parseTaskCommand(sub: string | undefined, rest: string[], body =
     case 'approve':
     case 'retry':
     case 'cancel':
+    case 'pause':
+    case 'resume':
     case 'tests':
     case 'tests-approve':
       return { kind: sub, ...task() };

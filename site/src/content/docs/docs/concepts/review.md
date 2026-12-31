@@ -38,6 +38,7 @@ description: "What waits for you, and what to read."
   you choose more. **Ask agent to fix** on a finding, or on several with **Fix with others**, runs one
   round on just those. **Accept and finish** readies the pull request as it is, with no agent run, and
   lists what is still open on it; if anything blocking is open, Masna does not merge it for you.
+  `masna task pause <task>` holds a task and `masna task resume <task>` carries it on.
   `masna task cancel <task>` stops the task.
 - **Your own PRs:** with `review_own_prs` (the Review only workflow) Masna reviews the PRs you open and
   keeps one comment with its findings, without pushing to your branch. With `fix_own_pr_ci` it fixes
