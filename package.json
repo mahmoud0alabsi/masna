@@ -49,7 +49,7 @@
     "prepack": "npm run build",
     "pack:check": "node scripts/pack-check.ts",
     "dashboard:dev": "npm run dev -w dashboard",
-    "dashboard:build": "npm run build -w dashboard",
+    "dashboard:build": "npm run build -w dashboard && node site/demo/example.ts",
     "dashboard:test": "npm test -w dashboard",
     "desktop:install": "npm ci --prefix desktop",
     "desktop:build": "node desktop/scripts/build.ts",

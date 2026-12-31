@@ -8,7 +8,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { readDashboardKey, signInLink } from "../../src/dashboard-key.ts";
+import { openDb } from "../../src/db.ts";
 import { suggestWorkers, workerWarnings } from "../../src/machine.ts";
+import { STOPPED } from "../../src/tasks/runs.ts";
 import { startGitHub } from "./github.ts";
 
 const run = promisify(execFile);
@@ -45,7 +47,8 @@ const paths = [
   ...["orchestration", "tasks", "pipeline", "rules", "memory", "settings", "prs"].map((name) => `${project}/${name}`),
   ...["open", "merged", "closed", "all"].map((filter) => `${project}/prs?filter=${filter}`),
   ...periods.flatMap((period) => [`insights?period=${period}`, `insights?period=${period}&project=budget-app`]),
-  ...tasks.flatMap((id) => [`tasks/${id}`, `tasks/${id}/diff`]),
+  // A task page asks by the number in its project first, then by id.
+  ...tasks.flatMap((id) => [`${project}/tasks/${id}`, `tasks/${id}`, `tasks/${id}/diff`]),
   ...prs.flatMap((pr) => [`${project}/prs/${pr}`, `${project}/prs/${pr}/diff`]),
 ];
 
@@ -67,6 +70,8 @@ function tidy(path: string, text: string, home: string): string {
     body.suggested = suggestWorkers(body.machine, body.settings);
     body.warnings = workerWarnings(body.machine, body.settings);
   }
+  // The engine asks this computer's Claude how much of its plan is used: that is nobody's example.
+  if (path === "usage") for (const agent of body.agents) Object.assign(agent, { readAt: null, windows: [], history: [] });
   if (path === "setup") {
     body.ok = body.ready = true;
     body.checks = body.checks
@@ -125,6 +130,11 @@ async function record(state: string[], now: number): Promise<Record<string, stri
         if (tries > 100) throw new Error("The engine did not start.");
         await new Promise((resolve) => setTimeout(resolve, 200));
       }
+      // A starting engine ends the runs it finds open, as left over from a crash. The example's agents
+      // are meant to be at work, so open them again.
+      const db = await openDb(home);
+      await db.query("UPDATE agent_runs SET ended_at = NULL, summary = '' WHERE summary = $1", [STOPPED]);
+      await db.close();
       // The engine asks for a sign-in: the same link `masna open` prints.
       const signedIn = await fetch(signInLink(origin, readDashboardKey(home)!), { redirect: "manual" });
       const cookie = signedIn.headers.get("set-cookie")!.split(";")[0]!;

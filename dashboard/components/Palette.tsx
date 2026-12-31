@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { OrchestrationView, Task } from '@api/types.ts';
 import { postAction } from '../lib/api';
 import { buildCommands, type Command } from '../lib/commands';
+import { enterExample, hasExample } from '../lib/exampleMode';
 import { useProjects, useSession } from './LiveProvider';
 import { PALETTE_EVENT, setTheme } from './shellEvents';
 import { Button } from './ui/button';
@@ -70,6 +71,11 @@ export function Palette() {
       return;
     }
     setConfirm(null);
+    if (c.tour) {
+      if (await hasExample()) enterExample();
+      else setResult({ ok: false, text: 'This build of the dashboard has no example project.' });
+      return;
+    }
     if (c.href) {
       setOpen(false);
       router.push(c.href);

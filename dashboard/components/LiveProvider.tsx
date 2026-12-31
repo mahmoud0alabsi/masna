@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { ProjectSummary, SessionView } from '@api/types.ts';
 import { getJson } from '../lib/api';
 import { coalesce } from '../lib/coalesce';
+import { installExample } from '../lib/exampleMode';
 import { LiveHub, type LiveMessage } from '../lib/live';
 
 interface Live {
@@ -15,6 +16,9 @@ interface Live {
 }
 
 const Ctx = createContext<Live>({ hub: null, session: null, reloadSession: () => {}, projects: null, projectsError: null });
+
+// Before any page asks for anything: while the example is on, it answers instead of Masna.
+installExample();
 
 /** One live stream for the whole app, plus the two things every page needs: the session and the project list. */
 export function LiveProvider({ children }: { children: ReactNode }) {

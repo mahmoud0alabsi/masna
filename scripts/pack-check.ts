@@ -10,7 +10,7 @@ import path from 'node:path';
 const root = path.join(import.meta.dirname, '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { name: string; version: string };
 
-export const REQUIRED = ['package.json', 'bin/masna', 'dist/cli.js', 'dist/proof/capture.mjs', 'dashboard/out/index.html', 'examples/policy.yml', 'LICENSE', 'README.md'];
+export const REQUIRED = ['package.json', 'bin/masna', 'dist/cli.js', 'dist/proof/capture.mjs', 'dashboard/out/index.html', 'dashboard/out/example/answers.json', 'examples/policy.yml', 'LICENSE', 'README.md'];
 const FORBIDDEN = [/^src\//, /^test\//, /^docs\//, /^site\//, /^scripts\//, /^dashboard\/(?!out\/)/, /(^|\/)\.masna\//, /(^|\/)\.env$/, /\.pem$/, /\.db(-|$)/, /node_modules\//];
 const MAX_BYTES = 8 * 1024 * 1024;
 

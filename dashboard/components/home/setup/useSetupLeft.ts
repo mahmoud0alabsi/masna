@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { inExample } from '../../../lib/exampleMode';
 import { SETUP_HIDDEN_KEY } from '../../../lib/nav';
 import { readSetupLeft, setupLeft, type SetupLeft } from '../../../lib/setup';
 import { useSetupReport } from './useSetupReport';
@@ -42,7 +43,7 @@ export function useSetupLeft(): { left: SetupLeft | null; hidden: string | null;
   const left = setupLeft(report) ?? remembered;
   const known = report ? JSON.stringify(setupLeft(report)) : null;
   useEffect(() => {
-    if (!known) return;
+    if (!known || inExample()) return;
     try {
       localStorage.setItem(LEFT_KEY, known);
     } catch {

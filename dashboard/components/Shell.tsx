@@ -10,6 +10,11 @@ import { isLoginPage } from '../lib/route';
 import { NotFound } from './NotFound';
 import { useProjects } from './LiveProvider';
 import { Palette } from './Palette';
+import { inExample } from '../lib/exampleMode';
+import { GET_STARTED } from '../lib/route';
+import { Tour } from './tour/Tour';
+import { useWelcome } from './tour/useWelcome';
+import { Welcome } from './tour/Welcome';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
@@ -28,6 +33,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const project = route && 'project' in route && route.project ? route.project : null;
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
+  const welcome = useWelcome(route);
+  const [example, setExample] = useState(false);
+  useEffect(() => setExample(inExample()), []);
   const top = useWindowTop();
   // A folded sidebar shows itself, over the page, while the pointer is on its fold button or on it.
   const [peek, setPeek] = useState(false);
@@ -116,6 +124,16 @@ export function Shell({ children }: { children: ReactNode }) {
       </>
     );
 
+  if (welcome.state === 'show')
+    return (
+      <Welcome
+        onSetUp={() => {
+          welcome.done();
+          router.push(GET_STARTED);
+        }}
+      />
+    );
+
   const unknown = project && projects && !projects.some((p) => p.id === project);
   const shownProject = unknown ? null : project;
   // The workflow, a task and the Inbox (a list with the open task beside it) fill the work panel on
@@ -160,6 +178,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </DialogContent>
       </Dialog>
       <div className="flex min-w-0 flex-1 flex-col md:min-h-0">
+        {example && <Tour route={route} />}
         <TopBar route={route} projects={projects} onMenu={() => setDrawer(true)} top={top} collapsed={collapsed} onToggle={toggle} onPeek={onPeek} />
         {/* The one raised surface, as in the approved design: a hairline ring outside the panel and a soft shadow under it. */}
         <main
@@ -182,6 +201,8 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       )}
       <Palette />
+      {/* A first launch: blank for the moment it takes to know whether the welcome screen comes. */}
+      {welcome.state === 'wait' && <div aria-hidden className="fixed inset-0 z-[60] bg-bg" />}
     </div>
   );
 }

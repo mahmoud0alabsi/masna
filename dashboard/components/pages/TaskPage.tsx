@@ -413,14 +413,16 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
                 </div>
 
                 <div className="mt-3.5 mb-0.5">
-                  <TaskPipeline
-                    lanes={lanes}
-                    onOpen={(at) => {
-                      setTab('timeline');
-                      setPickedStep((p) => ({ at, n: (p?.n ?? 0) + 1 }));
-                    }}
-                    onWatch={liveRun ? () => watch(liveRun.id) : undefined}
-                  />
+                  <div data-tour="pipeline">
+                    <TaskPipeline
+                      lanes={lanes}
+                      onOpen={(at) => {
+                        setTab('timeline');
+                        setPickedStep((p) => ({ at, n: (p?.n ?? 0) + 1 }));
+                      }}
+                      onWatch={liveRun ? () => watch(liveRun.id) : undefined}
+                    />
+                  </div>
                 </div>
                 {/* Away from the Now tab, one line still says an agent is at work and lets you watch it. */}
                 {liveRun && activeTab !== 'now' && (

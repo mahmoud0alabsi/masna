@@ -18,6 +18,7 @@ import { useSetupWork } from '../home/setup/useSetupWork';
 import { useLive, useSession } from '../LiveProvider';
 import { Skeleton } from '../Skeleton';
 import { KBD } from '../TopBar';
+import { TourLink } from '../tour/TourLink';
 import { Button } from '../ui/button';
 import { useInbox } from '../useInbox';
 
@@ -118,6 +119,9 @@ export function GetStarted() {
           </div>
         </div>
         <Progress marks={marks} done={progress.done} total={progress.total} />
+        {first.state !== 'done' && (
+          <TourLink className="sf-tap self-start text-[13px] text-dim underline decoration-line-2 underline-offset-2 hover:text-ink">See an example project first</TourLink>
+        )}
         {error && (
           <p role="alert" className="text-[13px] text-bad">
             Could not check again: {error}

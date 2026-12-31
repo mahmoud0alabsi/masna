@@ -204,7 +204,7 @@ export function ActionBar({ detail, pr, prError = null, onPrChanged, className =
               </Button>
             )}
             {(offer?.kind === 'here' || sent === 'merge') && (
-              <Button type="button" onClick={() => setConfirming(true)} disabled={sent !== null || offer?.blocked !== null} title={offer?.blocked ?? undefined}>
+              <Button type="button" data-tour="approve" onClick={() => setConfirming(true)} disabled={sent !== null || offer?.blocked !== null} title={offer?.blocked ?? undefined}>
                 <SaveLabel busy={sent === 'merge'} idle="Approve and merge" busyText="Approving…" />
               </Button>
             )}

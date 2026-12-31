@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SetupReport } from '@api/types.ts';
 import { getJson } from '../../../lib/api';
+import { inExample } from '../../../lib/exampleMode';
 import { useLive } from '../../LiveProvider';
 
 /** Whether the last look found nothing to fix, so `/` need not wait for the checks on the next visit. */
@@ -66,7 +67,7 @@ export function useSetupReport(again = '', quiet = false): SetupReportState {
       setReport(r);
       setError(null);
       try {
-        localStorage.setItem(OK_KEY, r.ok ? '1' : '0');
+        if (!inExample()) localStorage.setItem(OK_KEY, r.ok ? '1' : '0');
       } catch {
         /* storage blocked: the next visit waits for the checks */
       }

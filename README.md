@@ -60,6 +60,7 @@ subscription or API key. No terminal and no Node.
    **Open Anyway** in **System Settings > Privacy & Security**.
 3. Follow **Get started**, the first page it opens: it signs in to Claude, connects GitHub, adds your repo and
    builds the agents' image, each with a button.
+   On a first launch it also offers a short tour of an example project, before you set anything up.
 
 Closing the window leaves Masna working in the menu bar. More: [the desktop app](https://mahmoud0alabsi.github.io/masna/docs/guides/desktop/).
 

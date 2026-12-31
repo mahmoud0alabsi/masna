@@ -12,6 +12,8 @@ export type Command = {
   href?: string;
   post?: { path: string; body: object };
   theme?: ThemeChoice;
+  /** Opens the example project and its tour. */
+  tour?: boolean;
   confirm?: string;
 };
 
@@ -33,6 +35,7 @@ export function buildCommands(ctx: { projects: ProjectSummary[]; session: Sessio
     { id: 'jump:insights', group: 'Jump', label: 'Insights, all projects', keywords: ['spend', 'cost', 'merged', 'history', 'numbers'], href: ALL_INSIGHTS },
     { id: 'jump:settings', group: 'Jump', label: 'Settings for this computer', keywords: ['masna', 'github', 'app', 'bot', 'credentials', 'tokens', 'projects'], href: COMPUTER_SETTINGS },
     { id: 'jump:get-started', group: 'Jump', label: 'Get started', keywords: ['setup', 'install', 'doctor', 'steps', 'first task'], href: GET_STARTED },
+    { id: 'jump:tour', group: 'Jump', label: 'Take the tour', keywords: ['example', 'introduction', 'demo', 'learn', 'welcome'], tour: true },
     { id: 'jump:queue', group: 'Jump', label: 'Queue and agents on this computer', keywords: ['jobs', 'workers', 'agents', 'running', 'waiting', 'failed'], href: `${COMPUTER_SETTINGS}#${QUEUE_SECTION}` },
     { id: 'jump:ledger', group: 'Jump', label: 'Ledger, all projects', keywords: ['events', 'audit', 'jobs'], href: '/ledger' },
   ];

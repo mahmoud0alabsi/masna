@@ -17,6 +17,9 @@ RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY tsconfig.json ./
 COPY src src
 COPY dashboard dashboard
+# The example project of the first-launch tour is recorded from the engine after the build.
+COPY site/demo site/demo
+COPY examples examples
 RUN npm run dashboard:build
 
 # 2. The engine's runtime dependencies only (the dashboard's are not needed once it is built).

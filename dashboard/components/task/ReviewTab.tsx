@@ -80,9 +80,19 @@ export function ReviewTab({ d, pr, prError, now, ruleHref, diff, diffError, gh, 
   const note = readingNote({ hasPr: Boolean(d.pr), diff, error: diffError });
   const read = (
     <div className="flex flex-col gap-6">
-      <WhyBox why={reviewWhy(d, pr)} ruleHref={ruleHref} problems={proofProblems(d)} onProof={onProof} />
+      <div data-tour="why">
+        <WhyBox why={reviewWhy(d, pr)} ruleHref={ruleHref} problems={proofProblems(d)} onProof={onProof} />
+      </div>
       <GateDecision d={d} pr={pr} prError={prError} now={now} />
-      {note ? <WhatToReadNote text={note.text} loading={note.loading} gh={gh} /> : diff && <WhatToRead diff={diff} onOpen={onOpenFile} />}
+      {note ? (
+        <WhatToReadNote text={note.text} loading={note.loading} gh={gh} />
+      ) : (
+        diff && (
+          <div data-tour="what-to-read">
+            <WhatToRead diff={diff} onOpen={onOpenFile} />
+          </div>
+        )
+      )}
       {t.state === 'stuck' && <Stuck d={d} />}
       {t.state === 'test_review' && <TestsFirst d={d} />}
     </div>

@@ -11,6 +11,7 @@ import { postAction } from '../../lib/api';
 import { desktopApp, readSwitches, type AppSwitches } from '../../lib/desktopApp';
 import { ago } from '../../lib/format';
 import { GET_STARTED } from '../../lib/route';
+import { TourLink } from '../tour/TourLink';
 import { inlineCode } from '../../lib/sectionSpy';
 import { answerOf, GLOBAL_SECTIONS, shortError, type Answer } from '../../lib/settings';
 import { CLAUDE_TOKEN } from '../../lib/setup';
@@ -226,7 +227,7 @@ export function FactorySettings() {
           <Link href={GET_STARTED} className={TEXT_LINK}>
             Get started
           </Link>
-          .
+          . <TourLink className={TEXT_LINK}>Take the tour</TourLink>
         </>
       }
     >
