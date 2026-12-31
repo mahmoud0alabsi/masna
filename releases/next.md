@@ -13,3 +13,4 @@ title: Project settings open again
 - Back to plan stops the work already under way, also from the command line, and drops the old findings.
 - A plan that says it has no open questions no longer asks you to approve defaults.
 - The link to a follow-up task made from the Inbox opens that task.
+- The action bar on a task, and the save bar in the workflow editor, sit at the bottom edge on narrower windows.

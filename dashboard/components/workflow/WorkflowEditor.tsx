@@ -762,7 +762,7 @@ export function WorkflowEditor({
         </section>
       </div>
 
-      <footer className="sticky bottom-0 flex flex-col gap-2 border-t border-line bg-panel/95 px-5 py-3 backdrop-blur xl:px-6">
+      <footer className="sticky bottom-0 flex flex-col gap-2 border-t md:-bottom-7 xl:bottom-0 border-line bg-panel/95 px-5 py-3 backdrop-blur xl:px-6">
         {bad.length > 0 && (
           <ul role="alert" className="flex flex-col gap-0.5 text-sm text-bad">
             {bad.map((b) => (

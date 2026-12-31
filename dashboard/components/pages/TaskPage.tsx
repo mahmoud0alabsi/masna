@@ -539,7 +539,7 @@ function TaskBody({ data, stale, dimmed, onRunPanel, watchRun }: {
             {/* The bottom dock: what is ticked to fix, then the action bar. One sticky block, so the
                 first always sits on the second and neither is ever under the other. Only its own
                 parts take a tap: the page beside the ticked findings stays usable. */}
-            <div className="pointer-events-none sticky bottom-0 z-20 -mx-4 -mb-6 flex flex-col md:-mx-8 xl:mx-0 xl:mb-0 [&>*]:pointer-events-auto">
+            <div className="pointer-events-none sticky bottom-0 z-20 -mx-4 -mb-6 flex flex-col md:-bottom-6 md:-mx-8 xl:bottom-0 xl:mx-0 xl:mb-0 [&>*]:pointer-events-auto">
               <FixPicksBar className="mx-auto mt-4 mb-2" />
               <ActionBar detail={data} pr={pr} prError={prApi.error} onPrChanged={() => void prApi.reload()} className="px-4 md:px-8 xl:px-[26px]" />
             </div>
