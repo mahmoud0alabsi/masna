@@ -2,10 +2,11 @@
 // The page in browser.js then plays the answers back, so the dashboard on the site needs no server.
 import { execFile, spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
+import { once } from "node:events";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { readDashboardKey, signInLink } from "../../src/dashboard-key.ts";
 import { openDb } from "../../src/db.ts";
@@ -15,7 +16,10 @@ import { startGitHub } from "./github.ts";
 
 const run = promisify(execFile);
 const here = fileURLToPath(new URL(".", import.meta.url));
-const clock = ["--no-warnings", "--import", join(here, "clock.ts")];
+export const clock = ["--no-warnings", "--import", pathToFileURL(join(here, "clock.ts")).href];
+
+/** A recorded answer without the folder it was recorded in. In JSON text its backslashes are doubled. */
+export const hideHome = (text: string, home: string) => text.replaceAll(JSON.stringify(home).slice(1, -1), "~/.masna");
 
 /** What a visitor can do with each task that waits for them. The first is how it starts. */
 export const choices = [
@@ -62,7 +66,7 @@ const freePort = () =>
 
 /** Leaves out what belongs to the computer that recorded it, and shows a setup that is done. */
 function tidy(path: string, text: string, home: string): string {
-  const body = JSON.parse(text.replaceAll(home, "~/.masna"));
+  const body = JSON.parse(hideHome(text, home));
   if (path === "session") Object.assign(body, { csrf: "example", authed: false });
   if (path === "factory") body.serve.pollSeconds = 60;
   if (path === "queue") {
@@ -154,7 +158,10 @@ async function record(state: string[], now: number): Promise<Record<string, stri
       showAgents(answers);
       return answers;
     } finally {
+      // Windows keeps the database locked until the engine is gone, and the folder is removed next.
+      const gone = engine.exitCode === null && engine.signalCode === null ? once(engine, "exit") : null;
       engine.kill();
+      await gone;
     }
   } finally {
     github.close();
