@@ -827,6 +827,9 @@ export interface RunFeed {
   /** Pass as `after` to get what comes next. */
   next: number;
   timeLimitMinutes: number | null;
+  /** What each agent container may use. */
+  containerCpus?: number;
+  containerMemoryGb?: number;
 }
 
 /** GET /api/projects/:id/memory: the notes agents share between tasks, kept in the repo. */

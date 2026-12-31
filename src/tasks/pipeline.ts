@@ -35,7 +35,7 @@ import { doneReply, isAcknowledgement, pickedUpReply, threadId } from './pr-feed
 import type { FailingCheck } from '../hosts/host.ts';
 import { DEFAULT_LOCAL_CI_IMAGE, localCiSummary, type LocalCiOptions, type LocalCiResult } from '../ci/local.ts';
 import type { ChecksState } from '../types.ts';
-import { checklistFindings, testNameIndex, verifyChecklist, type ChecklistRow } from '../proof/checklist.ts';
+import { checklistFindings, commandsFor, testNameIndex, verifyChecklist, type ChecklistRow, type Ran } from '../proof/checklist.ts';
 import { changedTests, isTestFile, NOTHING_RAN, nothingRan, parseTestCounts, stripAnsi } from '../proof/receipt.ts';
 import { renderProof } from '../proof/render.ts';
 import { findingsTable, renderPrBody } from './pr-body.ts';
@@ -498,6 +498,10 @@ export class Pipeline {
     if (!(await this.d.sandbox.available())) throw new StuckError('Docker is not available. Start Docker, then press Retry.');
   }
 
+  private timedOutHint(p: ProjectConfig): string {
+    return `Stopped after ${agentSettings(p).timeoutMinutes} minutes. To allow longer, raise the project's time limit (agent.timeout_minutes).`;
+  }
+
   private timeoutMs(p: ProjectConfig): number {
     return agentSettings(p).timeoutMinutes * 60_000;
   }
@@ -564,7 +568,7 @@ export class Pipeline {
       r = await this.runOnce(p, task, spec, prompt, session.use);
       await this.closeSession(p, task, session, r.result);
     }
-    if (!r.result.ok) throw new StepError(`${role} agent ${r.result.timedOut ? 'timed out' : 'failed'}: ${r.summary.slice(0, 300)}`);
+    if (!r.result.ok) throw new StepError(`${role} agent ${r.result.timedOut ? 'timed out' : 'failed'}: ${r.summary.slice(0, 300)}${r.result.timedOut ? ` ${this.timedOutHint(p)}` : ''}`);
     const output = r.result.output;
     const ran = await this.savedRuns(task);
     ran.runs[call] = { tree: await this.d.workspace.treeHash(repo).catch(() => ''), output };
@@ -892,7 +896,7 @@ export class Pipeline {
       await this.holdLock(p, task);
       return ran;
     });
-    const output = stripAnsi(`${r.stdout}\n${r.stderr}`).trim();
+    const output = `${stripAnsi(`${r.stdout}\n${r.stderr}`).trim()}${r.timedOut ? `\n${this.timedOutHint(p)}` : ''}`.trim();
     const ok = r.code === 0 && !r.timedOut;
     // Not the change's fault, so no agent is sent to fix it.
     if (r.unavailable) {
@@ -924,6 +928,7 @@ export class Pipeline {
     await this.proofStep(p, task, 'base commit', async () => this.d.store.setCursor(`proof_base:${task.id}`, await this.d.workspace.head(repo)), undefined);
     const { settings } = await this.d.store.workflow(task.id);
     if (settings.planMode === 'off') return this.skipPlan(p, task);
+    if (p.installBeforePlan) await this.installForPlan(p, task);
     if (settings.planMode === 'task') return this.readTask(p, task, repo);
     const output = await this.agent(p, task, 'plan', planPrompt(task, task.reviseNotes, p.policyPath), true, undefined, undefined, undefined, '', this.plannerSession(task));
     if (task.reviseNotes) await this.signal(task.id, 'plan', [task.reviseNotes]);
@@ -938,6 +943,20 @@ export class Pipeline {
     const t = await this.savePlan(task, plan, parsePlanTests(output), {}, parsePlanLimits(output));
     await this.moved(p, t, { plan: true });
     if (t) await this.maybeStartWithoutApproval(p, t);
+  }
+
+  /** Gives the planner installed dependencies to read. A failure is noted and planning goes on without them. */
+  private async installForPlan(p: ProjectConfig, task: Task): Promise<void> {
+    const { policy } = await this.d.loadPolicy(p);
+    if (!policy.pipeline.installCommand) return;
+    try {
+      const r = await this.command(p, task, 'install', policy.pipeline.installCommand, policy.pipeline);
+      if (!r.ok) this.d.log(`[${p.id}] task ${task.num}: planning without installed dependencies, the install command failed: ${r.output.slice(-300)}`);
+    } catch (e) {
+      this.d.log(`[${p.id}] task ${task.num}: planning without installed dependencies (${(e as Error).message})`);
+    }
+    // Ignored folders such as node_modules stay; whatever else the install wrote does not.
+    await this.d.workspace.reset(this.dirs(p, task).repo);
   }
 
   private async plannerCopyCurrent(p: ProjectConfig, task: Task, repo: string, branch: string): Promise<boolean> {
@@ -1427,6 +1446,13 @@ export class Pipeline {
     if (!cmd) await this.skippedTests(task, 'no test command');
     let seconds = (Date.now() - started) / 1000;
     let testedTree = await this.proofStep(p, task, 'tree hash', () => this.d.workspace.treeHash(repo), null);
+    // A step like "run lint" changes no line: the policy's check command for it, run here, is its proof.
+    const checks: Ran[] = [];
+    const asked = tests.ok ? (await this.d.store.extras(task.id)).planSteps : [];
+    for (const command of policy.pipeline.checkCommands ?? []) {
+      if (!asked.some((s) => commandsFor(s, undefined, [{ command, ok: true }]))) continue;
+      checks.push({ command, ok: (await this.command(p, task, 'test', command, policy.pipeline, false)).ok });
+    }
     const changedByTests = treeBefore ? await this.proofStep(p, task, 'test changes', () => this.d.workspace.changedSince(repo, treeBefore), []) : [];
     // Hidden tests join only for their own run, and leave before anything reads the working copy.
     const testState = await this.testState(task.id);
@@ -1516,7 +1542,7 @@ export class Pipeline {
     const hasSteps = extras.planSteps.length > 0 && !tooBig && !ciFailed;
     const checklist = hasSteps
       ? await this.proofStep(p, task, 'checklist', async () =>
-          verifyChecklist(extras.planSteps, review.checklist, extras.deviations, { patch: whole.patch, testNameExists: testNameIndex(repo, isTestFile), ran: { command: cmd, ok: tests.ok } }), null)
+          verifyChecklist(extras.planSteps, review.checklist, extras.deviations, { patch: whole.patch, testNameExists: testNameIndex(repo, isTestFile), ran: { command: cmd, ok: tests.ok }, checks }), null)
       : null;
     if (checklist) findings.push(...checklistFindings(checklist));
     const receipt: Receipt | null = testedTree

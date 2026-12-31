@@ -16,6 +16,7 @@ import { isBoardCard } from '../tasks/types.ts';
 import path from 'node:path';
 import { AGENT_NAME } from '../agents/kinds.ts';
 import { loggedResult, readRunEvents, runEventsFile } from '../agents/run-log.ts';
+import { containerLimits } from '../agents/runner.ts';
 import { agentSettings, projectWorkspace } from '../config.ts';
 import { editableOf } from './config-edit.ts';
 import { STACK_NAMES, STACKS } from '../agents/stacks.ts';
@@ -917,6 +918,8 @@ export async function runFeed(d: ApiDeps, taskId: number, runId: number, after: 
     events: read?.events ?? [],
     next: read?.next ?? 0,
     timeLimitMinutes: project ? agentSettings(project).timeoutMinutes : null,
+    containerCpus: containerLimits.cpus,
+    containerMemoryGb: containerLimits.memoryGb,
   };
 }
 

@@ -8,6 +8,7 @@ import { applyConfigPatch, editableOf } from '../src/api/config-edit.ts';
 import { applyPipelineFlags } from '../src/cli-tasks.ts';
 import { loadConfig, saveConfig, validateProject, DEFAULT_LINEAR_STATES } from '../src/config.ts';
 import { SqliteDb } from '../src/db.ts';
+import { parsePolicy } from '../src/policy.ts';
 import { Ledger } from '../src/ledger.ts';
 import { FactoryService } from '../src/service.ts';
 import { createTaskSystem } from '../src/tasks/wiring.ts';
@@ -20,6 +21,25 @@ const host = () => {
 };
 const ledgerIn = () => Ledger.open(new SqliteDb(':memory:'));
 const home = () => fs.mkdtempSync(path.join(os.tmpdir(), 'sf-'));
+
+describe('installing before planning, and check commands', () => {
+  it('keeps the setting in masna.yml, from the settings and the command line', () => {
+    const dir = home();
+    const p = applyPipelineFlags(project('web'), { 'install-before-plan': 'on' });
+    assert.equal(p.installBeforePlan, true);
+    saveConfig({ home: dir, deployment: 'individual', projects: [p] });
+    assert.match(fs.readFileSync(path.join(dir, 'masna.yml'), 'utf8'), /install_before_plan: true/);
+    assert.equal(loadConfig(dir).projects[0].installBeforePlan, true);
+    assert.equal(applyPipelineFlags(p, { 'install-before-plan': 'off' }).installBeforePlan, undefined);
+    const set = applyConfigPatch(project('web'), { installBeforePlan: true });
+    assert.ok('next' in set && set.next.installBeforePlan === true && editableOf(set.next).installBeforePlan);
+  });
+
+  it('reads check commands from the policy, and refuses anything but a list of them', () => {
+    assert.deepEqual(parsePolicy('version: 1\npipeline:\n  check_commands: ["npm run lint"]\n').pipeline.checkCommands, ['npm run lint']);
+    assert.throws(() => parsePolicy('version: 1\npipeline:\n  check_commands: npm run lint\n'), /check_commands/);
+  });
+});
 
 describe('restarting reopened issues', () => {
   it('is kept in masna.yml and set from the command line', () => {

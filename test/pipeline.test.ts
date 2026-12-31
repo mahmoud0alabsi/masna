@@ -79,6 +79,8 @@ async function setup(
     screenshots?: boolean; shotsTimeout?: boolean; cutOff?: boolean[]; treeOf?: string; changedByTests?: string[]; publishFailures?: number;
     /** The branch the task's open pull request targets, when not the one new work starts from. */
     prBase?: string;
+    /** The install command runs past the time limit. */
+    installTimesOut?: boolean;
     /** Policy marks src/** low risk (src/billing/** still has a named approver). */
     lowRisk?: boolean;
     /** The project builds this many tasks at once. */
@@ -177,6 +179,7 @@ async function setup(
           return { code: 0, stdout: '', stderr: '', timedOut: false };
         }
         const isTest = o.command.join(' ').includes('npm test');
+        if (opts.installTimesOut && o.command.join(' ').includes('npm ci')) return { code: 137, stdout: '', stderr: '', timedOut: true };
         if (isTest && world.testsChangeFiles) runner.tree += 10;
         const ok = isTest ? (testsPass.length ? testsPass.shift()! : true) : true;
         return { code: ok ? 0 : 1, stdout: ok ? ((isTest && opts.testOutput) || 'all green') : 'FAIL export.test.ts', stderr: '', timedOut: false };
@@ -269,7 +272,8 @@ async function setup(
   };
   const setRemote = (r: { sha: string; ancestor: boolean } | null) => void (remote = r);
   const setDiff = (files: string[] | null) => void (diffNow = files);
-  return { world, memory, learns, others, resolved, replies, merge, localCiRuns, prBranchPushes, ci, setDiff, comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases, stopped };
+  const checks = (list: string[]) => void (policy.pipeline.checkCommands = list);
+  return { checks, world, memory, learns, others, resolved, replies, merge, localCiRuns, prBranchPushes, ci, setDiff, comments, project: p, feedback, bodies, drafts, store, ledger, pipe, runner, sandboxCalls, pushes, pushExpect, resets, setRemote, prs, queued, api, sync, runUntilIdle, publishes, home, diffBases, stopped };
 }
 
 describe('task pipeline', () => {
@@ -332,6 +336,44 @@ describe('task pipeline', () => {
     const refused = await s.pipe.backToPlan(t.id, 'sara');
     assert.equal(refused.ok, false);
     assert.equal((await s.store.get(t.id))!.state, 'pr_open');
+  });
+
+  const ran = (s: { sandboxCalls: string[][] }, cmd: string) => s.sandboxCalls.filter((c) => c.join(' ').includes(cmd)).length;
+
+  it('installs before planning only when the project asks, and plans even when the install fails', async () => {
+    for (const installBeforePlan of [false, true]) {
+      const s = await setup({ installTimesOut: true });
+      s.project.installBeforePlan = installBeforePlan;
+      let installs = -1;
+      s.runner.during = async (role) => {
+        if (role === 'plan') installs = ran(s, 'npm ci');
+      };
+      const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
+      await s.runUntilIdle(t.id);
+      assert.equal(installs, installBeforePlan ? 1 : 0);
+      assert.equal((await s.store.get(t.id))!.state, 'plan_review');
+    }
+  });
+
+  it('says which setting to raise when a command runs past the time limit', async () => {
+    const s = await setup({ installTimesOut: true });
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
+    await s.runUntilIdle(t.id);
+    await s.pipe.approve(t.id, { email: 'sara@example.com' }, (await s.store.get(t.id))!.planHash!);
+    for (let i = 0; i < 5; i++) await s.runUntilIdle(t.id);
+    assert.match((await s.store.get(t.id))!.stuckReason ?? '', /timeout_minutes/);
+  });
+
+  it('runs a check command a plan step asks for, and no other', async () => {
+    const s = await setup({ policyExtra: '' });
+    s.checks(['npm run lint', 'npm run build']);
+    const t = await s.store.create({ project: 'web', source: 'dashboard', title: 'x', body: '' });
+    await s.runUntilIdle(t.id);
+    await s.store.setExtras(t.id, { planSteps: ['Run `npm run lint`'] });
+    await s.pipe.approve(t.id, { email: 'sara@example.com' }, (await s.store.get(t.id))!.planHash!);
+    await s.runUntilIdle(t.id);
+    assert.equal(ran(s, 'npm run lint'), 1);
+    assert.equal(ran(s, 'npm run build'), 0);
   });
 
   it('learns from a merged task that taught something, and nothing from a clean one', async () => {

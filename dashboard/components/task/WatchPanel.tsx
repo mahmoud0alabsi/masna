@@ -382,6 +382,7 @@ export function WatchPanel({ d, runId, full, backTo, onClose, onFull, onRun }: {
             <dt className="text-dim">Started</dt>
             <dd className="mono text-xs">{new Date(meta.startedAt).toLocaleTimeString([], { hourCycle: 'h23' })}</dd>
             {feed?.timeLimitMinutes && (<><dt className="text-dim">Time limit</dt><dd>{feed.timeLimitMinutes} min</dd></>)}
+            {feed?.containerCpus && (<><dt className="text-dim">Container</dt><dd>{feed.containerCpus} CPUs, {feed.containerMemoryGb} GB</dd></>)}
             <dt className="text-dim">Cost</dt>
             <dd>{live ? 'shown when it ends' : feed?.run.costUsd !== undefined ? usd(feed.run.costUsd) : 'not reported'}</dd>
           </dl>

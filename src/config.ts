@@ -277,6 +277,8 @@ export interface ProjectConfig {
   tasksAtOnce?: number;
   /** The branch work starts from and pull requests merge into; unset, GitHub's default branch. Policy, rules and memory always come from the default branch. */
   baseBranch?: string;
+  /** Run the policy's install command before the planner, so it can read installed dependencies. Off unless set. */
+  installBeforePlan?: boolean;
   /**
    * Testing only: let the pipeline push and open PRs while the default branch is not protected
    * (e.g. a private repo on a free GitHub plan). Off unless set; every such push is on the ledger.
@@ -451,6 +453,7 @@ export function saveConfig(cfg: FactoryConfig): void {
       ...(p.pipeline ? { pipeline: 'on' } : {}),
       ...(p.tasksAtOnce && p.tasksAtOnce > 1 ? { tasks_at_once: p.tasksAtOnce } : {}),
       ...(p.baseBranch ? { base_branch: p.baseBranch } : {}),
+      ...(p.installBeforePlan ? { install_before_plan: true } : {}),
       ...(p.pushTokenEnv ? { push_token_env: p.pushTokenEnv } : {}),
       ...(p.allowUnprotectedBranch ? { allow_unprotected_branch: 'on' } : {}),
       ...(p.prs ? { prs: p.prs } : {}),
@@ -574,6 +577,7 @@ function normalizeProject(p: any): ProjectConfig {
     pipeline: p.pipeline === true || p.pipeline === 'on',
     ...(p.tasks_at_once !== undefined ? { tasksAtOnce: p.tasks_at_once } : {}),
     ...(p.base_branch ? { baseBranch: String(p.base_branch).trim() } : {}),
+    ...(p.install_before_plan === true ? { installBeforePlan: true } : {}),
     pushTokenEnv: p.push_token_env,
     ...(p.allow_unprotected_branch === true || p.allow_unprotected_branch === 'on' ? { allowUnprotectedBranch: true } : {}),
     ...(p.prs !== undefined ? { prs: p.prs } : {}),

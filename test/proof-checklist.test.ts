@@ -55,6 +55,13 @@ describe('proof: checklist', () => {
     assert.equal(rows[2].text, 'Update docs');
   });
 
+  it('takes a configured check command Masna saw pass as proof of the step that asks for it', () => {
+    const steps = ['Run `npm run lint`', 'Run the build', 'Run `npm run e2e`'];
+    const claims = steps.map((_, i) => claim({ step: i + 1 }));
+    const rows = verifyChecklist(steps, claims, [], { ...ctx, checks: [{ command: 'npm run lint', ok: true }, { command: 'npm run build', ok: true }, { command: 'npm run e2e', ok: false }] })!;
+    assert.deepEqual(rows.map((r) => r.status), ['done', 'done', 'unverified']);
+  });
+
   it('no checklist at all is null (the proof says "Checklist missing")', () => {
     assert.equal(verifyChecklist(steps, null, [], ctx), null);
   });
@@ -77,8 +84,6 @@ describe('proof: checklist', () => {
     assert.deepEqual(rows.map((r) => r.status), ['done', 'done', 'unverified', 'unverified'], 'lint was not run; a code step still needs evidence');
     assert.equal(rows[0].reason, 'Masna ran `npm test && npm run typecheck` and it passed.');
     assert.deepEqual(checklistFindings(rows).map((f) => f.message), [
-      'Plan step 3 was claimed done but not verified: Run `npm run lint`',
-      'Plan step 4 was claimed done but not verified: Add export',
     ]);
     const failed = verifyChecklist(run, claims, [], { ...ctx, ran: { command: 'npm test && npm run typecheck', ok: false } })!;
     assert.equal(failed[0].status, 'unverified', 'a failing run proves nothing');
@@ -105,7 +110,7 @@ describe('proof: checklist', () => {
       claim({ step: 3, where: [{ file: 'src/a.ts', lines: [4, 5] }], tests: ['exports CSV'] }),
     ], [], ctx)!;
     assert.deepEqual(rows.map((r) => r.status), ['unverified', 'unverified', 'done']);
-    assert.deepEqual(checklistFindings(rows).map((f) => f.severity), ['minor', 'minor']);
+    assert.deepEqual(checklistFindings(rows), [], 'what could not be shown is a note on the checklist, not a finding');
   });
 
   it('one unknown test name beside a real one does not undo a step, though wrong lines do', () => {

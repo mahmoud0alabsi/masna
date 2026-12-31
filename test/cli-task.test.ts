@@ -101,14 +101,25 @@ describe('masna doctor', () => {
     deployment: 'individual',
     projects: [project('web', { pipeline: true, pushTokenEnv: 'WEB_PUSH', linear: { apiKeyEnv: 'LIN', team: 'ENG', label: 'factory', states: { ...DEFAULT_LINEAR_STATES } } })],
   };
-  const probe = (o: { docker?: boolean; image?: boolean; protectedBranch?: boolean; states?: string[]; testCommand?: string | null; installCommand?: string | null } = {}) => ({
+  const probe = (o: { docker?: boolean; image?: boolean; protectedBranch?: boolean; states?: string[]; testCommand?: string | null; installCommand?: string | null; playwright?: string } = {}) => ({
     testCommand: async () => (o.testCommand === undefined ? 'npm test' : o.testCommand),
     installCommand: async () => (o.installCommand === undefined ? 'npm ci' : o.installCommand),
+    playwrightVersion: async () => o.playwright ?? null,
     dockerUp: async () => o.docker ?? true,
     imagePresent: async () => o.image ?? true,
     branchProtected: async () => o.protectedBranch ?? true,
     boardColumns: async () => [],
     linearStates: async () => o.states ?? ['Todo', 'Plan review', 'Approved', 'In Progress', 'In Review', 'Done', 'Canceled'],
+  });
+
+  it('suggests the matching browser image for a repository that uses Playwright', async () => {
+    const env = { WEB_PUSH: 'x', LIN: 'y', CLAUDE_CODE_OAUTH_TOKEN: 'z', MASNA_USER: 'me@x' };
+    const hint = (await pipelineDoctor(cfg, env, probe({ playwright: '1.55.0' }))).find((c) => c.id === 'playwright-image')!;
+    assert.ok(hint.ok && hint.warn);
+    assert.match(hint.line, /--base-image mcr\.microsoft\.com\/playwright:v1\.55\.0-noble/);
+    const custom = { ...cfg, projects: [{ ...cfg.projects[0], agent: { baseImage: 'mcr.microsoft.com/playwright:v1.55.0-noble' } }] };
+    assert.equal((await pipelineDoctor(custom, env, probe({ playwright: '1.55.0' }))).some((c) => c.id === 'playwright-image'), false);
+    assert.equal((await pipelineDoctor(cfg, env, probe())).some((c) => c.id === 'playwright-image'), false);
   });
 
   it('is clean when everything is in place', async () => {

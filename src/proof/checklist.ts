@@ -60,20 +60,31 @@ const addedIn = (ranges: [number, number][], lo: number, hi: number) =>
 
 const norm = (x: string) => x.replace(/\s+/g, ' ').trim();
 
+export interface Ran {
+  command: string | null;
+  ok: boolean;
+}
+
 /**
- * Whether a plan step only asks to run commands the factory itself ran (its test command) and saw pass.
- * Such a step has nothing in the patch to point at, so the factory's own run is the evidence. A step with
- * commands in backticks counts only when each of them is part of the command the factory ran.
+ * The commands Masna ran and saw pass that are all a plan step asks for, or null. Such a step has
+ * nothing in the patch to point at, so Masna's own run is the evidence. A step with commands in
+ * backticks counts only when each of them is part of a command that ran. One in words counts for the
+ * tests or a typecheck on the test command, and for a lint, build or typecheck on a check command.
  */
-export function stepRunByFactory(text: string, ran: { command: string | null; ok: boolean } | undefined): boolean {
-  if (!ran?.ok || !ran.command) return false;
-  const cmd = norm(ran.command);
+export function commandsFor(text: string, test: Ran | undefined, checks: Ran[] = []): string[] | null {
+  const passed = [test, ...checks].filter((r): r is Ran => Boolean(r?.ok && r.command)).map((r) => r.command!);
   const quoted = [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
   if (quoted.length) {
     const parts = quoted.flatMap((q) => q.split(/&&|\|\||;/)).map(norm).filter(Boolean);
-    return parts.length > 0 && parts.every((part) => cmd.includes(part));
+    const found = parts.map((part) => passed.find((c) => norm(c).includes(part)));
+    return found.length && found.every(Boolean) ? [...new Set(found as string[])] : null;
   }
-  return /\b(re-?run|run)\b/i.test(text) && /\b(tests?|test suite|typecheck|type-check|type check)\b/i.test(text);
+  if (!/\b(re-?run|run)\b/i.test(text)) return null;
+  const own = test?.ok ? test.command : null;
+  if (own && /\b(tests?|test suite|typecheck|type-check|type check)\b/i.test(text)) return [own];
+  const word = /\b(lint|build|typecheck)\b/i.exec(text)?.[1].toLowerCase();
+  const check = word ? checks.find((r) => r.ok && r.command?.toLowerCase().includes(word)) : undefined;
+  return check ? [check.command!] : null;
 }
 
 /** Checks every claim; null when the reviewer gave no usable checklist. */
@@ -81,7 +92,7 @@ export function verifyChecklist(
   steps: string[],
   claims: ChecklistClaim[] | null,
   deviations: Deviation[],
-  ctx: { patch: string; testNameExists: (name: string) => boolean; ran?: { command: string | null; ok: boolean } },
+  ctx: { patch: string; testNameExists: (name: string) => boolean; ran?: Ran; checks?: Ran[] },
 ): ChecklistRow[] | null {
   if (!claims) return null;
   const lines = changedLines(ctx.patch);
@@ -111,22 +122,20 @@ export function verifyChecklist(
     const checks = [...where.map((w) => w.check), ...tests.map((t) => t.check)];
     const proven = checks.some((x) => x.ok) && where.every((w) => w.check.ok) && (!tests.length || tests.some((t) => t.check.ok));
     // A "run the tests" step: the factory's own passing run of that command is the evidence.
-    if (status === 'done' && !checks.length && stepRunByFactory(text, ctx.ran)) {
-      return { step, text, status, reason: `Masna ran \`${ctx.ran!.command}\` and it passed.`, where, tests };
-    }
+    const byRun = status === 'done' && !checks.length ? commandsFor(text, ctx.ran, ctx.checks) : null;
+    if (byRun) return { step, text, status, reason: `Masna ran ${byRun.map((c) => `\`${c}\``).join(' and ')} and it passed.`, where, tests };
     if (status === 'done' && !proven) status = 'unverified';
     return { step, text, status, ...(status === 'changed' && deviation ? { reason: deviation.reason } : c.note ? { reason: c.note } : {}), where, tests };
   });
 }
 
-/** Not done blocks; partly done, not mentioned and unverified are minor findings. */
+/** Not done blocks; partly done and not mentioned are minor findings. One Masna could not check is only a note on the checklist. */
 export function checklistFindings(rows: ChecklistRow[]): Finding[] {
   const out: Finding[] = [];
   for (const r of rows) {
     if (r.status === 'not_done') out.push({ severity: 'blocking', priority: 4, message: `Plan step ${r.step} not done: ${r.text}` });
     // The fix agent cannot fix what the reviewer left out or could not show, so these never block.
     else if (r.status === 'missing') out.push({ severity: 'minor', priority: 2, message: `Plan step ${r.step} was not mentioned by the reviewer: ${r.text}` });
-    else if (r.status === 'unverified') out.push({ severity: 'minor', priority: 2, message: `Plan step ${r.step} was claimed done but not verified: ${r.text}` });
     else if (r.status === 'partial') out.push({ severity: 'minor', priority: 2, message: `Plan step ${r.step} only partly done: ${r.text}` });
   }
   return out;

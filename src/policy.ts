@@ -72,7 +72,7 @@ export interface Policy {
   approvals: { paths: string[]; approvers: string[] }[];
   /** Phase 2: how the factory installs and tests a change. Read from the default branch only. */
   /** `services` run beside the install and test commands, reachable by name; `env` is what those commands get. */
-  pipeline: { installCommand?: string; testCommand?: string; services?: Record<string, Service>; env?: Record<string, string> };
+  pipeline: { installCommand?: string; testCommand?: string; checkCommands?: string[]; services?: Record<string, Service>; env?: Record<string, string> };
   /** Specialist reviewers a change gets on top of the general one, by risk tier or path. */
   reviewLenses: ReviewLensRules;
   /** Phase 4b: proof of work. Screenshots are taken only when this block exists. */
@@ -190,9 +190,12 @@ export function parsePolicy(text: string): Policy {
     return { paths: toPaths(a?.paths, `approvals[${i}]`), approvers };
   });
   const pl = raw.pipeline ?? {};
+  const checks = pl.check_commands;
+  if (checks !== undefined && !(Array.isArray(checks) && checks.every((c) => typeof c === 'string' && c.trim()))) throw new PolicyError('pipeline.check_commands must be a list of commands');
   const pipeline: Policy['pipeline'] = {
     ...(pl.install_command ? { installCommand: String(pl.install_command) } : {}),
     ...(pl.test_command ? { testCommand: String(pl.test_command) } : {}),
+    ...(checks?.length ? { checkCommands: checks.map((c: string) => c.trim()) } : {}),
     ...(pl.services ? { services: parseServices(pl.services) } : {}),
     ...(pl.env ? { env: parseEnv(pl.env, 'pipeline.env') } : {}),
   };

@@ -20,6 +20,7 @@ export interface EditableConfig {
   /** How many of the project's tasks may build at once. */
   tasksAtOnce: number;
   baseBranch: string | null;
+  installBeforePlan: boolean;
   pushTokenEnv: string | null;
   allowUnprotectedBranch: boolean;
   /** Whose PRs the factory works on; null = the deployment's default (individual: mine, team: all). */
@@ -46,6 +47,7 @@ export function editableOf(p: ProjectConfig): EditableConfig {
     pipeline: Boolean(p.pipeline),
     tasksAtOnce: p.tasksAtOnce ?? 1,
     baseBranch: p.baseBranch ?? null,
+    installBeforePlan: Boolean(p.installBeforePlan),
     pushTokenEnv: p.pushTokenEnv ?? null,
     allowUnprotectedBranch: Boolean(p.allowUnprotectedBranch),
     prs: p.prs ?? null,
@@ -125,7 +127,7 @@ export function applyConfigPatch(p: ProjectConfig, patch: unknown): { next: Proj
     if (!isObj(patch)) throw new Refused('send the changed settings as an object');
     const next: ProjectConfig = structuredClone(p);
     const changed: string[] = [];
-    const known = new Set(['mode', 'advisoryChannel', 'tokenEnv', 'writeTokenEnv', 'pipeline', 'tasksAtOnce', 'baseBranch', 'pushTokenEnv', 'allowUnprotectedBranch', 'prs', 'deleteBranch', 'githubLogin', 'agent', 'enforce', 'linear', 'board', 'workflow']);
+    const known = new Set(['mode', 'advisoryChannel', 'tokenEnv', 'writeTokenEnv', 'pipeline', 'tasksAtOnce', 'baseBranch', 'installBeforePlan', 'pushTokenEnv', 'allowUnprotectedBranch', 'prs', 'deleteBranch', 'githubLogin', 'agent', 'enforce', 'linear', 'board', 'workflow']);
     for (const k of Object.keys(patch)) if (!known.has(k)) throw new Refused(`${k} cannot be changed from the dashboard`);
 
     if ('mode' in patch) next.mode = oneOf(patch.mode, ['observe', 'advisory', 'enforce'] as const, 'mode');
@@ -144,6 +146,10 @@ export function applyConfigPatch(p: ProjectConfig, patch: unknown): { next: Proj
       if (b === null) throw new Refused('the base branch must be text');
       if (b) next.baseBranch = b;
       else delete next.baseBranch;
+    }
+    if ('installBeforePlan' in patch) {
+      if (patch.installBeforePlan === true) next.installBeforePlan = true;
+      else delete next.installBeforePlan;
     }
     if ('pushTokenEnv' in patch) next.pushTokenEnv = optEnv(patch.pushTokenEnv, 'push token');
     if ('prs' in patch) {

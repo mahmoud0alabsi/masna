@@ -102,6 +102,7 @@ export interface PipelineFlags {
   'push-token-env'?: string;
   'tasks-at-once'?: string;
   'base-branch'?: string;
+  'install-before-plan'?: string;
   'allow-unprotected-branch'?: string;
   'delete-branch'?: string;
   'github-login'?: string;
@@ -135,6 +136,11 @@ export function applyPipelineFlags(p: ProjectConfig, f: PipelineFlags): ProjectC
     const b = f['base-branch'].trim();
     if (b && b !== 'default') out.baseBranch = b;
     else delete out.baseBranch;
+  }
+  if (f['install-before-plan'] !== undefined) {
+    if (f['install-before-plan'] !== 'on' && f['install-before-plan'] !== 'off') throw new Error('--install-before-plan takes on or off');
+    if (f['install-before-plan'] === 'on') out.installBeforePlan = true;
+    else delete out.installBeforePlan;
   }
   if (f['tasks-at-once'] !== undefined) {
     const n = Number(f['tasks-at-once']);
@@ -236,6 +242,8 @@ export interface DoctorProbe {
   testCommand(p: ProjectConfig): Promise<string | null>;
   /** The repo policy's pipeline.install_command, or null when it has none. */
   installCommand(p: ProjectConfig): Promise<string | null>;
+  /** The Playwright version the repository's browser tests use, or null when it has none. */
+  playwrightVersion?(p: ProjectConfig): Promise<string | null>;
   /** How the factory reaches GitHub (default: githubAccess with the doctor's env). */
   access?(p: ProjectConfig): GitHubAccess;
 }
@@ -299,6 +307,11 @@ export async function pipelineDoctor(
     }
     if (p.agent?.image) {
       add(p.id, false, `agent.image is set by hand, so Masna cannot build or vouch for it: pick one with --stack ${STACK_NAMES.join('|')}, or --base-image <pinned image>.`, 'agent-image', you(`${CLI} project set ${p.id} --stack node`), { brief: 'This project uses an image you build yourself, so Masna cannot build or check it. Pick a toolchain in its settings instead.' });
+    }
+    const pw = probe.playwrightVersion ? await safe(() => probe.playwrightVersion!(p)) : null;
+    if (typeof pw === 'string' && !p.agent?.image && !p.agent?.baseImage?.includes('playwright')) {
+      const cmd = `${CLI} project set ${p.id} --base-image mcr.microsoft.com/playwright:v${pw}-noble`;
+      out.push({ project: p.id, ok: true, warn: true, id: 'playwright-image', fix: { who: 'cli', command: cmd }, line: `${p.repo} uses Playwright, and the agents' image has no browsers. Use the matching one: ${cmd}, then ${CLI} agent build-image.`, brief: `${p.repo} uses Playwright, and the agents’ image has no browsers. In the project's settings, choose your own base image: mcr.microsoft.com/playwright:v${pw}-noble` });
     }
     for (const name of projectCredentials(p)) {
       add(p.id, Boolean(env[name]), env[name] ? `${name} is set (agent credential).` : `${name} is not set: the agents cannot sign in.`, 'agent-credential', you(`${CLI} env set ${name}`), { env: name });

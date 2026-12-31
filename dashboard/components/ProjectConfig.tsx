@@ -158,6 +158,9 @@ export function ProjectConfig({
         <SettingRow label="Base branch" htmlFor="cfg-base" note={at('base-branch')} hint="Where tasks start and their pull requests merge. Left empty, GitHub’s default branch. The policy, rules and memory are always read from the default branch.">
           <input id="cfg-base" aria-label="Base branch" className={`${FIELD} code w-64`} placeholder="Default branch" value={c.baseBranch ?? ''} onChange={(e) => setC({ ...c, baseBranch: e.target.value || null })} />
         </SettingRow>
+        <SettingRow label="Install before planning" note={at('install-before-plan')} hint="Runs the policy’s install command before the plan is written, so the planner can read your dependencies. Planning takes longer.">
+          <Switch label="Install before planning" on={c.installBeforePlan} disabled={off} onChange={(v) => setC({ ...c, installBeforePlan: v })} />
+        </SettingRow>
         <SettingRow
           id="linear"
           label="Take tasks from Linear"

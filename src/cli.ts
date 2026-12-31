@@ -122,6 +122,7 @@ async function main(): Promise<void> {
       'push-token-env': { type: 'string' },
       'tasks-at-once': { type: 'string' },
       'base-branch': { type: 'string' },
+      'install-before-plan': { type: 'string' },
       'allow-unprotected-branch': { type: 'string' },
       'delete-branch': { type: 'string' },
       'github-login': { type: 'string' },

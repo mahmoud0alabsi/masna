@@ -49,6 +49,7 @@ projects:
 | `repo` | required | `owner/name`. |
 | `mode` | `observe` | `observe`, `advisory` or `enforce`: see [modes](../../concepts/merge-gate/#modes-per-project). |
 | `pipeline` | off | `on` lets Masna plan, build and open pull requests. |
+| `install_before_plan` | `false` | Runs the policy's install command before the plan is written, so the planner can read installed dependencies. |
 | `base_branch` | GitHub's default branch | Where tasks start and their pull requests merge. Policy, rules and memory are still read from the default branch. Your CI must run on pull requests into this branch. In enforce mode Masna merges only pull requests into this branch, so one into another branch, a hotfix into the default for example, is left to you. |
 | `tasks_at_once` | 1 | How many of the project's tasks may build at once (1 to 16). Above 1, a task that changes a file of an unmerged task waits until that pull request is merged or closed. |
 | `prs` | `mine` (`all` for a team) | Whose pull requests Masna works on. |

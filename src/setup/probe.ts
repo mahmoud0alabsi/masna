@@ -59,6 +59,19 @@ export async function serving(url: string): Promise<boolean> {
   }
 }
 
+/** The exact version from the lockfile when there is one, else the one package.json asks for. */
+export function playwrightVersion(manifest: string | null, lock: string | null): string | null {
+  try {
+    const m = manifest ? JSON.parse(manifest) : {};
+    const asked = m.devDependencies?.['@playwright/test'] ?? m.dependencies?.['@playwright/test'];
+    if (!asked) return null;
+    const locked = lock ? JSON.parse(lock).packages?.['node_modules/@playwright/test']?.version : undefined;
+    return /\d+\.\d+\.\d+/.exec(String(locked ?? asked))?.[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function realDoctorProbe(exec: Exec = realExec): DoctorProbe {
   const sb = new Sandbox(exec, 'unused');
   return {
@@ -70,6 +83,11 @@ export function realDoctorProbe(exec: Exec = realExec): DoctorProbe {
     },
     testCommand: async (p) => (await loadPolicy(p, readHost(p))).policy.pipeline.testCommand ?? null,
     installCommand: async (p) => (await loadPolicy(p, readHost(p))).policy.pipeline.installCommand ?? null,
+    playwrightVersion: async (p) => {
+      const host = readHost(p);
+      const branch = await baseBranchOf(p, host);
+      return playwrightVersion(await host.readFile(branch, 'package.json'), await host.readFile(branch, 'package-lock.json'));
+    },
     linearStates: async (p, key) => (await new LinearClient({ apiKey: key }).teamStates(p.linear!.team)).map((s) => s.name),
     boardColumns: async (p, token) => (await new BoardClient({ token, boardUrl: p.board!.url, apiUrl: p.apiUrl }).board()).columns.map((c) => c.name),
   };
