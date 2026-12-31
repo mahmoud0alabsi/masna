@@ -80,23 +80,24 @@ test('settings open for a project with neither', () => {
 const linearSwitch = (html: string) => html.match(/<button[^>]*aria-label="Use Linear"[^>]*>/)![0];
 const checkboxes = (html: string) => html.match(/<input type="checkbox"[^>]*>/g) ?? [];
 
-test('Linear cannot be switched on until its key is added, and the row takes the key', () => {
+test('Linear cannot be switched on until its key is added, and the row links to where it is added', () => {
   const html = render({}, false);
   assert.match(linearSwitch(html), /disabled=""/);
-  assert.match(html, /Add a Linear API key first/);
-  assert.match(html, /type="password"/);
+  assert.match(html, /no Linear API key yet/);
+  assert.match(html, /href="\/settings#credentials"[^>]*>Add it in Sign-in and keys/);
+  assert.doesNotMatch(html, /type="password"/);
 });
 
 test('with the key added, Linear can be switched on', () => {
   const html = render({});
   assert.doesNotMatch(linearSwitch(html), /disabled=""/);
-  assert.doesNotMatch(html, /Add a Linear API key first/);
+  assert.doesNotMatch(html, /no Linear API key yet/);
 });
 
 test('a Linear project that lost its key can still be switched off, but its choices wait', () => {
   const html = render({ linear }, false);
   assert.doesNotMatch(linearSwitch(html), /disabled=""/);
-  assert.match(html, /Add a Linear API key first/);
+  assert.match(html, /no Linear API key yet/);
   assert.equal(checkboxes(html).length, 2);
   for (const box of checkboxes(html)) assert.match(box, /disabled=""/);
 });

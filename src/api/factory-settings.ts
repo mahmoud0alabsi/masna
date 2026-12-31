@@ -114,23 +114,24 @@ export function credentialRows(projects: ProjectConfig[], app: boolean, env: Env
     if (p.linear) add(p.linear.apiKeyEnv, 'Linear', p.id);
     if (p.board) add(p.board.tokenEnv, 'GitHub board', p.id);
   }
+  // Linear can be switched on only once its key is saved, so there is a place to save it first.
+  const offerLinear = !rows.has('LINEAR_API_KEY') && !projects.some((p) => p.linear && env[p.linear.apiKeyEnv]);
+  if (offerLinear) add('LINEAR_API_KEY', 'Linear, to take tasks from it', null, false);
   const teams = [...new Set(projects.flatMap((p) => (p.linear ? [p.linear.team] : [])))];
   const how = new Map<string, string>([
     ['CLAUDE_CODE_OAUTH_TOKEN', 'Press Sign in to Claude on the dashboard, or run `masna agent login` in a terminal: both save the token themselves. Or run `claude setup-token` and paste the token it prints.'],
     ['OPENAI_API_KEY', 'Create a project key at platform.openai.com/api-keys; the agent needs only model access.'],
     ['OPENCODE_API_KEY', 'Create a key in the OpenCode console (opencode.ai/auth). The same key covers the Go subscription and pay-per-token Zen models.'],
   ]);
+  const linearHowTo = `In Linear open Settings → Security & access → Personal API keys → New key. Permissions: Read and Write only (leave Admin, Create issues and Create comments off; Write already covers creating). Team access: only ${teams.join(', ') || 'the teams you will use'}. Masna reads issues, comments and their history, files tasks, moves issues between states, edits its own comments, adds the label it uses if missing, and links PRs.`;
+  if (offerLinear) how.set('LINEAR_API_KEY', linearHowTo);
   for (const p of projects) {
     if (p.board)
       how.set(
         p.board.tokenEnv,
         'On GitHub open Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token. Tick only the project scope: fine-grained tokens and GitHub Apps cannot reach a personal account\'s board.',
       );
-    if (p.linear)
-      how.set(
-        p.linear.apiKeyEnv,
-        `In Linear open Settings → Security & access → Personal API keys → New key. Permissions: Read and Write only (leave Admin, Create issues and Create comments off; Write already covers creating). Team access: only ${teams.join(', ')}. Masna reads issues, comments and their history, files tasks, moves issues between states, edits its own comments, adds the label it uses if missing, and links PRs.`,
-      );
+    if (p.linear) how.set(p.linear.apiKeyEnv, linearHowTo);
   }
   add('MASNA_ANTHROPIC_API_KEY', 'the optional LLM risk classifier (or ANTHROPIC_API_KEY)', null, false);
   // A name used for several things says only what it is still needed for.
@@ -139,6 +140,7 @@ export function credentialRows(projects: ProjectConfig[], app: boolean, env: Env
     purpose: parts.filter((x) => x.needed || !r.needed).map((x) => x.text).join('; '),
     ...(how.has(r.name) ? { howTo: how.get(r.name) } : {}),
     ...(isKeyName(r.name) ? { canSave: true } : {}),
+    ...(offerLinear && r.name === 'LINEAR_API_KEY' ? { offer: true } : {}),
   }));
 }
 

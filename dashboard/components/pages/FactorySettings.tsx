@@ -205,8 +205,8 @@ export function FactorySettings() {
     return r.ok;
   };
   const app = data.github.app;
-  const needed = data.credentials.filter((c) => c.needed);
-  const unused = data.credentials.filter((c) => !c.needed);
+  const needed = data.credentials.filter((c) => c.needed || c.offer);
+  const unused = data.credentials.filter((c) => !c.needed && !c.offer);
   const docker = queue.data?.machine.docker;
   const stacks = [...new Set((setup.work?.projects ?? []).filter((p) => !p.ownImage).map((p) => p.stack ?? 'node'))];
   const kill = data.kill;
@@ -318,7 +318,7 @@ export function FactorySettings() {
               ) : undefined
             }
           >
-            <Mark tone={c.set ? 'ok' : 'bad'}>{c.set ? 'Set' : 'Not set'}</Mark>
+            <Mark tone={c.set ? 'ok' : c.needed ? 'bad' : 'off'}>{c.set ? 'Set' : 'Not set'}</Mark>
           </SettingRow>
         ))}
         {needed.length === 0 && <p className="py-3 text-dim">Nothing is needed yet.</p>}

@@ -14,7 +14,6 @@ import { postAction } from '../lib/api';
 import { configChanges, configPatch, refusedRow, type Config } from '../lib/configPatch';
 import { COMPUTER_SETTINGS } from '../lib/route';
 import { presetName, stepModels, type Answer } from '../lib/settings';
-import { KeyForm } from './home/setup/KeyForm';
 import { SaveLabel } from './Saving';
 import { Choice, Feedback, FIELD, Group, Section, SettingRow, Switch, TEXT_LINK } from './settings/parts';
 import { Button } from './ui/button';
@@ -173,12 +172,13 @@ export function ProjectConfig({
             c.linear || noKey ? (
               <div className="flex flex-col gap-2">
                 {noKey && (
-                  <>
-                    <p className="text-you">
-                      Add a Linear API key first. It is saved as <span className="code text-xs">{data.linearKey.env}</span> on this computer, for every project.
-                    </p>
-                    {editable && <KeyForm name={data.linearKey.env} compact onSaved={onSaved} />}
-                  </>
+                  <p className="text-you">
+                    Masna has no Linear API key yet.{' '}
+                    <Link href={`${COMPUTER_SETTINGS}#credentials`} className={TEXT_LINK}>
+                      Add it in Sign-in and keys
+                    </Link>
+                    , then switch Linear on here.
+                  </p>
                 )}
                 {c.linear && (
                   <>

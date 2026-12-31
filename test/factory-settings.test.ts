@@ -53,6 +53,15 @@ describe('factory settings', () => {
     assert.match(row(linear, 'LINEAR_API_KEY').howTo!, /Read and Write only.*Team access: only ENG/s, 'the least access Linear needs, for its team only');
   });
 
+  it('offers the Linear key before any project uses Linear, without calling it missing', () => {
+    const offered = (env: Record<string, string>) => credentialRows([project('web', {})], true, env).find((r) => r.name === 'LINEAR_API_KEY')!;
+    assert.deepEqual([offered({}).set, offered({}).needed, offered({}).offer, offered({}).canSave], [false, false, true, true]);
+    assert.equal(offered({ LINEAR_API_KEY: 'x' }).set, true);
+    assert.match(offered({}).howTo!, /Team access: only the teams you will use/);
+    const own = project('api', { linear: { team: 'ENG', label: 'factory', apiKeyEnv: 'ACME_LINEAR_KEY', states: {} as any } });
+    assert.equal(credentialRows([own], true, { ACME_LINEAR_KEY: 'x' }).find((r) => r.name === 'LINEAR_API_KEY'), undefined, 'Linear already has its key');
+  });
+
   it('connects an existing App after GitHub accepts its key, shows it, follows a rename, and disconnects', async () => {
     const { home, service, keyFile } = await setup();
     const env: Record<string, string | undefined> = {};

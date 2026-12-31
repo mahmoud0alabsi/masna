@@ -646,6 +646,8 @@ export interface CredentialRow {
   projects: string[];
   /** False when the factory does not need it now (e.g. a GitHub token while the App is used). */
   needed: boolean;
+  /** Not needed yet, but listed with the rest: a feature waits for it. */
+  offer?: boolean;
   /** How to make it with only the access the factory needs, when the factory knows. */
   howTo?: string;
   /** The dashboard can store it; false for a name that does not read like a key. */
