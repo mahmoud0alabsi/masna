@@ -88,6 +88,18 @@ export interface BoardSettings {
   states: Record<TaskState, string>;
 }
 
+/** `states` with the given ones changed; an empty name or "default" puts a state back on Masna's own name. */
+export function withLinearStates(states: Record<TaskState, string>, changes: Record<string, unknown>): Record<TaskState, string> {
+  const out = { ...states };
+  for (const [k, v] of Object.entries(changes)) {
+    if (!TASK_STATES.includes(k as TaskState)) throw new Error(`unknown state "${k}": use one of ${TASK_STATES.join(', ')}`);
+    if (typeof v !== 'string' || v.trim().length > 80) throw new Error(`the Linear status for ${k} must be a name`);
+    const name = v.trim();
+    out[k as TaskState] = name && name !== 'default' ? name : DEFAULT_LINEAR_STATES[k as TaskState];
+  }
+  return out;
+}
+
 export const DEFAULT_BOARD_STATES: Record<TaskState, string> = {
   ...DEFAULT_LINEAR_STATES,
   new: 'Ready for Masna',

@@ -20,6 +20,12 @@ import { Button } from './ui/button';
 import { Select } from './ui/select';
 
 /** Parts the page puts between and into the form's sections. */
+const LINEAR_STATE_FIELDS = [
+  ['new', 'Queued'], ['planning', 'Planning'], ['plan_review', 'Plan to approve'], ['approved', 'Approved'],
+  ['building', 'Building'], ['test_review', 'Tests to check'], ['reviewing', 'Reviewing'], ['fixing', 'Fixing'],
+  ['pr_open', 'Pull request open'], ['stuck', 'Stuck'], ['done', 'Done'], ['cancelled', 'Cancelled'],
+] as const;
+
 export type SlotId = 'overview' | 'gate' | 'github' | 'stop' | 'reverts';
 
 export function ProjectConfig({
@@ -192,6 +198,24 @@ export function ProjectConfig({
                     ? 'Masna takes issues assigned to you (the owner of the API key), and ones you opened that nobody is assigned to, which it assigns to you. Giving an issue to someone else stops its task.'
                     : 'Masna takes every labelled issue, whoever it belongs to. Use this only if nobody else runs Masna on this team.'}
                 </p>
+                <details>
+                  <summary className="cursor-pointer text-xs text-dim">Status names, if your team calls them something else</summary>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {LINEAR_STATE_FIELDS.map(([state, name]) => (
+                      <label key={state} className="flex flex-col gap-1 text-xs text-dim">
+                        {name}
+                        <input
+                          aria-label={`Linear status for ${name}`}
+                          className={`${FIELD} w-36`}
+                          placeholder="Default"
+                          value={c.linear!.states[state] ?? ''}
+                          onChange={(e) => setC({ ...c, linear: { ...c.linear!, states: { ...c.linear!.states, [state]: e.target.value } } })}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <p className="mt-1 text-dim">Write each status as your Linear team names it. An empty one goes back to Masna’s name when saved.</p>
+                </details>
                 <p className="text-dim">
                   The variable is the name of the key, never the key. Its value is saved for every project in{' '}
                   <Link href={`${COMPUTER_SETTINGS}#credentials`} className={TEXT_LINK}>
@@ -203,7 +227,7 @@ export function ProjectConfig({
             ) : undefined
           }
         >
-          <Switch label="Use Linear" on={c.linear !== null} disabled={off} onChange={(v) => setC({ ...c, linear: v ? (base.linear ?? { team: '', label: 'masna', project: null, apiKeyEnv: 'LINEAR_API_KEY', issues: 'mine' }) : null, ...(v ? { board: null } : {}) })} />
+          <Switch label="Use Linear" on={c.linear !== null} disabled={off} onChange={(v) => setC({ ...c, linear: v ? (base.linear ?? { team: '', label: 'masna', project: null, apiKeyEnv: 'LINEAR_API_KEY', issues: 'mine', states: {} as Record<string, string> }) : null, ...(v ? { board: null } : {}) })} />
         </SettingRow>
         <SettingRow
           id="board"

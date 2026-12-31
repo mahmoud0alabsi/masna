@@ -4,8 +4,9 @@ description: "Every setting of Masna itself and its projects."
 ---
 
 `masna.yml` lives in the [Masna folder](../../reference/secrets/), not in your repo. The dashboard and
-the `masna project` commands write it for you. Edit it by hand when you want to, then restart
-`masna serve`.
+the `masna project` commands write it for you. You can also edit it by hand: a running Masna reads the
+change within a few seconds. If the file has a mistake, Masna keeps the settings it had and saves nothing
+over it until you fix it. Changing `deployment`, the GitHub App or starting enforce mode needs a restart.
 
 It holds **no secrets**: a setting that ends in `_env` is the *name* of an environment variable. Masna
 rewrites the file when you change something in the dashboard or CLI, so your own comments in it are lost.
@@ -34,7 +35,7 @@ projects:
 | `github_login` | the App's owner | Your GitHub username: whose pull requests are yours. |
 | `agent_updates` | `weekly` | `off` stops the weekly rebuild of the agent images. |
 | `workers.jobs` | 4 | Quick jobs at once (1 to 32). |
-| `workers.agents` | 1 | Agent containers at once (1 to 16). |
+| `workers.agents` | 1 | Agent containers at once (1 to 16), over all projects. One project still builds one task at a time unless its `tasks_at_once` is higher. |
 | `workers.container_cpus` | 2 | CPUs per agent container (0.5 to 64). |
 | `workers.container_memory_gb` | 4 | Memory per agent container (1 to 256). |
 | `prices` | built in | `model: { input, output }` in US dollars per million tokens. |
@@ -86,7 +87,7 @@ A project takes tasks from one of them, not both.
 | `linear.label` | `masna` | Issues with this label become tasks. |
 | `linear.project` | none | Read and create issues in this Linear project only. |
 | `linear.issues` | `mine` | `all` takes every labelled issue. |
-| `linear.states` | see below | Your status names. |
+| `linear.states` | see below | Your status names. Also in the project's settings, or `--linear-state STATE=STATUS`. |
 | `board.url` | required | Such as `https://github.com/users/you/projects/1`. |
 | `board.token_env` | `MASNA_BOARD_TOKEN` | The variable holding the token. |
 | `board.states` | see below | Your column names. |

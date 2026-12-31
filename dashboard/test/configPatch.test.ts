@@ -62,7 +62,7 @@ describe('the row of a refused save', () => {
     const c = structuredClone(base);
     c.enforce.ciChecks = ['check', 'lint'];
     assert.equal(refusedRow(base, c), 'ci');
-    c.linear = { team: '', label: 'masna', project: null, apiKeyEnv: 'LINEAR_API_KEY', issues: 'mine' };
+    c.linear = { team: '', label: 'masna', project: null, apiKeyEnv: 'LINEAR_API_KEY', issues: 'mine', states: {} as never };
     assert.equal(refusedRow(base, c), null, 'with two rows changed the reason could be about either');
     assert.equal(refusedRow(base, structuredClone(base)), null);
   });

@@ -28,6 +28,7 @@ Setup:
         [--tasks-at-once N]        how many of its tasks build at once (default 1)
         [--linear-team KEY --linear-key-env VAR [--linear-label masna]]
         [--linear-issues mine|all]                          whose issues become tasks (default mine)
+        [--linear-state STATE=STATUS ...]                   your team's name for a Masna state, e.g. plan_review=Todo (STATE=default clears it)
         [--board PROJECT-URL|off [--board-token-env VAR]]   tasks from a GitHub Projects board instead of Linear
         [--agent claude-code|codex|opencode] [--reviewer claude-code|codex|opencode]
         [--agent-credential-env VAR] [--reviewer-credential-env VAR] [--agent-timeout MIN]

@@ -70,6 +70,20 @@ describe('editing project settings from the dashboard', () => {
     assert.equal(editableOf(off.next).linear, null);
   });
 
+  it('changes which Linear status each state uses, and an empty one goes back to the default', () => {
+    const on = applyConfigPatch(project('web'), { linear: { team: 'ENG' } });
+    assert.ok('next' in on);
+    const r = applyConfigPatch(on.next, { linear: { states: { plan_review: ' Todo ' } } });
+    assert.ok('next' in r, JSON.stringify(r));
+    assert.equal(r.next.linear?.states.plan_review, 'Todo');
+    assert.equal(r.next.linear?.states.done, 'Done');
+    assert.equal(editableOf(r.next).linear?.states.plan_review, 'Todo');
+    const back = applyConfigPatch(r.next, { linear: { states: { plan_review: '' } } });
+    assert.ok('next' in back && back.next.linear?.states.plan_review === 'Plan review');
+    assert.ok('error' in applyConfigPatch(on.next, { linear: { states: { review: 'x' } } }));
+    assert.ok('error' in applyConfigPatch(on.next, { linear: { states: { done: 3 } } }));
+  });
+
   it('saves to masna.yml and changes the running project, on an individual factory only', async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-'));
     const ledger = await Ledger.open(new SqliteDb(':memory:'));

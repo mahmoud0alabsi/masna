@@ -5,7 +5,7 @@
 import { BOARD_TOKEN_ENV, LINEAR_LABEL } from './names.ts';
 import { CLI } from './setup/cli-name.ts';
 import { execFileSync } from 'node:child_process';
-import { agentSettings, DEFAULT_BOARD_STATES, DEFAULT_LINEAR_STATES, type AgentKind, type FactoryConfig, type ProjectConfig } from './config.ts';
+import { agentSettings, DEFAULT_BOARD_STATES, DEFAULT_LINEAR_STATES, withLinearStates, type AgentKind, type FactoryConfig, type ProjectConfig } from './config.ts';
 import type { TaskState } from './tasks/types.ts';
 import { applyConfigPatch } from './api/config-edit.ts';
 import { projectCredentials } from './config.ts';
@@ -112,6 +112,7 @@ export interface PipelineFlags {
   'agent-timeout'?: string;
   stack?: string;
   'base-image'?: string;
+  'linear-state'?: string[];
 }
 
 /** Applies the pipeline flags of `masna project set` to a project (config validation happens after). */
@@ -159,6 +160,16 @@ export function applyPipelineFlags(p: ProjectConfig, f: PipelineFlags): ProjectC
     if (!team) throw new Error('Linear needs --linear-team (the team key, like ENG)');
     const project = f['linear-project'] ?? prev?.project;
     out.linear = { apiKeyEnv, team, label: f['linear-label'] ?? prev?.label ?? LINEAR_LABEL, ...(f['linear-issues'] || prev?.issues ? { issues: (f['linear-issues'] ?? prev?.issues) as 'mine' | 'all' } : {}), states: prev?.states ?? { ...DEFAULT_LINEAR_STATES }, ...(project ? { project } : {}) };
+  }
+  if (f['linear-state']?.length) {
+    if (!out.linear) throw new Error('--linear-state needs Linear: give --linear-team and --linear-key-env too');
+    const changes: Record<string, string> = {};
+    for (const item of f['linear-state']) {
+      const at = item.indexOf('=');
+      if (at < 1) throw new Error(`--linear-state takes STATE=STATUS, e.g. "plan_review=Todo" (got "${item}")`);
+      changes[item.slice(0, at).trim()] = item.slice(at + 1);
+    }
+    out.linear = { ...out.linear, states: withLinearStates(out.linear.states, changes) };
   }
   const agent = { ...(p.agent ?? {}) };
   if (f.agent) agent.runner = f.agent as AgentKind;

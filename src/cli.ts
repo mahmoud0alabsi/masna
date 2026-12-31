@@ -128,6 +128,7 @@ async function main(): Promise<void> {
       'linear-team': { type: 'string' },
       'linear-key-env': { type: 'string' },
       'linear-label': { type: 'string' },
+      'linear-state': { type: 'string', multiple: true },
       'linear-project': { type: 'string' },
       'linear-issues': { type: 'string' },
       board: { type: 'string' },

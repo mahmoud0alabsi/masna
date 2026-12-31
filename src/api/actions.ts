@@ -237,9 +237,11 @@ export class Actions {
   async editConfig(project: string, patch: unknown): Promise<ActionResult> {
     const { service } = this.d;
     if (service.cfg.deployment !== 'individual') return fail(403, 'Not allowed', 'A team deployment changes settings in masna.yml or with masna project set.');
+    const unread = service.reloadConfig();
+    if (unread) return fail(409, 'Not saved', unread);
     const p = service.project(project);
     if (!p) return fail(404, 'Not found', 'No such project.');
-    const r = applyConfigPatch(p, patch);
+    let r = applyConfigPatch(p, patch);
     const imageBefore = JSON.stringify([p.agent?.stack, p.agent?.baseImage, p.agent?.image]);
     if ('error' in r) return fail(400, 'Not saved', r.error);
     if (!r.changed.length) return ok({ note: 'Nothing changed.' });
@@ -247,6 +249,11 @@ export class Actions {
       const locked = workflowLockReason(await service.tasks.store.inFlight(p.id));
       if (locked) return fail(409, 'Not saved', locked);
     }
+    // The file may have changed during that check: apply the patch to what it says now.
+    const unreadNow = service.reloadConfig();
+    if (unreadNow) return fail(409, 'Not saved', unreadNow);
+    r = applyConfigPatch(p, patch);
+    if ('error' in r) return fail(400, 'Not saved', r.error);
     // Change the live project object in place: the service, pipeline and enforcer all hold it.
     for (const k of Object.keys(p) as (keyof typeof p)[]) if (!(k in r.next)) delete p[k];
     Object.assign(p, r.next);
@@ -391,6 +398,8 @@ export class Actions {
     const no = this.individualOnly();
     if (no) return no;
     const { service } = this.d;
+    const unread = service.reloadConfig();
+    if (unread) return fail(409, 'Not saved', unread);
     const r = parseWorkerPatch(service.workers, patch);
     if ('error' in r) return fail(400, 'Not saved', r.error);
     service.cfg.workers = { ...r.next };
@@ -405,6 +414,8 @@ export class Actions {
     const no = this.individualOnly();
     if (no) return no;
     const { service } = this.d;
+    const unread = service.reloadConfig();
+    if (unread) return fail(409, 'Not saved', unread);
     service.cfg.agentUpdates = on;
     saveConfig(service.cfg);
     await this.recordAll('config.agent_updates', { on });

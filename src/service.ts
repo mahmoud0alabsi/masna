@@ -2,6 +2,7 @@
 // GitHub webhooks and/or a poller. Same code for individual and team
 // deployments; only the database and the front door differ.
 
+import fs from 'node:fs';
 import { acceptedKey } from './tasks/holds.ts';
 import { stepsPending } from './tasks/manual-steps.ts';
 import { BOARD_CHECK_MS, boardWaitMs } from './board/pace.ts';
@@ -12,7 +13,7 @@ import type { ActivityEntry, PollStatus } from './types.ts';
 import path from 'node:path';
 import { containerLimits, realExec } from './agents/runner.ts';
 import { classifierFromEnv, type Classifier } from './classifiers/llm.ts';
-import { enforceEnvMissing, enforceSettings, GATE_CHECK, prScope, pricesOf, workerSettings, yourLogin, type FactoryConfig, type ProjectConfig, type WorkerSettings } from './config.ts';
+import { enforceEnvMissing, enforceSettings, GATE_CHECK, prScope, pricesOf, workerSettings, yourLogin, loadConfig, type FactoryConfig, type ProjectConfig, type WorkerSettings } from './config.ts';
 import { Workspace } from './git/workspace.ts';
 import { RevertStore } from './revert/store.ts';
 import { RevertWatcher } from './revert/watcher.ts';
@@ -28,7 +29,7 @@ import { SpendStore } from './cost/spend.ts';
 import { GitHubHost } from './hosts/github.ts';
 import type { FailingCheck, GitHost, PullRequestSummary } from './hosts/host.ts';
 import type { Job, Ledger, Outcome } from './ledger.ts';
-import { MEMORY_BRANCH, MEMORY_FILE, POLICY_BRANCH, POLICY_EDIT_BRANCH, RULES_EDIT_BRANCH, RULES_FILE } from './names.ts';
+import { MEMORY_BRANCH, MEMORY_FILE, POLICY_BRANCH, POLICY_EDIT_BRANCH, RULES_EDIT_BRANCH, RULES_FILE, configFile } from './names.ts';
 import { BUILTIN_CONTENT_TRIPWIRES, BUILTIN_TRIPWIRES, type Policy } from './policy.ts';
 import { syncOne } from './outcomes.ts';
 import { GitHubReporter, reportDecision } from './reporter.ts';
@@ -112,6 +113,7 @@ export class FactoryService {
 
   constructor(cfg: FactoryConfig, ledger: Ledger, deps: ServiceDeps = {}) {
     this.cfg = cfg;
+    this.configSeen = readConfigText(cfg.home);
     this.workerCfg = workerSettings(cfg);
     containerLimits.cpus = this.workerCfg.containerCpus;
     containerLimits.memoryGb = this.workerCfg.containerMemoryGb;
@@ -159,6 +161,47 @@ export class FactoryService {
     this.branchState = this.enforce?.state ?? new EnforceState(ledger, this.env);
     this.enforceClient = deps.enforceClientFor ?? ((p: ProjectConfig) => enforceClientFor(p));
     this.enforceEverywhere = Boolean(deps.enforceClientFor);
+  }
+
+  private configSeen: string | null;
+  private configProblem: string | null = null;
+
+  /**
+   * Takes in a masna.yml changed by hand or by the `masna` command while Masna runs. Every save writes
+   * the whole file from memory, so this runs before each one too, or the change would be overwritten.
+   * Projects are changed in place: the pipeline and enforcer hold them. Returns why the file could not
+   * be read, or null: until it can, the old settings stay.
+   */
+  reloadConfig(): string | null {
+    const text = readConfigText(this.cfg.home);
+    if (text === null || text === this.configSeen) return text === null ? null : this.configProblem;
+    this.configSeen = text;
+    let next: FactoryConfig;
+    try {
+      next = loadConfig(this.cfg.home);
+    } catch (e) {
+      this.configProblem = `masna.yml cannot be read: ${(e as Error).message.slice(0, 300)}`;
+      this.deps.log(`${this.configProblem}. Masna keeps the settings it had.`);
+      return this.configProblem;
+    }
+    this.configProblem = null;
+    // The database is already open for this kind of deployment.
+    const { projects, deployment: _, workers, ...rest } = next;
+    const live = this.cfg.projects;
+    const merged = projects.map((p) => {
+      const had = live.find((x) => x.id === p.id);
+      return had ? replaceIn(had, p) : p;
+    });
+    live.splice(0, live.length, ...merged);
+    for (const k of ['prices', 'githubApp', 'agentUpdates', 'githubLogin'] as const) if (!(k in rest)) delete this.cfg[k];
+    Object.assign(this.cfg, rest);
+    if (workers) this.cfg.workers = workers;
+    else delete this.cfg.workers;
+    const w = workerSettings(this.cfg);
+    if (JSON.stringify(w) !== JSON.stringify(this.workerCfg)) this.setWorkers(w);
+    if (live.some((p) => p.pipeline)) this.startTasks();
+    if (!this.enforce && live.some((p) => p.mode === 'enforce' || p.enforce)) this.deps.log('Restart Masna for enforce mode to start.');
+    return null;
   }
 
   /** The first project turned the pipeline on while Masna runs: tasks work from now on, without a restart. */
@@ -885,6 +928,7 @@ export class FactoryService {
     void left.then(() => this.ledger.requeueStale(this.cfg.deployment === 'individual' ? 0 : undefined));
     const tick = () => void this.drain(opts.concurrency);
     this.timers.push(setInterval(tick, 2_000));
+    this.timers.push(setInterval(() => this.reloadConfig(), 2_000));
     if (this.enforce) this.timers.push(setInterval(() => void this.watchSwitches().then(tick), 30_000));
     if (opts.pollSeconds > 0) {
       const doPoll = () => void this.poll().then(tick);
@@ -899,6 +943,20 @@ export class FactoryService {
     this.stopped = true;
     for (const t of this.timers) clearInterval(t);
   }
+}
+
+function readConfigText(home: string): string | null {
+  try {
+    return fs.readFileSync(configFile(home), 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+/** Gives `live` exactly the fields of `next`, so whoever holds it sees them. */
+function replaceIn<T extends object>(live: T, next: T): T {
+  for (const k of Object.keys(live) as (keyof T)[]) if (!(k in next)) delete live[k];
+  return Object.assign(live, next);
 }
 
 function defaultHost(p: ProjectConfig): GitHost {

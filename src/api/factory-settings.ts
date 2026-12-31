@@ -40,7 +40,7 @@ export async function factoryView(service: FactoryService, o: { actor: string | 
       Object.assign(app, { slug: info.slug, name: info.name, owner: info.owner, settingsUrl: tokens.settingsUrl(info), installUrl: await tokens.installUrl() });
       // A rename on GitHub changes the slug: keep masna.yml in step so its links stay right.
       const a = cfg.githubApp;
-      if (source === 'config' && a && (a.slug !== info.slug || a.owner !== info.owner || Boolean(a.orgOwned) !== info.orgOwned)) {
+      if (source === 'config' && a && (a.slug !== info.slug || a.owner !== info.owner || Boolean(a.orgOwned) !== info.orgOwned) && !service.reloadConfig()) {
         cfg.githubApp = { ...a, slug: info.slug, owner: info.owner, ...(info.orgOwned ? { orgOwned: true } : { orgOwned: undefined }), htmlUrl: info.htmlUrl || a.htmlUrl };
         if (!cfg.githubApp.orgOwned) delete cfg.githubApp.orgOwned;
         saveConfig(cfg);
@@ -197,6 +197,8 @@ export class FactorySettings {
 
   /** Makes the running factory, and its config file, use this App. */
   connect(app: GitHubAppConfig): void {
+    const unread = this.service.reloadConfig();
+    if (unread) throw new Error(unread);
     const cfg = this.service.cfg;
     cfg.githubApp = app;
     saveConfig(cfg);
@@ -207,6 +209,8 @@ export class FactorySettings {
 
   /** Stops using the App (the factory goes back to each project's tokens). The App and its key file stay. */
   disconnect(): { error: string } | { ok: true } {
+    const unread = this.service.reloadConfig();
+    if (unread) return { error: unread };
     const src = appSource(this.service, this.env);
     if (src === 'environment') return { error: 'The App comes from MASNA_APP_ID and MASNA_APP_PRIVATE_KEY in Masna’s environment. Unset them there and restart.' };
     if (!this.service.cfg.githubApp) return { error: 'Masna has no GitHub App.' };
@@ -221,6 +225,8 @@ export class FactorySettings {
   addProject(idRaw: unknown, repoRaw: unknown): { error: string } | { project: ProjectConfig } {
     const id = typeof idRaw === 'string' ? idRaw.trim() : '';
     const repo = typeof repoRaw === 'string' ? repoRaw.trim().replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '') : '';
+    const unread = this.service.reloadConfig();
+    if (unread) return { error: unread };
     const cfg = this.service.cfg;
     if (cfg.projects.some((p) => p.id === id)) return { error: `There is already a project called ${id}.` };
     const p: ProjectConfig = { id, host: 'github', repo, apiUrl: 'https://api.github.com', tokenEnv: 'GITHUB_TOKEN', advisoryChannel: 'comment', policyPath: POLICY_PATH, mode: 'observe' };

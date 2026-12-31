@@ -8,7 +8,7 @@
 import { BOARD_TOKEN_ENV, LINEAR_LABEL } from '../names.ts';
 import { isStack, STACK_NAMES } from '../agents/stacks.ts';
 import { AGENT_KINDS } from '../agents/kinds.ts';
-import { DEFAULT_BOARD_STATES, DEFAULT_LINEAR_STATES, validateProject, workflowOf, type AgentKind, type ProjectConfig, TASKS_AT_ONCE_MAX } from '../config.ts';
+import { DEFAULT_BOARD_STATES, DEFAULT_LINEAR_STATES, withLinearStates, validateProject, workflowOf, type AgentKind, type ProjectConfig, TASKS_AT_ONCE_MAX } from '../config.ts';
 import { checkSetting, PRESETS, SETTING_KEYS, tidyOverrides, WorkflowError, type PresetName, type WorkflowSettings } from '../workflow/workflow.ts';
 
 export interface EditableConfig {
@@ -29,7 +29,7 @@ export interface EditableConfig {
   githubLogin: string | null;
   agent: { stack: string | null; baseImage: string | null; runner: AgentKind; reviewer: AgentKind; credentialEnv: string | null; timeoutMinutes: number | null; handSetImage: string | null };
   enforce: { identity: 'app' | 'token'; tokenEnv: string | null; style: 'gate' | 'reviews' | null; mergeMethod: 'squash' | 'merge' | 'rebase' | null; ciChecks: string[]; revert: 'auto' | 'ask' | 'off' | null; revertWatchHours: number | null };
-  linear: { team: string; label: string; project: string | null; apiKeyEnv: string; issues: 'mine' | 'all' } | null;
+  linear: { team: string; label: string; project: string | null; apiKeyEnv: string; issues: 'mine' | 'all'; states: Record<TaskState, string> } | null;
   board: { url: string; tokenEnv: string } | null;
   /** The project's workflow: its preset, the settings in effect, and which of them differ from the preset. */
   workflow: { preset: PresetName; settings: WorkflowSettings; customized: (keyof WorkflowSettings)[]; hash: string };
@@ -67,11 +67,13 @@ export function editableOf(p: ProjectConfig): EditableConfig {
       revert: p.enforce?.revert ?? null,
       revertWatchHours: p.enforce?.revertWatchHours ?? null,
     },
-    linear: p.linear ? { team: p.linear.team, label: p.linear.label, project: p.linear.project ?? null, apiKeyEnv: p.linear.apiKeyEnv, issues: p.linear.issues ?? 'mine' } : null,
+    linear: p.linear ? { team: p.linear.team, label: p.linear.label, project: p.linear.project ?? null, apiKeyEnv: p.linear.apiKeyEnv, issues: p.linear.issues ?? 'mine', states: { ...p.linear.states } } : null,
     board: p.board ? { url: p.board.url, tokenEnv: p.board.tokenEnv } : null,
     workflow: workflowOf(p),
   };
 }
+
+import type { TaskState } from '../tasks/types.ts';
 
 const ENV_RE = /^[A-Z_][A-Z0-9_]*$/;
 
@@ -101,6 +103,16 @@ const posNumber = (v: unknown, what: string, max: number): number | undefined =>
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+function linearStates(prev: Record<TaskState, string>, changes: unknown): Record<TaskState, string> {
+  if (changes === undefined) return prev;
+  if (!isObj(changes)) throw new Refused('Linear statuses must be an object');
+  try {
+    return withLinearStates(prev, changes);
+  } catch (e) {
+    throw new Refused((e as Error).message);
+  }
+}
 
 /**
  * The project after the patch, and the names of the fields that changed. Unknown fields are
@@ -213,7 +225,7 @@ export function applyConfigPatch(p: ProjectConfig, patch: unknown): { next: Proj
       if (l === null) delete next.linear;
       else {
         if (!isObj(l)) throw new Refused('linear must be an object or null');
-        for (const k of Object.keys(l)) if (!['team', 'label', 'project', 'apiKeyEnv', 'issues'].includes(k)) throw new Refused(`linear.${k} cannot be changed from the dashboard`);
+        for (const k of Object.keys(l)) if (!['team', 'label', 'project', 'apiKeyEnv', 'issues', 'states'].includes(k)) throw new Refused(`linear.${k} cannot be changed from the dashboard`);
         const prev = next.linear;
         const project = 'project' in l ? (l.project === null || l.project === '' ? undefined : text(l.project, 'Linear project')) : prev?.project;
         const issues = 'issues' in l ? oneOf(l.issues, ['mine', 'all'] as const, 'whose issues') : prev?.issues;
@@ -222,7 +234,7 @@ export function applyConfigPatch(p: ProjectConfig, patch: unknown): { next: Proj
           apiKeyEnv: 'apiKeyEnv' in l ? envName(l.apiKeyEnv, 'Linear key') : (prev?.apiKeyEnv ?? 'LINEAR_API_KEY'),
           team: 'team' in l ? text(l.team, 'Linear team', 20) : (prev?.team ?? ''),
           label: 'label' in l ? text(l.label, 'Linear label', 50) : (prev?.label ?? LINEAR_LABEL),
-          states: prev?.states ?? { ...DEFAULT_LINEAR_STATES },
+          states: linearStates(prev?.states ?? { ...DEFAULT_LINEAR_STATES }, l.states),
           ...(project ? { project } : {}),
         };
       }

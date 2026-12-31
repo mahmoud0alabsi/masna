@@ -37,6 +37,18 @@ describe('masna project set: pipeline flags', () => {
     assert.deepEqual(p.linear, { apiKeyEnv: 'LINEAR_API_KEY', team: 'ENG', label: 'masna', states: DEFAULT_LINEAR_STATES });
   });
 
+  it('maps Masna states to the team\'s Linear statuses, and default puts one back', () => {
+    const linear = applyPipelineFlags(project('web'), { 'linear-team': 'ENG', 'linear-key-env': 'LINEAR_API_KEY' });
+    const mapped = applyPipelineFlags(linear, { 'linear-state': ['plan_review=Todo', 'approved = In Progress'] });
+    assert.equal(mapped.linear?.states.plan_review, 'Todo');
+    assert.equal(mapped.linear?.states.approved, 'In Progress');
+    assert.equal(mapped.linear?.states.done, 'Done');
+    assert.equal(applyPipelineFlags(mapped, { 'linear-state': ['plan_review=default'] }).linear?.states.plan_review, 'Plan review');
+    assert.throws(() => applyPipelineFlags(linear, { 'linear-state': ['review=Todo'] }), /plan_review/);
+    assert.throws(() => applyPipelineFlags(linear, { 'linear-state': ['done'] }), /STATE=STATUS/);
+    assert.throws(() => applyPipelineFlags(project('web'), { 'linear-state': ['done=Shipped'] }), /Linear/);
+  });
+
   it('sets agents and turns the pipeline off', () => {
     const on = applyPipelineFlags(project('web'), { pipeline: 'on', 'push-token-env': 'P', agent: 'codex', 'agent-credential-env': 'OPENAI_API_KEY' });
     assert.deepEqual(on.agent, { runner: 'codex', credentialEnv: 'OPENAI_API_KEY' });
