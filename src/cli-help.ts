@@ -25,6 +25,7 @@ Setup:
   masna project list
   Pipeline flags for project set (phase 2):
         --pipeline on|off --push-token-env VAR
+        [--base-branch NAME]       where tasks start and merge ("default" goes back to GitHub's default branch)
         [--tasks-at-once N]        how many of its tasks build at once (default 1)
         [--linear-team KEY --linear-key-env VAR [--linear-label masna]]
         [--linear-issues mine|all]                          whose issues become tasks (default mine)

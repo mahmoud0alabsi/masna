@@ -5,7 +5,7 @@ import { ensureImage } from '../agents/build-image.ts';
 import { BoardClient } from '../board/client.ts';
 import { BoardSync } from '../board/sync.ts';
 import { ClaudeCodeRunner, CodexRunner, OpenCodeRunner, realExec, Sandbox, type AgentRunner } from '../agents/runner.ts';
-import { agentFor, agentSettings, prScope, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig } from '../config.ts';
+import { agentFor, agentSettings, prScope, yourLogin, type AgentKind, type FactoryConfig, type ProjectConfig, baseBranchOf } from '../config.ts';
 import { loadPolicy } from '../gate.ts';
 import { readRules } from '../rules.ts';
 import { readMemory } from '../memory.ts';
@@ -43,7 +43,7 @@ export function createTaskSystem(
   const syncs = new Map<string, { sig: string; sync: Tracker | null }>();
   const policyOf = async (p: ProjectConfig) => {
     const host = opts.hostFor(p);
-    const [loaded, defaultBranch] = await Promise.all([loadPolicy(p, host), host.getDefaultBranch()]);
+    const [loaded, defaultBranch] = await Promise.all([loadPolicy(p, host), baseBranchOf(p, host)]);
     return { policy: loaded.policy, defaultBranch };
   };
   const trackerFor = (p: ProjectConfig): Tracker | null => {
@@ -95,6 +95,7 @@ export function createTaskSystem(
     localCi: new LocalCi(realExec),
     writerFor: (p, token) => new GitHubWriter({ apiUrl: p.apiUrl, repo: p.repo, token }),
     prState: async (p, n) => (await opts.hostFor(p).getPullRequest(n)).state,
+    prBase: async (p, n) => (await opts.hostFor(p).getPullRequest(n)).baseRef,
     prMergeable: async (p, n) => {
       const host = opts.hostFor(p);
       return host.mergeable ? host.mergeable(n) : null;

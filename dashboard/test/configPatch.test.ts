@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { changedRows, configChanges, configPatch, refusedRow, type Config } from '../lib/configPatch.ts';
 
 const base: Config = {
-  mode: 'enforce', advisoryChannel: 'comment', tokenEnv: 'T', writeTokenEnv: null, pipeline: true, tasksAtOnce: 1, pushTokenEnv: null, allowUnprotectedBranch: false, prs: null, deleteBranch: false, githubLogin: null,
+  mode: 'enforce', advisoryChannel: 'comment', tokenEnv: 'T', writeTokenEnv: null, pipeline: true, tasksAtOnce: 1, baseBranch: null, pushTokenEnv: null, allowUnprotectedBranch: false, prs: null, deleteBranch: false, githubLogin: null,
   agent: { stack: 'node', baseImage: null, runner: 'claude-code', reviewer: 'claude-code', credentialEnv: null, timeoutMinutes: null, handSetImage: null },
   enforce: { identity: 'app', tokenEnv: null, style: 'gate', mergeMethod: 'squash', ciChecks: ['check'], revert: 'auto', revertWatchHours: null },
   linear: null,

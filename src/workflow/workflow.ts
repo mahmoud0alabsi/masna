@@ -645,6 +645,12 @@ export function stagesOf(s: WorkflowSettings): StageState[] {
 }
 
 /** Why a workflow cannot change now, or null. `running` are the project's tasks still on their way to a PR. */
+/** A task without a pull request yet started from the old branch and would open onto the new one. */
+export function baseBranchLockReason(running: { num: number; prNumber: number | null }[]): string | null {
+  const early = running.filter((t) => !t.prNumber).map((t) => `#${t.num}`);
+  return early.length ? `${early.join(', ')} ${early.length === 1 ? 'has' : 'have'} no pull request yet. Finish or cancel ${early.length === 1 ? 'it' : 'them'} first.` : null;
+}
+
 export function workflowLockReason(running: { num: number; title: string; state: string }[]): string | null {
   if (!running.length) return null;
   const list = running.slice(0, 5).map((t) => `#${t.num} ${t.title} (${t.state.replace('_', ' ')})`).join(', ');

@@ -77,6 +77,8 @@ async function setup(
     dockerUp?: boolean; testsPass?: boolean[]; noChanges?: boolean; linear?: boolean; policyError?: string;
     diffFiles?: string[]; unprotected?: boolean; allowUnprotected?: boolean; prState?: 'open' | 'merged' | 'closed'; remote?: { sha: string; ancestor: boolean };
     screenshots?: boolean; shotsTimeout?: boolean; cutOff?: boolean[]; treeOf?: string; changedByTests?: string[]; publishFailures?: number;
+    /** The branch the task's open pull request targets, when not the one new work starts from. */
+    prBase?: string;
     /** Policy marks src/** low risk (src/billing/** still has a named approver). */
     lowRisk?: boolean;
     /** The project builds this many tasks at once. */
@@ -233,6 +235,7 @@ async function setup(
       return world.prState;
     },
     prMergeable: async () => merge.mergeable,
+    ...(opts.prBase ? { prBase: async () => opts.prBase! } : {}),
     prFeedback: async (_p, _n, _t, skipped) => (skipped?.(others), feedback),
     ciFailures: async () => ci,
     localCi: {
@@ -1648,6 +1651,18 @@ describe('task pipeline under a workflow', () => {
     assert.equal((await s.store.get(t.id))!.state, 'reviewing');
     assert.deepEqual(await s.store.inFlight('web'), []);
   });
+  it('a PR that targets another branch has that branch merged in, whatever new work starts from', async () => {
+    const s = await setup({ prBase: 'platform' });
+    const t = await openUnder(s);
+    s.merge.mergeable = false;
+    s.merge.conflicts = ['docs/user-guide.md'];
+    s.setDiff([]);
+    s.runner.scripts.challenge = [fence({ verdicts: [], added: [] }), fence({ verdicts: [], added: [] })];
+    await s.pipe.reconcile('web', new Map());
+    await s.runUntilIdle(t.id);
+    assert.match(s.runner.calls.filter((c) => c.role === 'fix').at(-1)!.prompt, /conflicts with `platform`/);
+  });
+
   it('a PR that conflicts with main: main is merged in, the agent resolves it, and it is tested, reviewed and pushed again', async () => {
     const s = await setup();
     const t = await openUnder(s);

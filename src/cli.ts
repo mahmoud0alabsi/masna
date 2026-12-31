@@ -28,8 +28,7 @@ import {
   type AdvisoryChannel,
   type Deployment,
   type GateMode,
-  type ProjectConfig,
-} from './config.ts';
+  type ProjectConfig, baseBranchOf } from './config.ts';
 import { openDb } from './db.ts';
 import { gateSpend, loadPolicy, runGate, type GateDecision } from './gate.ts';
 import { SpendStore } from './cost/spend.ts';
@@ -52,7 +51,7 @@ import { applyPipelineFlags, applyWorkflowFlags, localActor, parseTaskCommand, s
 import { withTestFirst, withPlanMode } from './workflow/workflow.ts';
 import { agentSettings, enforceSettings, pricesOf, workflowOf } from './config.ts';
 import { TaskStore } from './tasks/store.ts';
-import { workflowLockReason } from './workflow/workflow.ts';
+import { baseBranchLockReason, workflowLockReason } from './workflow/workflow.ts';
 import { appConfigured, appTokens, factoryAppEnv, githubAccess } from './hosts/identity.ts';
 import { runSetupFlow, suggestAppName } from './hosts/app-setup.ts';
 import { envFilePath, loadEnvFile } from './env-file.ts';
@@ -122,6 +121,7 @@ async function main(): Promise<void> {
       pipeline: { type: 'string' },
       'push-token-env': { type: 'string' },
       'tasks-at-once': { type: 'string' },
+      'base-branch': { type: 'string' },
       'allow-unprotected-branch': { type: 'string' },
       'delete-branch': { type: 'string' },
       'github-login': { type: 'string' },
@@ -256,6 +256,15 @@ async function main(): Promise<void> {
           try {
             const locked = workflowLockReason(await new TaskStore(ledger).inFlight(id));
             if (locked) die(`workflow not changed: ${locked}`);
+          } finally {
+            await ledger.close();
+          }
+        }
+        if (existing && existing.baseBranch !== p.baseBranch) {
+          const ledger = await openLedger(cfg.home);
+          try {
+            const locked = baseBranchLockReason(await new TaskStore(ledger).inFlight(id));
+            if (locked) die(`base branch not changed: ${locked}`);
           } finally {
             await ledger.close();
           }
@@ -839,7 +848,7 @@ async function probeEnforce(p: ProjectConfig): Promise<EnforceProbe> {
     probe.login = e as Error;
   }
   try {
-    const branch = await host.getDefaultBranch();
+    const branch = await baseBranchOf(p, host);
     probe.rules = await client.branchRules(branch);
     const names = async (sha: string) => [...(await client.checkRuns(sha)).map((c) => c.name), ...(await client.statuses(sha)).map((x) => x.context)];
     probe.seenChecks = await recentChecks(host, names, enforceSettings(p).ciChecks);

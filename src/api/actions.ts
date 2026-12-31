@@ -14,10 +14,10 @@ import { TOKEN_NAME } from '../agents/login.ts';
 import { SetupWork } from './setup-work.ts';
 import type { PolicyFileView, RepoFileId, RepoFileView, SetupWorkView } from './types.ts';
 import { isRepoFile } from '../setup/repo-files.ts';
-import { saveConfig, workflowOf } from '../config.ts';
+import { baseBranchOf, saveConfig, workflowOf } from '../config.ts';
 import { withTestFirst, withPlanMode } from '../workflow/workflow.ts';
 import { envFilePath } from '../env-file.ts';
-import { PRESET_INFO, workflowLockReason } from '../workflow/workflow.ts';
+import { baseBranchLockReason, PRESET_INFO, workflowLockReason } from '../workflow/workflow.ts';
 import { parseWorkerPatch } from './queue.ts';
 import { branchBlocked, branchChoiceLocked, mergeBlocked } from './merge-here.ts';
 import { setBranchChoice, type BranchChoice } from '../enforce/branch-cleanup.ts';
@@ -132,7 +132,7 @@ export class Actions {
     const enforce = service.enforce!;
     let ci;
     try {
-      ci = await enforce.enforcer.ciNow(p, headSha, await service.hostOf(p).getDefaultBranch());
+      ci = await enforce.enforcer.ciNow(p, headSha, await baseBranchOf(p, service.hostOf(p)));
     } catch (e) {
       return fail(502, 'Not merged', `Could not read CI from GitHub: ${(e as Error).message}`);
     }
@@ -247,6 +247,10 @@ export class Actions {
     if (!r.changed.length) return ok({ note: 'Nothing changed.' });
     if (r.changed.includes('workflow') && service.tasks) {
       const locked = workflowLockReason(await service.tasks.store.inFlight(p.id));
+      if (locked) return fail(409, 'Not saved', locked);
+    }
+    if (r.changed.includes('baseBranch') && service.tasks) {
+      const locked = baseBranchLockReason(await service.tasks.store.inFlight(p.id));
       if (locked) return fail(409, 'Not saved', locked);
     }
     // The file may have changed during that check: apply the patch to what it says now.

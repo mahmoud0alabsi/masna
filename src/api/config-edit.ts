@@ -19,6 +19,7 @@ export interface EditableConfig {
   pipeline: boolean;
   /** How many of the project's tasks may build at once. */
   tasksAtOnce: number;
+  baseBranch: string | null;
   pushTokenEnv: string | null;
   allowUnprotectedBranch: boolean;
   /** Whose PRs the factory works on; null = the deployment's default (individual: mine, team: all). */
@@ -44,6 +45,7 @@ export function editableOf(p: ProjectConfig): EditableConfig {
     writeTokenEnv: p.writeTokenEnv ?? null,
     pipeline: Boolean(p.pipeline),
     tasksAtOnce: p.tasksAtOnce ?? 1,
+    baseBranch: p.baseBranch ?? null,
     pushTokenEnv: p.pushTokenEnv ?? null,
     allowUnprotectedBranch: Boolean(p.allowUnprotectedBranch),
     prs: p.prs ?? null,
@@ -123,7 +125,7 @@ export function applyConfigPatch(p: ProjectConfig, patch: unknown): { next: Proj
     if (!isObj(patch)) throw new Refused('send the changed settings as an object');
     const next: ProjectConfig = structuredClone(p);
     const changed: string[] = [];
-    const known = new Set(['mode', 'advisoryChannel', 'tokenEnv', 'writeTokenEnv', 'pipeline', 'tasksAtOnce', 'pushTokenEnv', 'allowUnprotectedBranch', 'prs', 'deleteBranch', 'githubLogin', 'agent', 'enforce', 'linear', 'board', 'workflow']);
+    const known = new Set(['mode', 'advisoryChannel', 'tokenEnv', 'writeTokenEnv', 'pipeline', 'tasksAtOnce', 'baseBranch', 'pushTokenEnv', 'allowUnprotectedBranch', 'prs', 'deleteBranch', 'githubLogin', 'agent', 'enforce', 'linear', 'board', 'workflow']);
     for (const k of Object.keys(patch)) if (!known.has(k)) throw new Refused(`${k} cannot be changed from the dashboard`);
 
     if ('mode' in patch) next.mode = oneOf(patch.mode, ['observe', 'advisory', 'enforce'] as const, 'mode');
@@ -136,6 +138,12 @@ export function applyConfigPatch(p: ProjectConfig, patch: unknown): { next: Proj
       if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > TASKS_AT_ONCE_MAX) throw new Refused(`tasks at once must be a whole number from 1 to ${TASKS_AT_ONCE_MAX}`);
       if (n === 1) delete next.tasksAtOnce;
       else next.tasksAtOnce = n;
+    }
+    if ('baseBranch' in patch) {
+      const b = patch.baseBranch === null ? '' : typeof patch.baseBranch === 'string' ? patch.baseBranch.trim() : null;
+      if (b === null) throw new Refused('the base branch must be text');
+      if (b) next.baseBranch = b;
+      else delete next.baseBranch;
     }
     if ('pushTokenEnv' in patch) next.pushTokenEnv = optEnv(patch.pushTokenEnv, 'push token');
     if ('prs' in patch) {

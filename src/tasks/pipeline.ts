@@ -238,7 +238,10 @@ export interface PipelineDeps {
   /** Whether GitHub can merge the PR: false when it conflicts with its base, null while unknown. */
   prMergeable?: (p: ProjectConfig, pr: number) => Promise<boolean | null>;
   trackerFor: (p: ProjectConfig) => Tracker | null;
+  /** `defaultBranch` is where new work starts and merges: the project's base branch, or GitHub's default. */
   loadPolicy: (p: ProjectConfig) => Promise<{ policy: Policy; defaultBranch: string }>;
+  /** The branch an open pull request targets, which may not be where new work starts. */
+  prBase?: (p: ProjectConfig, pr: number) => Promise<string>;
   /** MASNA.md on the default branch, null when there is none (rules.ts). */
   loadRules?: (p: ProjectConfig) => Promise<string | null>;
   enqueue: (taskId: number, delayMs?: number) => Promise<void>;
@@ -1898,7 +1901,7 @@ ${debateSummary(name, r.counts, note)}` };
     const out = path.join(base, 'shots-out');
     try {
       for (const d of [before, after, out]) fs.rmSync(d, { recursive: true, force: true });
-      const { defaultBranch } = await this.d.loadPolicy(p);
+      const defaultBranch = await this.baseFor(p, task);
       await this.d.workspace.clone({ apiUrl: p.apiUrl, repo: p.repo, branch: defaultBranch, token: (await this.tokenOrNull(p, 'read')) ?? undefined, dir: before });
       await copyTree(repo, after, this.d.sandbox);
       return await takeScreenshots({ sandbox: this.d.sandbox, before, after, out, settings, installCommand: policy.pipeline.installCommand, views });
@@ -2173,10 +2176,16 @@ ${debateSummary(name, r.counts, note)}` };
   }
 
   /** The push token could push anywhere it is allowed to; a protected default branch is what stops that. */
+  /** The branch a task works against: what its pull request targets, or the project's base branch before there is one. */
+  private async baseFor(p: ProjectConfig, task: Task): Promise<string> {
+    if (task.prNumber && this.d.prBase) return this.d.prBase(p, task.prNumber);
+    return (await this.d.loadPolicy(p)).defaultBranch;
+  }
+
   private async requireProtected(p: ProjectConfig, task: Task, writer: ReturnType<PipelineDeps['writerFor']>, defaultBranch: string): Promise<void> {
     if (await writer.branchProtected(defaultBranch)) return;
     if (!p.allowUnprotectedBranch) {
-      throw new StuckError(`the default branch ${defaultBranch} of ${p.repo} is not protected. Protect it (require a pull request) or turn on “Push to an unprotected branch” in the project's settings, then press Retry.`);
+      throw new StuckError(`the branch ${defaultBranch} of ${p.repo} is not protected. Protect it (require a pull request) or turn on “Push to an unprotected branch” in the project's settings, then press Retry.`);
     }
     // Testing allowance: go on, but keep a record that this push had no branch protection behind it.
     this.d.log(`[${p.id}] task ${task.num}: ${defaultBranch} is not protected; pushing anyway (allow-unprotected-branch is on)`);
@@ -2207,7 +2216,7 @@ ${debateSummary(name, r.counts, note)}` };
     if (!task.prNumber || !task.branch || task.source === 'pr') return;
     const token = await this.tokenOrStuck(p, 'push');
     const writer = this.d.writerFor(p, token);
-    await this.requireProtected(p, task, writer, (await this.d.loadPolicy(p)).defaultBranch);
+    await this.requireProtected(p, task, writer, await this.baseFor(p, task));
     await writer.setDraft(task.prNumber, true);
     await this.commitAndPush(p, task, task.branch, token);
   }
@@ -2299,7 +2308,7 @@ ${debateSummary(name, r.counts, note)}` };
   /** A clean copy of the task's branch as it is on GitHub. */
   private async onBranch(p: ProjectConfig, task: Task): Promise<{ repo: string; token: string; remote: string; defaultBranch: string }> {
     const token = await this.tokenOrStuck(p, 'push');
-    const { defaultBranch } = await this.d.loadPolicy(p);
+    const defaultBranch = await this.baseFor(p, task);
     const { repo } = this.dirs(p, task);
     if (!fs.existsSync(repo)) {
       fs.mkdirSync(path.dirname(repo), { recursive: true });
@@ -2683,7 +2692,8 @@ ${debateSummary(name, r.counts, note)}` };
   /** The review step of a Review only task: check out the PR, run the tests and the reviewers, comment. */
   private async reviewPr(p: ProjectConfig, task: Task): Promise<void> {
     await this.requireDocker();
-    const { policy, defaultBranch } = await this.d.loadPolicy(p);
+    const { policy } = await this.d.loadPolicy(p);
+    const defaultBranch = await this.baseFor(p, task);
     const { repo } = this.dirs(p, task);
     const read = (await this.tokenOrNull(p, 'read')) ?? undefined;
     fs.mkdirSync(path.dirname(repo), { recursive: true });
@@ -2948,7 +2958,7 @@ ${debateSummary(name, r.counts, note)}` };
     await this.requireDocker();
     if (!task.branch || !task.prNumber) throw new StuckError('the task has no pull request branch to fix');
     const token = await this.tokenOrStuck(p, 'push');
-    const { defaultBranch } = await this.d.loadPolicy(p);
+    const defaultBranch = await this.baseFor(p, task);
     const { repo } = this.dirs(p, task);
     if (!fs.existsSync(repo)) {
       fs.mkdirSync(path.dirname(repo), { recursive: true });
@@ -3059,7 +3069,7 @@ ${debateSummary(name, r.counts, note)}` };
     }
     const settings = (await this.d.store.workflow(task.id)).settings;
     const limit = settings.buildTasks ? settings.ciFixRounds : 0;
-    const { defaultBranch } = await this.d.loadPolicy(p);
+    const defaultBranch = await this.baseFor(p, task);
     const finding: Finding = { severity: 'blocking', priority: 5, conflict: true, message: `The PR conflicts with \`${defaultBranch}\`: merge \`${defaultBranch}\` in and resolve the conflicts.` };
     if (st.rounds >= limit) {
       const reason = limit
@@ -3085,7 +3095,7 @@ ${debateSummary(name, r.counts, note)}` };
     await this.requireDocker();
     if (!task.branch || !task.prNumber) throw new StuckError('the task has no pull request branch to update');
     const token = await this.tokenOrStuck(p, 'push');
-    const { defaultBranch } = await this.d.loadPolicy(p);
+    const defaultBranch = await this.baseFor(p, task);
     const { repo } = this.dirs(p, task);
     if (!fs.existsSync(repo)) {
       fs.mkdirSync(path.dirname(repo), { recursive: true });

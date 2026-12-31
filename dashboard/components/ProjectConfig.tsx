@@ -155,6 +155,9 @@ export function ProjectConfig({
         <SettingRow id="workflow" label="Task pipeline" note={at('pipeline')} hint="Masna plans, builds and opens pull requests for tasks. You approve each plan before any code is written.">
           <Switch label="Task pipeline" on={c.pipeline} disabled={off} onChange={(v) => setC({ ...c, pipeline: v })} />
         </SettingRow>
+        <SettingRow label="Base branch" htmlFor="cfg-base" note={at('base-branch')} hint="Where tasks start and their pull requests merge. Left empty, GitHub’s default branch. The policy, rules and memory are always read from the default branch.">
+          <input id="cfg-base" aria-label="Base branch" className={`${FIELD} code w-64`} placeholder="Default branch" value={c.baseBranch ?? ''} onChange={(e) => setC({ ...c, baseBranch: e.target.value || null })} />
+        </SettingRow>
         <SettingRow
           id="linear"
           label="Take tasks from Linear"

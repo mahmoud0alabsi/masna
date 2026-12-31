@@ -6,7 +6,7 @@ import { appOutDir, appSrcDir, dashboardBundleCheck } from '../api/static.ts';
 import { realExec, Sandbox, type Exec } from '../agents/runner.ts';
 import { ACT_IMAGE } from '../ci/local.ts';
 import { localActor, type DoctorProbe } from '../cli-tasks.ts';
-import { workflowOf, type FactoryConfig, type ProjectConfig } from '../config.ts';
+import { workflowOf, type FactoryConfig, type ProjectConfig, baseBranchOf } from '../config.ts';
 import { configFile } from '../names.ts';
 import { CLI } from './cli-name.ts';
 import { loadPolicy } from '../gate.ts';
@@ -65,7 +65,7 @@ export function realDoctorProbe(exec: Exec = realExec): DoctorProbe {
     dockerUp: () => sb.available(),
     imagePresent: (image) => new Sandbox(exec, image).imagePresent(),
     branchProtected: async (p, token) => {
-      const branch = await readHost(p).getDefaultBranch();
+      const branch = await baseBranchOf(p, readHost(p));
       return new GitHubWriter({ apiUrl: p.apiUrl, repo: p.repo, token }).branchProtected(branch);
     },
     testCommand: async (p) => (await loadPolicy(p, readHost(p))).policy.pipeline.testCommand ?? null,

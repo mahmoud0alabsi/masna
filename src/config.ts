@@ -273,6 +273,8 @@ export interface ProjectConfig {
    * file of an unmerged task waits for that merge. `workers.agents` stays the limit for all projects.
    */
   tasksAtOnce?: number;
+  /** The branch work starts from and pull requests merge into; unset, GitHub's default branch. Policy, rules and memory always come from the default branch. */
+  baseBranch?: string;
   /**
    * Testing only: let the pipeline push and open PRs while the default branch is not protected
    * (e.g. a private repo on a free GitHub plan). Off unless set; every such push is on the ledger.
@@ -446,6 +448,7 @@ export function saveConfig(cfg: FactoryConfig): void {
       mode: p.mode,
       ...(p.pipeline ? { pipeline: 'on' } : {}),
       ...(p.tasksAtOnce && p.tasksAtOnce > 1 ? { tasks_at_once: p.tasksAtOnce } : {}),
+      ...(p.baseBranch ? { base_branch: p.baseBranch } : {}),
       ...(p.pushTokenEnv ? { push_token_env: p.pushTokenEnv } : {}),
       ...(p.allowUnprotectedBranch ? { allow_unprotected_branch: 'on' } : {}),
       ...(p.prs ? { prs: p.prs } : {}),
@@ -537,6 +540,14 @@ export function saveConfig(cfg: FactoryConfig): void {
   );
 }
 
+/** Git's own rules for a ref name, so it is never read as an option, a range or a refspec. */
+const isBranchName = (b: string) =>
+  b.length <= 200 && /^[^\s~^:?*[\\\x00-\x1f]+$/.test(b) && !/^[-/.]|[/.]$|\.\.|\/\/|@\{|\/\.|\.lock(\/|$)/.test(b);
+
+/** Where a project's work starts and merges. */
+export const baseBranchOf = async (p: Pick<ProjectConfig, 'baseBranch'>, host: { getDefaultBranch(): Promise<string> }): Promise<string> =>
+  p.baseBranch ?? host.getDefaultBranch();
+
 const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 
 function normalizeProject(p: any): ProjectConfig {
@@ -559,6 +570,7 @@ function normalizeProject(p: any): ProjectConfig {
     mode: p.mode ?? 'observe',
     pipeline: p.pipeline === true || p.pipeline === 'on',
     ...(p.tasks_at_once !== undefined ? { tasksAtOnce: p.tasks_at_once } : {}),
+    ...(p.base_branch ? { baseBranch: String(p.base_branch).trim() } : {}),
     pushTokenEnv: p.push_token_env,
     ...(p.allow_unprotected_branch === true || p.allow_unprotected_branch === 'on' ? { allowUnprotectedBranch: true } : {}),
     ...(p.prs !== undefined ? { prs: p.prs } : {}),
@@ -625,6 +637,7 @@ export function validateProject(p: ProjectConfig): void {
   if (!/^https?:\/\//.test(p.apiUrl)) throw new Error(`project ${p.id}: api_url must be an http(s) URL`);
   if (!['comment', 'check_run'].includes(p.advisoryChannel)) throw new Error(`project ${p.id}: advisory_channel must be comment|check_run`);
   if (!['observe', 'advisory', 'enforce'].includes(p.mode)) throw new Error(`project ${p.id}: invalid mode "${p.mode}"`);
+  if (p.baseBranch !== undefined && !isBranchName(p.baseBranch)) throw new Error(`project ${p.id}: base_branch must be a branch name, like develop or release/v2`);
   if (p.tasksAtOnce !== undefined && !(Number.isInteger(p.tasksAtOnce) && p.tasksAtOnce >= 1 && p.tasksAtOnce <= TASKS_AT_ONCE_MAX)) throw new Error(`project ${p.id}: tasks_at_once must be a whole number from 1 to ${TASKS_AT_ONCE_MAX}`);
   if (p.enforce) {
     const e = p.enforce;

@@ -13,7 +13,7 @@ import type { ActivityEntry, PollStatus } from './types.ts';
 import path from 'node:path';
 import { containerLimits, realExec } from './agents/runner.ts';
 import { classifierFromEnv, type Classifier } from './classifiers/llm.ts';
-import { enforceEnvMissing, enforceSettings, GATE_CHECK, prScope, pricesOf, workerSettings, yourLogin, loadConfig, type FactoryConfig, type ProjectConfig, type WorkerSettings } from './config.ts';
+import { enforceEnvMissing, enforceSettings, GATE_CHECK, prScope, pricesOf, workerSettings, yourLogin, loadConfig, baseBranchOf, type FactoryConfig, type ProjectConfig, type WorkerSettings } from './config.ts';
 import { Workspace } from './git/workspace.ts';
 import { RevertStore } from './revert/store.ts';
 import { RevertWatcher } from './revert/watcher.ts';
@@ -335,7 +335,7 @@ export class FactoryService {
   private async enforceDecision(project: ProjectConfig, host: GitHost, policy: Policy, d: GateDecision): Promise<void> {
     const { enforcer } = this.enforce!;
     try {
-      const defaultBranch = await host.getDefaultBranch();
+      const defaultBranch = await baseBranchOf(project, host);
       if (project.mode !== 'enforce') {
         const { rules } = await enforcer.rules(project, defaultBranch);
         if (!rules.requiredChecks.some((c) => c.context === GATE_CHECK)) return;
@@ -439,7 +439,7 @@ export class FactoryService {
         if (w && !['clean', 'reverted', 'reported', 'skipped', 'unconfirmed'].includes(w.status)) await this.reverts.stop(w, 'the project is no longer watched (enforce credentials or settings removed)');
         return;
       }
-      const defaultBranch = await this.deps.hostFor(project).getDefaultBranch();
+      const defaultBranch = await baseBranchOf(project, this.deps.hostFor(project));
       const next = await this.reverts.step(project, job.prNumber, defaultBranch);
       if (next !== null) await this.ledger.enqueue(project.id, job.prNumber, 'revert', job.reason, next);
     } else if (job.kind === 'enforce') {
@@ -447,7 +447,7 @@ export class FactoryService {
       const host = this.deps.hostFor(project);
       if (job.reason.startsWith('group:')) {
         const sha = job.reason.slice('group:'.length);
-        const defaultBranch = await host.getDefaultBranch();
+        const defaultBranch = await baseBranchOf(project, host);
         const entries = await this.enforceClient(project).queueEntries(defaultBranch);
         const i = entries.findIndex((e) => e.groupSha === sha);
         // Never judge a group by one PR: if GitHub's queue listing lags the webhook, fail and retry.
@@ -469,7 +469,7 @@ export class FactoryService {
       await this.watchAutoMerged(project, host, o);
       if (o.state === 'merged') await this.tasks?.pipeline.merged(project.id, job.prNumber);
       if (o.state === 'merged' && this.watchable(project)) {
-        const defaultBranch = await host.getDefaultBranch();
+        const defaultBranch = await baseBranchOf(project, host);
         if (facts.baseRef === defaultBranch && (await this.reverts!.start(project, job.prNumber, defaultBranch))) {
           await this.ledger.enqueue(project.id, job.prNumber, 'revert', 'revert: started');
           this.note(project.id, job.prNumber, 'post-merge watch started');
@@ -487,7 +487,7 @@ export class FactoryService {
     try {
       const killed = (await this.branchState.killed(project.id)).on;
       const deps = { client: () => this.enforceClient(project), state: this.branchState, ledger: this.ledger };
-      const r = await afterMerge(deps, project, pr, { killed, defaultBranch: await host.getDefaultBranch(), head: facts.headRef });
+      const r = await afterMerge(deps, project, pr, { killed, defaultBranch: await baseBranchOf(project, host), head: facts.headRef });
       if (r) this.note(project.id, pr, branchNote(r));
     } catch (e) {
       this.note(project.id, pr, `could not clean up the branch: ${(e as Error).message}`);
@@ -523,7 +523,7 @@ export class FactoryService {
 
   /** "Delete branch" from a merged or closed PR's page. */
   async deleteBranchNow(project: ProjectConfig, pr: number, by: string): Promise<BranchResult> {
-    const r = await deleteNow({ client: () => this.enforceClient(project), state: this.branchState, ledger: this.ledger }, project, pr, by, await this.deps.hostFor(project).getDefaultBranch());
+    const r = await deleteNow({ client: () => this.enforceClient(project), state: this.branchState, ledger: this.ledger }, project, pr, by, await baseBranchOf(project, this.deps.hostFor(project)));
     this.note(project.id, pr, branchNote(r));
     return r;
   }
@@ -770,7 +770,7 @@ export class FactoryService {
           const running = d.verdict === 'pending' || d.checks === 'pending';
           if (!running && !listed) continue;
           const host = this.deps.hostFor(project);
-          let done = listed && (await this.enforce!.enforcer.ciNow(project, d.headSha, await host.getDefaultBranch())).state !== 'pending';
+          let done = listed && (await this.enforce!.enforcer.ciNow(project, d.headSha, await baseBranchOf(project, host))).state !== 'pending';
           if (!done && running && host.listChecks) {
             const runs = (await host.listChecks(d.headSha)).filter((r) => r.name !== GATE_CHECK);
             done = runs.length > 0 && !runs.some((r) => r.state === 'pending');
@@ -799,7 +799,7 @@ export class FactoryService {
       if (r && Date.now() - Date.parse(r.postedAt) > CHECK_REFRESH_POLL_MS) await this.ledger.enqueue(project.id, pr.number, 'gate', 'poll: refresh the check');
       else if (!r || (pr.headSha && r.headSha !== pr.headSha)) await this.ledger.enqueue(project.id, pr.number, 'gate', 'poll: check not posted');
     }
-    const defaultBranch = await host.getDefaultBranch();
+    const defaultBranch = await baseBranchOf(project, host);
     if ((await enforcer.rules(project, defaultBranch)).rules.mergeQueue) {
       for (const e of await this.enforceClient(project).queueEntries(defaultBranch)) {
         if (e.groupSha && !(await state.cursor(`enforce:group:${project.id}:${e.groupSha}`))) await this.ledger.enqueue(project.id, e.pr, 'enforce', `group:${e.groupSha}`);
@@ -840,7 +840,7 @@ export class FactoryService {
   /** Where the branch rules on GitHub do not match how this project merges, as the dashboard shows it. */
   async protectionProblemsFor(p: ProjectConfig, waitMs = this.viewTimeoutMs): Promise<string[]> {
     const s = enforceSettings(p);
-    const key = `protection:${p.repo}:${s.style}:${s.identity}:${Boolean(p.allowUnprotectedBranch)}`;
+    const key = `protection:${p.repo}:${p.baseBranch ?? ''}:${s.style}:${s.identity}:${Boolean(p.allowUnprotectedBranch)}`;
     const r = await this.kept.get(key, async () => (await this.enforce!.enforcer.rules(p, await this.defaultBranchFor(p))).problems, { freshMs: 60_000, waitMs, about: { project: p.id } });
     if ('error' in r) throw r.error;
     return r.value;
@@ -852,6 +852,7 @@ export class FactoryService {
   viewTimeoutMs = 15_000;
 
   async defaultBranchFor(p: ProjectConfig, waitMs = this.viewTimeoutMs): Promise<string> {
+    if (p.baseBranch) return p.baseBranch;
     const r = await this.kept.get(`branch:${p.repo}`, () => this.hostOf(p).getDefaultBranch(), { freshMs: 5 * 60_000, waitMs, about: { project: p.id } });
     if ('error' in r) throw r.error;
     return r.value;
